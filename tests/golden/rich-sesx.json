@@ -1,0 +1,562 @@
+{
+  "files": [
+    "Demo Melody.wav",
+    "Demo Beat.wav"
+  ],
+  "session": {
+    "bits": 32,
+    "groups": {},
+    "markers": [
+      {
+        "duration": 0.0,
+        "name": "Verse",
+        "time": 1.5
+      },
+      {
+        "duration": 0.5,
+        "name": "Chorus & more",
+        "time": 3.0
+      }
+    ],
+    "master": {
+      "automation": 1,
+      "fx": {
+        "in_db": 0.0,
+        "mix": 1.0,
+        "out_db": 0.0,
+        "power": true,
+        "pre_fader": true,
+        "show_io": true
+      },
+      "mute": false,
+      "output": "Default Output",
+      "rack": [],
+      "show_vol_env": false,
+      "solo": false,
+      "vol_env": [],
+      "vol_h": []
+    },
+    "master_db": -1.0,
+    "metronome": {
+      "beats": 4,
+      "bpm": 120.0,
+      "mute": false,
+      "on": false,
+      "pan": 0.0,
+      "volume_db": -6.0
+    },
+    "mix": 1,
+    "name": "Rich & <Odd> \"Session\"",
+    "rate": 48000,
+    "tracks": [
+      {
+        "arm": false,
+        "auto": {
+          "lane_h": 120.0,
+          "lock": false,
+          "pan_env": [],
+          "pan_h": [],
+          "param": 0,
+          "params": [],
+          "sel": "",
+          "show_pan": false,
+          "show_vol": true,
+          "vol_h": []
+        },
+        "bus": false,
+        "clips": [],
+        "color": [
+          46,
+          160,
+          120
+        ],
+        "eq": [
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "HighPass",
+            "on": false,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "LowShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 50.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 3200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 12800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "HighShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "LowPass",
+            "on": false,
+            "q": 0.7070000171661377
+          }
+        ],
+        "eq_master": 0.0,
+        "eq_on": false,
+        "fx": {
+          "in_db": 0.0,
+          "mix": 1.0,
+          "out_db": 0.0,
+          "power": true,
+          "pre_fader": false,
+          "show_io": true
+        },
+        "height": 96.0,
+        "hidden": false,
+        "id": 101,
+        "io": {
+          "automation": 1,
+          "input": "None",
+          "invert": false,
+          "monitor": false,
+          "output": "Master"
+        },
+        "minimized": false,
+        "mute": false,
+        "name": "Track 1",
+        "pan": -0.25,
+        "prerender": false,
+        "rack": [
+          {
+            "effect": {
+              "Delay": {
+                "feedback": 0.20000000298023224,
+                "mix": 0.4000000059604645,
+                "time_ms": 123.0
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ],
+        "send": {
+          "level_db": -96.0,
+          "on": false,
+          "pre_fader": false,
+          "target": "None"
+        },
+        "show_vol_env": false,
+        "solo": false,
+        "stereo": true,
+        "vol_env": [],
+        "volume_db": -3.5
+      },
+      {
+        "arm": false,
+        "auto": {
+          "lane_h": 120.0,
+          "lock": false,
+          "pan_env": [],
+          "pan_h": [],
+          "param": 0,
+          "params": [],
+          "sel": "",
+          "show_pan": false,
+          "show_vol": true,
+          "vol_h": []
+        },
+        "bus": false,
+        "clips": [],
+        "color": [
+          60,
+          130,
+          200
+        ],
+        "eq": [
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "HighPass",
+            "on": false,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "LowShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 50.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 3200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 12800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "HighShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "LowPass",
+            "on": false,
+            "q": 0.7070000171661377
+          }
+        ],
+        "eq_master": 0.0,
+        "eq_on": false,
+        "fx": {
+          "in_db": 0.0,
+          "mix": 1.0,
+          "out_db": 0.0,
+          "power": true,
+          "pre_fader": true,
+          "show_io": true
+        },
+        "height": 96.0,
+        "hidden": false,
+        "id": 102,
+        "io": {
+          "automation": 1,
+          "input": "None",
+          "invert": false,
+          "monitor": false,
+          "output": "Master"
+        },
+        "minimized": false,
+        "mute": true,
+        "name": "Beat é",
+        "pan": 0.0,
+        "prerender": false,
+        "rack": [],
+        "send": {
+          "level_db": -96.0,
+          "on": false,
+          "pre_fader": false,
+          "target": "None"
+        },
+        "show_vol_env": false,
+        "solo": false,
+        "stereo": true,
+        "vol_env": [],
+        "volume_db": 0.0
+      },
+      {
+        "arm": false,
+        "auto": {
+          "lane_h": 120.0,
+          "lock": false,
+          "pan_env": [],
+          "pan_h": [],
+          "param": 0,
+          "params": [],
+          "sel": "",
+          "show_pan": false,
+          "show_vol": true,
+          "vol_h": []
+        },
+        "bus": false,
+        "clips": [],
+        "color": [
+          190,
+          120,
+          60
+        ],
+        "eq": [
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "HighPass",
+            "on": false,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "LowShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 50.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 3200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 12800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "HighShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "LowPass",
+            "on": false,
+            "q": 0.7070000171661377
+          }
+        ],
+        "eq_master": 0.0,
+        "eq_on": false,
+        "fx": {
+          "in_db": 0.0,
+          "mix": 1.0,
+          "out_db": 0.0,
+          "power": true,
+          "pre_fader": true,
+          "show_io": true
+        },
+        "height": 96.0,
+        "hidden": false,
+        "id": 103,
+        "io": {
+          "automation": 1,
+          "input": "None",
+          "invert": false,
+          "monitor": false,
+          "output": "Master"
+        },
+        "minimized": false,
+        "mute": false,
+        "name": "Track 3",
+        "pan": 0.0,
+        "prerender": false,
+        "rack": [],
+        "send": {
+          "level_db": -96.0,
+          "on": false,
+          "pre_fader": false,
+          "target": "None"
+        },
+        "show_vol_env": false,
+        "solo": false,
+        "stereo": true,
+        "vol_env": [],
+        "volume_db": 0.0
+      },
+      {
+        "arm": false,
+        "auto": {
+          "lane_h": 120.0,
+          "lock": false,
+          "pan_env": [],
+          "pan_h": [],
+          "param": 0,
+          "params": [],
+          "sel": "",
+          "show_pan": false,
+          "show_vol": true,
+          "vol_h": []
+        },
+        "bus": false,
+        "clips": [],
+        "color": [
+          150,
+          90,
+          190
+        ],
+        "eq": [
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "HighPass",
+            "on": false,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 40.0,
+            "gain_db": 0.0,
+            "kind": "LowShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 50.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 3200.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 12800.0,
+            "gain_db": 0.0,
+            "kind": "Peak",
+            "on": true,
+            "q": 2.0
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "HighShelf",
+            "on": true,
+            "q": 0.7070000171661377
+          },
+          {
+            "freq": 18000.0,
+            "gain_db": 0.0,
+            "kind": "LowPass",
+            "on": false,
+            "q": 0.7070000171661377
+          }
+        ],
+        "eq_master": 0.0,
+        "eq_on": false,
+        "fx": {
+          "in_db": 0.0,
+          "mix": 1.0,
+          "out_db": 0.0,
+          "power": true,
+          "pre_fader": true,
+          "show_io": true
+        },
+        "height": 96.0,
+        "hidden": false,
+        "id": 104,
+        "io": {
+          "automation": 1,
+          "input": "None",
+          "invert": false,
+          "monitor": false,
+          "output": "Master"
+        },
+        "minimized": false,
+        "mute": false,
+        "name": "Track 4",
+        "pan": 0.0,
+        "prerender": false,
+        "rack": [],
+        "send": {
+          "level_db": -96.0,
+          "on": false,
+          "pre_fader": false,
+          "target": "None"
+        },
+        "show_vol_env": false,
+        "solo": false,
+        "stereo": true,
+        "vol_env": [],
+        "volume_db": 0.0
+      }
+    ]
+  }
+}

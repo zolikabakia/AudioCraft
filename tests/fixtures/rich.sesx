@@ -1,0 +1,113 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<!DOCTYPE sesx>
+<!-- written by hand: comments, character references, CDATA, case and spacing -->
+<sesx version="1.9">
+  <session appBuild="AudioCraft 1.0" audioChannelType="stereo" bitDepth="32" duration="456000" sampleRate=" 48000 ">
+    <name>Rich &amp; &lt;Odd&gt; &quot;Session&quot;</name>
+    <tracks>
+      <!-- the tracks -->
+      <AudioTrack id="10001" index="1" select="true" visible="true">
+        <trackParameters trackHeight="96" trackHue="-1" trackMinimized="false">
+          <name>Track 1</name>
+        </trackParameters>
+        <trackAudioParameters audioChannelType="stereo" automationMode="1" monitoring="false" recordArmed="false" solo="false">
+          <trackOutput outputID="10000" type="trackID"/>
+          <trackInput inputID="-1"/>
+        </trackAudioParameters>
+        <effectsRack preFader="false" powered="true">
+          <component id="rackMix" powered="true">
+            <parameter index="0" parameterValue="0"/>
+          </component>
+          <component id="rackInput" powered="true">
+            <parameter index="0" parameterValue="1"/>
+          </component>
+          <component id="rackOutput" powered="true">
+            <parameter index="0" parameterValue="1"/>
+          </component>
+          <slot powered="true" slotIndex="0">
+            <component name="Delay" audiocraft="{&quot;Delay&quot;:{&quot;time_ms&quot;:123.0,&quot;feedback&quot;:0.2,&quot;mix&quot;:0.4}}"/>
+          </slot>
+        </effectsRack>
+        <component componentID="Audition.Fader" id="trackVolume" name="volume" powered="true">
+          <parameter index="0" name="volume" parameterValue="0.6683439175686147"/>
+        </component>
+        <component componentID="Audition.StereoPanner" id="trackPan" name="StereoPanner" powered="true">
+          <parameter index="1" name="Pan" parameterValue="-25"/>
+        </component>
+        <component componentID="Audition.Mute" id="trackMute" name="Mute" powered="true">
+          <parameter index="0" name="mute" parameterValue="0"/>
+        </component>
+      </AudioTrack>
+      <audioTrack id="10002" index="2" select="false" visible="true">
+        <trackParameters trackHeight="96" trackHue="-1" trackMinimized="false">
+          <name>Beat &#233;</name>
+        </trackParameters>
+        <trackAudioParameters audioChannelType="stereo" automationMode="1" monitoring="false" recordArmed="false" solo="false">
+          <trackOutput outputID="10000" type="trackID"/>
+          <trackInput inputID="-1"/>
+        </trackAudioParameters>
+        <component componentID="Audition.Fader" id="trackVolume" name="volume" powered="true">
+          <parameter index="0" name="volume" parameterValue="1"/>
+        </component>
+        <component componentID="Audition.StereoPanner" id="trackPan" name="StereoPanner" powered="true">
+          <parameter index="1" name="Pan" parameterValue="0"/>
+        </component>
+        <component componentID="Audition.Mute" id="trackMute" name="Mute" powered="true">
+          <parameter index="0" name="mute" parameterValue="1"/>
+        </component>
+      </audioTrack>
+      <audioTrack id="10003" index="3" select="false" visible="true">
+        <trackParameters trackHeight="96" trackHue="-1" trackMinimized="false">
+          <name>Track 3</name>
+        </trackParameters>
+        <trackAudioParameters audioChannelType="stereo" automationMode="1" monitoring="false" recordArmed="false" solo="false">
+          <trackOutput outputID="10000" type="trackID"/>
+          <trackInput inputID="-1"/>
+        </trackAudioParameters>
+        <component componentID="Audition.Fader" id="trackVolume" name="volume" powered="true">
+          <parameter index="0" name="volume" parameterValue="1"/>
+        </component>
+        <component componentID="Audition.StereoPanner" id="trackPan" name="StereoPanner" powered="true">
+          <parameter index="1" name="Pan" parameterValue="0"/>
+        </component>
+        <component componentID="Audition.Mute" id="trackMute" name="Mute" powered="true">
+          <parameter index="0" name="mute" parameterValue="0"/>
+        </component>
+      </audioTrack>
+      <audioTrack id="10004" index="4" select="false" visible="true">
+        <trackParameters trackHeight="96" trackHue="-1" trackMinimized="false">
+          <name>Track 4</name>
+        </trackParameters>
+        <trackAudioParameters audioChannelType="stereo" automationMode="1" monitoring="false" recordArmed="false" solo="false">
+          <trackOutput outputID="10000" type="trackID"/>
+          <trackInput inputID="-1"/>
+        </trackAudioParameters>
+        <component componentID="Audition.Fader" id="trackVolume" name="volume" powered="true">
+          <parameter index="0" name="volume" parameterValue="1"/>
+        </component>
+        <component componentID="Audition.StereoPanner" id="trackPan" name="StereoPanner" powered="true">
+          <parameter index="1" name="Pan" parameterValue="0"/>
+        </component>
+        <component componentID="Audition.Mute" id="trackMute" name="Mute" powered="true">
+          <parameter index="0" name="mute" parameterValue="0"/>
+        </component>
+      </audioTrack>
+      <masterTrack id="10000" index="5" select="false" visible="true">
+        <trackParameters trackHeight="60" trackHue="-1" trackMinimized="false">
+          <name>Master</name>
+        </trackParameters>
+        <component componentID="Audition.Fader" id="trackVolume" name="volume" powered="true">
+          <parameter index="0" name="volume" parameterValue="0.8912509381337456"/>
+        </component>
+      </masterTrack>
+    </tracks>
+    <markers>
+      <marker startPoint="72000" duration="0" type="Cue"><name><![CDATA[Verse]]></name></marker>
+      <marker name="Chorus &amp; more" startPoint="144000" duration="24000" type="Cue"/>
+    </markers>
+  </session>
+  <files>
+    <file absolutePath="C:/media/Demo Melody.wav" id="0" mediaHandler="AmioWav" relativePath="Demo Melody.wav"/>
+    <file absolutePath="C:/media/Demo Beat.wav" id="1" mediaHandler="AmioWav" relativePath="Demo Beat.wav"/>
+  </files>
+</sesx>

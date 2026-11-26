@@ -1,0 +1,87 @@
+[package]
+name = "audiocraft"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "AudioCraft: native Rust audio editor and multitrack mixer"
+
+[dependencies]
+soundcraft-dsp = { path = "vendor/soundcraft-dsp" }
+soundcraft-clap-host = { path = "vendor/soundcraft-clap-host" }
+soundcraft-vst3-host = { path = "vendor/soundcraft-vst3-host" }
+cpal = "0.18.2"
+eframe = { version = "0.37.0", features = ["glow"] }
+egui = "0.37.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+rfd = "0.18.0"
+# complex numbers for the FFT code (the FFT itself is craft-audio-dsp's, see src/fft.rs)
+num-complex = "0.4"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# craft-libs (storytold/craft-libs on GitHub), pinned at commit
+# 1f5cb949424dbf482ab38015f4a4bcabe888db9f (see docs/CRAFT-LIBS.md)
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f", features = ["decode", "lossless-encode"] }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+# vendored and modified (public FFT): vendor/craft-audio-dsp/VENDORED.md
+craft-audio-dsp = { path = "vendor/craft-audio-dsp" }
+# the craft-ui interface library the ArtCraft guidelines build on (widgets, panels, dialogs),
+# from the same pinned craft-libs commit (see docs/CRAFT-LIBS.md and docs/CRAFT-UI-AUDIT.md)
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+craft-ui-panels = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+# the runtime's platform answers: the shell info at install and the window host's OS services
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+craft-window = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+
+# craft-ui is built against storytold's egui fork (craft-libs docs/craft-framework.md 3.7);
+# the fork is egui 0.37 with additions, so AudioCraft's own panels compile against it too.
+# The revisions are the ones craft-libs at 1f5cb949 pins in its own workspace [patch].
+[patch.crates-io]
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }
+
+[dev-dependencies]
+# the FFT used before craft-audio-dsp's, kept only to check that the new one gives the same transforms
+rustfft = "6.4.1"
+# tests write some WAV files with an independent writer
+hound = "3.5.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# the same winit eframe uses: Linux opens through X11 (XWayland) so dropped files arrive
+winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = "0.30"
+
+# The Plug-ins panel docks VST3/CLAP editor windows inside the main window (Win32 child windows).
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.dev]
+# the app itself is optimised too: video frames, peaks and audio loops must run at full speed
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# craft-audio decodes FLAC through symphonia, whose FLAC decoder overflows an i32 add on 32-bit
+# LPC FLAC; the wrapped value is the right one (craft-audio's README asks apps for this)
+[profile.dev.package.symphonia-bundle-flac]
+overflow-checks = false
+
+[profile.release]
+opt-level = 3

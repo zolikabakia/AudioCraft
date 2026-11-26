@@ -1,0 +1,257 @@
+# craft-libs in AudioCraft
+
+AudioCraft uses crates from **craft-libs** (storytold/craft-libs, © 2026 ArtCraft Team and the
+craft-libs contributors, MIT OR Apache-2.0). craft-libs has no stable API or release tag for
+these crates yet, so the exact source is recorded here.
+
+| | |
+|---|---|
+| Source | https://github.com/storytold/craft-libs |
+| Commit | `1f5cb949424dbf482ab38015f4a4bcabe888db9f` |
+| Files dated | 2026-11-25 |
+| How it is linked | Cargo `git` dependencies pinned to the commit above (`rev = ...`). Cargo downloads craft-libs on the first build; the crates inherit their workspace settings from the craft-libs `Cargo.toml` at that commit. |
+| Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
+
+**Portability:** the dependency is a pinned git revision, so any clone builds the same craft-libs
+source with no extra folders needed (network access is needed for the first build).
+
+## Crates used
+
+| Crate | Features | Replaces | Step |
+|---|---|---|---|
+| `craft-audio` (and `craft-media`, `craft-xml` through it) | `decode`, `lossless-encode` | hound (reading and writing WAV), symphonia (direct use), flacenc | 1 |
+| `craft-audio-dsp` | none | the RBJ biquad designs inside `vendor/soundcraft-dsp` | 2 |
+| `craft-xml` | none | roxmltree (reading `.sesx` sessions) | 3 |
+| `craft-atomic` | none | AudioCraft's own temp-file-and-rename in `audio::write_atomic` | 3 |
+
+`craft-audio`'s `decode` still brings in symphonia 0.6.1 (MPL-2.0) itself, for FLAC, Vorbis and
+CAF. hound remains a dev-dependency: some tests write WAV files with it as an independent writer.
+
+## Behaviour changes, step 1 (audio files)
+
+- Every sample of WAV (8, 16, 24 and 32-bit integer, 32-bit float), AIFF and FLAC files is read
+  and written as before. `src/tests_codec.rs` and `audio::codec_tests` pin that: exact
+  round-trips with and without dither, and the fixtures in `tests/fixtures`.
+- The FLAC writer used before (flacenc) padded the last 4096-frame block with silence, so a
+  saved FLAC grew by up to 4095 frames of silence. craft-audio writes the exact length.
+- WAV headers are now the plain `WAVE_FORMAT_PCM` header for every integer depth and channel
+  count. hound wrote `WAVE_FORMAT_EXTENSIBLE` above 16 bits or 2 channels. The sample data is
+  the same bytes.
+- AAC in M4A/MP4 and Opus/Vorbis in Matroska decode to their presentation length: the encoder's
+  start-up delay (priming) is trimmed, so they line up with the original. symphonia kept about
+  1500 extra frames at the start of the AAC fixture.
+- CAF files open. They were in the list of audio types but symphonia, as the app used it, had no
+  CAF reader.
+- A decoding error part-way through a file ends the file there (as before). A failed read skips
+  its packet (up to 64 times).
+
+## Not used, and why
+
+- `craft-audio`'s `peaks`: AudioCraft's waveform overview (`audio::Peaks`) rounds a range out to
+  whole blocks, which is what the waveform draws and what the media cache (`peakcache.rs`) stores.
+  craft-audio's `peaks::Peaks` answers exact ranges with another block layout (32 × 4ⁿ). Switching
+  would change the drawn waveform and every cache file, so the app keeps its own.
+- `probe.rs` is the plug-in probe (`--probe-plugin`); it has no audio-file or media code for
+  `craft-audio` or `craft-media` to replace.
+- The AIFF writer stays AudioCraft's own (it handles 8-bit, which craft-audio's `BitDepth` has
+  no value for, and it is a few lines with no dependency).
+
+## Step 2: vendor/soundcraft-dsp and FFT
+
+`tests/golden/builtin-effects.json` holds the output of every built-in effect and instrument
+(30 of them, at default and moved parameters), recorded before this step from the code AudioCraft
+shipped. `src/tests_dsp_golden.rs` compares against it (float tolerance 2·10⁻⁴). A deliberate
+mistake (one filter shape swapped) makes it fail, so it would catch a change in sound.
+
+| soundcraft-dsp module | Used by AudioCraft? | craft-audio-dsp | Done |
+|---|---|---|---|
+| `biquad` | yes (EQs, dynamics, drums, reverbs, saturator) | `biquad`: same RBJ formulas, but f64 state, other input clamps and no first-order sections | second-order coefficient design now calls `craft_audio_dsp::biquad::Coeffs::design`, with the inputs clamped as before. The f32 coefficients, the filter state and the first-order low/high-pass stay local. Golden outputs unchanged. |
+| `pan` | no | `pan` (same API; NaN pan and a height-speaker fallback behave differently) | removed (unused) |
+| `offline` | no (only an unused `FadeShape` re-export) | `offline` (smaller, other API) | removed (unused); it was one of the two rustfft users in the crate |
+| `meter` | no | `loudness` | removed (unused) |
+| `spectrum` | no | none | removed (unused); the other rustfft user |
+| `pitch_detect` | no | none | removed (unused) |
+| `osc` | yes (synth, signal generator) | `generator::Oscillator`: the triangle has PolyBLAMP-rounded corners and the noise comes from another generator, so the synth and generator would sound different | kept |
+| `params`, `util` | yes (every plug-in) | the matching parts (`ParamValues`, `Smoothed`, flush helpers) are `pub(crate)` | kept |
+| `plugins/*` (30 effects and instruments) | yes, by id, saved in sessions | other effect ids and parameters. The shared names differ: `maximizer` has no `threshold`, adds `true_peak`, other ceiling range and defaults; `dither` takes bits/noise shaping; `signal_generator` has the same parameters but the different oscillator. The others (`compressor`, `phaser`, `flanger`, `pitch_shifter`, `invert`) are other designs with other parameters. | kept |
+
+`vendor/soundcraft-dsp` therefore stays, smaller (five modules fewer and no rustfft) and with
+its filter designs from craft-audio-dsp. It cannot be deleted while the 30 effects are its own.
+
+**rustfft in the app** (`dsp.rs`, `spectral.rs`, `fx2.rs`, `fx3.rs`, `tract.rs`): craft-audio-dsp
+has an FFT, but it is `pub(crate) mod fft`, not part of its API. Its FFT-based effects (FFT
+filter, denoise, de-reverb and others) are other designs than AudioCraft's spectral display,
+noise reduction, FFT filter and vocal tract. Replacing them would change the sound and the
+display, so rustfft stays a direct dependency. If craft-audio-dsp makes `fft` public, the five
+files could switch to it.
+
+## Step 3: sessions, safe saving, and the other crates
+
+**`.sesx` reading** (`sesx.rs`) uses craft-xml instead of roxmltree, as a strict read with local
+names, matched without regard to letter case as before. Regression tests written first, against
+roxmltree:
+
+- `tests/fixtures/rich.sesx`: a session AudioCraft exported (effect rack, track settings, fades,
+  envelopes, markers, odd characters), edited by hand to add a byte-order mark, comments, a
+  character reference, CDATA, a track in other letter case and spaces around a number.
+  `tests/golden/rich-sesx.json` is what roxmltree's reader made of it. craft-xml's reader gives
+  the same.
+- Damaged files (truncated, a mismatched end tag, two roots, an unknown entity, not XML, empty)
+  are refused with a message, as before.
+
+Differences that remain: roxmltree expanded entities that a DOCTYPE declared, while craft-xml
+never processes a DTD, so such a file is now refused. Audition's sessions declare none. A UTF-16
+file still fails, as before, because the file is read as UTF-8 text first.
+
+**Safe saving** (`audio::write_atomic`, used by every save) calls `craft_atomic::atomic_write`. It
+stages, flushes and renames as before, and adds retries when Windows reports the new file
+locked, plus writing through symlinks. The staging file is now named `.<name>.<pid>-<n>.craft_tmp`
+instead of `.<name>.<pid>.tmp`. A regression test (`saving_replaces_a_file_whole_or_not_at_all`)
+written first checks:
+
+- a replaced file holds the new bytes;
+- no staging file is left beside it;
+- a missing folder or a folder in the way is an error naming the file.
+
+**Evaluated, not adopted:**
+
+| Crate | Why not |
+|---|---|
+| `craft-settings` | Needs crates that are not on this computer (`fixed_decimal`, through craft-i18n), and downloading is not done. It would also move the preferences from `preferences.json` to its `config.toml` layout, a different file in another format. |
+| `craft-keymap` | Needs the same missing crates. AudioCraft's shortcuts are command ids in `commands.rs` with handling in `layout.rs`; a move is a UI change, not a swap. |
+| `craft-menu` | Needs the same missing crates, and craft-ui and craft-window: a different menu system (with native macOS menus). |
+| `craft-dialogs` | Needs the same missing crates, and pins rfd 0.17.2 where AudioCraft uses 0.18 (two copies). Its dialogs are queued and answered a frame later, while AudioCraft's file dialogs answer at once. |
+| `craft-theme` | Builds, but it is a different theme model (seeds, tokens, contrast rules). AudioCraft's look comes from `theme.rs` and its own themes; switching would change every colour. |
+| `craft-mcp-server` | Builds, but speaks MCP up to 2025-06-18 over stdio only. AudioCraft's MCP is 2025-11-25 over HTTP with sessions, the stdio bridge, permission levels and Allow/Deny. Using it would take features away. |
+
+## Step 6 (2026-11-26): FFT and built-in effects
+
+The person asked for the app to be on craft-libs throughout, accepting changes in sound.
+
+- **FFT**: `vendor/craft-audio-dsp` is a copy of craft-audio-dsp with its `fft` module public
+  (`VENDORED.md`). `src/fft.rs` wraps it for the spectral display, noise reduction, FFT filter,
+  convolution and vocal tract. rustfft is a dev-dependency only, for a test that compares the
+  two (same transforms within float rounding at every size the app uses).
+- **Built-in effects**: `src/craftfx.rs` offers all 52 craft-audio-dsp effects as `craft:<id>`
+  rack plug-ins. The effect menus list them first. Sessions saved with SoundCraft built-ins open
+  on the matching craft effect (`craftfx::migrate`), with same-id parameters carried over.
+  SoundCraft keeps the effects craft-libs has no counterpart for (channel strip, auto pan, ring
+  mod, lo-fi, rectifier, subharmonic, time shift, DC removal) and the three instruments.
+- How much each migrated effect's sound changed, and the comparison of original, legacy and new
+  outputs: `docs/COMPARISON.md`.
+
+Still to move (waiting for the UI decision, because they run on the craft-ui runtime and its
+`Host`): settings, shortcuts (keymap), menus, dialogs and the panels themselves.
+
+## Step 7 (2026-11-26): the craft-ui runtime, the fork, and the first dialog
+
+The person asked for the interface to follow the ArtCraft guidelines, and the audit's blockers
+were gone: the missing crates (`fixed_decimal`, the `icu` family) and the storytold egui and
+winit forks are in the machine's Cargo cache, so everything builds `--offline`.
+
+- **The fork**: app/Cargo.toml carries the `[patch.crates-io]` block with the same revisions
+  craft-libs pins (egui, eframe, egui_glow, winit and the rest). The app keeps eframe on glow;
+  every AudioCraft panel compiles against the fork unchanged (the `ui` entry point is the
+  fork's). The fork's `Memory::focus_candidates` is how the runtime sees the app's own widgets.
+- **The runtime** (`craft_ui::install`, once, before the first pass): the pass hooks, the
+  command registry and the root env. The root env is fed every pass from
+  `App::raw_input_hook` (`runtime::frame::set_input`): the mode follows AudioCraft's own light
+  or dark choice (not the OS's) and the density is Compact. `NoWindows` gives the window host
+  nothing to read; AudioCraft's own shell owns the window.
+- **Fonts**: craft-ui's interface faces for every script (`UiFonts` + `I18nScripts`) installed
+  once at startup, so the craft widgets and the app's own text measure the same way.
+- **The first dialog**: New Audio File shows as a craft `DialogFrame` (title row, the form's
+  side labels, `TextField`, `Select`, `NumberField` for a custom channel count, `Checkbox`,
+  footer Cancel/OK) inside a bare egui window. Enter accepts (the field's submit), Escape
+  cancels (the field's escaped intent, or the app's own read once nothing is focused).
+- **The document canvas**: the editor (waveform, multitrack timeline, mixer, and the empty
+  state) is declared to the runtime each pass (`focus::host_canvas`, `KeyUse::CANVAS`) and
+  takes the focus when nothing else holds it. This is what keeps Escape, Enter, the arrows and
+  Space in egui's input for the app: with nothing focused the runtime would take Escape as the
+  window's cancel and the app would never see it. The keyboard guard in `handle_keys` reads
+  the canvas's focus, and the craft dialog's name field takes the focus from the canvas.
+
+The other dialogs, the menus, the panels and the preferences stay as they are for now; they
+move onto the runtime's own parts (craft dialogs, craft-menu, craft-keymap) a piece at a time.
+
+## Step 8 (2026-11-26): checking step 7, the second dialog, and two fixes
+
+Checking step 7 in the running app found two faults, both fixed and now guarded by tests:
+
+- **Escape no longer closed the New Audio File dialog.** The runtime takes Escape out of egui's
+  input and hands it to the focused craft field as a Cancel; a plain text field keeps a Cancel
+  it does not use, so neither the field's `escaped` nor the app's own `key_pressed(Escape)` saw
+  it. `App::dialogs` now also reads `runtime::keys::escape_mods(ctx)` (an Escape became a
+  Cancel this pass), unless a list or menu was open when the pass began (that Escape closes the
+  list). The test harness missed this because it never called `raw_input_hook`; it now does,
+  as eframe does, so tests run the same key routing as the window.
+- **Symbols drew as empty boxes.** The fork's egui ships only Hack, Ubuntu-Light and its icon
+  face (no emoji faces), and the craft faces lack ≡ ▶ ■ and others: the panel menus' ≡ showed
+  as a box. `theme::app_fonts()` builds the stack: craft faces, then Ubuntu-Light and Hack, Noto
+  Emoji (monochrome) and egui's emoji-icon-font. Four symbols no face has were swapped (✕ → ×,
+  ✎ → ✏, ⌕ → 🔍) or painted (the Track EQ's power toggle uses the racks' power icon). The test
+  `every_symbol_in_the_ui_strings_has_a_glyph` scans the sources' string literals.
+
+**Second dialog:** New Multitrack Session is a craft `DialogFrame` like New Audio File: Session
+Name (takes the focus), Folder Location with a Browse button, Template (None only, as before),
+Number of Tracks (1-64, with the "You can add more later" help line), Sample Rate, Bit Depth,
+Mix, the default-path checkbox and the footer Cancel/OK. Both dialogs now put their fields in a
+`FieldGroup`, so the labels share one right-aligned column as in the classic dialogs.
+
+**Look differences that remain** (pictures: compare/dialogs-old-vs-new.png and
+compare/main-old-vs-new.png, rebuilt by `python tools/make_compare.py`):
+- The craft dialogs use the craft theme's dark greys, lighter than AudioCraft's panels, and the
+  OK button is an outline button, not AudioCraft's filled blue. Theme unification (the AudioCraft
+  Dark craft theme in tools/craftui-compare/audiocraft-theme.json, plus a light one) fixes both.
+- The footer order follows the guidelines (Cancel, OK) where the classic dialogs had OK, Cancel.
+- The folder field is narrower (the dialog's width is a theme token), so long paths scroll.
+
+## Delay compensation (2026-11-26)
+
+craft-audio-dsp's pitch shifter, FFT filter, denoise and de-reverb deliver their sound 2048
+frames late (43 ms at 48 kHz), its click remover 640, convolution reverb 256 and maximizer 71.
+Hosted plug-ins can do the same. Before this, nothing made up for it. Now:
+
+- every processor reports its latency (`Processor::latency`). Plug-ins and the craft effects
+  report through `Plugin::latency`, and AudioCraft's convolution reverb, spectral repair and FFT
+  phase curve report their own (measured: spectral repair is `2·n − hop`);
+- the multitrack mix reads each track ahead by the latency of its rack, its bus and the Master,
+  and the effects are pre-rolled when playback or a render starts (`ChainCache::preroll`);
+- applying effects to a selection runs past the range and takes the result that much later;
+- a part-wet slot delays its dry signal by the effect's latency.
+
+Not compensated yet:
+
+- clip effect racks;
+- the Waveform editor's live rack while playing (applying it is compensated);
+- a send into a bus whose rack delays (the track's direct output and its send would need
+  different read-aheads);
+- dialog previews.
+
+## Redundant code that remains
+
+- `vendor/soundcraft-dsp` still holds the 19 effects that now open as craft effects. They are
+  only used by the golden and comparison tests (as the reference for what changed), but they are
+  compiled into the app because its registry lists them. Taking them out means also reworking the
+  channel strip, which shares their EQ and dynamics code.
+- AudioCraft's own effect engine (`dsp.rs`, `fx2.rs`, `fx3.rs`: the effects in the Effects menu)
+  overlaps the craft-audio-dsp effects in the plug-in lists: two compressors, reverbs, delays,
+  phasers and so on. Replacing the menu effects with the craft ones would change how every
+  saved Effects-menu setting sounds.
+- 38 egui calls use functions egui 0.37 marks as deprecated (`Id::new` and a few others).
+
+## Step 9 (2026-11-26): craft-ui in AudioCraft's own colours
+
+- `theme::craft_theme_json()` writes a craft-design-theme file from the AudioCraft theme shown
+  now (with Brightness and Saturation): dialogs and panels on `menu_fill` (the classic windows'
+  fill), fields on the classic text-box well, buttons on `control`, edges `menu_edge`, hover and
+  press the classic greys, `primary` as the accent (OK), `accent` for focus and accent text.
+  `theme::craft_theme()` parses it once per setting (the id carries the theme and Appearance so
+  the runtime never keeps an old one) and `raw_input_hook` gives it to the root env
+  (`RootEnv::library_theme`). Every theme is tested to parse.
+- The craft dialogs' OK is a primary (filled) button, as the classic OK was.
+- `audiocraft --craft-theme-json` prints the theme from the saved Appearance; the craftui-compare
+  tool reads it from tools/craftui-compare/audiocraft-theme.json. The Effects Rack (Track
+  Effects) rebuilt on craft-ui in these colours: compare/effects-rack-old-vs-craftui.png
+  (`tools/craftui-compare/target/release/craftui-compare compare rack`, then
+  `python tools/_rackcmp.py`). The rack in the app itself is still the classic one.

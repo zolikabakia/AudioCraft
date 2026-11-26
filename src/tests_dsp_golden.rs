@@ -1,0 +1,215 @@
+//! Golden outputs of every built-in effect and instrument, recorded from the code AudioCraft
+//! shipped before the craft-libs refactor, so that moving a DSP module to `craft-audio-dsp`
+//! can only keep a module whose effects still sound the same (within a float tolerance).
+//!
+//! `AUDIOCRAFT_WRITE_GOLDEN=1 cargo test ... builtin_effects_match_their_golden_output`
+//! rewrites `tests/golden/builtin-effects.json`; do that only from code whose sound is the
+//! reference.
+
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+const RATE: f32 = 48_000.0;
+const BLOCK: usize = 512;
+/// 0.75 s of sound, then 0.5 s of silence for tails.
+const SOUND: usize = 36_000;
+const TOTAL: usize = 60_000;
+/// Every this many frames, one sample is recorded.
+const STRIDE: usize = 997;
+
+fn golden_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("builtin-effects.json")
+}
+
+/// A deterministic test signal: two tones, a decaying click train and a noise burst.
+fn input(c: usize) -> Vec<f32> {
+    let mut seed = 0x1234_5678u32 ^ (c as u32 * 0x9E37_79B9);
+    (0..TOTAL)
+        .map(|i| {
+            if i >= SOUND {
+                return 0.0;
+            }
+            let t = i as f32 / RATE;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let noise = (seed as f32 / u32::MAX as f32 - 0.5) * if (12_000..18_000).contains(&i) { 0.6 } else { 0.0 };
+            let click = if i % 6_000 < 40 { 0.8 * (1.0 - (i % 6_000) as f32 / 40.0) } else { 0.0 };
+            0.3 * (std::f32::consts::TAU * (220.0 + 110.0 * c as f32) * t).sin()
+                + 0.15 * (std::f32::consts::TAU * 3_100.0 * t).sin()
+                + click
+                + noise
+        })
+        .collect()
+}
+
+/// Run effect `id` with every parameter at its default (`tweak` false) or moved off it, over the
+/// test signal in 512-frame blocks; instruments get a note at the start.
+fn render(id: &str, tweak: bool) -> Option<Vec<Vec<f32>>> {
+    Some(run(soundcraft_dsp::create(id)?, tweak))
+}
+
+/// The test signal through `fx` (see [`render`]).
+fn run(mut fx: Box<dyn soundcraft_dsp::Plugin>, tweak: bool) -> Vec<Vec<f32>> {
+    let info = fx.info();
+    fx.set_offline(true);
+    fx.prepare(RATE, BLOCK, 2);
+    if tweak {
+        for p in info.params {
+            let v = match p.unit {
+                soundcraft_dsp::Unit::Toggle => p.max,
+                soundcraft_dsp::Unit::Choice => p.max,
+                _ => p.min + (p.max - p.min) * 0.37,
+            };
+            fx.set_param(p.id, v);
+        }
+    }
+    if info.is_instrument {
+        let s: Vec<f32> = (0..24_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let _ = fx.set_sample(Some(std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: RATE, channels: vec![s.clone(), s] })));
+        // a kick, snare, hat and a middle C: every instrument has something to play
+        for n in [36u8, 38, 42, 60] {
+            fx.note_on(0, n, 100);
+        }
+    }
+    let src = [input(0), input(1)];
+    let mut out = vec![Vec::with_capacity(TOTAL), Vec::with_capacity(TOTAL)];
+    let mut pos = 0;
+    while pos < TOTAL {
+        let n = BLOCK.min(TOTAL - pos);
+        let mut io: Vec<Vec<f32>> = src.iter().map(|c| c[pos..pos + n].to_vec()).collect();
+        if info.is_instrument && pos == SOUND {
+            for n in [36u8, 38, 42, 60] {
+                fx.note_off(0, n);
+            }
+        }
+        fx.process(&mut io, n);
+        for (o, b) in out.iter_mut().zip(io) {
+            o.extend_from_slice(&b);
+        }
+        pos += n;
+    }
+    out
+}
+
+fn fingerprint(out: &[Vec<f32>]) -> Value {
+    let chans: Vec<Value> = out
+        .iter()
+        .map(|c| {
+            let rms = (c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64).sqrt();
+            let peak = c.iter().fold(0f32, |m, v| m.max(v.abs()));
+            let picks: Vec<f32> = c.iter().step_by(STRIDE).copied().collect();
+            json!({"rms": rms, "peak": peak, "samples": picks})
+        })
+        .collect();
+    Value::Array(chans)
+}
+
+fn all() -> Value {
+    let mut m = serde_json::Map::new();
+    for info in soundcraft_dsp::plugins() {
+        for tweak in [false, true] {
+            if let Some(out) = render(info.id, tweak) {
+                m.insert(format!("{}{}", info.id, if tweak { "/tweaked" } else { "" }), fingerprint(&out));
+            }
+        }
+    }
+    Value::Object(m)
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 2e-4 + 2e-4 * a.abs().max(b.abs())
+}
+
+#[test]
+fn builtin_effects_match_their_golden_output() {
+    let now = all();
+    if std::env::var_os("AUDIOCRAFT_WRITE_GOLDEN").is_some() {
+        let p = golden_path();
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        std::fs::write(&p, serde_json::to_string_pretty(&now).unwrap_or_default()).expect("write golden");
+        return;
+    }
+    let text = std::fs::read_to_string(golden_path()).expect("tests/golden/builtin-effects.json");
+    let want: Value = serde_json::from_str(&text).expect("golden json");
+    let (Some(want), Some(now)) = (want.as_object(), now.as_object()) else {
+        panic!("golden file is not an object");
+    };
+    assert_eq!(
+        want.keys().collect::<Vec<_>>(),
+        now.keys().collect::<Vec<_>>(),
+        "the same effects as recorded"
+    );
+    let mut bad = vec![];
+    for (k, w) in want {
+        let n = &now[k];
+        for c in 0..2 {
+            let (wc, nc) = (&w[c], &n[c]);
+            let num = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+            if !close(num(&wc["rms"]), num(&nc["rms"])) || !close(num(&wc["peak"]), num(&nc["peak"])) {
+                bad.push(format!("{k} ch {c}: rms {} -> {}, peak {} -> {}", wc["rms"], nc["rms"], wc["peak"], nc["peak"]));
+                continue;
+            }
+            let ws = wc["samples"].as_array().cloned().unwrap_or_default();
+            let ns = nc["samples"].as_array().cloned().unwrap_or_default();
+            if let Some(i) = (0..ws.len().max(ns.len())).find(|i| {
+                !close(ws.get(*i).map(num).unwrap_or(f64::NAN), ns.get(*i).map(num).unwrap_or(f64::NAN))
+            }) {
+                bad.push(format!("{k} ch {c}: sample {} {} -> {}", i * STRIDE, ws[i.min(ws.len().saturating_sub(1))], ns.get(i).cloned().unwrap_or_default()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "effects that sound different:\n{}", bad.join("\n"));
+}
+
+/// The SoundCraft built-ins against the craft-libs effects that replace them in old sessions,
+/// on the same signal at default settings: how much each one's sound changed. Every
+/// replacement makes finite sound from the test signal. With `AUDIOCRAFT_EFFECT_REPORT=<file>`
+/// the comparison is written there as a Markdown table.
+#[test]
+fn soundcraft_and_craft_effects_compared() {
+    let mut rows = vec![];
+    for info in soundcraft_dsp::plugins() {
+        let Some(new_id) = crate::craftfx::migrate(info.id) else {
+            continue;
+        };
+        let Some(old) = render(info.id, false) else { continue };
+        let Some(fx) = crate::craftfx::create(new_id) else {
+            panic!("{new_id} exists");
+        };
+        let new = run(fx, false);
+        assert!(new.iter().flatten().all(|v| v.is_finite()), "{new_id}");
+        let rms = |b: &[Vec<f32>]| {
+            (b.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / (b.len() * TOTAL) as f64).sqrt()
+        };
+        let peak = |b: &[Vec<f32>]| b.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        let (mut xy, mut xx, mut yy) = (0.0f64, 0.0f64, 0.0f64);
+        for (a, b) in old.iter().flatten().zip(new.iter().flatten()) {
+            xy += *a as f64 * *b as f64;
+            xx += (*a as f64).powi(2);
+            yy += (*b as f64).powi(2);
+        }
+        let corr = if xx > 0.0 && yy > 0.0 { xy / (xx.sqrt() * yy.sqrt()) } else { 0.0 };
+        let db = |v: f64| if v > 1e-9 { 20.0 * v.log10() } else { -180.0 };
+        let (ro, rn) = (rms(&old), rms(&new));
+        rows.push(format!(
+            "| `{}` | `{}` | {:.1} | {:.1} | {:+.1} | {:.2} | {:.2} | {:.3} |",
+            info.id,
+            new_id,
+            db(ro),
+            db(rn),
+            db(rn) - db(ro),
+            peak(&old),
+            peak(&new),
+            corr
+        ));
+    }
+    assert!(rows.len() >= 15, "the migrated effects were compared");
+    if let Some(p) = std::env::var_os("AUDIOCRAFT_EFFECT_REPORT") {
+        let text = format!(
+            "| SoundCraft (legacy) | craft-libs (new) | legacy RMS dB | new RMS dB | change dB | legacy peak | new peak | similarity |\n|---|---|---|---|---|---|---|---|\n{}\n",
+            rows.join("\n")
+        );
+        std::fs::write(p, text).expect("write report");
+    }
+}
