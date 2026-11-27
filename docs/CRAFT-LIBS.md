@@ -9,11 +9,20 @@ these crates yet, so the exact source is recorded here.
 | Source | https://github.com/storytold/craft-libs |
 | Commit | `1f5cb949424dbf482ab38015f4a4bcabe888db9f` |
 | Files dated | 2026-11-25 |
-| How it is linked | Cargo `git` dependencies pinned to the commit above (`rev = ...`). Cargo downloads craft-libs on the first build; the crates inherit their workspace settings from the craft-libs `Cargo.toml` at that commit. |
+| How it is linked | Vendored: only the crates AudioCraft's build uses are copied into `vendor/craft-libs/crates/` (31 crates) and linked as Cargo `path` dependencies. Their manifests are the normalized form `cargo vendor` writes (workspace settings filled in), with paths changed to `/` and craft-svg's VectorCraft links pointed at `vendor/vectorcraft`. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
 
-**Portability:** the dependency is a pinned git revision, so any clone builds the same craft-libs
-source with no extra folders needed (network access is needed for the first build).
+**Portability:** nothing is downloaded from GitHub. The storytold forks craft-libs builds on are
+vendored the same way: `vendor/egui` (egui at `b9770908e0f304896f9658d239a7b29cf8af1564`, 10
+crates, wired in through `[patch.crates-io]`), `vendor/winit` (winit at
+`a517b3846ee8457d84ee4975110bfda6797c44dc`, its own `[workspace]` section removed) and
+`vendor/vectorcraft` (`vectorcraft-geom` and `vectorcraft-pathops` at
+`6b3a6b8788ebcb420d69449199cbdf323888d27e`). Each folder keeps its upstream licence files.
+Crates.io dependencies are still fetched by Cargo as usual.
+
+**Updating:** point the dependencies back at the git revisions, run
+`cargo vendor --versioned-dirs <dir>`, and copy the storytold crates (those whose
+`.cargo-checksum.json` has `"package":null`) back into the same folders.
 
 ## Crates used
 

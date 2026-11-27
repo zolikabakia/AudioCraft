@@ -2,8 +2,9 @@
 
 > **Notice: this version IS based on the CraftLibs library.**
 > AudioCraft rebuilt on [craft-libs](https://github.com/storytold/craft-libs) (`craft-ui`,
-> `craft-ui-panels`, `craft-theme`, `craft-audio`, `craft-audio-dsp`, ...), pinned at commit
-> `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (see [docs/CRAFT-LIBS.md](docs/CRAFT-LIBS.md)).
+> `craft-ui-panels`, `craft-theme`, `craft-audio`, `craft-audio-dsp`, ...) from commit
+> `1f5cb949424dbf482ab38015f4a4bcabe888db9f`, vendored in `vendor/` so building downloads nothing
+> from GitHub (see [docs/CRAFT-LIBS.md](docs/CRAFT-LIBS.md)).
 > The original standalone version, which does not use CraftLibs, is
 > [zolikabakia/AudioCraft](https://github.com/zolikabakia/AudioCraft).
 
@@ -389,16 +390,19 @@ are in `vendor/ffmpeg/NOTICE.md`. It is started as a separate process, not linke
 
 AudioCraft reads and writes audio files with crates from **craft-libs** (storytold/craft-libs):
 `craft-audio` (with `craft-media` through it). Sessions are read with `craft-xml`, every save goes
-through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
-local copy at commit `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (see `docs/CRAFT-LIBS.md`),
-licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
+through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from
+commit `1f5cb949424dbf482ab38015f4a4bcabe888db9f`, vendored in `vendor/craft-libs` together with
+the storytold egui, winit and VectorCraft crates they need (`vendor/egui`, `vendor/winit`,
+`vendor/vectorcraft`; see `docs/CRAFT-LIBS.md`), so the build downloads nothing from GitHub.
+craft-libs is licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs
 > Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
 > Licensed under the MIT License or the Apache License, Version 2.0, at your option
 > (LICENSE-MIT, LICENSE-APACHE).
 
-The licence texts are `LICENSE-MIT` and `LICENSE-APACHE` in that copy. The third-party material
+The licence texts are `vendor/craft-libs/LICENSE-MIT` and `vendor/craft-libs/LICENSE-APACHE`
+(egui: `vendor/egui/LICENSE-*`, winit: `vendor/winit/LICENSE`, VectorCraft: `vendor/vectorcraft/`). The third-party material
 listed further down its NOTICE (the DWG bridge, colour profiles, dictionaries, the PDF reader's
 fonts) belongs to crates AudioCraft does not use. Since step 7 the interface also runs on
 **craft-ui** (`craft-ui`, `craft-ui-panels`, `craft-theme`, MIT OR Apache-2.0) and the storytold
