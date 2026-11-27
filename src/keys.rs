@@ -110,8 +110,7 @@ pub fn key_menu(
 ) {
     use curves::Interp;
     let mut item = |ui: &mut egui::Ui, on: bool, label: &str, sc: &str, a: KeyMenu| {
-        if ui
-            .add_enabled(on, egui::Button::new(label).shortcut_text(sc))
+        if crate::cmenu::item(ui, on, &*(label), sc, "")
             .clicked()
         {
             *act = Some(a);
@@ -137,34 +136,27 @@ pub fn key_menu(
         KeyMenu::SelectAll,
     );
     item(ui, sel > 0, "Deselect Keyframes", "Esc", KeyMenu::Deselect);
-    ui.separator();
-    ui.label(
-        egui::RichText::new("Interpolation")
-            .small()
-            .color(crate::theme::text_dim()),
-    );
+    crate::cmenu::sep(ui);
+    crate::cw::text_as(ui, "Interpolation", crate::cw::Look::new().caption().muted());
     for (m, label) in [
         (Interp::Linear, "Linear"),
         (Interp::Hold, "Hold"),
         (Interp::Bezier, "Bezier (smooth)"),
         (Interp::BezierBroken, "Bezier (independent handles)"),
     ] {
-        if ui
-            .add_enabled(sel > 0, egui::Button::selectable(cur == m, label))
+        if crate::cmenu::radio(ui, sel > 0, cur == m, label, "")
             .clicked()
         {
             *act = Some(KeyMenu::Interp(m));
             ui.close();
         }
     }
-    ui.separator();
-    let mut sp = spline;
-    if ui
-        .add_enabled(n > 1, egui::Checkbox::new(&mut sp, "Spline Curves"))
+    crate::cmenu::sep(ui);
+    if crate::cmenu::check(ui, n > 1, spline, "Spline Curves", "")
         .on_hover_text("Smooth curves through every keyframe of this envelope")
-        .changed()
+        .clicked()
     {
-        *act = Some(KeyMenu::Spline(sp));
+        *act = Some(KeyMenu::Spline(!spline));
         ui.close();
     }
 }
@@ -650,7 +642,7 @@ impl App {
                 };
                 let spline = n > 1 && (0..n).all(|k| curves::h_at(&hs, n, k).on);
                 let mut act: Option<KeyMenu> = None;
-                r.context_menu(|ui| key_menu(ui, h.interp(), sel_n, n, spline, &mut act));
+                crate::cmenu::context(ui, "Keyframe", &r, |ui| { key_menu(ui, h.interp(), sel_n, n, spline, &mut act); });
                 if let Some(a) = act {
                     if let Some(l) = self.apply_key_menu(v.target, a) {
                         hist = Some(l);

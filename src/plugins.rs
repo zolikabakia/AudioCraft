@@ -521,7 +521,7 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -
     };
     let mut changed = false;
     if info.params.is_empty() {
-        ui.label("This plug-in has no parameters.");
+        crate::cw::label(ui, "This plug-in has no parameters.");
     }
     egui::Grid::new(ui.next_auto_id())
         .num_columns(3)
@@ -533,14 +533,10 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -
                     .find(|(k, _)| k == pi.id)
                     .map(|(_, v)| *v)
                     .unwrap_or(pi.default);
-                ui.label(pi.name);
+                crate::cw::label(ui, pi.name);
                 let mut v = cur;
                 let r = param_widget(ui, pi, &mut v);
-                ui.label(
-                    egui::RichText::new(pi.format(v))
-                        .monospace()
-                        .color(crate::theme::time_blue()),
-                );
+                crate::cw::text_as(ui, pi.format(v), crate::cw::Look::new().mono().tone(craft_theme::variant::Tone::Accent));
                 ui.end_row();
                 let _ = r;
                 if (v - cur).abs() > f32::EPSILON {
@@ -559,20 +555,17 @@ fn param_widget(ui: &mut egui::Ui, pi: &ParamInfo, v: &mut f32) -> egui::Respons
     match pi.unit {
         Unit::Toggle => {
             let mut on = *v >= 0.5;
-            let r = ui.checkbox(&mut on, "");
+            let r = crate::cw::checkbox(ui, &mut on, "");
             *v = if on { 1.0 } else { 0.0 };
             r
         }
         Unit::Choice if !pi.choices.is_empty() => {
             let mut idx = (*v).round().max(0.0) as usize;
-            let r = egui::ComboBox::from_id_salt(ui.next_auto_id())
-                .selected_text(pi.choices.get(idx).copied().unwrap_or("?"))
-                .show_ui(ui, |ui| {
+            let r = crate::cmenu::combo(ui, 160.0, (pi.choices.get(idx).copied().unwrap_or("?")).to_string(), |ui| { 
                     for (i, c) in pi.choices.iter().enumerate() {
-                        ui.selectable_value(&mut idx, i, *c);
+                        crate::cmenu::value(ui, &mut idx, i, &*(*c));
                     }
-                })
-                .response;
+                 });
             let before = *v;
             *v = idx as f32;
             let mut r = r;
@@ -583,7 +576,7 @@ fn param_widget(ui: &mut egui::Ui, pi: &ParamInfo, v: &mut f32) -> egui::Respons
         }
         _ => {
             let mut t = pi.to_normalized(*v);
-            let r = ui.add(egui::Slider::new(&mut t, 0.0..=1.0).show_value(false));
+            let r = crate::cw::slider(ui, pi.name, &mut t, 0.0..=1.0);
             *v = pi.from_normalized(t);
             r
         }

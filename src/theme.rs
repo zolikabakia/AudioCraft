@@ -1170,9 +1170,10 @@ pub fn drag_readout(ctx: &egui::Context, at: Pos2, text: &str) {
     painter.galley(r.min + pad, galley, strong());
 }
 
-/// A colour swatch that opens a small picker under it: a saturation/brightness square and a
-/// hue strip, nothing else, in the app's popup style. True when the colour changed.
+/// A colour swatch that opens AudioCraft's colour picker (a saturation/brightness square and a
+/// hue strip) in a craft popover under it. True when the colour changed.
 pub fn colour_button(ui: &mut egui::Ui, id_salt: &str, rgb: &mut [u8; 3]) -> bool {
+    use craft_ui::contract::{Bind, ShowContainer as _};
     let (r, resp) = ui.allocate_exact_size(vec2(46.0, 20.0), Sense::click());
     let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
     ui.painter().rect_filled(r, ROUND as f32, c);
@@ -1184,26 +1185,20 @@ pub fn colour_button(ui: &mut egui::Ui, id_salt: &str, rgb: &mut [u8; 3]) -> boo
     );
     let resp = resp.on_hover_text("Pick a colour");
     let id = ui.make_persistent_id(("colour_pick", id_salt));
+    let open_id = id.with("open");
+    let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
+    if resp.clicked() {
+        open = !open;
+    }
     let mut changed = false;
-    // a plain popup with the same margin on every side (a menu keeps room on the left for
-    // tick marks, which pushed the picker to the right)
-    egui::Popup::from_toggle_button_response(&resp)
-        .id(id)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .align(egui::RectAlign::BOTTOM_START)
-        .gap(4.0)
-        .width(200.0)
-        .frame(
-            egui::Frame::new()
-                .fill(menu_fill())
-                .stroke(Stroke::new(1.0, menu_edge()))
-                .corner_radius(POPUP_ROUND)
-                .inner_margin(egui::Margin::same(8)),
-        )
-        .layout(egui::Layout::top_down(egui::Align::Center))
-        .show(|ui| {
-            changed = colour_field(ui, id, rgb);
+    let label = id_salt.replace('_', " ");
+    craft_ui::popover::Popover::new(label, Bind::bound(&mut open))
+        .opened_by(&resp)
+        .show(ui, |ui, _| {
+            ui.set_width(200.0);
+            changed |= colour_field(ui, id, rgb);
         });
+    ui.data_mut(|d| d.insert_temp(open_id, open));
     changed
 }
 
@@ -1233,7 +1228,10 @@ pub fn colour_field(ui: &mut egui::Ui, id: egui::Id, rgb: &mut [u8; 3]) -> bool 
     let w = 200.0;
     let mut changed = false;
     // saturation / brightness square
-    let (sq, sr) = ui.allocate_exact_size(vec2(w, 140.0), Sense::click_and_drag());
+    // only the real run of a craft container (the popover) senses the pointer; its measuring
+    // run is invisible
+    let sense = if ui.is_visible() { Sense::click_and_drag() } else { Sense::hover() };
+    let (sq, sr) = ui.allocate_exact_size(vec2(w, 140.0), sense);
     let n = 16;
     let mut mesh = egui::Mesh::default();
     for yi in 0..=n {
@@ -1270,7 +1268,7 @@ pub fn colour_field(ui: &mut egui::Ui, id: egui::Id, rgb: &mut [u8; 3]) -> bool 
     ui.painter().circle_stroke(mk, 5.0, Stroke::new(1.5, ring));
     ui.add_space(6.0);
     // hue strip
-    let (hr, hresp) = ui.allocate_exact_size(vec2(w, 14.0), Sense::click_and_drag());
+    let (hr, hresp) = ui.allocate_exact_size(vec2(w, 14.0), sense);
     let segs = 24;
     let mut mesh = egui::Mesh::default();
     for i in 0..=segs {
@@ -2238,11 +2236,34 @@ pub fn paint_icon(p: &egui::Painter, r: Rect, icon: Icon, col: Color32) {
     }
 }
 
-/// A small square icon button.
-pub fn icon_button(ui: &mut egui::Ui, icon: Icon, selected: bool, tip: &str) -> egui::Response {
-    icon_button_sized(ui, icon, selected, tip, vec2(24.0, 22.0))
+/// One of AudioCraft's own drawn icons as a craft glyph, so craft buttons can show it in the
+/// craft button's colour for its state (Record keeps its red). `grow` scales the drawing past the
+/// glyph square (the transport's bigger buttons).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AcGlyph(pub Icon, pub f32);
+
+impl craft_ui::contract::MemoProps for AcGlyph {
+    fn key(&self, key: &mut craft_ui::contract::MemoKey) {
+        key.write_u32(self.0 as u32);
+        key.write_u32(self.1.to_bits());
+    }
 }
 
+impl craft_ui::primitives::Glyph for AcGlyph {
+    fn paint(&self, painter: &egui::Painter, _: &craft_ui::style::UiTokens, rect: Rect, color: Color32, _: bool) {
+        let r = Rect::from_center_size(rect.center(), rect.size() * self.1.max(0.5));
+        paint_icon(painter, r, self.0, color);
+    }
+}
+
+/// A small square icon button: a craft icon button showing AudioCraft's icon, in the on look
+/// while `selected`.
+pub fn icon_button(ui: &mut egui::Ui, icon: Icon, selected: bool, tip: &str) -> egui::Response {
+    craft_icon_button(ui, icon, selected, tip, craft_theme::ControlSize::Md, 1.0)
+}
+
+/// An icon button of the standard size when `size` asks for a big one (the transport), else small
+/// (AudioCraft's drawn icons sit inside their square, so the small size reads too small).
 pub fn icon_button_sized(
     ui: &mut egui::Ui,
     icon: Icon,
@@ -2250,33 +2271,31 @@ pub fn icon_button_sized(
     tip: &str,
     size: Vec2,
 ) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-    let p = ui.painter();
-    if !ui.is_enabled() {
-        // greyed out: nothing to press here right now
-        paint_icon(p, icon_box(r), icon, Color32::from_gray(78));
-        return if tip.is_empty() {
-            resp
-        } else {
-            resp.on_disabled_hover_text(tip)
-        };
+    let cs = if size.y >= 16.0 { craft_theme::ControlSize::Md } else { craft_theme::ControlSize::Sm };
+    let grow = if size.y >= 26.0 { 1.3 } else { 1.0 };
+    craft_icon_button(ui, icon, selected, tip, cs, grow)
+}
+
+fn craft_icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    selected: bool,
+    tip: &str,
+    size: craft_theme::ControlSize,
+    grow: f32,
+) -> egui::Response {
+    use craft_ui::contract::{Props as _, Show as _};
+    let glyph = AcGlyph(icon, grow);
+    let name = if tip.is_empty() { format!("{icon:?}") } else { tip.to_string() };
+    let mut b = craft_ui::buttons::IconButton::new(craft_ui::primitives::IconSpec::glyph(&glyph))
+        .label(name)
+        .size(size)
+        .selected(selected)
+        .enabled(ui.is_enabled());
+    if !tip.is_empty() {
+        b = b.tooltip(tip.to_string());
     }
-    p.rect_filled(
-        r,
-        ROUND as f32,
-        control_fill(selected, crate::theme::selected(), &resp, false),
-    );
-    let col = if selected || resp.hovered() {
-        strong()
-    } else {
-        text()
-    };
-    paint_icon(p, icon_box(r), icon, col);
-    if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
-    }
+    b.show(ui).response
 }
 
 /// Width of the check-mark gutter at the left of every popup menu.
@@ -2334,11 +2353,13 @@ pub fn check_toggle(
     label: &str,
     shortcut: &str,
 ) -> egui::Response {
-    let r = check_item(ui, true, *v, label, shortcut);
+    // a craft check row inside craft menus (an egui widget there is drawn twice a pass, once
+    // in the menu's measuring run: egui flagged the repeated id with a red box)
+    let r = crate::cmenu::check(ui, true, *v, label, shortcut);
     if r.clicked() {
         *v = !*v;
     }
-    r
+    r.resp
 }
 
 fn mark_item(
@@ -2504,88 +2525,139 @@ fn framed_icon_sense(
     }
 }
 
-/// Header strip with tabs. Returns true if a tab changed.
+/// Header strip with tabs: a craft panel tab strip, then the panel's ≡ menu (a craft icon button
+/// opening a craft menu) at the right. Returns true if a tab changed.
 pub fn tab_header<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     tabs: &[(T, &str)],
     active: &mut T,
 ) -> bool {
+    tab_header_ex(ui, tabs, active, None)
+}
+
+/// What a docked group's tab row reports besides the shown tab.
+#[derive(Clone, Debug)]
+pub struct TabRow {
+    /// A tab dragged to a new place in the row: (its index, its new index once taken out).
+    pub moved: Option<(usize, usize)>,
+    /// A tab dragged out and released where nothing takes it (it floats, or gets a window).
+    pub torn: Option<usize>,
+    /// Where the pointer was when that tab was released.
+    pub torn_at: Option<egui::Pos2>,
+    /// The row's rect (drops on the group's body land below it).
+    pub rect: Rect,
+    /// Each shown tab's rect, in tab order (a tab dropped on the row goes between two of them).
+    pub tabs: Vec<Rect>,
+}
+
+impl Default for TabRow {
+    fn default() -> Self {
+        TabRow { moved: None, torn: None, torn_at: None, rect: Rect::NOTHING, tabs: Vec::new() }
+    }
+}
+
+/// [`tab_header`] for a docked group: its tabs reorder by dragging, and a dragged tab carries a
+/// [`crate::dock::TabDrag`] that other groups take; what happened comes back in `dock`.
+pub fn tab_header_ex<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    tabs: &[(T, &str)],
+    active: &mut T,
+    mut dock: Option<&mut TabRow>,
+) -> bool {
+    use craft_ui::contract::{CollectionEvent, Props as _, Show as _, ShowCollection as _};
+    let reorders = dock.is_some();
+    let mut moved: Option<(usize, usize)> = None;
+    let mut torn: Option<usize> = None;
+    let mut torn_at: Option<egui::Pos2> = None;
+    let mut tab_rects: Vec<(usize, Rect)> = Vec::new();
     // inside a docked group the group draws the tabs; the panel's own header stays out
-    if crate::dock::skip_headers(ui.ctx()) {
+    if crate::dock::skip_headers(ui.ctx()) || tabs.is_empty() {
         return false;
     }
-    let mut changed = false;
-    let h = 24.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, panel_header());
-    let mut x = rect.left() + 4.0;
-    for (id, name) in tabs {
-        let galley =
-            ui.painter()
-                .layout_no_wrap(name.to_string(), FontId::proportional(12.0), text());
-        let w = galley.size().x + 18.0;
-        let tr = Rect::from_min_size(pos2(x, rect.top()), vec2(w, h));
-        let resp = ui.interact(tr, ui.scope_id().with(("tab", *name)), Sense::click());
-        let is_active = *id == *active;
-        let col = if is_active {
-            strong()
-        } else if resp.hovered() {
-            text()
-        } else {
-            text_dim()
-        };
-        if is_active {
-            ui.painter().rect_filled(tr, 0.0, panel());
-            ui.painter().line_segment(
-                [
-                    pos2(tr.left() + 2.0, tr.bottom() - 1.5),
-                    pos2(tr.right() - 2.0, tr.bottom() - 1.5),
-                ],
-                Stroke::new(2.0, accent()),
+    let shown = tabs.iter().position(|t| t.0 == *active).unwrap_or(0);
+    let key = tabs.get(shown).map(|t| t.1).unwrap_or("");
+    let key = if key.starts_with("Editor") { "Editor" } else { key };
+    let names: Vec<String> = tabs.iter().map(|t| t.1.to_string()).collect();
+    let order: Vec<usize> = (0..tabs.len()).collect();
+    let mut pick: Option<usize> = None;
+    let row = egui::Frame::new().fill(panel_header()).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let menu_w = 30.0;
+            let strip_w = (ui.available_width() - menu_w).max(24.0);
+            ui.allocate_ui_with_layout(
+                vec2(strip_w, 0.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let source = craft_behavior::keyed(&order, |i: &usize| *i)
+                        .with_text(|i: &usize| std::borrow::Cow::Owned(names[*i].clone()));
+                    let mut strip = craft_ui::tabs::TabStrip::new("Panels");
+                    if reorders {
+                        let titles = names.clone();
+                        strip = strip
+                            .reorder(craft_ui::contract::ReorderRule::new())
+                            .tear_off()
+                            .drag_payload(move |d: &craft_ui::contract::ListDrag<usize>| {
+                                titles.get(d.grabbed).map(|t| crate::dock::TabDrag(t.clone()))
+                            });
+                    }
+                    let out = strip
+                        .kind(craft_ui::tabs::TabKind::Panel)
+                        .keeps_focus()
+                        .shown(shown)
+                        .size(craft_theme::ControlSize::Sm)
+                        .natural_height(true)
+                        .show_items(ui, &source, &mut |i: &usize, _| {
+                            craft_ui::tabs::Tab::new(names.get(*i).cloned().unwrap_or_default())
+                                .size(craft_theme::ControlSize::Sm)
+                        });
+                    for ev in out.response.events {
+                        match ev {
+                            CollectionEvent::Selection { change: craft_behavior::SelectionChange::Set(keys), .. } => {
+                                if let Some(k) = keys.last() {
+                                    pick = Some(*k);
+                                }
+                            }
+                            CollectionEvent::Reorder(
+                                craft_behavior::EditEvent::Commit { after, .. } | craft_behavior::EditEvent::Set { after, .. },
+                            ) => {
+                                moved = Some((after.key, after.to));
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(k) = out.picked {
+                        pick = Some(k);
+                    }
+                    if let Some(t) = out.torn_off {
+                        torn = Some(t.grabbed);
+                        torn_at = Some(t.pointer);
+                    }
+                    tab_rects = out.tab_rects.clone();
+                },
             );
-        }
-        ui.painter().text(
-            tr.center(),
-            egui::Align2::CENTER_CENTER,
-            *name,
-            FontId::proportional(12.0),
-            col,
-        );
-        if resp.clicked() && !is_active {
-            *active = *id;
-            changed = true;
-        }
-        x += w + 2.0;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("menu"))
+                    .label(format!("{key} panel menu"))
+                    .tooltip("Panel menu")
+                    .size(craft_theme::ControlSize::Sm)
+                    .show(ui)
+                    .response;
+                crate::cmenu::dropdown(ui, "Panel", &r, |ui| panel_menu(ui, key));
+            });
+        });
+    });
+    if let Some(d) = dock.as_deref_mut() {
+        tab_rects.sort_by_key(|t| t.0);
+        *d = TabRow { moved, torn, torn_at, rect: row.response.rect, tabs: tab_rects.into_iter().map(|t| t.1).collect() };
     }
-    // panel menu (the ≡ at the right of the header)
-    if x < rect.right() - 24.0 {
-        let mr = Rect::from_min_size(
-            pos2(rect.right() - 24.0, rect.top() + 3.0),
-            vec2(20.0, 18.0),
-        );
-        let key = tabs
-            .iter()
-            .find(|t| t.0 == *active)
-            .or(tabs.first())
-            .map(|t| t.1)
-            .unwrap_or("");
-        let key = if key.starts_with("Editor") {
-            "Editor"
-        } else {
-            key
-        };
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(mr)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        let btn = egui::Button::new(egui::RichText::new("\u{2261}").size(15.0).color(text_dim()))
-            .frame(false)
-            .min_size(vec2(20.0, 18.0));
-        let _ = egui::containers::menu::MenuButton::from_button(btn)
-            .ui(&mut child, |ui| panel_menu(ui, key));
+    match pick.and_then(|i| tabs.get(i)) {
+        Some(t) if t.0 != *active => {
+            *active = t.0;
+            true
+        }
+        _ => false,
     }
-    changed
 }
 
 /// Ask the app to run something from a panel menu (picked up once per frame).
@@ -2604,7 +2676,7 @@ pub fn take_panel_request(ctx: &egui::Context) -> Option<String> {
 fn panel_menu(ui: &mut egui::Ui, key: &str) {
     ui.set_min_width(200.0);
     let req = |ui: &mut egui::Ui, label: &str, sc: &str, what: String| {
-        if ui.add(egui::Button::new(label).shortcut_text(sc)).clicked() {
+        if crate::cmenu::item(ui, true, &*(label), sc, "").clicked() {
             panel_request(ui, what);
         }
     };
@@ -2620,19 +2692,19 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
                 "file.new_session".into(),
             );
             req(ui, "Close File", "Ctrl+W", "file.close".into());
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Media Browser" | "Effects Rack" | "Markers" | "Properties" => {
             req(ui, "Show Effects Rack", "", "window.effects_rack".into());
             req(ui, "Show Markers", "", "window.markers".into());
             req(ui, "Clip Effects", "", "window.clip_effects".into());
             req(ui, "Track Effects", "", "window.track_effects".into());
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "History" => {
             req(ui, "Undo", "Ctrl+Z", "edit.undo".into());
             req(ui, "Redo", "Ctrl+Shift+Z", "edit.redo".into());
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Levels" => {
             req(ui, "Reset Indicators", "", "panel.levels_reset".into());
@@ -2648,14 +2720,14 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
                 "",
                 "window.frequency_analysis".into(),
             );
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Selection/View" => {
             req(ui, "Time Display: Decimal", "", "panel.time_decimal".into());
             req(ui, "Time Display: Samples", "", "panel.time_samples".into());
             req(ui, "Time Display: Seconds", "", "panel.time_seconds".into());
             req(ui, "Zoom to Selection", "", "view.zoom_selection".into());
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Editor" | "Mixer" => {
             req(
@@ -2701,7 +2773,7 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
                 "",
                 "view.spectral_zoom_reset".into(),
             );
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Essential Sound" => {
             req(
@@ -2710,7 +2782,7 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
                 "",
                 "window.essential_sound".into(),
             );
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         "Plug-ins" => {
             req(
@@ -2738,46 +2810,67 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
                 "window.plugin_manager".into(),
             );
             req(ui, "Close Plug-ins Panel", "", "window.plugins".into());
-            ui.separator();
+            crate::cmenu::sep(ui);
         }
         _ => {}
     }
     // the docking items: a panel (or its whole group) can move to a window of its own
     let closable = !matches!(key, "Editor" | "Mixer");
     let movable = closable && key != "Plug-ins";
-    if ui
-        .add_enabled(movable, egui::Button::new("Undock Panel"))
+    if crate::cmenu::item(ui, movable, &*("Undock Panel"), "", "")
         .on_hover_text("Move this panel to a window of its own")
         .clicked()
     {
         panel_request(ui, format!("panel.undock:{key}"));
     }
-    if ui
-        .add_enabled(movable, egui::Button::new("Undock Panel Group"))
+    if crate::cmenu::item(ui, movable, &*("Undock Panel Group"), "", "")
         .on_hover_text("Move this panel's group to a window of its own")
         .clicked()
     {
         panel_request(ui, format!("panel.undock_group:{key}"));
     }
-    if ui
-        .add_enabled(closable, egui::Button::new("Close Panel"))
+    // the keyboard and menu way to do what dragging a tab does
+    let groups: Vec<(usize, usize, String)> =
+        ui.ctx().data(|d| d.get_temp(egui::Id::new("ac_dock_groups"))).unwrap_or_default();
+    let others: Vec<&(usize, usize, String)> =
+        groups.iter().filter(|g| !g.2.split(" / ").any(|t| t == key)).collect();
+    if movable && !others.is_empty() {
+        crate::cmenu::submenu(ui, "Move Panel To", |ui| {
+            for (rk, gi, label) in &others {
+                if crate::cmenu::item(ui, true, label, "", "").clicked() {
+                    panel_request(ui, format!("panel.move:{rk}:{gi}:{key}"));
+                }
+            }
+        });
+    }
+    if crate::cmenu::item(ui, movable, &*("Float Panel"), "", "")
+        .on_hover_text("Float this panel over the main window")
+        .clicked()
+    {
+        panel_request(ui, format!("panel.float:{key}"));
+    }
+    if crate::cmenu::item(ui, movable, &*("Dock Panel"), "", "")
+        .on_hover_text("Put this panel back in the main window, where it usually lives")
+        .clicked()
+    {
+        panel_request(ui, format!("panel.dock:{key}"));
+    }
+    if crate::cmenu::item(ui, closable, &*("Close Panel"), "", "")
         .clicked()
     {
         panel_request(ui, format!("panel.close:{key}"));
     }
-    if ui
-        .add_enabled(closable, egui::Button::new("Close Other Panels in Group"))
+    if crate::cmenu::item(ui, closable, &*("Close Other Panels in Group"), "", "")
         .clicked()
     {
         panel_request(ui, format!("panel.close_others:{key}"));
     }
-    if ui
-        .add(egui::Button::new("Maximize Panel Group").shortcut_text("`"))
+    if crate::cmenu::item(ui, true, &*("Maximize Panel Group"), "`", "")
         .clicked()
     {
         panel_request(ui, format!("panel.max:{key}"));
     }
-    if ui.button("Reset Workspace").clicked() {
+    if crate::cmenu::item(ui, true, &*("Reset Workspace"), "", "").clicked() {
         panel_request(ui, "panel.reset".into());
     }
 }
@@ -3186,7 +3279,6 @@ pub fn sync_title_bar(hwnd: isize) {
 pub struct RSlider<'a, N: egui::emath::Numeric> {
     cell: &'a std::cell::Cell<N>,
     inner: egui::Slider<'a>,
-    text: Option<egui::WidgetText>,
     default: Option<N>,
     vertical: bool,
 }
@@ -3205,29 +3297,12 @@ impl<'a, N: egui::emath::Numeric> RSlider<'a, N> {
         RSlider {
             cell,
             inner,
-            text: None,
             default: None,
             vertical: false,
         }
     }
-    pub fn text(mut self, t: impl Into<egui::WidgetText>) -> Self {
-        self.text = Some(t.into());
-        self
-    }
-    pub fn suffix(mut self, s: impl ToString) -> Self {
-        self.inner = self.inner.suffix(s.to_string());
-        self
-    }
-    pub fn logarithmic(mut self, on: bool) -> Self {
-        self.inner = self.inner.logarithmic(on);
-        self
-    }
     pub fn show_value(mut self, on: bool) -> Self {
         self.inner = self.inner.show_value(on);
-        self
-    }
-    pub fn fixed_decimals(mut self, n: usize) -> Self {
-        self.inner = self.inner.fixed_decimals(n);
         self
     }
     pub fn vertical(mut self) -> Self {
@@ -3242,14 +3317,19 @@ impl<N: egui::emath::Numeric> egui::Widget for RSlider<'_, N> {
         let RSlider {
             cell,
             inner,
-            text,
             default,
             vertical,
         } = self;
         let before = cell.get();
+        // a craft container's measuring run (invisible) only takes the room: two runs
+        // registering one slider left it undraggable
+        if !ui.is_visible() {
+            let (w, h) = (ui.spacing().slider_width, ui.spacing().interact_size.y);
+            let size = if vertical { vec2(h, w) } else { vec2(w, h) };
+            return ui.allocate_exact_size(size, Sense::hover()).1;
+        }
         let body = |ui: &mut egui::Ui| {
             let mut r = ui.add(inner);
-            let label = text.map(|t| ui.add(egui::Label::new(t).sense(Sense::click())));
             let key = egui::Id::new(("rslider_default", r.id));
             let first: Option<f64> = ui.data(|d| d.get_temp(key));
             if first.is_none() {
@@ -3259,13 +3339,10 @@ impl<N: egui::emath::Numeric> egui::Widget for RSlider<'_, N> {
                 .map(|d| d.to_f64())
                 .or(first)
                 .unwrap_or(before.to_f64());
-            let wants = r.double_clicked() || label.as_ref().is_some_and(|l| l.double_clicked());
+            let wants = r.double_clicked();
             if wants && (cell.get().to_f64() - reset_to).abs() > f64::EPSILON {
                 cell.set(N::from_f64(reset_to));
                 r.mark_changed();
-            }
-            if let Some(l) = label {
-                let _ = l.on_hover_text("Double-click to reset to the default");
             }
             r
         };

@@ -4,8 +4,7 @@
 use crate::app::{App, Dialog, Mode};
 use crate::audio::AudioData;
 use crate::commands::Cmd;
-use crate::theme;
-use egui::{Color32, FontId, Rect, RichText, Stroke, pos2, vec2};
+use egui::{Color32, FontId, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -97,6 +96,23 @@ pub struct Extras {
     pub help_query: String,
     /// How the toolbar's right end fitted last frame (tests).
     pub toolbar_plan: Option<crate::dock::ToolbarPlan>,
+    /// A panel tab dropped this frame (`App::apply_tab_drop`).
+    pub tab_drop: Option<crate::dock::TabDrop>,
+    /// Where the editor was drawn last frame (its edges take panel tabs).
+    pub editor_rect: egui::Rect,
+    /// Keyboard Shortcuts: the command whose new keys are being recorded.
+    pub key_recording: Option<String>,
+    /// A recorded chord another command has: (command, chord, its owner's id, its title).
+    pub key_conflict: Option<(String, String, String, String)>,
+    /// The Keyboard Shortcuts dialog's search.
+    pub key_filter: String,
+    /// The Mixer was asked for with no session: show it once the New Session dialog made one.
+    pub mixer_after_session: bool,
+    /// A video being written with the mix (File > Export > Video with Mix): its answer.
+    pub video_export: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
+    /// The dividers between docked groups drawn this frame: (region key, the group above or
+    /// left of it, its rect).
+    pub splitters: Vec<(usize, usize, egui::Rect)>,
     /// The command whose help is showing (Help window).
     pub help_topic: Option<&'static str>,
     pub download: Option<(String, Receiver<Result<PathBuf, String>>)>,
@@ -126,6 +142,14 @@ impl Default for Extras {
             batch_lines: vec![],
             help_query: String::new(),
             toolbar_plan: None,
+            tab_drop: None,
+            editor_rect: egui::Rect::NOTHING,
+            video_export: None,
+            mixer_after_session: false,
+            key_recording: None,
+            key_conflict: None,
+            key_filter: String::new(),
+            splitters: Vec::new(),
             help_topic: None,
             download: None,
             download_status: String::new(),
@@ -532,30 +556,29 @@ impl App {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(372.0);
                     if hits.is_empty() {
-                        ui.label(
-                            RichText::new(format!("No help found for \u{201c}{q}\u{201d}"))
-                                .color(theme::text_dim()),
-                        );
+                        crate::cw::text_as(ui, format!("No help found for \u{201c}{q}\u{201d}"), crate::cw::Look::new().muted());
                     }
                     egui::ScrollArea::vertical()
                         .max_height(360.0)
                         .show(ui, |ui| {
                             for c in hits.iter().take(40) {
                                 ui.horizontal(|ui| {
-                                    let b = ui.add(
-                                        egui::Button::new(RichText::new(c.title).strong())
-                                            .right_text(
-                                                RichText::new(c.shortcut).color(theme::time_blue()),
-                                            )
-                                            .min_size(vec2(290.0, 20.0)),
-                                    );
+                                    use craft_ui::contract::{Props as _, Show as _};
+                                    let help = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("info"))
+                                        .label(format!("Help for {}", c.title))
+                                        .tooltip("Read the help for this command")
+                                        .size(craft_theme::ControlSize::Sm);
+                                    let mut asked = false;
+                                    let b = ui
+                                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            asked = help.show(ui).clicked();
+                                            crate::cw::command_row(ui, c.title, &crate::shortcuts::for_command(c.id))
+                                        })
+                                        .inner;
                                     if b.on_hover_text(c.doc).clicked() {
                                         run = Some(c.id);
                                     }
-                                    if ui
-                                        .small_button("?")
-                                        .on_hover_text("Read the help for this command")
-                                        .clicked()
+                                    if asked
                                     {
                                         topic = Some(c.id);
                                     }
@@ -563,7 +586,7 @@ impl App {
                             }
                         });
                     ui.separator();
-                    if ui.small_button("Open Help window").clicked() {
+                    if crate::cw::small_button(ui, "Open Help window").clicked() {
                         topic = Some("");
                     }
                 });
@@ -590,17 +613,19 @@ impl App {
         let mut open = true;
         let mut run: Option<&'static str> = None;
         let mut pick: Option<&'static str> = None;
-        egui::Window::new("AudioCraft Help").id(egui::Id::new("help_window")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 460.0]).resizable(true).collapsible(false).show(ctx, |ui| {
+        let mut __shut = false;
+        egui::Window::new("AudioCraft Help").id(egui::Id::new("help_window")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 460.0]).resizable(true).collapsible(false).title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, "AudioCraft Help", true) { __shut = true; }
             ui.horizontal(|ui| {
-                ui.label("Search:");
-                ui.add(egui::TextEdit::singleline(&mut self.extra.help_query).desired_width(300.0).hint_text("e.g. fade, noise, record"));
+                crate::cw::label(ui, "Search:");
+                crate::cw::text_field(ui, &mut self.extra.help_query, "e.g. fade, noise, record", 300.0);
             });
             ui.separator();
             ui.columns(2, |cols| {
                 let hits = if self.extra.help_query.trim().is_empty() { crate::commands::all().collect::<Vec<_>>() } else { App::help_matches(&self.extra.help_query) };
                 egui::ScrollArea::vertical().id_salt("help_list").max_height(380.0).show(&mut cols[0], |ui| {
                     for c in hits {
-                        if ui.selectable_label(c.id == topic, c.title).clicked() {
+                        if crate::cw::selectable(ui, c.id == topic, c.title).clicked() {
                             pick = Some(c.id);
                         }
                     }
@@ -608,25 +633,26 @@ impl App {
                 let ui = &mut cols[1];
                 match crate::commands::all().find(|c| c.id == topic) {
                     Some(c) => {
-                        ui.label(RichText::new(c.title).size(16.0).strong().color(theme::accent()));
+                        crate::cw::text_as(ui, c.title, crate::cw::Look::new().heading().strong().tone(craft_theme::variant::Tone::Accent));
                         if !c.shortcut.is_empty() {
-                            ui.label(RichText::new(format!("Shortcut: {}", c.shortcut)).color(theme::time_blue()));
+                            crate::cw::text_as(ui, format!("Shortcut: {}", crate::shortcuts::for_command(c.id)), crate::cw::Look::new().tone(craft_theme::variant::Tone::Accent));
                         }
-                        ui.label(RichText::new(format!("Command ID: {}", c.id)).small().color(theme::text_dim()));
+                        crate::cw::text_as(ui, format!("Command ID: {}", c.id), crate::cw::Look::new().caption().muted());
                         ui.add_space(6.0);
-                        ui.label(c.doc);
+                        crate::cw::label(ui, c.doc);
                         ui.add_space(10.0);
                         if crate::theme::dialog_button(ui, "Run it now", true).clicked() {
                             run = Some(c.id);
                         }
                     }
                     None => {
-                        ui.label(RichText::new("AudioCraft Help").size(16.0).strong().color(theme::accent()));
-                        ui.label("Pick a command on the left to read what it does. Every menu item, shortcut and panel button is a command; the Command Palette (Ctrl+Shift+P) runs them by name.");
+                        crate::cw::text_as(ui, "AudioCraft Help", crate::cw::Look::new().heading().strong().tone(craft_theme::variant::Tone::Accent));
+                        crate::cw::label(ui, "Pick a command on the left to read what it does. Every menu item, shortcut and panel button is a command; the Command Palette (Ctrl+Shift+P) runs them by name.");
                     }
                 }
             });
         });
+        if __shut { open = false; }
         if let Some(p) = pick {
             self.extra.help_topic = Some(p);
         }
@@ -911,5 +937,176 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(n, ids.len());
+    }
+}
+
+impl App {
+    /// The sound a video export puts under the picture: the whole multitrack mixdown in the
+    /// Multitrack Editor, the open file in the Waveform Editor.
+    pub fn export_mix_audio(&self) -> Option<crate::audio::AudioData> {
+        match self.mode {
+            crate::app::Mode::Multitrack => {
+                let s = self.session.as_ref()?;
+                let files = &self.files;
+                let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+                let len = s.length();
+                (len > 0.0).then(|| crate::session::mixdown(&mix, s.rate, 0.0, len))
+            }
+            crate::app::Mode::Waveform => self.cur().map(|f| (*f.data).clone()),
+        }
+    }
+
+    /// File > Export > Video with Mix: asks where, then writes the video in the background
+    /// (`poll_video_export` reports it).
+    pub fn export_video(&mut self) -> Result<(), String> {
+        let crate::video::VideoState::Ready(m) = &self.video else {
+            return Err("Open a video first (File > Import > Video): its picture is what gets exported.".into());
+        };
+        let (src, duration) = (m.path.clone(), m.info.duration);
+        if self.extra.video_export.is_some() {
+            return Err("A video is being exported already.".into());
+        }
+        let audio = self.export_mix_audio().ok_or("There is no sound to export: open a file or add clips to the session.")?;
+        let exe = crate::video::ensure_decoder(&self.prefs)?;
+        let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "mp4".into());
+        let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Video".into());
+        use crate::sysui::Ask as _;
+        let Some(out) = rfd::FileDialog::new()
+            .add_filter("Video", &[ext.as_str()])
+            .set_file_name(format!("{stem}_AudioCraft.{ext}"))
+            .ask_save()
+        else {
+            return Ok(());
+        };
+        if out == src {
+            return Err("Choose another name: the video being exported is read from this file.".into());
+        }
+        self.start_video_export(exe, src, audio, out, duration);
+        Ok(())
+    }
+
+    /// Writes the video on its own thread; the status bar says when it is done.
+    pub fn start_video_export(&mut self, exe: std::path::PathBuf, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, duration: f64) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.status = format!("Exporting {}…", out.display());
+        let _ = std::thread::Builder::new().name("video-export".into()).spawn(move || {
+            let r = crate::video::mux_audio(&exe, &src, &audio, &out, duration).map(|_| out);
+            let _ = tx.send(r);
+        });
+        self.extra.video_export = Some(rx);
+    }
+
+    /// Picks up a finished video export (once a frame).
+    pub fn poll_video_export(&mut self) {
+        let Some(rx) = &self.extra.video_export else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(p)) => {
+                self.extra.video_export = None;
+                self.status = format!("Exported {}", p.display());
+            }
+            Ok(Err(e)) => {
+                self.extra.video_export = None;
+                self.message("Video export failed", &e);
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.extra.video_export = None;
+                self.message("Video export failed", "The export stopped before it finished.");
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+}
+
+impl App {
+    /// Saves the shortcut changes and puts them to use at once.
+    fn apply_keys(&mut self, cfg: crate::shortcuts::KeyConfig) {
+        self.prefs.shortcut_overrides = cfg.overrides.clone();
+        self.prefs.shortcut_removed = cfg.removed.clone();
+        crate::shortcuts::configure(cfg);
+        crate::prefs::save(&self.prefs);
+    }
+
+    /// Gives command `id` the shortcut `chord` (none: no shortcut). A chord another command had
+    /// is taken from it.
+    pub fn set_shortcut(&mut self, id: &str, chord: Option<String>) {
+        let mut cfg = crate::shortcuts::config();
+        if let Some(k) = chord.as_deref().and_then(crate::shortcuts::canon) {
+            if let Some((owner, _)) = crate::shortcuts::owner_of(&k).filter(|(o, _)| o != id) {
+                if crate::commands::find(&owner).is_some() {
+                    let rest: Vec<String> = crate::shortcuts::chords_of(&owner).into_iter().filter(|c| c != &k).collect();
+                    cfg.overrides.retain(|(c, _)| c != &owner);
+                    cfg.overrides.push((owner, rest));
+                } else if !cfg.removed.contains(&k) {
+                    cfg.removed.push(k.clone());
+                }
+            }
+            cfg.removed.retain(|c| c != &k);
+        }
+        let chords: Vec<String> = chord.and_then(|c| crate::shortcuts::canon(&c)).into_iter().collect();
+        cfg.overrides.retain(|(c, _)| c != id);
+        cfg.overrides.push((id.to_string(), chords));
+        self.apply_keys(cfg);
+    }
+
+    /// Puts command `id`'s default shortcut back (taking its chords back from any command that
+    /// took them).
+    pub fn reset_shortcut(&mut self, id: &str) {
+        let mut cfg = crate::shortcuts::config();
+        cfg.overrides.retain(|(c, _)| c != id);
+        let mine = crate::shortcuts::default_chords(id);
+        cfg.removed.retain(|c| !mine.contains(c));
+        for (_, chords) in cfg.overrides.iter_mut() {
+            chords.retain(|c| crate::shortcuts::canon(c).is_none_or(|k| !mine.contains(&k)));
+        }
+        self.apply_keys(cfg);
+    }
+
+    /// Every shortcut back to AudioCraft's own.
+    pub fn reset_all_shortcuts(&mut self) {
+        self.apply_keys(crate::shortcuts::KeyConfig::default());
+    }
+
+    /// While new keys are recorded: the next key press becomes the command's shortcut (Escape
+    /// stops, Backspace or Delete leaves it without one). A chord another command has waits for
+    /// the person to confirm (`key_conflict`). True when a key was taken this frame.
+    pub fn record_shortcut(&mut self, ctx: &egui::Context) -> bool {
+        let Some(id) = self.extra.key_recording.clone() else {
+            return false;
+        };
+        let presses: Vec<egui::Event> = ctx.input_mut(|i| {
+            let mut taken = Vec::new();
+            i.events.retain(|e| {
+                if matches!(e, egui::Event::Key { pressed: true, .. }) {
+                    taken.push(e.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            taken
+        });
+        for e in presses {
+            let egui::Event::Key { key, modifiers, .. } = &e else { continue };
+            let plain = !modifiers.ctrl && !modifiers.alt && !modifiers.shift && !modifiers.command;
+            if *key == egui::Key::Escape && plain {
+                self.extra.key_recording = None;
+                return true;
+            }
+            if matches!(key, egui::Key::Backspace | egui::Key::Delete) && plain {
+                self.extra.key_recording = None;
+                self.set_shortcut(&id, None);
+                return true;
+            }
+            let Some(chord) = crate::shortcuts::chord_of_press(&e, ctx) else { continue };
+            self.extra.key_recording = None;
+            match crate::shortcuts::owner_of(&chord).filter(|(o, _)| *o != id) {
+                Some((owner, title)) => self.extra.key_conflict = Some((id.clone(), chord, owner, title)),
+                None => self.set_shortcut(&id, Some(chord)),
+            }
+            return true;
+        }
+        false
     }
 }

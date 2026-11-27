@@ -1,7 +1,7 @@
 //! The Vocal Tract tab of Generate Speech: the tube's shape, two drag pads (tongue and
 //! constriction), the voice settings and a few ready sounds.
 
-use egui::{Align2, Color32, FontId, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Align2, Color32, FontId, Sense, Stroke, pos2, vec2};
 
 #[allow(non_snake_case)]
 fn PANEL() -> Color32 {
@@ -92,12 +92,11 @@ pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
         );
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Voice:").small().color(LABEL()));
+        crate::cw::text_as(ui, "Voice:", crate::cw::Look::new().caption().muted());
         for (i, v) in crate::tract::VOICES.iter().enumerate() {
             let on =
                 (p.pitch - v.1).abs() < 0.5 && (p.formant - v.5).abs() < 0.01 && p.whisper == v.6;
-            if ui
-                .selectable_label(on, v.0)
+            if crate::cw::selectable(ui, on, v.0)
                 .on_hover_text("Use this ready voice (pitch, tone, size); the words stay")
                 .clicked()
             {
@@ -115,10 +114,9 @@ pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
             ("mm", 13.5, 2.6, 41.0, 0.0, 0.4),
             ("ss", 22.0, 2.4, 36.5, 0.35, 0.01),
         ];
-        ui.label(RichText::new("Hold:").small().color(LABEL()));
+        crate::cw::text_as(ui, "Hold:", crate::cw::Look::new().caption().muted());
         for (name, ti, td, ci, cd, velum) in sounds {
-            if ui
-                .small_button(name)
+            if crate::cw::small_button(ui, name)
                 .on_hover_text("Hold this sound (clears the text)")
                 .clicked()
             {
@@ -131,55 +129,30 @@ pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
             }
         }
     });
-    egui::Grid::new("tract_grid")
-        .num_columns(2)
-        .spacing([8.0, 3.0])
-        .show(ui, |ui| {
-            ui.label("Say");
-            ui.add(
-                egui::TextEdit::singleline(&mut p.script)
-                    .desired_width(300.0)
-                    .hint_text("e.g. hello world (empty = hold the shape)"),
-            );
-            ui.end_row();
-            ui.label("Pitch");
-            ui.add(
-                crate::theme::RSlider::new(&mut p.pitch, 50.0..=500.0)
-                    .logarithmic(true)
-                    .suffix(" Hz"),
-            );
-            ui.end_row();
-            ui.label("Voice size");
-            ui.add(
-                crate::theme::RSlider::new(&mut p.formant, 0.7..=1.5)
-                    .text("larger \u{2192} smaller")
-                    .fixed_decimals(2),
-            )
-            .on_hover_text("Formants: a smaller tract sounds younger or more feminine, a larger one deeper; the pitch stays");
-            ui.end_row();
-            ui.label("Whisper");
-            ui.checkbox(&mut p.whisper, "breath instead of voice");
-            ui.end_row();
-            ui.label("Tenseness");
-            ui.add(crate::theme::RSlider::new(&mut p.tenseness, 0.0..=1.0).text("breathy \u{2192} pressed"));
-            ui.end_row();
-            ui.label("Vibrato");
-            ui.add(crate::theme::RSlider::new(&mut p.vibrato, 0.0..=1.0).suffix(" st"));
-            ui.end_row();
-            ui.label("Nasal (velum)");
-            ui.add(crate::theme::RSlider::new(&mut p.velum, 0.01..=0.4));
-            ui.end_row();
-            ui.label("Speed");
-            ui.add(crate::theme::RSlider::new(&mut p.speed, 0.25..=3.0));
-            ui.end_row();
-            ui.label("Intonation");
-            ui.add(crate::theme::RSlider::new(&mut p.intonation, 0.0..=8.0).suffix(" st fall"));
-            ui.end_row();
-            ui.label("Held length");
-            ui.add(crate::theme::RSlider::new(&mut p.seconds, 0.1..=10.0).suffix(" s"));
-            ui.end_row();
+    // craft rows (an egui slider inside the dialog's craft form never took a drag: the form runs
+    // its body twice a pass)
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(vec2(150.0, 30.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::fx_ui::label(ui, "Say:");
         });
-    ui.label(RichText::new("A physical model of the voice (glottis, vocal tract and nose) after the Pink Trombone model. Words are read with simple English spelling rules (ee, oo, ou, ng, ph, th, sh, ch...); end with ? for a question's rising pitch.").small().color(LABEL()));
+        crate::cw::text_field(ui, &mut p.script, "e.g. hello world (empty = hold the shape)", 300.0);
+    });
+    crate::dsp::slider(ui, "Pitch", &mut p.pitch, 50.0..=500.0, "Hz", true);
+    crate::dsp::word_slider(ui, "Voice size", &mut p.formant, 0.7..=1.5, ("larger", "smaller"), "")
+        ;
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(vec2(150.0, 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::fx_ui::label(ui, "Whisper:");
+        });
+        crate::cw::checkbox(ui, &mut p.whisper, "breath instead of voice");
+    });
+    crate::dsp::word_slider(ui, "Tenseness", &mut p.tenseness, 0.0..=1.0, ("breathy", "pressed"), "");
+    crate::dsp::slider(ui, "Vibrato", &mut p.vibrato, 0.0..=1.0, "st", false);
+    crate::dsp::slider(ui, "Nasal (velum)", &mut p.velum, 0.01..=0.4, "", false);
+    crate::dsp::slider(ui, "Speed", &mut p.speed, 0.25..=3.0, "", false);
+    crate::dsp::slider(ui, "Intonation", &mut p.intonation, 0.0..=8.0, "st fall", false);
+    crate::dsp::slider(ui, "Held length", &mut p.seconds, 0.1..=10.0, "s", false);
+    crate::cw::text_as(ui, "A physical model of the voice (glottis, vocal tract and nose) after the Pink Trombone model. Words are read with simple English spelling rules (ee, oo, ou, ng, ph, th, sh, ch...); end with ? for a question's rising pitch.", crate::cw::Look::new().caption().muted());
 }
 
 /// A small XY pad: x and y map onto two ranges (y grows upward).
@@ -193,8 +166,11 @@ fn pad(
     let (xv, x0, x1) = x;
     let (yv, y0, y1) = y;
     ui.vertical(|ui| {
-        ui.label(RichText::new(label).small().color(LABEL()));
-        let (r, resp) = ui.allocate_exact_size(vec2(205.0, 78.0), Sense::click_and_drag());
+        crate::cw::text_as(ui, label, crate::cw::Look::new().caption().muted());
+        // only the real run of a craft container senses the pointer (its measuring run is
+        // invisible): two runs registering one drag area left the pad undraggable
+        let sense = if ui.is_visible() { Sense::click_and_drag() } else { Sense::hover() };
+        let (r, resp) = ui.allocate_exact_size(vec2(205.0, 78.0), sense);
         let painter = ui.painter_at(r);
         painter.rect_filled(r, 0.0, PANEL());
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, GRID()), egui::StrokeKind::Inside);

@@ -6,7 +6,7 @@ use craft_ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _}
 use crate::audio;
 use crate::dsp::{self, Effect, EffectSlot, FadeCurve, FilterKind};
 use crate::theme::{self, Icon, icon_button};
-use egui::{Color32, FontId, Rect, RichText, Sense, pos2, vec2};
+use egui::{Color32, FontId, Rect, Sense, pos2, vec2};
 use std::path::PathBuf;
 
 pub const FAVORITES: &[&str] = &[
@@ -26,11 +26,11 @@ pub const FAVORITES: &[&str] = &[
 
 /// A command from the registry, drawn with the same plain menu item style as the menu bar.
 /// The Files panel's right-click menu used to use a dialog button here, which looked foreign.
-fn file_menu_cmd(ui: &mut egui::Ui, id: &str, label: &str) -> egui::Response {
+fn file_menu_cmd(ui: &mut egui::Ui, id: &str, label: &str) -> crate::cmenu::Row {
     let cmd = crate::commands::find(id);
-    let shortcut = cmd.map(|c| c.shortcut).unwrap_or("");
+    let shortcut = crate::shortcuts::for_command(id);
     let doc = cmd.map(|c| c.doc).unwrap_or("");
-    crate::theme::menu_button(ui, true, label, shortcut, doc)
+    crate::cmenu::item(ui, true, label, &shortcut, doc)
 }
 
 /// The Files panel's Auto-play icon: a play triangle with a mouse pointer at its corner, for
@@ -237,6 +237,8 @@ impl App {
     // ------------------------------------------------------------ Files
 
     pub fn files_panel(&mut self, ui: &mut egui::Ui) {
+        // the column header, the bottom button row and the gaps around it
+        const FILES_BOTTOM_RESERVE: f32 = 56.0;
         const FILE_ROW_H: f32 = 17.0;
         let mut tab = self.files_tab;
         theme::tab_header(
@@ -332,9 +334,9 @@ impl App {
         let mut new_widths = widths;
         let mut fit_name = false;
         // The list shares this panel with the column header (18px) and the Play/Loop/AutoPlay
-        // row (22px buttons + 2px gap). Reserving only 30px used to push that bottom row past
-        // the panel's clip rect, so it was drawn underneath this window and the panels below.
-        let list_h = (ui.available_height() - 44.0).max(20.0);
+        // row: craft's icon buttons (about 28px at compact density) with a gap above and below.
+        // Reserving less pushes that bottom row past the panel's clip rect, under the panel below.
+        let list_h = (ui.available_height() - FILES_BOTTOM_RESERVE).max(20.0);
         egui::ScrollArea::horizontal().id_salt("files_h").max_height(list_h + 18.0).auto_shrink([false, true]).show(ui, |ui| {
         let row_w = ui.available_width().max(total);
         let (hr, _) = ui.allocate_exact_size(vec2(row_w, 18.0), Sense::hover());
@@ -436,7 +438,7 @@ impl App {
                         lp.text(tr.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, &f.name, FontId::proportional(11.5), theme::strong());
                     }
                 }
-                resp.context_menu(|ui| {
+                crate::cmenu::context(ui, "File", &resp, |ui| {
                     if file_menu_cmd(ui, "file.open_selected", "Open in Waveform Editor").clicked() {
                         open_id = Some(f.id);
                         ui.close();
@@ -445,7 +447,7 @@ impl App {
                         insert_id = Some(f.id);
                         ui.close();
                     }
-                    ui.separator();
+                    crate::cmenu::sep(ui);
                     if file_menu_cmd(ui, "file.close_selected", "Close Selected File").clicked() {
                         close_id = Some(f.id);
                         ui.close();
@@ -777,7 +779,7 @@ impl App {
                     (format!("Track: {}", t.name), t.rack.clone(), s.rate)
                 }
                 _ => {
-                    ui.label(RichText::new("No tracks in the session.").color(theme::text_dim()));
+                    crate::cw::text_as(ui, "No tracks in the session.", crate::cw::Look::new().muted());
                     return;
                 }
             }
@@ -785,19 +787,22 @@ impl App {
             match self.cur() {
                 Some(f) => (format!("File: {}", f.name), f.rack.clone(), f.data.rate),
                 None => {
-                    ui.label(
-                        RichText::new("Open a file to build an effects rack.")
-                            .color(theme::text_dim()),
-                    );
+                    crate::cw::text_as(ui, "Open a file to build an effects rack.", crate::cw::Look::new().muted());
                     return;
                 }
             }
         };
         let orig = slots.clone();
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(RichText::new(target).strong()).truncate());
+            {
+                use craft_ui::contract::Show as _;
+                craft_ui::display::Text::new(target.to_string())
+                    .role(craft_ui::style::TypeRole::BodyStrong)
+                    .elide(craft_ui::display::Elide::End)
+                    .show(ui);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("Add Effect \u{25be}", |ui| {
+                crate::cmenu::menu_button(ui, "Add Effect", |ui| {
                     let mut cats: Vec<&'static str> = vec![];
                     for e in Effect::all_defaults() {
                         if !cats.contains(&e.category()) {
@@ -805,12 +810,12 @@ impl App {
                         }
                     }
                     for c in cats {
-                        ui.menu_button(c, |ui| {
+                        crate::cmenu::submenu(ui, c, |ui| {
                             for e in Effect::all_defaults()
                                 .into_iter()
                                 .filter(|e| e.category() == c)
                             {
-                                if ui.button(e.name()).clicked() {
+                                if crate::cmenu::item(ui, true, e.name(), "", "").clicked() {
                                     slots.push(EffectSlot::new(e));
                                     ui.close();
                                 }
@@ -826,26 +831,26 @@ impl App {
         let avail = (ui.available_height() - 36.0).max(40.0);
         egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).max_height(avail).show(ui, |ui| {
             if slots.is_empty() {
-                ui.label(RichText::new("The rack is empty. Use \u{201c}Add Effect\u{201d} to insert effects.\nThey are heard in real time during playback.").small().color(theme::text_dim()));
+                crate::cw::text_as(ui, "The rack is empty. Use \u{201c}Add Effect\u{201d} to insert effects.\nThey are heard in real time during playback.", crate::cw::Look::new().caption().muted());
             }
             let n = slots.len();
             for (i, s) in slots.iter_mut().enumerate() {
                 let id = ui.make_persistent_id(("slot", i, s.effect.name()));
                 egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
                     .show_header(ui, |ui| {
-                        ui.label(RichText::new(format!("{}", i + 1)).color(theme::text_dim()).monospace());
+                        crate::cw::text_as(ui, format!("{}", i + 1), crate::cw::Look::new().muted().mono());
                         if icon_button(ui, Icon::Power, s.enabled, if s.enabled { "Bypass" } else { "Enable" }).clicked() {
                             s.enabled = !s.enabled;
                         }
-                        ui.label(RichText::new(s.effect.name()).color(if s.enabled { theme::text() } else { theme::text_dim() }));
+                        crate::cw::label(ui, s.effect.name());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("\u{00d7}").on_hover_text("Remove").clicked() {
+                            if crate::cw::icon(ui, "close", "Remove").clicked() {
                                 remove = Some(i);
                             }
-                            if i + 1 < n && ui.small_button("\u{25bc}").on_hover_text("Move down").clicked() {
+                            if i + 1 < n && crate::cw::icon(ui, "arrow_down", "Move down").clicked() {
                                 swap = Some((i, i + 1));
                             }
-                            if i > 0 && ui.small_button("\u{25b2}").on_hover_text("Move up").clicked() {
+                            if i > 0 && crate::cw::icon(ui, "arrow_up", "Move up").clicked() {
                                 swap = Some((i, i - 1));
                             }
                         });
@@ -866,8 +871,7 @@ impl App {
         ui.horizontal(|ui| {
             if !multi {
                 let can = !slots.is_empty();
-                if ui
-                    .add_enabled(can, egui::Button::new("Apply"))
+                if crate::cw::button_if(ui, can, "Apply")
                     .on_hover_text(
                         "Process the selection (or whole file) with the rack, then clear it",
                     )
@@ -878,21 +882,16 @@ impl App {
                     slots.clear();
                 }
             }
-            if ui
-                .add_enabled(!slots.is_empty(), egui::Button::new("Remove All"))
+            if crate::cw::button_if(ui, !slots.is_empty(), "Remove All")
                 .clicked()
             {
                 slots.clear();
             }
-            ui.label(
-                RichText::new(if multi {
+            crate::cw::text_as(ui, if multi {
                     "Live on this track"
                 } else {
                     "Live preview while playing"
-                })
-                .small()
-                .color(theme::text_dim()),
-            );
+                }, crate::cw::Look::new().caption().muted());
         });
         if slots != orig {
             if multi {
@@ -950,7 +949,7 @@ impl App {
                         head(ui, "Name");
                         head(ui, "Start");
                         head(ui, "Duration");
-                        ui.label("");
+                        crate::cw::label(ui, "");
                         ui.end_row();
                         for (i, m) in markers.iter_mut().enumerate() {
                             craft_ui::text::TextField::new(format!("Marker {} name", i + 1), Bind::bound(&mut m.name))
@@ -1585,7 +1584,7 @@ impl App {
                     .num_columns(4)
                     .spacing([8.0, 0.0])
                     .show(ui, |ui| {
-                        ui.label("");
+                        crate::cw::label(ui, "");
                         head(ui, "Start");
                         head(ui, "End");
                         head(ui, "Duration");

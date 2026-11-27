@@ -3,10 +3,12 @@
 
 mod app;
 mod audio;
+mod cmenu;
 mod commands;
 mod compat;
 mod craftfx;
 mod curves;
+mod cw;
 mod dialogs;
 mod dock;
 mod dsp;
@@ -42,6 +44,7 @@ mod rack;
 mod relink;
 mod session;
 mod sesx;
+mod shortcuts;
 mod spectral;
 mod speech;
 mod sysinfo;

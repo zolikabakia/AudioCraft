@@ -877,6 +877,61 @@ pub fn import_file(
     }
 }
 
+/// The decoder's arguments for a video with a new soundtrack: the picture of `video` copied as
+/// it is (no quality lost, no time spent re-encoding), the sound from `wav` encoded as AAC, the
+/// whole as long as the video (`duration` seconds; a shorter mix ends in silence).
+pub fn mux_args(video: &Path, wav: &Path, out: &Path, duration: f64) -> Vec<String> {
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
+    a.push(video.to_string_lossy().to_string());
+    a.push("-i".into());
+    a.push(wav.to_string_lossy().to_string());
+    for x in ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k"] {
+        a.push(x.into());
+    }
+    if duration.is_finite() && duration > 0.0 {
+        a.push("-t".into());
+        a.push(format!("{duration:.3}"));
+    }
+    // MP4 and MOV: the index first, so the file starts playing before it has fully loaded
+    let ext = out.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext == "mp4" || ext == "mov" || ext == "m4v" {
+        a.push("-movflags".into());
+        a.push("+faststart".into());
+    }
+    a.push(out.to_string_lossy().to_string());
+    a
+}
+
+/// Writes `out`: the picture of `video` with `audio` as its soundtrack (see [`mux_args`]). The
+/// mix goes through a 24-bit WAV beside the system's temporary files, removed afterwards.
+pub fn mux_audio(exe: &Path, video: &Path, audio: &AudioData, out: &Path, duration: f64) -> Result<(), String> {
+    if audio.frames() == 0 {
+        return Err("There is no sound to put under the video.".into());
+    }
+    let wav = std::env::temp_dir().join(format!("audiocraft-mux-{}-{}.wav", std::process::id(), crate::video::mux_serial()));
+    crate::audio::save_wav(&wav, audio, 24, false)?;
+    let result = crate::ffmpeg::command(exe)
+        .args(mux_args(video, &wav, out, duration))
+        .output()
+        .map_err(|e| format!("The decoder could not start: {e}"));
+    let _ = std::fs::remove_file(&wav);
+    let o = result?;
+    if !o.status.success() {
+        let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        return Err(if err.is_empty() { "The decoder could not write the video.".into() } else { err });
+    }
+    if !out.is_file() {
+        return Err("The decoder finished without writing the video.".into());
+    }
+    Ok(())
+}
+
+/// A number for each mux's temporary file, so two exports never share one.
+pub fn mux_serial() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A silent, low-rate track used only when a video has no audio. It gives the transport a
 /// timebase without allocating an hour of 48 kHz samples.
 pub fn silent_track(duration: f64) -> AudioData {
@@ -1411,6 +1466,70 @@ mod tests {
             message: "no decoder".into(),
         });
         assert_eq!(state.path(), Some(Path::new("holiday.mp4")));
+    }
+
+    /// Export Video with Mix, end to end with the bundled decoder: a real H.264 MP4 and a MOV
+    /// (picture plus a 440 Hz soundtrack) come back with the same picture, the video's length,
+    /// and the mix (1 kHz) as their sound.
+    #[test]
+    fn a_video_exports_with_the_mix_as_its_sound() {
+        if !cfg!(windows) {
+            return; // the Linux build uses a system decoder instead
+        }
+        let Some(exe) = crate::ffmpeg::bundled() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("audiocraft-mux-e2e-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        // zero crossings a second, halved: the main frequency of a sine
+        let freq = |d: &AudioData| {
+            let c = &d.ch[0];
+            let n = c.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+            n as f64 / 2.0 / (c.len() as f64 / d.rate as f64)
+        };
+        for (ext, vcodec) in [("mp4", "libopenh264"), ("mov", "mpeg4")] {
+            let clip = dir.join(format!("clip.{ext}"));
+            let made = crate::ffmpeg::command(&exe)
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", vcodec, "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+                .arg(&clip)
+                .output()
+                .expect("run bundled ffmpeg");
+            assert!(made.status.success(), "a test clip ({ext}): {}", String::from_utf8_lossy(&made.stderr));
+            // the mix: 2 s of 1 kHz (shorter than the video: the end is silent)
+            let rate = 48000u32;
+            let tone: Vec<f32> = (0..rate as usize * 2).map(|i| 0.5 * (i as f32 * 1000.0 * std::f32::consts::TAU / rate as f32).sin()).collect();
+            let mix = AudioData { rate, ch: vec![tone.clone(), tone] };
+            let out = dir.join(format!("out.{ext}"));
+            mux_audio(&exe, &clip, &mix, &out, 3.0).expect("the video exports");
+            let mut prefs = Prefs::default();
+            prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+            let (media, audio) = import_file(&out, &prefs).expect("the exported video opens again");
+            assert_eq!((media.info.width, media.info.height), (640, 360), "{ext}: the same picture size");
+            assert!((media.info.fps - 25.0).abs() < 0.5, "{ext}: the same frame rate");
+            assert!((media.info.duration - 3.0).abs() < 0.2, "{ext}: as long as the video: {:?}", media.info);
+            assert!(!media.frames.is_empty(), "{ext}: pictures decode");
+            let (prep, has) = audio.expect("an audio message");
+            assert!(has, "{ext}: the export has sound");
+            let first = AudioData { rate: prep.data.rate, ch: prep.data.ch.iter().map(|c| c[..(prep.data.rate as usize).min(c.len())].to_vec()).collect() };
+            let f = freq(&first);
+            assert!((f - 1000.0).abs() < 30.0, "{ext}: the sound is the mix (1 kHz), not the old 440 Hz: {f:.0} Hz");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The decoder is told to copy the picture, take the mix as the only sound and stop at the
+    /// video's end.
+    #[test]
+    fn mux_arguments_copy_the_picture_and_take_the_mix() {
+        let a = mux_args(Path::new("in.mp4"), Path::new("mix.wav"), Path::new("out.mp4"), 12.5);
+        let s = a.join(" ");
+        assert!(s.contains("-map 0:v:0 -map 1:a:0"), "{s}");
+        assert!(s.contains("-c:v copy"), "{s}");
+        assert!(s.contains("-t 12.500"), "{s}");
+        assert!(s.contains("+faststart"), "{s}");
+        assert_eq!(a.last().map(|x| x.as_str()), Some("out.mp4"));
+        let mkv = mux_args(Path::new("in.mkv"), Path::new("mix.wav"), Path::new("out.mkv"), 0.0).join(" ");
+        assert!(!mkv.contains("-t ") && !mkv.contains("faststart"), "{mkv}");
     }
 
     #[test]

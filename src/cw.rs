@@ -1,0 +1,240 @@
+//! Craft widgets in the shape of egui's quick calls (`ui.label`, `ui.button`, `ui.checkbox`,
+//! `ui.radio_value`, `ui.heading`): the last places that drew egui's own widgets call these, so
+//! every label, button, check box and radio button is a craft-ui component in AudioCraft's theme.
+//! Each returns the component's egui response; a check box or radio marks it changed when the
+//! value changed, as egui's do.
+
+use craft_theme::variant::Tone;
+use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft_ui::display::{Shade, Text};
+use craft_ui::style::TypeRole;
+
+/// How a piece of text reads: its type role, muted or not, and a tone's colour.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look {
+    pub role: Option<TypeRole>,
+    pub muted: bool,
+    pub tone: Option<Tone>,
+}
+
+impl Look {
+    pub const fn new() -> Look {
+        Look { role: None, muted: false, tone: None }
+    }
+    pub const fn muted(mut self) -> Look {
+        self.muted = true;
+        self
+    }
+    pub const fn caption(mut self) -> Look {
+        self.role = Some(TypeRole::Caption);
+        self
+    }
+    pub const fn strong(mut self) -> Look {
+        self.role = Some(TypeRole::BodyStrong);
+        self
+    }
+    pub const fn heading(mut self) -> Look {
+        self.role = Some(TypeRole::Heading);
+        self
+    }
+    pub const fn mono(mut self) -> Look {
+        self.role = Some(TypeRole::Mono);
+        self
+    }
+    pub const fn tone(mut self, tone: Tone) -> Look {
+        self.tone = Some(tone);
+        self
+    }
+}
+
+/// Text in the body look (`ui.label`).
+pub fn label(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    text_as(ui, text, Look::new())
+}
+
+/// Text in `look`.
+pub fn text_as(ui: &mut egui::Ui, text: impl Into<String>, look: Look) -> egui::Response {
+    let t: String = text.into();
+    let mut w = Text::new(t.clone());
+    if let Some(r) = look.role {
+        w = w.role(r);
+    }
+    if look.muted {
+        w = w.shade(Shade::Muted);
+    }
+    if let Some(tone) = look.tone {
+        w = w.tone(tone);
+    }
+    // a short line keeps its width (a grid column is never narrowed to wrap it)
+    if !t.contains('\n') && t.chars().count() <= 40 {
+        w = w.sample(t);
+    }
+    w.show(ui)
+}
+
+/// A heading (`ui.heading`).
+pub fn heading(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    text_as(ui, text, Look::new().heading())
+}
+
+/// A push button (`ui.button`).
+pub fn button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    button_if(ui, true, text)
+}
+
+/// A push button that is greyed out unless `enabled` (`ui.add_enabled(.., Button::new(..))`).
+pub fn button_if(ui: &mut egui::Ui, enabled: bool, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    craft_ui::buttons::Button::new(t).enabled(enabled && ui.is_enabled()).show(ui).response
+}
+
+/// A compact push button (`ui.small_button`).
+pub fn small_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    craft_ui::buttons::Button::new(t)
+        .size(craft_theme::ControlSize::Sm)
+        .enabled(ui.is_enabled())
+        .show(ui)
+        .response
+}
+
+/// A small craft icon button showing the craft icon `icon`, named and explained by `name`.
+pub fn icon(ui: &mut egui::Ui, icon: &'static str, name: &str) -> egui::Response {
+    craft_ui::buttons::IconButton::new(craft_behavior::IconId::new(icon))
+        .label(name.to_string())
+        .tooltip(name.to_string())
+        .size(craft_theme::ControlSize::Sm)
+        .enabled(ui.is_enabled())
+        .show(ui)
+        .response
+}
+
+/// A check box (`ui.checkbox`).
+pub fn checkbox(ui: &mut egui::Ui, v: &mut bool, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    let before = *v;
+    let mut c = craft_ui::choice::Checkbox::new(Bind::bound(v));
+    if !t.is_empty() {
+        c = c.label(t);
+    }
+    let mut r = c.enabled(ui.is_enabled()).show(ui).response;
+    if *v != before {
+        r.mark_changed();
+    }
+    r
+}
+
+/// A radio button that sets `cur` to `value` (`ui.radio_value`): a craft radio, on while `cur`
+/// holds `value`.
+pub fn radio_value<T: PartialEq>(ui: &mut egui::Ui, cur: &mut T, value: T, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    // a group of one radio over "is it this one": picking it sets the value
+    let mut pick: u8 = if *cur == value { 1 } else { 0 };
+    let before = pick;
+    let mut resp: Option<egui::Response> = None;
+    craft_ui::choice::RadioGroup::new(t.clone(), Bind::bound(&mut pick)).show(ui, |ui, _| {
+        resp = Some(craft_ui::choice::Radio::new(1u8).label(t.clone()).show(ui));
+    });
+    let mut r = resp.unwrap_or_else(|| ui.label(""));
+    if pick == 1 && before != 1 {
+        *cur = value;
+        r.mark_changed();
+    }
+    r
+}
+
+/// A pick in a row of choices that shows whether it is the current one (`ui.selectable_label`):
+/// a craft ghost button, in the on look while `on`.
+pub fn selectable(ui: &mut egui::Ui, on: bool, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    craft_ui::buttons::Button::new(t)
+        .variant(craft_theme::variant::Variant::GHOST)
+        .selected(on)
+        .enabled(ui.is_enabled())
+        .show(ui)
+        .response
+}
+
+/// A list row that runs a command: its title on a craft ghost button across the row, its
+/// shortcut at the end in the accent colour (the command palette and Help's results).
+pub fn command_row(ui: &mut egui::Ui, title: &str, shortcut: &str) -> egui::Response {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if !shortcut.is_empty() {
+            ui.add_space(6.0);
+            text_as(ui, shortcut, Look::new().tone(Tone::Accent));
+        }
+        craft_ui::buttons::Button::new(title.to_string())
+            .variant(craft_theme::variant::Variant::GHOST)
+            .sizing(craft_ui::contract::Sizing::FillWidth)
+            .align(craft_ui::primitives::HAlign::Start)
+            .show(ui)
+            .response
+    })
+    .inner
+}
+
+/// A bare slider over `v` in `range` (`egui::Slider` without its value): a craft slider named
+/// `name` for assistive technology.
+pub fn slider(ui: &mut egui::Ui, name: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {
+    let mut x = *v as f64;
+    let before = x;
+    // a stable id of its own (see `dsp::craft_track`): the same in every run of a container
+    let slot = ui.next_auto_id();
+    let mut r = craft_ui::value_drag::Slider::new(Bind::bound(&mut x), *range.start() as f64..=*range.end() as f64)
+        .id_salt(("ac_cw_slider", name.to_string(), slot))
+        .label(name.to_string())
+        .show(ui)
+        .response;
+    if x != before && x.is_finite() {
+        *v = x as f32;
+        r.mark_changed();
+    }
+    r
+}
+
+/// The frame of AudioCraft's own windows (Preferences, Help, Relink Media, an effect's window):
+/// the panel surface with a thin edge, round corners and the popup shadow, in the theme's colours.
+pub fn window_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::new()
+        .fill(crate::theme::panel())
+        .stroke(egui::Stroke::new(1.0, crate::theme::gray(60)))
+        .corner_radius(crate::theme::ROUND)
+        .shadow(ctx.global_style().visuals.popup_shadow)
+        .inner_margin(egui::Margin::same(8))
+}
+
+/// A window's title row in place of egui's title bar: the title as craft text and, when
+/// `closable`, a craft close button (true when it was pressed). Dragging the row (or any empty
+/// part of the window) moves the window.
+pub fn window_header(ui: &mut egui::Ui, title: &str, closable: bool) -> bool {
+    let mut close = false;
+    ui.horizontal(|ui| {
+        text_as(ui, title, Look::new().strong());
+        if closable {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = icon(ui, "close", &format!("Close {title}")).clicked();
+            });
+        }
+    });
+    ui.add_space(4.0);
+    close
+}
+
+/// A one-line text field, `width` points wide (`TextEdit::singleline`), with `hint` while empty.
+pub fn text_field(ui: &mut egui::Ui, v: &mut String, hint: &str, width: f32) -> egui::Response {
+    let name = if hint.is_empty() { "Text".to_string() } else { hint.to_string() };
+    let before = v.clone();
+    let mut r = ui
+        .allocate_ui(egui::vec2(width, 0.0), |ui| {
+            let mut f = craft_ui::text::TextField::new(name, Bind::bound(v));
+            if !hint.is_empty() {
+                f = f.placeholder(hint.to_string());
+            }
+            f.show(ui).response
+        })
+        .inner;
+    if *v != before {
+        r.mark_changed();
+    }
+    r
+}

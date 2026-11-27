@@ -274,6 +274,12 @@ pub const MORE_COMMANDS: &[Cmd] = more![
         "Show the waveform at its normal height."
     ),
     (
+        "file.export_video",
+        "Export Video with Mix...",
+        "",
+        "Write the video shown in the Video panel with the current mix as its sound (the multitrack mixdown, or the open file in the Waveform Editor): the picture is copied as it is, the sound encoded as AAC, as long as the video."
+    ),
+    (
         "file.export_file",
         "Export Audio File...",
         "Ctrl+Shift+E",
@@ -1341,6 +1347,7 @@ impl App {
             }
             "view.zoom_reset_amp" => self.drag_state.amp_zoom = 1.0,
             "help.manual" => self.message("AudioCraft Help", HELP_TEXT),
+            "file.export_video" => self.export_video()?,
             "file.export_file" => {
                 let id = self.current.ok_or("Open a file first.")?;
                 self.open_export(crate::export::ExportSource::File(id))?;

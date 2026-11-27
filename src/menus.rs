@@ -3,8 +3,6 @@
 
 use crate::app::{App, Dialog, Mode};
 use crate::dsp::{self, Effect, FadeCurve};
-use crate::theme;
-use egui::RichText;
 
 /// An effect by its menu name (the defaults from `Effect::all_defaults`).
 pub fn effect_named(name: &str) -> Option<Effect> {
@@ -304,7 +302,7 @@ impl App {
             .ws
             .layout
             .contains(crate::workspace::PanelId::EffectsRack);
-        if crate::theme::check_item(ui, true, showing, "Show Effects Rack", "Alt+0").clicked() {
+        if crate::cmenu::check(ui, true, showing, "Show Effects Rack", "Alt+0").clicked() {
             if showing {
                 self.ws
                     .layout
@@ -318,34 +316,34 @@ impl App {
             (true, "Edit Clip Effects in Effects Rack"),
             (false, "Edit Track Effects in Effects Rack"),
         ] {
-            if ui.add_enabled(multi, egui::Button::new(label)).clicked() {
+            if crate::cmenu::item(ui, multi, &*(label), "", "").clicked() {
                 self.show_panel(crate::workspace::PanelId::EffectsRack);
                 self.rack_clip_tab = clip;
                 ui.close();
             }
         }
-        ui.separator();
+        crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
-            if ui.button("Invert").clicked() {
+            if crate::cmenu::item(ui, true, &*("Invert"), "", "").clicked() {
                 self.process("Invert", dsp::invert);
                 ui.close();
             }
-            if ui.button("Reverse").clicked() {
+            if crate::cmenu::item(ui, true, &*("Reverse"), "", "").clicked() {
                 self.process("Reverse", dsp::reverse);
                 ui.close();
             }
-            if ui.button("Silence").clicked() {
+            if crate::cmenu::item(ui, true, &*("Silence"), "", "").clicked() {
                 self.process("Silence", dsp::silence);
                 ui.close();
             }
         });
-        ui.menu_button("Generate", |ui| {
+        crate::cmenu::submenu(ui, "Generate", |ui| {
             let ctx = ui.ctx().clone();
-            if ui.button("Speech...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Speech..."), "", "").clicked() {
                 let _ = self.exec("generate.speech", &ctx);
                 ui.close();
             }
-            if ui.button("Noise...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Noise..."), "", "").clicked() {
                 self.dialog = Some(Dialog::Noise {
                     color: dsp::NoiseColor::Pink,
                     db: -12.0,
@@ -353,7 +351,7 @@ impl App {
                 });
                 ui.close();
             }
-            if ui.button("DTMF Tones...").clicked() {
+            if crate::cmenu::item(ui, true, &*("DTMF Tones..."), "", "").clicked() {
                 self.dialog = Some(Dialog::Dtmf {
                     digits: "0123456789".into(),
                     tone_ms: 120.0,
@@ -362,7 +360,7 @@ impl App {
                 });
                 ui.close();
             }
-            if ui.button("Tones...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Tones..."), "", "").clicked() {
                 self.dialog = Some(Dialog::Tone {
                     freq: 440.0,
                     wave: dsp::Wave::Sine,
@@ -371,34 +369,32 @@ impl App {
                 });
                 ui.close();
             }
-            if ui.button("Silence...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Silence..."), "", "").clicked() {
                 self.dialog = Some(Dialog::InsertSilence { secs: 1.0 });
                 ui.close();
             }
         });
-        ui.separator();
+        crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
-            if ui.button("Match Loudness...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Match Loudness..."), "", "").clicked() {
                 self.dialog = Some(Dialog::Loudness { target: -23.0 });
                 ui.close();
             }
-            if ui
-                .add(egui::Button::new("Auto Heal Selection").shortcut_text("Ctrl+U"))
+            if crate::cmenu::item(ui, true, &*("Auto Heal Selection"), "Ctrl+U", "")
                 .clicked()
             {
                 self.auto_heal();
                 ui.close();
             }
         });
-        ui.separator();
+        crate::cmenu::sep(ui);
         for (cat, items) in CATEGORIES {
-            ui.menu_button(*cat, |ui| {
+            crate::cmenu::submenu(ui, *cat, |ui| {
                 for it in items.iter() {
                     match it {
                         Item::Fx(name) => {
                             let label = format!("{name}...");
-                            if ui
-                                .add_enabled(wave || multi, egui::Button::new(label))
+                            if crate::cmenu::item(ui, wave || multi, &*(label), "", "")
                                 .clicked()
                             {
                                 if let Some(e) = effect_named(name) {
@@ -410,8 +406,7 @@ impl App {
                         Item::Proc(name) => {
                             let enabled = wave
                                 || matches!(*name, "Amplitude Statistics" | "Frequency Analysis");
-                            if ui
-                                .add_enabled(enabled, egui::Button::new(*name))
+                            if crate::cmenu::item(ui, enabled, &*(*name), "", "")
                                 .on_disabled_hover_text(
                                     "Processes work on a file in the Waveform editor.",
                                 )
@@ -425,23 +420,17 @@ impl App {
                 }
             });
         }
-        ui.separator();
-        ui.menu_button("VST", |ui| {
-            ui.label(
-                RichText::new("VST 2 plug-ins aren't supported.\nUse their VST3 or CLAP versions.")
-                    .small()
-                    .color(theme::text_dim()),
-            );
+        crate::cmenu::sep(ui);
+        crate::cmenu::submenu(ui, "VST", |ui| {
+            crate::cw::text_as(ui, "VST 2 plug-ins aren't supported.\nUse their VST3 or CLAP versions.", crate::cw::Look::new().caption().muted());
         });
         for (fmt, label) in [("VST3", "VST 3"), ("CLAP", "CLAP")] {
-            ui.menu_button(label, |ui| {
+            crate::cmenu::submenu(ui, label, |ui| {
                 if crate::plugins::hosting_disabled() {
-                    ui.label(
-                        RichText::new("Plug-in scanning is turned off.").color(theme::text_dim()),
-                    );
+                    crate::cw::text_as(ui, "Plug-in scanning is turned off.", crate::cw::Look::new().muted());
                     return;
                 }
-                if self.hosted.is_none() && ui.button("Scan for Plug-ins").clicked() {
+                if self.hosted.is_none() && crate::cmenu::item(ui, true, &*("Scan for Plug-ins"), "", "").clicked() {
                     self.hosted = Some(crate::plugins::scan_hosted(false));
                 }
                 let list: Vec<_> = self
@@ -452,14 +441,10 @@ impl App {
                     .filter(|e| e.format == fmt)
                     .collect();
                 if self.hosted.is_some() && list.is_empty() {
-                    ui.label(
-                        RichText::new(format!("No {label} effects found."))
-                            .color(theme::text_dim()),
-                    );
+                    crate::cw::text_as(ui, format!("No {label} effects found."), crate::cw::Look::new().muted());
                 }
                 for e in list {
-                    if ui
-                        .add_enabled(wave || multi, egui::Button::new(format!("{}...", e.name)))
+                    if crate::cmenu::item(ui, wave || multi, &*(format!("{}...", e.name)), "", "")
                         .clicked()
                     {
                         self.open_effect(crate::plugins::effect_for(&e));
@@ -468,7 +453,7 @@ impl App {
                 }
             });
         }
-        if ui.button("Audio Plug-In Manager...").clicked() {
+        if crate::cmenu::item(ui, true, &*("Audio Plug-In Manager..."), "", "").clicked() {
             self.dialog = Some(Dialog::PluginManager);
             ui.close();
         }

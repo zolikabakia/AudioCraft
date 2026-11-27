@@ -837,6 +837,11 @@ impl App {
             eprintln!("window and renderer ready after {} ms", since());
         }
         let prefs = crate::prefs::load();
+        // the person's own keyboard shortcuts
+        crate::shortcuts::configure(crate::shortcuts::KeyConfig {
+            overrides: prefs.shortcut_overrides.clone(),
+            removed: prefs.shortcut_removed.clone(),
+        });
         crate::theme::set_theme(prefs.color_theme);
         crate::theme::set_adjust(prefs.brightness, prefs.saturation);
         crate::theme::set_snap_override(prefs.snap_line_color);
@@ -861,6 +866,11 @@ impl App {
         }
         let mut engine = Engine::new();
         engine.ctx = Some(cc.egui_ctx.clone());
+        // the devices chosen last time (Preferences > Audio Hardware)
+        engine.out_choice = Some(prefs.audio_output.clone()).filter(|s| !s.is_empty());
+        engine.in_choice = Some(prefs.audio_input.clone()).filter(|s| !s.is_empty());
+        engine.extra_outs = prefs.extra_outputs.clone();
+        engine.extra_ins = prefs.extra_inputs.clone();
         let mut app = App {
             engine,
             mode: Mode::Waveform,
@@ -3495,8 +3505,35 @@ The take is still open; save it with File > Save As."
         self.switch_mode(m);
     }
 
-    /// Opening the Mixer with no project makes a usable session straight away, so the
-    /// mixer is never an empty shell. Unlike the mode buttons this does not ask first.
+    /// Show the Mixer. With no session yet it asks first, as the Multitrack button does (the
+    /// New Session dialog), and the Mixer comes up once the session is made; Cancel stays put.
+    pub fn open_mixer(&mut self) {
+        if self.session.is_some() {
+            self.switch_mode(Mode::Multitrack);
+            self.center_tab = CenterTab::Mixer;
+            return;
+        }
+        self.extra.mixer_after_session = true;
+        self.request_mode(Mode::Multitrack);
+        self.follow_mixer_request();
+    }
+
+    /// After the New Session dialog that `open_mixer` opened: the Mixer once the session exists,
+    /// nothing more when the dialog was cancelled. Once a frame.
+    pub fn follow_mixer_request(&mut self) {
+        if !self.extra.mixer_after_session {
+            return;
+        }
+        if self.session.is_some() {
+            self.extra.mixer_after_session = false;
+            self.switch_mode(Mode::Multitrack);
+            self.center_tab = CenterTab::Mixer;
+        } else if self.dialog.is_none() {
+            self.extra.mixer_after_session = false;
+        }
+    }
+
+    /// A ready session for diagnostics and tests (`--autoshot`): made at once, without asking.
     pub fn ensure_mixer_session(&mut self) {
         if self.session.is_none() {
             let s = mixer_session();

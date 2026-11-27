@@ -660,7 +660,7 @@ pub const SOLO_ON: Color32 = Color32::from_rgb(230, 200, 60);
 
 /// Dim small text in a header.
 fn ui_dim(ui: &mut egui::Ui, t: &str) {
-    ui.label(egui::RichText::new(t).small().color(theme::text_dim()));
+    crate::cw::text_as(ui, t, crate::cw::Look::new().caption().muted());
 }
 
 /// The small icon left of a track's name: click to fold the track to one row (or back).
@@ -695,17 +695,16 @@ pub fn automation_combo(
     let names = crate::session::AUTOMATION_MODES;
     let cur = names.get(*mode as usize).copied().unwrap_or("Read");
     let mut changed = false;
-    egui::ComboBox::from_id_salt(id)
-        .width((ui.available_width() - 4.0).max(40.0))
-        .selected_text(cur)
-        .show_ui(ui, |ui| {
+    // each track's picker keeps its own identity (every track can show "Read")
+    let w = (ui.available_width() - 4.0).max(40.0);
+    ui.push_id(id, |ui| crate::cmenu::combo(ui, w, (cur).to_string(), |ui| { 
             for i in [0usize, 1, 4, 2, 3] {
-                if ui.selectable_label(*mode as usize == i, names[i]).clicked() {
+                if crate::cmenu::radio(ui, true, *mode as usize == i, &*(names[i]), "").clicked() {
                     *mode = i as u8;
                     changed = true;
                 }
             }
-        });
+         }));
     changed
 }
 
@@ -1024,12 +1023,15 @@ impl App {
         };
         let mut open = true;
         let mut changed = false;
-        egui::Window::new(format!("Track EQ: {}", t.name))
+        let eq_title = format!("Track EQ: {}", t.name);
+        let mut __shut = false;
+        egui::Window::new(eq_title.clone())
             .id(egui::Id::new(("track_eq", id)))
             .open(&mut open)
             .resizable(false)
             .default_width(760.0)
-            .show(ctx, |ui| {
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, &eq_title, true) { __shut = true; }
                 if t.eq.is_empty() {
                     t.eq = crate::equi::standard_bands();
                 }
@@ -1044,11 +1046,10 @@ impl App {
                     if letter_toggle(ui, &mut t.eq_on, "\u{23fb}", theme::power_on(), tip) {
                         changed = true;
                     }
-                    ui.label(
-                        egui::RichText::new(format!("Track: {}", t.name)).color(theme::text_dim()),
-                    );
+                    crate::cw::text_as(ui, format!("Track: {}", t.name), crate::cw::Look::new().muted());
                 });
             });
+        if __shut { open = false; }
         if changed {
             s.touch();
         }
@@ -1312,6 +1313,8 @@ impl App {
                     // open/close behaviour) as every other drop-down in the app: it opens under
                     // the arrow, stays open while boxes are ticked, and closes on a click
                     // anywhere else or on the arrow again
+                    // a click-through popup, not a menu: the corner's tool buttons keep working
+                    // while it is open (a menu would take the click that closes it)
                     let popup_id = egui::Id::new("snap_targets_popup");
                     egui::Popup::menu(&targets)
                         .id(popup_id)
@@ -1319,22 +1322,15 @@ impl App {
                         .align(egui::RectAlign::BOTTOM_START)
                         .show(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(
-                                egui::RichText::new("Snap to")
-                                    .small()
-                                    .color(theme::text_dim()),
-                            );
-                            ui.checkbox(
-                                &mut self.prefs.snap_time_display,
-                                "Time display (ruler marks)",
-                            );
-                            ui.checkbox(&mut self.prefs.snap_clip_starts, "Clip starts");
-                            ui.checkbox(&mut self.prefs.snap_clip_ends, "Clip ends");
-                            ui.checkbox(&mut self.prefs.marker_snap, "Markers");
-                            ui.checkbox(&mut self.prefs.snap_playhead, "Playhead");
-                            ui.checkbox(&mut self.prefs.snap_session_start, "Session start");
-                            ui.separator();
-                            if ui.button("Snapping Preferences...").clicked() {
+                            crate::cw::text_as(ui, "Snap to", crate::cw::Look::new().caption().muted());
+                            crate::cw::checkbox(ui, &mut self.prefs.snap_time_display, "Time display (ruler marks)");
+                            crate::cw::checkbox(ui, &mut self.prefs.snap_clip_starts, "Clip starts");
+                            crate::cw::checkbox(ui, &mut self.prefs.snap_clip_ends, "Clip ends");
+                            crate::cw::checkbox(ui, &mut self.prefs.marker_snap, "Markers");
+                            crate::cw::checkbox(ui, &mut self.prefs.snap_playhead, "Playhead");
+                            crate::cw::checkbox(ui, &mut self.prefs.snap_session_start, "Session start");
+                            ui.add_space(4.0);
+                            if crate::cw::button(ui, "Snapping Preferences...").clicked() {
                                 open_prefs_multi = true;
                                 ui.close();
                             }
@@ -1731,7 +1727,7 @@ impl App {
                 let mut touched = false;
                 mui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    ui.label(egui::RichText::new("\u{25b3}  Metronome").color(theme::text()));
+                    crate::cw::label(ui, "\u{25b3}  Metronome");
                     ui.add_space((ui.available_width() - 70.0).max(0.0));
                     if letter_toggle(ui, &mut m.mute, "M", MUTE_ON, "Mute the metronome") {
                         touched = true;
@@ -2263,7 +2259,7 @@ impl App {
                                 .collect();
                             if used.is_empty() {
                                 ui_dim(&mut hui, "No track effects (fx: open the rack)");
-                                if hui.small_button("fx  Effects Rack").clicked() {
+                                if crate::cw::small_button(&mut hui, "fx  Effects Rack").clicked() {
                                     want_rack = Some(ti);
                                 }
                             }
@@ -2311,8 +2307,7 @@ impl App {
                                     touched = true;
                                 }
                                 let w = (ui.available_width() - 4.0).max(30.0);
-                                egui::containers::menu::MenuButton::from_button(
-                                    egui::Button::new(
+                                { let __r = (ui).add(egui::Button::new(
                                         egui::RichText::new(fit_text(
                                             ui,
                                             &format!("S1: {send_label}"),
@@ -2321,29 +2316,23 @@ impl App {
                                         .small(),
                                     )
                                     .min_size(vec2(w, 18.0))
-                                    .right_text("\u{203a}"),
-                                )
-                                .ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(tr.send.target == "None", "None")
+                                    .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                                    if crate::cmenu::radio(ui, true, tr.send.target == "None", &*("None"), "")
                                         .clicked()
                                     {
                                         tr.send.target = "None".into();
                                         ui.close();
                                     }
                                     if busses.is_empty() {
-                                        ui.add_enabled(
-                                            false,
-                                            egui::Button::new(if is_bus {
+                                        crate::cmenu::item(ui, false, &*(if is_bus {
                                                 "A bus sends nowhere: it goes to the Master"
                                             } else {
                                                 "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
-                                            }),
-                                        );
+                                            }), "", "");
                                     }
                                     for (bid, bname) in &busses {
                                         let key = crate::session::Session::bus_name_for(*bid);
-                                        if ui.selectable_label(tr.send.target == key, bname).clicked() {
+                                        if crate::cmenu::radio(ui, true, tr.send.target == key, &*(bname), "").clicked() {
                                             tr.send.target = key;
                                             // a send to a bus is meant to be heard: on, and at
                                             // unity if it was still at its silent default
@@ -2356,7 +2345,7 @@ impl App {
                                             ui.close();
                                         }
                                     }
-                                });
+                                }); (__r, if __open { Some(()) } else { None }) };
                             });
                             if body_h >= 40.0 {
                                 hui.horizontal(|ui| {
@@ -2492,48 +2481,45 @@ impl App {
                                 ui.label(egui::RichText::new("\u{2192}").color(theme::text_dim()))
                                     .on_hover_text("Input");
                                 let w = (ui.available_width() - 30.0).max(40.0);
-                                egui::containers::menu::MenuButton::from_button(
-                                    egui::Button::new(
+                                { let __r = (ui).add(egui::Button::new(
                                         egui::RichText::new(fit_text(ui, &tr.io.input, w - 22.0))
                                             .small(),
                                     )
                                     .min_size(vec2(w, io_h))
-                                    .right_text("\u{203a}"),
-                                )
-                                .ui(ui, |ui| {
-                                    if ui.selectable_label(tr.io.input == "None", "None").clicked()
+                                    .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                                    if crate::cmenu::radio(ui, true, tr.io.input == "None", &*("None"), "").clicked()
                                     {
                                         tr.io.input = "None".into();
                                         tr.arm = false;
                                         touched = true;
                                         ui.close();
                                     }
-                                    ui.separator();
-                                    ui.menu_button("Stereo", |ui| {
+                                    crate::cmenu::sep(ui);
+                                    crate::cmenu::submenu(ui, "Stereo", |ui| {
                                         for n in in_names.iter().filter(|n| !n.starts_with("Mono"))
                                         {
-                                            if ui.selectable_label(tr.io.input == *n, n).clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, &*(n), "").clicked() {
                                                 tr.io.input = n.clone();
                                                 touched = true;
                                                 ui.close();
                                             }
                                         }
                                     });
-                                    ui.menu_button("Mono", |ui| {
+                                    crate::cmenu::submenu(ui, "Mono", |ui| {
                                         for n in in_names.iter().filter(|n| n.starts_with("Mono")) {
-                                            if ui.selectable_label(tr.io.input == *n, n).clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, &*(n), "").clicked() {
                                                 tr.io.input = n.clone();
                                                 touched = true;
                                                 ui.close();
                                             }
                                         }
                                     });
-                                    ui.separator();
-                                    if ui.button("Audio Hardware...").clicked() {
+                                    crate::cmenu::sep(ui);
+                                    if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
                                         *eq_open = Some(u64::MAX);
                                         ui.close();
                                     }
-                                });
+                                }); (__r, if __open { Some(()) } else { None }) };
                                 if letter_toggle(
                                     ui,
                                     &mut tr.io.invert,
@@ -2553,8 +2539,7 @@ impl App {
                                     )
                                     .on_hover_text("Output");
                                     let w = (ui.available_width() - 4.0).max(40.0);
-                                    egui::containers::menu::MenuButton::from_button(
-                                        egui::Button::new(
+                                    { let __r = (ui).add(egui::Button::new(
                                             egui::RichText::new(fit_text(
                                                 ui,
                                                 &out_label,
@@ -2563,32 +2548,26 @@ impl App {
                                             .small(),
                                         )
                                         .min_size(vec2(w, io_h))
-                                        .right_text("\u{203a}"),
-                                    )
-                                    .ui(ui, |ui| {
+                                        .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
                                         for n in ["None", "Master"] {
-                                            if ui.selectable_label(tr.io.output == n, n).clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.output == n, &*(n), "").clicked() {
                                                 tr.io.output = n.into();
                                                 touched = true;
                                                 ui.close();
                                             }
-                                            ui.separator();
+                                            crate::cmenu::sep(ui);
                                         }
-                                        ui.menu_button("Bus", |ui| {
+                                        crate::cmenu::submenu(ui, "Bus", |ui| {
                                             if busses.is_empty() {
-                                                ui.add_enabled(
-                                                    false,
-                                                    egui::Button::new(if is_bus {
+                                                crate::cmenu::item(ui, false, &*(if is_bus {
                                                         "A bus goes to the Master"
                                                     } else {
                                                         "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
-                                                    }),
-                                                );
+                                                    }), "", "");
                                             }
                                             for (bid, bname) in &busses {
                                                 let key = crate::session::Session::bus_name_for(*bid);
-                                                if ui
-                                                    .selectable_label(tr.io.output == key, bname)
+                                                if crate::cmenu::radio(ui, true, tr.io.output == key, &*(bname), "")
                                                     .on_hover_text("The whole track goes into this bus instead of the Master")
                                                     .clicked()
                                                 {
@@ -2599,11 +2578,10 @@ impl App {
                                                 }
                                             }
                                         });
-                                        ui.separator();
-                                        ui.menu_button("Hardware output", |ui| {
+                                        crate::cmenu::sep(ui);
+                                        crate::cmenu::submenu(ui, "Hardware output", |ui| {
                                             for n in out_pairs.iter() {
-                                                if ui
-                                                    .selectable_label(tr.io.output == *n, n)
+                                                if crate::cmenu::radio(ui, true, tr.io.output == *n, &*(n), "")
                                                     .on_hover_text("Straight to these outputs of your audio interface, skipping the Master (mixdowns and exports still include the track)")
                                                     .clicked()
                                                 {
@@ -2613,12 +2591,12 @@ impl App {
                                                 }
                                             }
                                         });
-                                        ui.separator();
-                                        if ui.button("Audio Hardware...").clicked() {
+                                        crate::cmenu::sep(ui);
+                                        if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
                                             *eq_open = Some(u64::MAX);
                                             ui.close();
                                         }
-                                    });
+                                    }); (__r, if __open { Some(()) } else { None }) };
                                 });
                             }
                         }
@@ -2671,12 +2649,7 @@ impl App {
                     let mut lui = hui.new_child(egui::UiBuilder::new().max_rect(lh));
                     lui.set_clip_rect(lclip);
                     let w = lh.width();
-                    egui::containers::menu::MenuButton::from_button(
-                        egui::Button::new("Show Envelopes")
-                            .min_size(vec2(w, 20.0))
-                            .right_text("\u{203a}"),
-                    )
-                    .ui(&mut lui, |ui| {
+                    crate::cmenu::combo(&mut lui, w, "Show Envelopes", |ui| {
                         if crate::lanes::show_envelopes_menu(ui, tr) {
                             touched = true;
                         }
@@ -2700,7 +2673,7 @@ impl App {
                         if crate::lanes::select_combo(&mut sui, ("autoparam", ti), tr) {
                             touched = true;
                         }
-                        sui.label(egui::RichText::new("Select:").color(theme::text_dim()));
+                        crate::cw::text_as(&mut sui, "Select:", crate::cw::Look::new().muted());
                     }
                     if lh.height() >= 84.0 {
                         let br = Rect::from_min_max(pos2(lh.left(), lh.bottom() - 20.0), lh.max);
@@ -2728,8 +2701,8 @@ impl App {
                 s.selected_track = ti;
                 s.master_selected = false;
             }
-            hresp.context_menu(|ui| {
-                if ui.button("Add Stereo Track Below").clicked() {
+            crate::cmenu::context(ui, "Track", &hresp, |ui| {
+                if crate::cmenu::item(ui, true, &*("Add Stereo Track Below"), "", "").clicked() {
                     let id = s.id();
                     let mut t = s.tracks[ti].clone();
                     t.id = id;
@@ -2740,19 +2713,18 @@ impl App {
                     hist = Some("Add Track");
                     ui.close();
                 }
-                if ui.button("Delete Track").clicked() {
+                if crate::cmenu::item(ui, true, &*("Delete Track"), "", "").clicked() {
                     s.tracks.remove(ti);
                     s.selected_track = 0;
                     hist = Some("Delete Track");
                     ui.close();
                 }
-                ui.separator();
-                if ui
-                    .button(if s.tracks.get(ti).map(|t| t.minimized).unwrap_or(false) {
+                crate::cmenu::sep(ui);
+                if crate::cmenu::item(ui, true, &*(if s.tracks.get(ti).map(|t| t.minimized).unwrap_or(false) {
                         "Restore Track"
                     } else {
                         "Minimize Track"
-                    })
+                    }), "", "")
                     .clicked()
                 {
                     if let Some(t) = s.tracks.get_mut(ti) {
@@ -2761,7 +2733,7 @@ impl App {
                     ui.close();
                 }
                 for (h, l) in [(64.0, "Small"), (96.0, "Medium"), (150.0, "Large")] {
-                    if ui.button(format!("Height: {l}")).clicked() {
+                    if crate::cmenu::item(ui, true, &*(format!("Height: {l}")), "", "").clicked() {
                         if let Some(t) = s.tracks.get_mut(ti) {
                             t.height = h;
                             t.minimized = false;
@@ -4724,31 +4696,25 @@ impl App {
                 self.place_file(*fid, tk, t);
             }
         }
-        resp.context_menu(|ui| {
+        crate::cmenu::context(ui, "Track", &resp, |ui| {
             let has = self
                 .session
                 .as_ref()
                 .and_then(|s| s.selected_clip)
                 .is_some();
-            if ui
-                .add_enabled(
-                    has,
-                    egui::Button::new("Split at Playhead").shortcut_text("Ctrl+K"),
-                )
+            if crate::cmenu::item(ui, has, &*("Split at Playhead"), "Ctrl+K", "")
                 .clicked()
             {
                 self.pending_cmd = Some("split");
                 ui.close();
             }
-            if ui
-                .add_enabled(has, egui::Button::new("Delete Clip").shortcut_text("Del"))
+            if crate::cmenu::item(ui, has, &*("Delete Clip"), "Del", "")
                 .clicked()
             {
                 self.pending_cmd = Some("delete");
                 ui.close();
             }
-            if ui
-                .add_enabled(has, egui::Button::new("Mute / Unmute Clip"))
+            if crate::cmenu::item(ui, has, &*("Mute / Unmute Clip"), "", "")
                 .clicked()
             {
                 if let Some(s) = &mut self.session {
@@ -4759,26 +4725,24 @@ impl App {
                 hist = Some("Mute Clip");
                 ui.close();
             }
-            if ui
-                .add_enabled(has, egui::Button::new("Edit Source File"))
+            if crate::cmenu::item(ui, has, &*("Edit Source File"), "", "")
                 .clicked()
             {
                 self.pending_cmd = Some("editsource");
                 ui.close();
             }
-            if ui
-                .add_enabled(has, egui::Button::new("Edit Original"))
+            if crate::cmenu::item(ui, has, &*("Edit Original"), "", "")
                 .clicked()
             {
                 self.pending_cmd = Some("clip.edit_original");
                 ui.close();
             }
-            ui.separator();
-            if ui.button("Add Marker").clicked() {
+            crate::cmenu::sep(ui);
+            if crate::cmenu::item(ui, true, &*("Add Marker"), "", "").clicked() {
                 self.pending_cmd = Some("marker");
                 ui.close();
             }
-            if ui.button("Mixdown Session to New File").clicked() {
+            if crate::cmenu::item(ui, true, &*("Mixdown Session to New File"), "", "").clicked() {
                 self.pending_cmd = Some("mixdown");
                 ui.close();
             }
@@ -4983,26 +4947,22 @@ impl App {
                 } else {
                     s.master.output.clone()
                 };
-                egui::containers::menu::MenuButton::from_button(
-                    egui::Button::new(egui::RichText::new(shown).small())
+                { let __r = (ui).add(egui::Button::new(egui::RichText::new(shown).small())
                         .truncate()
                         .min_size(vec2(w, 18.0))
-                        .right_text("\u{203a}"),
-                )
-                .ui(ui, |ui| {
-                    if ui
-                        .selectable_label(true, format!("Stereo: {dev}"))
+                        .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                    if crate::cmenu::radio(ui, true, true, &*(format!("Stereo: {dev}")), "")
                         .clicked()
                     {
                         s.master.output = "Default Output".into();
                         ui.close();
                     }
-                    ui.separator();
-                    if ui.button("Audio Hardware...").clicked() {
+                    crate::cmenu::sep(ui);
+                    if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
                         open_hw = true;
                         ui.close();
                     }
-                })
+                }); (__r, if __open { Some(()) } else { None }) }
                 .0
                 .on_hover_text(format!("Output device: {dev}"));
             });
@@ -5327,6 +5287,22 @@ impl App {
         let full = ui.max_rect();
         let p = ui.painter_at(full);
         p.rect_filled(full, 0.0, crate::theme::gray(30));
+        if self.session.is_none() {
+            // nothing is made behind the person's back: the Mixer offers a new session
+            let mut make = false;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(full.shrink(16.0)), |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space((full.height() * 0.3).min(160.0));
+                    crate::cw::text_as(ui, "The Mixer shows the tracks of a multitrack session.", crate::cw::Look::new().muted());
+                    ui.add_space(8.0);
+                    make = crate::cw::button(ui, "New Multitrack Session...").clicked();
+                });
+            });
+            if make {
+                self.open_mixer();
+            }
+            return;
+        }
         // the mixer's own document canvas for craft-ui's runtime: it sits under the strips (an
         // allocate first is drawn first), so a click on the empty space focuses it, and the
         // keys a focused view takes (Escape and Enter among them) stay in egui's input

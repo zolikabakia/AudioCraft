@@ -758,7 +758,7 @@ impl App {
         let popup_open = egui::Popup::is_any_open(ctx)
             || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
 
-        let mut win = egui::Window::new(if craft_shell { "" } else { title.as_str() })
+        let win = egui::Window::new(if craft_shell { "" } else { title.as_str() })
             .id(egui::Id::new(("dialog", title.as_str())))
             .open(&mut open)
             .collapsible(false)
@@ -1417,12 +1417,12 @@ impl App {
                     }
                 }
                 Dialog::Preferences => {
-                    ui.heading("Audio Hardware");
+                    crate::cw::heading(ui, "Audio Hardware");
                     self.audio_device_grid(ui);
                     ui.separator();
-                    ui.heading("Playback");
-                    ui.checkbox(&mut self.return_on_stop, "Return playhead to start position on stop");
-                    ui.checkbox(&mut self.auto_scroll, "Auto-scroll during playback");
+                    crate::cw::heading(ui, "Playback");
+                    crate::cw::checkbox(ui, &mut self.return_on_stop, "Return playhead to start position on stop");
+                    crate::cw::checkbox(ui, &mut self.auto_scroll, "Auto-scroll during playback");
                     ui.separator();
                     if crate::theme::dialog_button(ui, "Close", false).clicked() {
                         close = true;
@@ -1582,35 +1582,93 @@ impl App {
                 }
                 Dialog::Shortcuts => {
                     let mut done = false;
+                    // a key pressed while recording is the new shortcut (and never closes this)
+                    let was_recording = self.extra.key_recording.is_some();
+                    let took = self.record_shortcut(ctx);
+                    let recording = self.extra.key_recording.clone();
+                    let conflict = self.extra.key_conflict.clone();
+                    let changed: Vec<String> = crate::shortcuts::config().overrides.into_iter().map(|(c, _)| c).collect();
+                    let q = self.extra.key_filter.to_lowercase();
+                    // every command, its keys as the keymap runs them now
+                    let mut rows: Vec<(&'static str, &'static str, String)> = crate::commands::all()
+                        .filter(|c| q.is_empty() || c.title.to_lowercase().contains(&q) || c.id.contains(&q))
+                        .map(|c| (c.id, c.title, crate::shortcuts::for_command(c.id)))
+                        .collect();
+                    rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+                    rows.dedup_by(|a, b| a.0 == b.0);
+                    let mut filter = self.extra.key_filter.clone();
+                    let (mut change, mut reset, mut reset_all, mut use_here, mut keep) = (None::<String>, None::<String>, false, false, false);
                     craft_form(ui, &title, Footer::only("Close"), &mut done, &mut close, |ui| {
-                        for (k, d) in [
-                            ("Space", "Play / Stop"),
-                            ("Shift+Space", "Record"),
-                            ("Home / End", "Playhead to start / end"),
-                            ("8 / 9", "Waveform / Multitrack editor"),
-                            ("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo"),
-                            ("Ctrl+X / C / V", "Cut / Copy / Paste"),
-                            ("Ctrl+Shift+V", "Mix Paste"),
-                            ("Ctrl+T", "Crop to selection"),
-                            ("Delete", "Delete selection or clip"),
-                            ("Ctrl+A", "Select all"),
-                            ("M", "Add marker"),
-                            ("= / - / \\", "Zoom in / out / full"),
-                            ("Mouse wheel", "Zoom around the pointer"),
-                            ("V / R / Y / T", "Move / Razor / Slip / Time Selection tool"),
-                            ("Ctrl+K", "Split clips at playhead"),
-                            ("Shift+D", "Spectral frequency display"),
-                            ("Shift+E", "Essential Sound panel"),
-                            ("Ctrl+N / Ctrl+Shift+N", "New file / New session"),
-                            ("Ctrl+O / Ctrl+S", "Open / Save"),
-                        ] {
-                            // the action names the row; its keys are the row's value
-                            Field::new(d).show(ui, |ui, _| {
-                                craft_ui::display::Text::new(k).role(craft_ui::style::TypeRole::Mono).tone(craft_theme::variant::Tone::Accent).show(ui);
+                        crate::cw::text_field(ui, &mut filter, "Search commands", 320.0);
+                        if let Some(id) = &recording {
+                            let t = crate::commands::find(id).map(|c| c.title).unwrap_or("");
+                            craft_status(ui, craft_theme::variant::Tone::Info, format!("Press the new shortcut for {t}. Escape stops; Backspace leaves it without one."));
+                        }
+                        if let Some((id, chord, _, owner)) = &conflict {
+                            let t = crate::commands::find(id).map(|c| c.title).unwrap_or("");
+                            craft_status(ui, craft_theme::variant::Tone::Warn, format!("{} is {owner}'s shortcut. Give it to {t} instead?", crate::shortcuts::display(chord)));
+                            ui.horizontal(|ui| {
+                                use_here |= crate::cw::button(ui, "Use It Here").clicked();
+                                keep |= crate::cw::button(ui, "Keep It There").clicked();
                             });
                         }
+                        // wide enough for the name, the keys and both buttons (a narrower list
+                        // cut the buttons off)
+                        egui::ScrollArea::vertical().max_height(400.0).auto_shrink([false, true]).min_scrolled_width(470.0).show(ui, |ui| {
+                            ui.set_min_width(470.0);
+                            for (id, t, k) in &rows {
+                                ui.horizontal(|ui| {
+                                    ui.allocate_ui_with_layout(egui::vec2(215.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        ui.set_min_width(215.0);
+                                        crate::cw::label(ui, *t);
+                                    });
+                                    ui.allocate_ui_with_layout(egui::vec2(105.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        ui.set_min_width(105.0);
+                                        let shown = if recording.as_deref() == Some(*id) { "…".to_string() } else if k.is_empty() { "—".to_string() } else { k.clone() };
+                                        crate::cw::text_as(ui, shown, crate::cw::Look::new().mono().tone(craft_theme::variant::Tone::Accent));
+                                    });
+                                    // Reset first (only on a changed shortcut), so the row never
+                                    // runs past the dialog's edge
+                                    if changed.iter().any(|c| c == id) && crate::cw::small_button(ui, "Reset").on_hover_text("Back to AudioCraft's own shortcut").clicked() {
+                                        reset = Some(id.to_string());
+                                    }
+                                    if crate::cw::small_button(ui, "Change").on_hover_text("Press the new keys next").clicked() {
+                                        change = Some(id.to_string());
+                                    }
+                                });
+                            }
+                        });
+                        reset_all |= crate::cw::small_button(ui, "Reset All Shortcuts").clicked();
                     });
-                    close |= done;
+                    self.extra.key_filter = filter;
+                    if let Some(id) = change {
+                        self.extra.key_conflict = None;
+                        self.extra.key_recording = Some(id);
+                    }
+                    if let Some(id) = reset {
+                        self.reset_shortcut(&id);
+                    }
+                    if reset_all {
+                        self.reset_all_shortcuts();
+                    }
+                    if use_here {
+                        if let Some((id, chord, _, _)) = self.extra.key_conflict.take() {
+                            self.set_shortcut(&id, Some(chord));
+                        }
+                    }
+                    if keep {
+                        self.extra.key_conflict = None;
+                    }
+                    // Escape while recording stops the recording, not the dialog
+                    if was_recording || took {
+                        close = false;
+                    } else {
+                        close |= done;
+                    }
+                    if close {
+                        self.extra.key_recording = None;
+                        self.extra.key_conflict = None;
+                    }
                 }
                 Dialog::Export(o) => {
                     if self.export_craft(ui, &title, o, &mut close) {
@@ -2231,18 +2289,22 @@ impl App {
     pub fn analysis_windows(&mut self, ctx: &egui::Context) {
         if self.panels.stats {
             let mut open = true;
+            let mut __shut = false;
             egui::Window::new("Amplitude Statistics")
                 .open(&mut open)
                 .default_width(380.0)
-                .show(ctx, |ui| self.amp_stats_ui(ui));
+                .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| { if crate::cw::window_header(ui, "Amplitude Statistics", true) { __shut = true; } self.amp_stats_ui(ui) });
+            if __shut { open = false; }
             self.panels.stats = open;
         }
         if self.panels.freq {
             let mut open = true;
+            let mut __shut = false;
             egui::Window::new("Frequency Analysis")
                 .open(&mut open)
                 .default_size([520.0, 300.0])
-                .show(ctx, |ui| self.freq_analysis_ui(ui));
+                .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| { if crate::cw::window_header(ui, "Frequency Analysis", true) { __shut = true; } self.freq_analysis_ui(ui) });
+            if __shut { open = false; }
             self.panels.freq = open;
         }
     }
@@ -2275,7 +2337,7 @@ impl App {
                     .num_columns(chs + 1)
                     .spacing([14.0, 3.0])
                     .show(ui, |ui| {
-                        ui.label("");
+                        crate::cw::label(ui, "");
                         for c in 0..*chs {
                             let head = if *chs == 2 { ["Left", "Right"][c].to_string() } else { format!("Channel {}", c + 1) };
                             crate::panels::cell_text(head).role(craft_ui::style::TypeRole::BodyStrong).show(ui);

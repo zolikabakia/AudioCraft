@@ -630,14 +630,11 @@ impl App {
                 self.files.iter().map(|f| (f.id, f.name.clone())).collect();
             let cur_name = self.cur().map(|f| f.name.clone()).unwrap_or_default();
             let mut sel = fid;
-            egui::ComboBox::from_id_salt("file_switch")
-                .selected_text(cur_name)
-                .width(220.0)
-                .show_ui(&mut sui, |ui| {
+            crate::cmenu::combo(&mut sui, 220.0, (cur_name).to_string(), |ui| { 
                     for (id, n) in &names {
-                        ui.selectable_value(&mut sel, *id, n);
+                        crate::cmenu::value(ui, &mut sel, *id, &*(n));
                     }
-                });
+                 });
             if sel != fid {
                 self.stop();
                 self.current = Some(sel);
@@ -645,7 +642,7 @@ impl App {
             }
             let hud = self.drag_state.hud_gain;
             sui.add_space(12.0);
-            sui.label(egui::RichText::new("HUD").color(theme::text_dim()).small());
+            crate::cw::text_as(&mut sui, "HUD", crate::cw::Look::new().muted().caption());
             let mut g = hud;
             let kr = theme::knob(
                 &mut sui,
@@ -656,11 +653,7 @@ impl App {
                 "Adjust amplitude: drag, release to apply",
             );
             self.drag_state.hud_gain = g;
-            sui.label(
-                egui::RichText::new(format!("{:+.1} dB", g))
-                    .color(theme::time_blue())
-                    .monospace(),
-            );
+            crate::cw::text_as(&mut sui, format!("{:+.1} dB", g), crate::cw::Look::new().tone(craft_theme::variant::Tone::Accent).mono());
             if kr.drag_stopped() && g.abs() > 0.05 {
                 self.process(&format!("Amplify {:+.1} dB", g), |d, a, b| {
                     dsp::apply_chain(d, a, b, &[EffectSlot::new(Effect::Amplify { gain_db: g })]);
@@ -1400,30 +1393,30 @@ impl App {
                 self.drag_state.spec_hi = 0.0;
             }
             let mut log_choice = self.prefs.spec_log_scale;
-            sresp.context_menu(|ui| {
-                if ui.button("Zoom In").clicked() {
+            crate::cmenu::context(ui, "Editor", &sresp, |ui| {
+                if crate::cmenu::item(ui, true, &*("Zoom In"), "", "").clicked() {
                     let (lo, hi) = axis.zoomed(0.5, 0.5);
                     self.drag_state.spec_lo = lo;
                     self.drag_state.spec_hi = hi;
                     ui.close();
                 }
-                if ui.button("Zoom Out").clicked() {
+                if crate::cmenu::item(ui, true, &*("Zoom Out"), "", "").clicked() {
                     let (lo, hi) = axis.zoomed(0.5, 2.0);
                     self.drag_state.spec_lo = lo;
                     self.drag_state.spec_hi = hi;
                     ui.close();
                 }
-                if ui.button("Zoom Out Full").clicked() {
+                if crate::cmenu::item(ui, true, &*("Zoom Out Full"), "", "").clicked() {
                     self.drag_state.spec_lo = 0.0;
                     self.drag_state.spec_hi = 0.0;
                     ui.close();
                 }
-                ui.separator();
-                if theme::radio_item(ui, true, !log_choice, "Linear", "").clicked() {
+                crate::cmenu::sep(ui);
+                if crate::cmenu::radio(ui, true, !log_choice, "Linear", "").clicked() {
                     log_choice = false;
                     ui.close();
                 }
-                if theme::radio_item(ui, true, log_choice, "Logarithmic", "").clicked() {
+                if crate::cmenu::radio(ui, true, log_choice, "Logarithmic", "").clicked() {
                     log_choice = true;
                     ui.close();
                 }
@@ -1705,20 +1698,20 @@ impl App {
             if nresp.double_clicked() {
                 self.drag_state.pitch_hi = 0.0;
             }
-            nresp.context_menu(|ui| {
-                if ui.button("Zoom In").clicked() {
+            crate::cmenu::context(ui, "Editor", &nresp, |ui| {
+                if crate::cmenu::item(ui, true, &*("Zoom In"), "", "").clicked() {
                     let (lo, hi) = pax.zoomed(0.5, 0.5);
                     self.drag_state.pitch_lo = lo;
                     self.drag_state.pitch_hi = hi;
                     ui.close();
                 }
-                if ui.button("Zoom Out").clicked() {
+                if crate::cmenu::item(ui, true, &*("Zoom Out"), "", "").clicked() {
                     let (lo, hi) = pax.zoomed(0.5, 2.0);
                     self.drag_state.pitch_lo = lo.max(16.0);
                     self.drag_state.pitch_hi = hi;
                     ui.close();
                 }
-                if ui.button("Zoom Out Full").clicked() {
+                if crate::cmenu::item(ui, true, &*("Zoom Out Full"), "", "").clicked() {
                     self.drag_state.pitch_hi = 0.0;
                     ui.close();
                 }
@@ -2198,7 +2191,7 @@ impl App {
             }
         }
         let has_spec = spec_sel.is_some();
-        resp.context_menu(|ui| {
+        crate::cmenu::context(ui, "Editor", &resp, |ui| {
             self.editor_context_menu(ui, selection.is_some() || has_spec, has_spec)
         });
 
@@ -2460,9 +2453,7 @@ impl App {
                     spec_apply = Some((SpecOp::Gain(self.drag_state.spec_gain), "Spectral Gain"));
                     self.drag_state.spec_gain = 0.0;
                 }
-                if hui
-                    .small_button("\u{00d7}")
-                    .on_hover_text("Deselect (Esc)")
+                if crate::cw::icon(&mut hui, "close", "Deselect (Esc)")
                     .clicked()
                 {
                     spec_sel = None;
@@ -2513,7 +2504,7 @@ impl App {
     fn editor_context_menu(&mut self, ui: &mut egui::Ui, has_sel: bool, has_spec: bool) {
         let ctx = ui.ctx().clone();
         let item = |ui: &mut egui::Ui, enabled: bool, label: &str, sc: &str| -> bool {
-            let r = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(sc));
+            let r = crate::cmenu::item(ui, enabled, &*(label), sc, "");
             if r.clicked() {
                 ui.close();
                 true
@@ -2534,40 +2525,34 @@ impl App {
         if item(ui, has_spec, "Select Inverse", "") {
             let _ = self.exec("spectral.invert", &ctx);
         }
-        ui.separator();
+        crate::cmenu::sep(ui);
         if item(ui, has_sel, "Save Selection As...", "Ctrl+Alt+S") {
             self.copy();
             self.paste_new();
             self.run("saveas", &ctx);
         }
-        ui.menu_button("Insert into Multitrack", |ui| {
+        crate::cmenu::submenu(ui, "Insert into Multitrack", |ui| {
             let has_session = self.session.is_some();
-            if ui
-                .add_enabled(
-                    has_session,
-                    egui::Button::new(
-                        self.session
+            if crate::cmenu::item(ui, has_session, &*(self.session
                             .as_ref()
                             .map(|s| s.name.clone())
-                            .unwrap_or_else(|| "(no session)".into()),
-                    ),
-                )
+                            .unwrap_or_else(|| "(no session)".into())), "", "")
                 .clicked()
             {
                 self.insert_current_into_multitrack(false);
                 ui.close();
             }
-            if ui.button("New Multitrack Session...").clicked() {
+            if crate::cmenu::item(ui, true, &*("New Multitrack Session..."), "", "").clicked() {
                 self.insert_current_into_multitrack(true);
                 ui.close();
             }
         });
-        ui.separator();
+        crate::cmenu::sep(ui);
         if item(ui, true, "Capture Noise Print", "Shift+P") {
             let _ = self.exec("process.capture_noise_print", &ctx);
         }
         item(ui, false, "Learn Sound Model", "");
-        ui.separator();
+        crate::cmenu::sep(ui);
         {
             let ctx = ui.ctx().clone();
             self.clipboard_menu(ui, &ctx);
@@ -2591,7 +2576,7 @@ impl App {
         if item(ui, has_sel, "Delete", "Delete") {
             self.pending_cmd = Some("delete");
         }
-        ui.separator();
+        crate::cmenu::sep(ui);
         if item(ui, has_sel && !has_spec, "Crop", "Ctrl+T") {
             self.pending_cmd = Some("crop");
         }
@@ -2605,16 +2590,15 @@ impl App {
         if item(ui, has_sel, "Auto Heal Selection", "Ctrl+U") {
             self.pending_cmd = Some("autoheal");
         }
-        ui.separator();
-        ui.menu_button("Marker", |ui| {
-            if ui
-                .add(egui::Button::new("Add Marker").shortcut_text("M"))
+        crate::cmenu::sep(ui);
+        crate::cmenu::submenu(ui, "Marker", |ui| {
+            if crate::cmenu::item(ui, true, &*("Add Marker"), "M", "")
                 .clicked()
             {
                 self.pending_cmd = Some("marker");
                 ui.close();
             }
-            if ui.button("Show Markers Panel").clicked() {
+            if crate::cmenu::item(ui, true, &*("Show Markers Panel"), "", "").clicked() {
                 let _ = self.exec("window.markers", &ctx);
                 ui.close();
             }
@@ -2666,14 +2650,14 @@ impl App {
                 .max_rect(br)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        if bui.button("Open File...").clicked() {
+        if crate::cw::button(&mut bui, "Open File...").clicked() {
             self.open_dialog();
         }
-        if bui.button("New File...").clicked() {
+        if crate::cw::button(&mut bui, "New File...").clicked() {
             let ctx = ui.ctx().clone();
             self.run("new", &ctx);
         }
-        if bui.button("Record").clicked() {
+        if crate::cw::button(&mut bui, "Record").clicked() {
             self.toggle_record();
         }
     }

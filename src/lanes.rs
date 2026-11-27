@@ -153,7 +153,7 @@ fn param_item(
     } else {
         label.to_string()
     };
-    let r = ui.checkbox(&mut v, text);
+    let r = crate::cw::checkbox(ui, &mut v, text);
     let r = if automated {
         r.on_hover_text("Has automation keyframes")
     } else {
@@ -179,7 +179,7 @@ fn param_item(
 pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
     let mut touched = false;
     let toggle_main =
-        |ui: &mut egui::Ui, on: &mut bool, label: &str| ui.checkbox(on, label).changed();
+        |ui: &mut egui::Ui, on: &mut bool, label: &str| crate::cmenu::toggle(ui, on, &*(label)).changed();
     if toggle_main(ui, &mut tr.auto.show_vol, "Volume") {
         if !tr.auto.show_vol && tr.auto.param == 0 {
             tr.auto.param = if tr.auto.show_pan { 1 } else { 0 };
@@ -201,13 +201,9 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
         bands: tr.eq.clone(),
         master_db: tr.eq_master,
     };
-    ui.menu_button("Track EQ", |ui| {
+    crate::cmenu::submenu(ui, "Track EQ", |ui| {
         if !tr.eq_on {
-            ui.label(
-                egui::RichText::new("The Track EQ is off: its automation plays once it is on.")
-                    .small()
-                    .color(theme::text_dim()),
-            );
+            crate::cw::text_as(ui, "The Track EQ is off: its automation plays once it is on.", crate::cw::Look::new().caption().muted());
         }
         egui::ScrollArea::vertical()
             .max_height(360.0)
@@ -225,7 +221,7 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
                 }
             });
     });
-    ui.separator();
+    crate::cmenu::sep(ui);
     touched |= param_item(ui, tr, "rack.in", "Rack Input", "", -48.0, 24.0);
     touched |= param_item(ui, tr, "rack.out", "Rack Output", "", -48.0, 24.0);
     touched |= param_item(ui, tr, "rack.mix", "Rack Mix", "", 0.0, 1.0);
@@ -244,39 +240,31 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
         })
         .collect();
     if !effects.is_empty() {
-        ui.separator();
+        crate::cmenu::sep(ui);
     }
     for (slot, name, params, glides) in effects {
-        ui.menu_button(&name, |ui| {
+        crate::cmenu::submenu(ui, &name, |ui| {
             if !glides && !params.is_empty() {
-                ui.label(
-                    egui::RichText::new(
-                        "\u{26a0} This effect restarts on every automated change: its sound (tails, smoothing) resets while the value moves. Fine for steps, not for slow sweeps.",
-                    )
-                    .small()
-                    .color(egui::Color32::from_rgb(232, 176, 70)),
-                );
-                ui.separator();
+                crate::cw::text_as(ui, 
+                        "\u{26a0} This effect restarts on every automated change: its sound (tails, smoothing) resets while the value moves. Fine for steps, not for slow sweeps."
+                    , crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
+                crate::cmenu::sep(ui);
             }
             if params.is_empty() {
-                ui.label(
-                    egui::RichText::new("No settings to automate")
-                        .small()
-                        .color(theme::text_dim()),
-                );
+                crate::cw::text_as(ui, "No settings to automate", crate::cw::Look::new().caption().muted());
             }
             egui::ScrollArea::vertical()
                 .max_height(360.0)
                 .show(ui, |ui| {
-                    for (path, label, _, lo, hi) in params {
+                    for (path, label, _, lo, hi) in params.iter() {
                         touched |= param_item(
                             ui,
                             tr,
                             &format!("fx.{slot}.{path}"),
                             &format!("{name}: {label}"),
                             &name,
-                            lo,
-                            hi,
+                            *lo,
+                            *hi,
                         );
                     }
                 });
@@ -303,17 +291,14 @@ pub fn select_combo(
             .unwrap_or_else(|| "Volume".into()),
         _ => "Volume".to_string(),
     };
-    egui::ComboBox::from_id_salt(id)
-        .width(110.0)
-        .selected_text(egui::RichText::new(cur).small())
-        .truncate()
-        .show_ui(ui, |ui| {
-            if ui.selectable_label(tr.auto.param == 0, "Volume").clicked() {
+    // each lane's picker keeps its own identity (two lanes can show the same choice)
+    ui.push_id(id, |ui| crate::cmenu::combo(ui, 110.0, (cur).to_string(), |ui| { 
+            if crate::cmenu::radio(ui, true, tr.auto.param == 0, &*("Volume"), "").clicked() {
                 tr.auto.param = 0;
                 tr.auto.show_vol = true;
                 touched = true;
             }
-            if ui.selectable_label(tr.auto.param == 1, "Pan").clicked() {
+            if crate::cmenu::radio(ui, true, tr.auto.param == 1, &*("Pan"), "").clicked() {
                 tr.auto.param = 1;
                 tr.auto.show_pan = true;
                 touched = true;
@@ -326,11 +311,10 @@ pub fn select_combo(
                 .map(|p| (p.key.clone(), p.label.clone()))
                 .collect();
             if !shown.is_empty() {
-                ui.separator();
+                crate::cmenu::sep(ui);
             }
             for (k, l) in shown {
-                if ui
-                    .selectable_label(tr.auto.param == 2 && tr.auto.sel == k, &l)
+                if crate::cmenu::radio(ui, true, tr.auto.param == 2 && tr.auto.sel == k, &*(&l), "")
                     .clicked()
                 {
                     tr.auto.param = 2;
@@ -338,7 +322,7 @@ pub fn select_combo(
                     touched = true;
                 }
             }
-        });
+         }));
     touched
 }
 

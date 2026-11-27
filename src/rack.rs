@@ -5,7 +5,7 @@ use crate::audio;
 use crate::dsp::{self, Effect, EffectSlot, FilterKind};
 use crate::plugins::{self, PluginEntry};
 use crate::theme::{self, Icon, icon_button};
-use egui::{Color32, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Color32, Sense, Stroke, pos2, vec2};
 
 /// Which rack is being edited.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -479,39 +479,36 @@ impl App {
             ),
         ];
         for (cat, names) in RACK_MENU {
-            ui.menu_button(*cat, |ui| {
+            crate::cmenu::submenu(ui, *cat, |ui| {
                 for n in names.iter() {
                     match crate::menus::effect_named(n) {
                         Some(e) => {
-                            if ui.button(format!("{n}...")).clicked() {
+                            if crate::cmenu::item(ui, true, &*(format!("{n}...")), "", "").clicked() {
                                 self.rack_insert(t, slot, e);
                                 ui.close();
                             }
                         }
                         None => {
-                            ui.add_enabled(false, egui::Button::new(format!("{n}...")));
+                            crate::cmenu::item(ui, false, &*(format!("{n}...")), "", "");
                         }
                     }
                 }
             });
         }
-        ui.separator();
-        ui.menu_button("VST", |ui| {
-            ui.label(
-                RichText::new("VST 2 plug-ins aren't hosted; use VST3 or CLAP.")
-                    .color(theme::text_dim()),
-            );
+        crate::cmenu::sep(ui);
+        crate::cmenu::submenu(ui, "VST", |ui| {
+            crate::cw::text_as(ui, "VST 2 plug-ins aren't hosted; use VST3 or CLAP.", crate::cw::Look::new().muted());
         });
-        ui.menu_button("SoundCraft", |ui| {
+        crate::cmenu::submenu(ui, "SoundCraft", |ui| {
             let list = plugins::builtin_list();
             let mut cats: Vec<&'static str> = list.iter().map(|e| e.category).collect();
             cats.dedup();
             cats.sort();
             cats.dedup();
             for cat in cats {
-                ui.menu_button(cat, |ui| {
+                crate::cmenu::submenu(ui, cat, |ui| {
                     for e in list.iter().filter(|e| e.category == cat) {
-                        if ui.button(&e.name).clicked() {
+                        if crate::cmenu::item(ui, true, &*(&e.name), "", "").clicked() {
                             self.rack_insert(t, slot, plugins::effect_for(e));
                             ui.close();
                         }
@@ -520,16 +517,14 @@ impl App {
             }
         });
         for fmt in ["VST3", "CLAP"] {
-            ui.menu_button(fmt, |ui| {
+            crate::cmenu::submenu(ui, fmt, |ui| {
                 if plugins::hosting_disabled() {
-                    ui.label(
-                        RichText::new("Plug-in scanning is turned off.").color(theme::text_dim()),
-                    );
+                    crate::cw::text_as(ui, "Plug-in scanning is turned off.", crate::cw::Look::new().muted());
                     return;
                 }
                 match &self.hosted {
                     None => {
-                        if ui.button("Scan for Plug-ins").clicked() {
+                        if crate::cmenu::item(ui, true, &*("Scan for Plug-ins"), "", "").clicked() {
                             self.hosted = Some(plugins::scan_hosted(false));
                         }
                     }
@@ -537,10 +532,7 @@ impl App {
                         let list: Vec<PluginEntry> =
                             list.iter().filter(|e| e.format == fmt).cloned().collect();
                         if list.is_empty() {
-                            ui.label(
-                                RichText::new(format!("No {fmt} effects found."))
-                                    .color(theme::text_dim()),
-                            );
+                            crate::cw::text_as(ui, format!("No {fmt} effects found."), crate::cw::Look::new().muted());
                         }
                         for e in list {
                             let label = if e.vendor.is_empty() {
@@ -548,14 +540,14 @@ impl App {
                             } else {
                                 format!("{}  ({})", e.name, e.vendor)
                             };
-                            if ui.button(label).clicked() {
+                            if crate::cmenu::item(ui, true, &*(label), "", "").clicked() {
                                 let eff = plugins::effect_for(&e);
                                 self.rack_insert(t, slot, eff);
                                 ui.close();
                             }
                         }
-                        ui.separator();
-                        if ui.button("Rescan").clicked() {
+                        crate::cmenu::sep(ui);
+                        if crate::cmenu::item(ui, true, &*("Rescan"), "", "").clicked() {
                             self.hosted = Some(plugins::scan_hosted(true));
                         }
                     }
@@ -635,12 +627,14 @@ impl App {
         let mut open = true;
         let mut want_editor = false;
         let title = format!("Rack Effect - {}", slots[i].effect.name());
-        egui::Window::new(title)
+        let mut __shut = false;
+        egui::Window::new(title.clone())
             .id(egui::Id::new(("rack_effect", format!("{t:?}"), i)))
             .open(&mut open)
             .resizable(true)
             .default_width(560.0)
-            .show(ctx, |ui| {
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, &title, true) { __shut = true; }
                 let s = &mut slots[i];
                 // presets of this effect: its defaults, the person's saved ones, or (Custom)
                 let ename = s.effect.name().to_string();
@@ -663,25 +657,21 @@ impl App {
                         .unwrap_or_else(|| "(Custom)".into())
                 };
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Presets:").color(theme::text_dim()));
-                    egui::ComboBox::from_id_salt(("fx_presets", i))
-                        .width(260.0)
-                        .selected_text(&current)
-                        .show_ui(ui, |ui| {
+                    crate::cw::text_as(ui, "Presets:", crate::cw::Look::new().muted());
+                    crate::cmenu::combo(ui, 260.0, (&current).to_string(), |ui| { 
                             if let Some(d) = &default {
-                                if ui
-                                    .selectable_label(current == "(Default)", "(Default)")
+                                if crate::cmenu::radio(ui, true, current == "(Default)", &*("(Default)"), "")
                                     .clicked()
                                 {
                                     s.effect = d.clone();
                                 }
                             }
                             for (n, fx) in &saved {
-                                if ui.selectable_label(current == *n, n).clicked() {
+                                if crate::cmenu::radio(ui, true, current == *n, &*(n), "").clicked() {
                                     s.effect = fx.clone();
                                 }
                             }
-                        });
+                         });
                     if icon_button(ui, Icon::Insert, false, "Save these settings as a preset")
                         .clicked()
                     {
@@ -706,13 +696,12 @@ impl App {
                     if plugins::is_hosted(id) {
                         ui.horizontal(|ui| {
                             let running = self.plug_dock.is_open(t, i);
-                            if ui
-                                .add_enabled(!running, egui::Button::new("Open Plug-in Window"))
+                            if crate::cw::button_if(ui, !running, "Open Plug-in Window")
                                 .clicked()
                             {
                                 want_editor = true;
                             }
-                            ui.label(RichText::new(id.as_str()).small().color(theme::text_dim()));
+                            crate::cw::text_as(ui, id.as_str(), crate::cw::Look::new().caption().muted());
                         });
                         ui.separator();
                     }
@@ -726,18 +715,19 @@ impl App {
                 // channels, power at the left, where the effect sits at the right
                 dsp::slider(ui, "Mix (Dry/Wet)", &mut s.mix, 0.0..=1.0, "", false);
                 ui.separator();
-                ui.label(RichText::new("In: L, R | Out: L, R").color(theme::text_dim()));
+                crate::cw::text_as(ui, "In: L, R | Out: L, R", crate::cw::Look::new().muted());
                 ui.horizontal(|ui| {
                     if power_switch(ui, s.enabled, "Effect on/off").clicked() {
                         s.enabled = !s.enabled;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("Slot {}", i + 1)).color(theme::text_dim()));
+                        crate::cw::text_as(ui, format!("Slot {}", i + 1), crate::cw::Look::new().muted());
                         ui.separator();
-                        ui.label(RichText::new(&label).color(theme::text_dim()));
+                        crate::cw::text_as(ui, &label, crate::cw::Look::new().muted());
                     });
                 });
             });
+        if __shut { open = false; }
         if slots[i] != orig {
             self.rack_set(t, slots.clone(), None);
         }
@@ -1116,18 +1106,18 @@ impl App {
                         .stroke(egui::Stroke::NONE)
                         .frame_when_inactive(false)
                         .corner_radius(crate::theme::ROUND);
-                    let menu = egui::containers::menu::MenuButton::from_button(arrow).ui(row, |ui| {
-                        if ui.add_enabled(has, egui::Button::new("Edit Effect")).clicked() {
+                    let menu = { let __r = (row).add(arrow); let __open = crate::cmenu::dropdown(row, "Effect", &__r, |ui| {
+                        if crate::cmenu::item(ui, has, &*("Edit Effect"), "", "").clicked() {
                             open_win = Some(i);
                             ui.close();
                         }
-                        if ui.add_enabled(has, egui::Button::new("Remove Effect")).clicked() {
+                        if crate::cmenu::item(ui, has, &*("Remove Effect"), "", "").clicked() {
                             remove = Some(i);
                             ui.close();
                         }
-                        ui.separator();
+                        crate::cmenu::sep(ui);
                         self.effect_menu(ui, t, if has { Some(i) } else { None });
-                    });
+                    }); (__r, if __open { Some(()) } else { None }) };
                     if menu.0.clicked() {
                         self.rack_selected = Some(i);
                         self.rack_focus = true;

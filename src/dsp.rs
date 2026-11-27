@@ -1713,8 +1713,8 @@ impl Effect {
                     .striped(true)
                     .show(ui, |ui| {
                         for (k, v) in params.iter() {
-                            ui.label(k);
-                            ui.label(format!("{v:.4}"));
+                            crate::cw::label(ui, k);
+                            crate::cw::label(ui, format!("{v:.4}"));
                             ui.end_row();
                         }
                     });
@@ -1800,8 +1800,8 @@ impl Effect {
                     false,
                 );
                 ch |= crate::fx_ui::bank(ui, "Type", |ui| {
-                    let mut b = ui.radio_value(flanger, false, "Chorus").changed();
-                    b |= ui.radio_value(flanger, true, "Flanger").changed();
+                    let mut b = crate::cw::radio_value(ui, flanger, false, "Chorus").changed();
+                    b |= crate::cw::radio_value(ui, flanger, true, "Flanger").changed();
                     b
                 });
                 ch |= crate::fx_ui::bank(ui, "Modulation", |ui| {
@@ -2509,8 +2509,7 @@ impl Effect {
                 }
                 ui.horizontal(|ui| {
                     for n in [10usize, 20, 30] {
-                        if ui
-                            .selectable_label(gains.len() == n, format!("{n} Bands"))
+                        if crate::cw::selectable(ui, gains.len() == n, format!("{n} Bands"))
                             .clicked()
                             && gains.len() != n
                         {
@@ -2542,12 +2541,8 @@ impl Effect {
                                     } else {
                                         format!("{f:.0}")
                                     };
-                                    ui.label(egui::RichText::new(l).small());
-                                    ui.label(
-                                        egui::RichText::new(format!("{:+.0}", g))
-                                            .small()
-                                            .color(crate::theme::time_blue()),
-                                    );
+                                    crate::cw::text_as(ui, l, crate::cw::Look::new().caption());
+                                    crate::cw::text_as(ui, format!("{:+.0}", g), crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Accent));
                                 });
                             }
                         });
@@ -2775,11 +2770,13 @@ impl Effect {
                         ("True Peak", pk),
                     ] {
                         ui.horizontal(|ui| {
-                            ui.add_sized(
-                                [110.0, 18.0],
-                                egui::Label::new(
-                                    egui::RichText::new(n).color(crate::theme::text_dim()),
-                                ),
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(110.0, 18.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(110.0);
+                                    crate::cw::text_as(ui, n, crate::cw::Look::new().muted())
+                                },
                             );
                             let (r, _) = ui
                                 .allocate_exact_size(egui::vec2(200.0, 12.0), egui::Sense::hover());
@@ -2807,14 +2804,11 @@ impl Effect {
                                 ],
                                 egui::Stroke::new(1.0, egui::Color32::WHITE),
                             );
-                            ui.label(
-                                egui::RichText::new(if v <= -99.0 {
+                            crate::cw::text_as(ui, if v <= -99.0 {
                                     "--".to_string()
                                 } else {
                                     format!("{v:.1}")
-                                })
-                                .color(crate::theme::time_blue()),
-                            );
+                                }, crate::cw::Look::new().tone(craft_theme::variant::Tone::Accent));
                         });
                     }
                 }
@@ -2920,10 +2914,7 @@ impl Effect {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            ui.label(
-                                                egui::RichText::new(t)
-                                                    .color(crate::theme::text_dim()),
-                                            )
+                                            crate::cw::text_as(ui, t, crate::cw::Look::new().muted())
                                         },
                                     );
                                 };
@@ -3007,10 +2998,7 @@ impl Effect {
                         let cents = crate::fx3::pitch_correction_cents();
                         ui.ctx()
                             .request_repaint_after(std::time::Duration::from_millis(100));
-                        ui.label(
-                            egui::RichText::new(format!("Correction: {cents:.1} cents"))
-                                .color(crate::theme::text_dim()),
-                        );
+                        crate::cw::text_as(ui, format!("Correction: {cents:.1} cents"), crate::cw::Look::new().muted());
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(70.0, 210.0), egui::Sense::hover());
                         let bar = egui::Rect::from_min_max(
@@ -3327,9 +3315,9 @@ impl Effect {
             }
             Effect::VocalEnhancer { mode } => {
                 ch |= crate::fx_ui::bank(ui, "Voice", |ui| {
-                    let mut b = ui.radio_value(mode, 0, "Male").changed();
-                    b |= ui.radio_value(mode, 1, "Female").changed();
-                    b |= ui.radio_value(mode, 2, "Music").changed();
+                    let mut b = crate::cw::radio_value(ui, mode, 0, "Male").changed();
+                    b |= crate::cw::radio_value(ui, mode, 1, "Female").changed();
+                    b |= crate::cw::radio_value(ui, mode, 2, "Music").changed();
                     b
                 });
             }
@@ -3340,8 +3328,8 @@ impl Effect {
                 hi_hz,
             } => {
                 ch |= crate::fx_ui::bank(ui, "Mode", |ui| {
-                    let mut b = ui.radio_value(extract, true, "Extract Center").changed();
-                    b |= ui.radio_value(extract, false, "Remove Center").changed();
+                    let mut b = crate::cw::radio_value(ui, extract, true, "Extract Center").changed();
+                    b |= crate::cw::radio_value(ui, extract, false, "Remove Center").changed();
                     b
                 });
                 ch |= crate::fx_ui::bank(ui, "Frequency Range", |ui| {
@@ -3406,9 +3394,8 @@ impl Effect {
                 ui.horizontal(|ui| {
                     ui.add_space((ui.available_width() - 190.0).max(0.0));
                     let mut spline = false;
-                    ui.add_enabled(false, egui::Checkbox::new(&mut spline, "Spline Curves"));
-                    if ui
-                        .button("\u{27f2}")
+                    ui.add_enabled_ui(false, |ui| crate::cw::checkbox(ui, &mut spline, "Spline Curves"));
+                    if crate::cw::button(ui, "\u{27f2}")
                         .on_hover_text("Reset to a flat curve")
                         .clicked()
                     {
@@ -3424,14 +3411,14 @@ impl Effect {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    ui.label(egui::RichText::new(t).color(crate::theme::text_dim()))
+                                    crate::cw::text_as(ui, t, crate::cw::Look::new().muted())
                                 },
                             );
                         };
                         lab(ui, "Frequency Scale (Horizontal Axis):");
                         ui.horizontal(|ui| {
-                            ch |= ui.radio_value(log, false, "Linear").changed();
-                            ch |= ui.radio_value(log, true, "Logarithmic").changed();
+                            ch |= crate::cw::radio_value(ui, log, false, "Linear").changed();
+                            ch |= crate::cw::radio_value(ui, log, true, "Logarithmic").changed();
                         });
                         ui.end_row();
                         lab(ui, "Range (Vertical Axis):");
@@ -4026,6 +4013,26 @@ pub fn slider(
     .inner
 }
 
+/// A row like [`slider`] with words of your own at the ends of its scale (breathy .. pressed).
+pub fn word_slider(
+    ui: &mut egui::Ui,
+    label: &str,
+    v: &mut f32,
+    r: std::ops::RangeInclusive<f32>,
+    ends: (&str, &str),
+    suffix: &str,
+) -> bool {
+    let (lo, hi) = (*r.start(), *r.end());
+    let labels = vec![(lo, ends.0.to_string()), (hi, ends.1.to_string())];
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(150.0, 30.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::fx_ui::label(ui, format!("{label}:"));
+        });
+        craft_track(ui, label, v, lo, hi, false, &labels, suffix)
+    })
+    .inner
+}
+
 /// A slider with labels of your own on its scale (Slow .. Fast and so on), for grid rows.
 pub fn scale_slider(
     ui: &mut egui::Ui,
@@ -4045,6 +4052,10 @@ pub fn scale_slider(
 fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, log: bool, labels: &[(f32, String)], suffix: &str) -> bool {
     use craft_ui::contract::{Bind, Show as _};
     let before = *v;
+    // the next widget id of this ui: its counter starts over in each run of a container (each
+    // run is a new ui), so it is the same in every run and every pass, and apart for two rows
+    // of one name (an effect with two "Gain" rows)
+    let slot = ui.next_auto_id();
     let mut x = *v as f64;
     // at most five labelled marks (the ends and evenly spaced ones), so a short track's scale
     // never runs together
@@ -4055,7 +4066,11 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
         .filter(|(i, _)| i % every == 0 || *i + 1 == labels.len())
         .map(|(_, (p, t))| (*p as f64, t.clone()))
         .collect();
+    // an id of its own: unnamed, craft tells slider fields in egui's anonymous child scopes
+    // apart by their count, which a container's measuring run shifts; the run that took a drag
+    // then was not the one drawn, and the drag was cancelled (the Generate Speech sliders)
     let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), lo as f64..=hi as f64)
+        .id_salt(("ac_track", label.to_owned(), slot))
         .layout(craft_ui::form::SliderFieldLayout::Inline)
         .marks_labelled(shown);
     if log {

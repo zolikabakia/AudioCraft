@@ -1,0 +1,74 @@
+# What is still missing or unfinished (checked 2026-11-26)
+
+A review after the craft-ui move: what AudioCraft does not do yet, what is only partly done, and
+the code that is kept on purpose but could go later. Nothing here is broken; each line says what
+it would take.
+
+## Missing features
+
+- **More than two columns a side, more than one row above the editor.** The workspace layout has
+  fixed places (`workspace::Layout`: two columns left, two right, one row above, two below); a
+  third column needs the layout to hold lists of columns.
+- **Shortcut sets.** Shortcuts are editable one by one (Edit > Keyboard Shortcuts: Change, a
+  key press, Reset, Reset All; saved in the preferences), but there are no named sets to switch
+  between or import from other editors (craft-keymap's `profiles` and `import` could give both).
+- **MIDI in / out activity indicators** next to the overload light are drawn but not wired to any
+  MIDI device (noted by the person earlier; left alone as asked).
+- **A vertical craft slider.** craft-ui has none, so the Graphic EQ's band sliders stay egui
+  sliders (`theme::RSlider`); they take no input in a craft container's measuring run.
+- **Screenshot hooks** for the Command Palette and Help windows (`--shot-dialog` has no name for
+  them), so they are checked by tests only.
+
+## Checked only in code, not on real hardware or software
+
+- A hosted plug-in (Replika) heard through the real sound device.
+- Docked VST3 / CLAP editors drawing and taking the mouse inside the Plug-ins panel.
+- A pro multichannel interface (one device with 8 or more channels) on Windows: Windows' shared
+  mode offers only the device's mix format (checked: every device here lists 2 channels), so
+  such an interface shows its channels only if Windows' speaker setup gives the device that
+  many, or through its separate stereo devices joined in Audio Hardware. An ASIO driver would
+  need the ASIO SDK (Steinberg's licence) and is not built in.
+- A real AI assistant connecting over MCP.
+- The Linux build.
+
+## Checked on this machine (2026-11-27)
+
+- Multichannel outputs: the default output joined by "Voicemeeter In 1" gives 4 outputs; the
+  extra device plays its channels (about 30 ms behind the main device) — the ignored test
+  `real_extra_output`.
+- Multichannel inputs: the default input joined by "Voicemeeter Out A1" records a 4-channel
+  take, every channel the same length — `real_extra_input`.
+- Real video: a 1280×720 30 fps H.264 MP4 made by the bundled FFmpeg opens and shows its
+  pictures in the Video panel; Export Video with Mix writes MP4 (H.264) and MOV files whose
+  picture is the original and whose sound is the mix (the test
+  `a_video_exports_with_the_mix_as_its_sound` checks size, length and the new sound).
+
+## Kept on purpose (could be removed later)
+
+- `cmenu`'s classic rows and `theme::menu_button` / `check_item` / `radio_item`: drawn only
+  outside a craft menu, which no menu is now; the hover-close test still uses `menu_button`.
+- The snap-target panel is an egui popup with craft check boxes: the tool buttons beside it must
+  answer while it is open, and a craft menu takes the click that closes it.
+- egui windows as carriers (Preferences, Help, Relink Media, effect windows, Track EQ): their
+  chrome is AudioCraft's craft header and frame (`cw::window_header`, `cw::window_frame`), the
+  window itself is still egui's.
+- 46 uses of `egui::Id::new`, which the egui fork marks deprecated (it wants `Id::unique` or
+  `IdSalt::new`); they work, and a sweep can rename them.
+- Two `[patch]` entries in `Cargo.toml` that the crate graph no longer uses.
+
+## Fixed in this review
+
+- The red-and-white box that flashed when moving between menu-bar menus: egui's "Double use of
+  ID" warning. View-menu toggles (`theme::check_toggle`) drew egui buttons inside craft menus,
+  which run their rows twice a pass; they are craft check rows now.
+- The sound generators' sliders (Generate Speech > Vocal Tract) did not drag: unnamed craft
+  slider fields traded identities between a dialog's measuring and drawn runs, so the drag was
+  cancelled. Every slider row has a stable id of its own now (`dsp::craft_track`, `cw::slider`).
+- The two colour pickers in Preferences (and the track colour) open in a craft popover.
+- Preferences, Help, Relink Media, the effect and Track EQ windows, the analysis windows, Save
+  Changes and the AI assistant's request get AudioCraft's craft header and frame.
+- Track headers' automation pickers ignored the id they were given (two tracks showing "Read"
+  shared one picker); each is scoped by its track now.
+- Duplicated code: the Keyboard Shortcuts dialog kept a hand-written copy of the shortcuts; it
+  lists the keymap now. Unused code removed: four `RSlider` options and its label, five unused
+  imports, a needless `mut`.

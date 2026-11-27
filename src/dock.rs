@@ -2,15 +2,15 @@
 //! editor, and the panels only workspaces show (Video, Tracks, Metadata, Phase Analysis, Phase
 //! Meter, Match Loudness, Diagnostics, Transport, Time, Zoom).
 
-use crate::app::{App, Mode};
+use crate::app::App;
 use crate::layout::sub_panel;
 use crate::theme::{self, Icon};
 use crate::workspace::{Group, Layout, PanelId};
-use egui::{Color32, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Color32, FontId, Frame, Margin, Rect, Sense, Stroke, pos2, vec2};
 
 /// The smallest bottom-row height that still shows all of Selection/View (its tab, the time
 /// format dropdown and the Start/End/Duration rows): the row's resize stopper.
-pub const SELECTION_VIEW_MIN_H: f32 = 128.0;
+pub const SELECTION_VIEW_MIN_H: f32 = 142.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Region {
@@ -23,10 +23,28 @@ pub enum Region {
     Bottom2,
     /// A separate window (index into `Layout::windows`).
     Float(usize),
+    /// A panel group floating over the main window (index into `Layout::floats`).
+    Over(usize),
 }
 
 impl Region {
-    fn key(self) -> usize {
+    /// The region a [`Region::key`] names.
+    pub fn from_key(k: usize) -> Option<Region> {
+        Some(match k {
+            0 => Region::Left,
+            1 => Region::Left2,
+            2 => Region::Right,
+            3 => Region::Right2,
+            4 => Region::Top,
+            5 => Region::Bottom,
+            6 => Region::Bottom2,
+            k if k >= 200 => Region::Over(k - 200),
+            k if k >= 100 => Region::Float(k - 100),
+            _ => return None,
+        })
+    }
+
+    pub fn key(self) -> usize {
         match self {
             Region::Left => 0,
             Region::Left2 => 1,
@@ -36,15 +54,300 @@ impl Region {
             Region::Bottom => 5,
             Region::Bottom2 => 6,
             Region::Float(i) => 100 + i,
+            Region::Over(i) => 200 + i,
         }
     }
 }
 
 static NO_GROUPS: Vec<Group> = Vec::new();
 
+/// A panel tab being dragged: the panel's title (`PanelId::from_title` finds the panel again).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabDrag(pub String);
+
+/// Where a dragged tab lands on a group.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DropSide {
+    /// Into the group, as its last tab.
+    Into,
+    /// A new group of its own before the group (above it in a column, left of it in a row).
+    Before,
+    /// A new group of its own after the group.
+    After,
+    /// Out of the main window, into a window of its own.
+    Window,
+    /// Floating over the main window, its top-left corner here (points).
+    Float(f32, f32),
+    /// A column (or row) of its own beside the group's: `true` on its left (above a row's group),
+    /// `false` on its right (below).
+    Beside(bool),
+    /// A new column or row at that edge of the editor.
+    Editor(EditorEdge),
+    /// Into the group at this tab position (dropped on its tab row, between two tabs).
+    IntoAt(usize),
+}
+
+/// An edge of the editor a panel can be docked against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EditorEdge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// A panel tab dropped this frame, applied once the frame's groups are drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabDrop {
+    pub panel: PanelId,
+    pub region: Region,
+    pub gi: usize,
+    pub side: DropSide,
+}
+
+impl Region {
+    /// Whether the region's groups stack top to bottom (the side columns and windows) rather
+    /// than sit side by side (the rows above and under the editor).
+    fn stacks(self) -> bool {
+        !matches!(self, Region::Top | Region::Bottom | Region::Bottom2)
+    }
+}
+
+/// A docked group's body as a craft drop target for panel tabs: the middle half takes the tab
+/// into the group, the outer quarters along the region's axis split the group there.
+struct GroupTarget {
+    body: Rect,
+    stacks: bool,
+}
+
+impl GroupTarget {
+    /// The nearest edge within a quarter of the group splits there: along the region's axis a new
+    /// group in the same column (row), across it a column (row) of its own beside this one;
+    /// anywhere else the panel joins the group.
+    fn side_at(&self, at: egui::Pos2) -> DropSide {
+        let b = self.body;
+        let fx = (at.x - b.left()) / b.width().max(1.0);
+        let fy = (at.y - b.top()) / b.height().max(1.0);
+        let edges = [(fx, EditorEdge::Left), (1.0 - fx, EditorEdge::Right), (fy, EditorEdge::Top), (1.0 - fy, EditorEdge::Bottom)];
+        let (d, edge) = edges.into_iter().fold((f32::MAX, EditorEdge::Left), |m, e| if e.0 < m.0 { e } else { m });
+        if d >= 0.25 {
+            return DropSide::Into;
+        }
+        match (edge, self.stacks) {
+            (EditorEdge::Top, true) | (EditorEdge::Left, false) => DropSide::Before,
+            (EditorEdge::Bottom, true) | (EditorEdge::Right, false) => DropSide::After,
+            (EditorEdge::Left, true) | (EditorEdge::Top, false) => DropSide::Beside(true),
+            (EditorEdge::Right, true) | (EditorEdge::Bottom, false) => DropSide::Beside(false),
+        }
+    }
+
+    /// The part of the group the panel would take.
+    fn area(&self, side: DropSide) -> Rect {
+        let b = self.body;
+        let top = Rect::from_min_max(b.min, pos2(b.right(), b.center().y));
+        let bottom = Rect::from_min_max(pos2(b.left(), b.center().y), b.max);
+        let left = Rect::from_min_max(b.min, pos2(b.center().x, b.bottom()));
+        let right = Rect::from_min_max(pos2(b.center().x, b.top()), b.max);
+        match (side, self.stacks) {
+            (DropSide::Before, true) | (DropSide::Beside(true), false) => top,
+            (DropSide::After, true) | (DropSide::Beside(false), false) => bottom,
+            (DropSide::Before, false) | (DropSide::Beside(true), true) => left,
+            (DropSide::After, false) | (DropSide::Beside(false), true) => right,
+            _ => b,
+        }
+    }
+}
+
+/// A group's tab row as a drop target for tabs from other groups: the panel joins the group,
+/// between the two tabs nearest the pointer (an insertion line shows where). A tab of this group
+/// is left to the row's own reordering.
+struct RowTarget {
+    row: Rect,
+    tabs: Vec<Rect>,
+    own: Vec<String>,
+}
+
+impl RowTarget {
+    fn index_at(&self, at: egui::Pos2) -> usize {
+        self.tabs.iter().filter(|t| t.center().x < at.x).count()
+    }
+
+    fn line_x(&self, i: usize) -> f32 {
+        match (self.tabs.get(i), self.tabs.last()) {
+            (Some(t), _) => t.left(),
+            (None, Some(last)) => last.right(),
+            _ => self.row.left() + 4.0,
+        }
+    }
+}
+
+impl craft_ui::runtime::drag::DropTarget<TabDrag> for RowTarget {
+    type Drop = (String, usize);
+
+    fn accept(&self, payload: &TabDrag, at: egui::Pos2, _: craft_ui::contract::DropOperation) -> Option<Self::Drop> {
+        if self.own.contains(&payload.0) {
+            return None;
+        }
+        Some((payload.0.clone(), self.index_at(at)))
+    }
+
+    fn mark(&self, drop: &Self::Drop) -> craft_ui::runtime::drag::DropMark {
+        let x = self.line_x(drop.1);
+        craft_ui::runtime::drag::DropMark::line(pos2(x, self.row.top() + 2.0), pos2(x, self.row.bottom() - 2.0))
+    }
+}
+
+impl craft_ui::runtime::drag::DropTarget<TabDrag> for GroupTarget {
+    type Drop = (String, DropSide);
+
+    fn accept(&self, payload: &TabDrag, at: egui::Pos2, _: craft_ui::contract::DropOperation) -> Option<Self::Drop> {
+        Some((payload.0.clone(), self.side_at(at)))
+    }
+
+    fn mark(&self, drop: &Self::Drop) -> craft_ui::runtime::drag::DropMark {
+        match drop.1 {
+            DropSide::Into => craft_ui::runtime::drag::DropMark::Into(self.body),
+            side => craft_ui::runtime::drag::DropMark::region(self.area(side)),
+        }
+    }
+}
+
+/// The editor as a drop target for panel tabs: a band along each edge takes the panel as a new
+/// column (row) there; the middle takes nothing.
+pub struct EditorTarget {
+    pub body: Rect,
+}
+
+impl EditorTarget {
+    fn band(&self) -> (f32, f32) {
+        ((self.body.width() * 0.18).clamp(36.0, 160.0), (self.body.height() * 0.18).clamp(36.0, 140.0))
+    }
+
+    fn edge_at(&self, at: egui::Pos2) -> Option<EditorEdge> {
+        let (bx, by) = self.band();
+        let b = self.body;
+        let edges = [
+            (at.x - b.left(), bx, EditorEdge::Left),
+            (b.right() - at.x, bx, EditorEdge::Right),
+            (at.y - b.top(), by, EditorEdge::Top),
+            (b.bottom() - at.y, by, EditorEdge::Bottom),
+        ];
+        edges.into_iter().filter(|e| e.0 >= 0.0 && e.0 < e.1).min_by(|a, b| (a.0 / a.1).total_cmp(&(b.0 / b.1))).map(|e| e.2)
+    }
+
+    fn area(&self, edge: EditorEdge) -> Rect {
+        let b = self.body;
+        let (w, h) = ((b.width() * 0.28).max(120.0).min(b.width()), (b.height() * 0.28).max(90.0).min(b.height()));
+        match edge {
+            EditorEdge::Left => Rect::from_min_size(b.min, vec2(w, b.height())),
+            EditorEdge::Right => Rect::from_min_max(pos2(b.right() - w, b.top()), b.max),
+            EditorEdge::Top => Rect::from_min_size(b.min, vec2(b.width(), h)),
+            EditorEdge::Bottom => Rect::from_min_max(pos2(b.left(), b.bottom() - h), b.max),
+        }
+    }
+}
+
+impl craft_ui::runtime::drag::DropTarget<TabDrag> for EditorTarget {
+    type Drop = (String, EditorEdge);
+
+    fn accept(&self, payload: &TabDrag, at: egui::Pos2, _: craft_ui::contract::DropOperation) -> Option<Self::Drop> {
+        self.edge_at(at).map(|e| (payload.0.clone(), e))
+    }
+
+    fn mark(&self, drop: &Self::Drop) -> craft_ui::runtime::drag::DropMark {
+        craft_ui::runtime::drag::DropMark::region(self.area(drop.1))
+    }
+}
+
+/// The columns on one side of the editor, outermost first (empty ones left out), with widths.
+fn take_side(l: &mut Layout, left: bool) -> Vec<(Vec<Group>, f32)> {
+    let cols = if left {
+        vec![(std::mem::take(&mut l.left), l.left_w), (std::mem::take(&mut l.left2), l.left2_w)]
+    } else {
+        vec![(std::mem::take(&mut l.right2), l.right2_w), (std::mem::take(&mut l.right), l.right_w)]
+    };
+    cols.into_iter().filter(|c| !c.0.is_empty()).collect()
+}
+
+/// Puts a side's columns (outermost first, at most two) back.
+fn put_side(l: &mut Layout, left: bool, mut cols: Vec<(Vec<Group>, f32)>) {
+    let w = |x: f32| if x < 120.0 { 280.0 } else { x };
+    let inner = if cols.len() > 1 { cols.pop() } else { None };
+    let outer = cols.pop();
+    let (o, i) = (outer.unwrap_or_default(), inner.unwrap_or_default());
+    if left {
+        (l.left, l.left_w, l.left2, l.left2_w) = (o.0, w(o.1), i.0, w(i.1));
+    } else {
+        (l.right2, l.right2_w, l.right, l.right_w) = (o.0, w(o.1), i.0, w(i.1));
+    }
+}
+
+/// The rows under the editor, top first (empty ones left out), with heights.
+fn take_rows(l: &mut Layout) -> Vec<(Vec<Group>, f32)> {
+    vec![(std::mem::take(&mut l.bottom), l.bottom_h), (std::mem::take(&mut l.bottom2), l.bottom2_h)]
+        .into_iter()
+        .filter(|c| !c.0.is_empty())
+        .collect()
+}
+
+fn put_rows(l: &mut Layout, mut rows: Vec<(Vec<Group>, f32)>) {
+    let h = |x: f32| if x < 60.0 { 142.0 } else { x };
+    let lower = if rows.len() > 1 { rows.pop() } else { None };
+    let upper = rows.pop();
+    let (u, d) = (upper.unwrap_or_default(), lower.unwrap_or_default());
+    (l.bottom, l.bottom_h, l.bottom2, l.bottom2_h) = (u.0, h(u.1), d.0, h(d.1));
+}
+
+/// Inserts a new column (row) holding `p` at `at` among a side's columns (outermost first) or the
+/// rows under the editor; false when that side already has two and the caller stacks it instead.
+fn insert_line(l: &mut Layout, which: Line, at: usize, p: PanelId) -> bool {
+    let group = Group { tabs: vec![p], active: 0, weight: 1.0 };
+    let mut lines = match which {
+        Line::Left => take_side(l, true),
+        Line::Right => take_side(l, false),
+        Line::Below => take_rows(l),
+    };
+    let fits = lines.len() < 2;
+    if fits {
+        let at = at.min(lines.len());
+        lines.insert(at, (vec![group], 0.0));
+    }
+    match which {
+        Line::Left => put_side(l, true, lines),
+        Line::Right => put_side(l, false, lines),
+        Line::Below => put_rows(l, lines),
+    }
+    fits
+}
+
+/// The sets of columns (rows) a panel can open a new one in.
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    Left,
+    Right,
+    Below,
+}
+
+/// Where `p` sits now: its region and its group's index there.
+fn find_panel(l: &Layout, p: PanelId) -> Option<(Region, usize)> {
+    let mut regions = vec![
+        Region::Left,
+        Region::Left2,
+        Region::Right,
+        Region::Right2,
+        Region::Top,
+        Region::Bottom,
+        Region::Bottom2,
+    ];
+    regions.extend((0..l.windows.len()).map(Region::Float));
+    regions.extend((0..l.floats.len()).map(Region::Over));
+    regions.into_iter().find_map(|r| groups(l, r).iter().position(|g| g.tabs.contains(&p)).map(|i| (r, i)))
+}
+
 fn groups(l: &Layout, r: Region) -> &Vec<Group> {
     match r {
         Region::Float(i) => l.windows.get(i).map(|w| &w.groups).unwrap_or(&NO_GROUPS),
+        Region::Over(i) => l.floats.get(i).map(|f| &f.groups).unwrap_or(&NO_GROUPS),
         Region::Left => &l.left,
         Region::Left2 => &l.left2,
         Region::Right => &l.right,
@@ -63,6 +366,18 @@ fn groups_mut(l: &mut Layout, r: Region) -> &mut Vec<Group> {
             }
             &mut l.windows[i].groups
         }
+        Region::Over(i) => {
+            // no such float: an empty one, cleared again before the next frame draws
+            if i >= l.floats.len() {
+                l.floats.resize_with(i + 1, || crate::workspace::FloatPanel {
+                    id: 0,
+                    groups: vec![],
+                    pos: [0.0, 0.0],
+                    size: [0.0, 0.0],
+                });
+            }
+            &mut l.floats[i].groups
+        }
         Region::Left => &mut l.left,
         Region::Left2 => &mut l.left2,
         Region::Right => &mut l.right,
@@ -70,6 +385,44 @@ fn groups_mut(l: &mut Layout, r: Region) -> &mut Vec<Group> {
         Region::Top => &mut l.top,
         Region::Bottom => &mut l.bottom,
         Region::Bottom2 => &mut l.bottom2,
+    }
+}
+
+/// Moves the tab at `from` to `to`, counted in the order left once it is taken out; indices out
+/// of range leave the tabs as they are.
+pub fn move_tab<T>(tabs: &mut Vec<T>, from: usize, to: usize) {
+    if from >= tabs.len() {
+        return;
+    }
+    let t = tabs.remove(from);
+    let to = to.min(tabs.len());
+    tabs.insert(to, t);
+}
+
+/// Moves the border between groups `i` and `i + 1` (now `sa` and `sb` long) by `d` points,
+/// keeping each at least a tab row and a little more; a fixed-size group (negative weight) keeps
+/// a fixed size, the new one.
+pub fn resize_pair(gs: &mut [Group], i: usize, sa: f32, sb: f32, d: f32) {
+    const MIN: f32 = 56.0;
+    let total = sa + sb;
+    if i + 1 >= gs.len() || total < 2.0 * MIN || !d.is_finite() {
+        return;
+    }
+    let na = (sa + d).clamp(MIN, total - MIN);
+    let nb = total - na;
+    let (wa, wb) = (gs[i].weight, gs[i + 1].weight);
+    match (wa > 0.0, wb > 0.0) {
+        (true, true) => {
+            let w = wa + wb;
+            gs[i].weight = w * na / total;
+            gs[i + 1].weight = w - gs[i].weight;
+        }
+        (false, true) => gs[i].weight = -na,
+        (true, false) => gs[i + 1].weight = -nb,
+        (false, false) => {
+            gs[i].weight = -na;
+            gs[i + 1].weight = -nb;
+        }
     }
 }
 
@@ -112,6 +465,27 @@ impl App {
     /// Lay out the workspace's panels; the editor takes what is left (drawn by the caller).
     pub fn dock(&mut self, ui: &mut egui::Ui) {
         let lay = self.ws.layout.clone();
+        // every group, named by its panels, for the panel menus' Move Panel To
+        let mut named: Vec<(usize, usize, String)> = Vec::new();
+        let mut regions = vec![
+            Region::Left,
+            Region::Left2,
+            Region::Right,
+            Region::Right2,
+            Region::Top,
+            Region::Bottom,
+            Region::Bottom2,
+        ];
+        regions.extend((0..lay.windows.len()).map(Region::Float));
+        regions.extend((0..lay.floats.len()).map(Region::Over));
+        for r in regions {
+            for (gi, g) in groups(&lay, r).iter().enumerate() {
+                let label: Vec<&str> = g.tabs.iter().map(|t| t.title()).collect();
+                named.push((r.key(), gi, label.join(" / ")));
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("ac_dock_groups"), named));
+        self.extra.splitters.clear();
         let key = self.ws.current.clone();
         let fill = Frame::new().fill(theme::bg()).inner_margin(Margin::same(1));
         if !lay.bottom2.is_empty() {
@@ -206,6 +580,103 @@ impl App {
         }
     }
 
+    /// Panel groups floating over the main window: each a craft-styled window with its tab row
+    /// (drag a tab onto a docked group to dock it back); its close button docks the panels back.
+    pub fn float_panels(&mut self, ctx: &egui::Context) {
+        self.ws.layout.floats.retain(|f| !f.groups.is_empty());
+        let floats: Vec<(u64, [f32; 2], [f32; 2])> =
+            self.ws.layout.floats.iter().map(|f| (f.id, f.pos, f.size)).collect();
+        let mut close: Vec<u64> = Vec::new();
+        for (i, (id, pos, size)) in floats.into_iter().enumerate() {
+            let mut open = true;
+            let title: Vec<&str> = self.ws.layout.floats[i]
+                .groups
+                .iter()
+                .flat_map(|g| g.tabs.iter().map(|t| t.title()))
+                .collect();
+            let title = title.join(", ");
+            // a craft header in AudioCraft's colours: the panels' names (drag here, or on any
+            // empty part, to move the float) and a craft close button that docks them back
+            let frame = Frame::new()
+                .fill(theme::panel())
+                .stroke(Stroke::new(1.0, theme::gray(60)))
+                .corner_radius(theme::ROUND)
+                .shadow(ctx.global_style().visuals.popup_shadow)
+                .inner_margin(Margin::same(2));
+            let shown = egui::Window::new(title.clone())
+                .id(egui::Id::new(("ac_float_panel", id)))
+                .title_bar(false)
+                .default_pos(pos)
+                .default_size(size)
+                .min_size([220.0, 140.0])
+                .resizable(true)
+                .collapsible(false)
+                .frame(frame)
+                .show(ctx, |ui| {
+                    use craft_ui::contract::{Props as _, Show as _};
+                    ui.set_min_size(ui.available_size());
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        craft_ui::display::Text::new(title.clone())
+                            .role(craft_ui::style::TypeRole::Caption)
+                            .shade(craft_ui::display::Shade::Muted)
+                            .elide(craft_ui::display::Elide::End)
+                            .show(ui);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("close"))
+                                .label(format!("Close {title}"))
+                                .tooltip("Dock these panels back in the main window")
+                                .size(craft_theme::ControlSize::Sm)
+                                .show(ui)
+                                .clicked()
+                            {
+                                open = false;
+                            }
+                        });
+                    });
+                    // the groups take the room under the header
+                    let rest = ui.available_rect_before_wrap();
+                    let mut body = ui.new_child(egui::UiBuilder::new().max_rect(rest));
+                    self.dock_column(&mut body, Region::Over(i));
+                    ui.allocate_rect(rest, Sense::hover());
+                });
+            if let Some(r) = shown.map(|s| s.response.rect) {
+                if let Some(f) = self.ws.layout.floats.iter_mut().find(|f| f.id == id) {
+                    f.pos = [r.left(), r.top()];
+                    f.size = [r.width().max(220.0), r.height().max(140.0)];
+                }
+            }
+            if !open {
+                close.push(id);
+            }
+        }
+        for id in close {
+            self.ws.layout.dock_float(id);
+            self.ws.persist();
+        }
+    }
+
+    /// Files dropped on a panel window of its own: into the Files browser when the window
+    /// shows Files or Favorites, else opened as a drop on the main window opens them (a video
+    /// goes to the Video panel, a session opens, audio opens as a file).
+    pub fn drop_into_window(&mut self, id: u64, paths: Vec<std::path::PathBuf>) {
+        let paths = App::expand_folders(paths);
+        if paths.is_empty() {
+            self.status = "The dropped folder has no audio or video files.".into();
+            return;
+        }
+        let browser = self.ws.layout.windows.iter().find(|w| w.id == id).is_some_and(|w| {
+            w.groups.iter().any(|g| matches!(g.tabs.get(g.active), Some(PanelId::Files | PanelId::Favorites)))
+        });
+        for p in paths {
+            if browser && !crate::video::is_video_path(&p) {
+                self.import_path_into_browser(&p);
+            } else {
+                self.open_path(&p);
+            }
+        }
+    }
+
     /// Panels in windows of their own: Window > New Window, a panel's Undock Panel, and the
     /// dual-monitor workspace's second window. Closing a window docks its panels back.
     pub fn float_windows(&mut self, ctx: &egui::Context) {
@@ -231,6 +702,7 @@ impl App {
                 )
             })
             .collect();
+        let mut window_drops: Vec<(u64, Vec<std::path::PathBuf>)> = Vec::new();
         let mut close: Vec<u64> = Vec::new();
         for (i, (id, size, title)) in wins.into_iter().enumerate() {
             let vid = egui::ViewportId::from_hash_of(("ac_float", id));
@@ -242,29 +714,47 @@ impl App {
                 builder = builder.with_active(false);
             }
             let closed = ctx.show_viewport_immediate(vid, builder, |ui, _class| {
+                // files dropped on this window arrive in its own input, not the main window's
+                let here: Vec<std::path::PathBuf> = ui.ctx().input(|i| {
+                    i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
+                });
+                if !here.is_empty() {
+                    window_drops.push((id, here));
+                }
                 ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
                 egui::Panel::top(egui::Id::new(("float_bar", id))).exact_size(26.0).frame(Frame::new().fill(theme::panel_header()).inner_margin(Margin::symmetric(6, 2))).show(ui, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.menu_button("Add Panel", |ui| {
+                        crate::cmenu::menu_button(ui, "Add Panel", |ui| {
                             for p in PanelId::ALL {
                                 if p == PanelId::PlugIns || p == PanelId::Mixer && self.ws.layout.contains(p) {
                                     continue;
                                 }
                                 let here = self.ws.layout.windows.iter().find(|w| w.id == id).map(|w| w.groups.iter().any(|g| g.tabs.contains(&p))).unwrap_or(false);
-                                if ui.add_enabled(!here, egui::Button::new(p.title())).clicked() {
+                                if crate::cmenu::item(ui, !here, &*(p.title()), "", "").clicked() {
                                     self.ws.layout.add_to_window(id, p);
                                     ui.close();
                                 }
                             }
                         });
-                        if ui.button("Dock Back").on_hover_text("Put these panels back in the main window and close this window").clicked() {
+                        use craft_ui::contract::{Props as _, Show as _};
+                        if craft_ui::buttons::Button::new("Dock Back")
+                            .size(craft_theme::ControlSize::Sm)
+                            .tooltip("Put these panels back in the main window and close this window")
+                            .show(ui)
+                            .clicked()
+                        {
                             close.push(id);
                         }
                     });
                 });
                 egui::CentralPanel::default().frame(Frame::new().fill(theme::bg()).inner_margin(Margin::same(1))).show(ui, |ui| {
                     if groups(&self.ws.layout, Region::Float(i)).is_empty() {
-                        ui.centered_and_justified(|ui| ui.label(RichText::new("An empty window: add panels with Add Panel above.").color(theme::text_dim())));
+                        ui.centered_and_justified(|ui| {
+                            use craft_ui::contract::Show as _;
+                            craft_ui::display::Text::new("An empty window: add panels with Add Panel above.")
+                                .shade(craft_ui::display::Shade::Muted)
+                                .show(ui);
+                        });
                     } else {
                         self.dock_column(ui, Region::Float(i));
                     }
@@ -280,6 +770,9 @@ impl App {
                 close.push(id);
             }
         }
+        for (id, paths) in window_drops {
+            self.drop_into_window(id, paths);
+        }
         for id in close {
             self.ws.layout.dock_window(id);
         }
@@ -290,11 +783,12 @@ impl App {
         let gs = groups(&self.ws.layout, region).clone();
         let sizes = split(r.height(), &gs);
         let mut y = r.top();
-        for (gi, h) in sizes.into_iter().enumerate() {
+        for (gi, h) in sizes.iter().copied().enumerate() {
             let gr = Rect::from_min_size(pos2(r.left(), y), vec2(r.width(), h));
             y += h;
             self.dock_group(ui, gr, region, gi);
         }
+        self.group_splitters(ui, region, r, &sizes, true);
         ui.allocate_rect(r, Sense::hover());
     }
 
@@ -303,12 +797,51 @@ impl App {
         let gs = groups(&self.ws.layout, region).clone();
         let sizes = split(r.width(), &gs);
         let mut x = r.left();
-        for (gi, w) in sizes.into_iter().enumerate() {
+        for (gi, w) in sizes.iter().copied().enumerate() {
             let gr = Rect::from_min_size(pos2(x, r.top()), vec2(w, r.height()));
             x += w;
             self.dock_group(ui, gr, region, gi);
         }
+        self.group_splitters(ui, region, r, &sizes, false);
         ui.allocate_rect(r, Sense::hover());
+    }
+
+    /// The dividers between a column's (row's) groups: dragging one moves the border between the
+    /// two groups beside it (their heights, or widths in a row); the workspace keeps the new sizes.
+    fn group_splitters(&mut self, ui: &mut egui::Ui, region: Region, r: Rect, sizes: &[f32], stacked: bool) {
+        let mut at = if stacked { r.top() } else { r.left() };
+        for i in 0..sizes.len().saturating_sub(1) {
+            at += sizes[i];
+            let hit = if stacked {
+                Rect::from_min_max(pos2(r.left(), at - 4.0), pos2(r.right(), at + 4.0))
+            } else {
+                Rect::from_min_max(pos2(at - 4.0, r.top()), pos2(at + 4.0, r.bottom()))
+            };
+            self.extra.splitters.push((region.key(), i, hit));
+            let resp = ui.interact(hit, egui::Id::new(("ac_group_split", region.key(), i)), Sense::drag());
+            if resp.hovered() || resp.dragged() {
+                ui.ctx().set_cursor_icon(if stacked {
+                    egui::CursorIcon::ResizeVertical
+                } else {
+                    egui::CursorIcon::ResizeHorizontal
+                });
+                let line = if stacked {
+                    [pos2(r.left() + 2.0, at), pos2(r.right() - 2.0, at)]
+                } else {
+                    [pos2(at, r.top() + 2.0), pos2(at, r.bottom() - 2.0)]
+                };
+                ui.painter().line_segment(line, Stroke::new(2.0, theme::accent()));
+            }
+            if resp.dragged() {
+                let d = if stacked { resp.drag_delta().y } else { resp.drag_delta().x };
+                if d != 0.0 {
+                    resize_pair(groups_mut(&mut self.ws.layout, region), i, sizes[i], sizes[i + 1], d);
+                }
+            }
+            if resp.drag_stopped() {
+                self.ws.persist();
+            }
+        }
     }
 
     fn dock_group(&mut self, ui: &mut egui::Ui, rect: Rect, region: Region, gi: usize) {
@@ -337,16 +870,189 @@ impl App {
         sub_panel(&mut gui, |ui| {
             let tabs: Vec<(PanelId, &str)> = grp.tabs.iter().map(|p| (*p, p.title())).collect();
             let mut a = active;
-            theme::tab_header(ui, &tabs, &mut a);
-            if a != active {
-                if let Some(g) = groups_mut(&mut self.ws.layout, region).get_mut(gi) {
-                    g.active = g.tabs.iter().position(|t| *t == a).unwrap_or(0);
+            let mut row = theme::TabRow::default();
+            theme::tab_header_ex(ui, &tabs, &mut a, Some(&mut row));
+            if let Some(g) = groups_mut(&mut self.ws.layout, region).get_mut(gi) {
+                // a tab dragged to a new place in its group
+                if let Some((from, to)) = row.moved {
+                    move_tab(&mut g.tabs, from, to);
+                }
+                g.active = g.tabs.iter().position(|t| *t == a).unwrap_or(0);
+            }
+            // a tab dragged out of every group: released over the main window the panel floats
+            // there; released outside it, it gets a window of its own
+            if let (Some(p), Some(at)) = (row.torn.and_then(|i| tabs.get(i)).map(|t| t.0), row.torn_at) {
+                let main = ui.ctx().content_rect();
+                let side = if main.contains(at) && !matches!(region, Region::Float(_)) {
+                    DropSide::Float(at.x - 40.0, at.y - 12.0)
+                } else {
+                    DropSide::Window
+                };
+                self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side });
+            }
+            // the tab row takes tabs from other groups between its own tabs
+            if row.rect.is_positive() {
+                let target = RowTarget {
+                    row: row.rect,
+                    tabs: row.tabs.clone(),
+                    own: tabs.iter().map(|t| t.1.to_string()).collect(),
+                };
+                let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), row.rect);
+                let owner = egui::Id::new(("ac_row_drop", region.key(), gi));
+                if let Some((title, at)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
+                    if let Some(p) = PanelId::from_title(&title) {
+                        self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side: DropSide::IntoAt(at) });
+                    }
+                }
+            }
+            // the body under the tab row takes tabs dragged from any group
+            let body = Rect::from_min_max(pos2(rect.left(), row.rect.bottom().max(rect.top())), rect.max);
+            if body.height() > 8.0 {
+                let target = GroupTarget { body, stacks: region.stacks() };
+                let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), body);
+                let owner = egui::Id::new(("ac_group_drop", region.key(), gi));
+                if let Some((title, side)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
+                    if let Some(p) = PanelId::from_title(&title) {
+                        self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side });
+                    }
                 }
             }
             set_skip_headers(ui.ctx(), true);
             self.panel_content(ui, a);
             set_skip_headers(ui.ctx(), false);
         });
+    }
+
+    /// Applies the panel tab dropped this frame: into a group, beside it as a group of its own,
+    /// or out into a window. A drop that would change nothing is let go.
+    pub fn apply_tab_drop(&mut self) {
+        let Some(d) = self.extra.tab_drop.take() else {
+            return;
+        };
+        self.place_tab_drop(d);
+        // the arrangement survives a restart (and the workspace keeps it until Reset)
+        self.ws.persist();
+    }
+
+    fn place_tab_drop(&mut self, d: TabDrop) {
+        let lay = &mut self.ws.layout;
+        if d.side == DropSide::Window {
+            if lay.contains(d.panel) {
+                lay.undock(d.panel);
+            }
+            return;
+        }
+        if let DropSide::Float(x, y) = d.side {
+            if lay.contains(d.panel) {
+                lay.float(d.panel, [x, y]);
+            }
+            return;
+        }
+        if let DropSide::Editor(edge) = d.side {
+            if !lay.contains(d.panel) {
+                return;
+            }
+            lay.remove(d.panel);
+            let group = Group { tabs: vec![d.panel], active: 0, weight: 1.0 };
+            let placed = match edge {
+                // the innermost place on that side, next to the editor
+                EditorEdge::Left => insert_line(lay, Line::Left, 2, d.panel),
+                EditorEdge::Right => insert_line(lay, Line::Right, 2, d.panel),
+                EditorEdge::Bottom => insert_line(lay, Line::Below, 0, d.panel),
+                EditorEdge::Top => {
+                    lay.top.push(group.clone());
+                    if lay.top_h < 60.0 {
+                        lay.top_h = 220.0;
+                    }
+                    true
+                }
+            };
+            if !placed {
+                // that side is full: the panel joins its innermost column (or the upper row)
+                let col = match edge {
+                    EditorEdge::Left => if lay.left2.is_empty() { &mut lay.left } else { &mut lay.left2 },
+                    EditorEdge::Right => if lay.right.is_empty() { &mut lay.right2 } else { &mut lay.right },
+                    _ => &mut lay.bottom,
+                };
+                col.push(group);
+            }
+            return;
+        }
+        let Some(target) = groups(lay, d.region).get(d.gi).cloned() else {
+            return;
+        };
+        // a panel of the group stays put through the move, to find the group again
+        let Some(anchor) = target.tabs.iter().copied().find(|t| *t != d.panel) else {
+            return;
+        };
+        if d.side == DropSide::Into && target.tabs.contains(&d.panel) {
+            return;
+        }
+        lay.remove(d.panel);
+        if let DropSide::Beside(before) = d.side {
+            // a column (row) of its own beside the group's
+            if let Some((region, _)) = find_panel(lay, anchor) {
+                let line = match region {
+                    Region::Left | Region::Left2 => Some(Line::Left),
+                    Region::Right | Region::Right2 => Some(Line::Right),
+                    Region::Bottom | Region::Bottom2 => Some(Line::Below),
+                    _ => None,
+                };
+                if let Some(line) = line {
+                    // the anchor's column among the side's columns (outermost first) or rows
+                    let c = match region {
+                        Region::Left2 if !lay.left.is_empty() => 1,
+                        Region::Right if !lay.right2.is_empty() => 1,
+                        Region::Bottom2 if !lay.bottom.is_empty() => 1,
+                        _ => 0,
+                    };
+                    // the left side's columns run outward-in left to right, the right side's
+                    // right to left, the rows top to bottom
+                    let at = match (line, before) {
+                        (Line::Right, true) | (Line::Left, false) | (Line::Below, false) => c + 1,
+                        _ => c,
+                    };
+                    if insert_line(lay, line, at, d.panel) {
+                        return;
+                    }
+                }
+            }
+        }
+        let d = TabDrop {
+            side: match d.side {
+                DropSide::Beside(true) => DropSide::Before,
+                DropSide::Beside(false) => DropSide::After,
+                s => s,
+            },
+            ..d
+        };
+        let col = groups_mut(lay, d.region);
+        let Some(i) = col.iter().position(|g| g.tabs.contains(&anchor)) else {
+            lay.show(d.panel);
+            return;
+        };
+        match d.side {
+            DropSide::Before | DropSide::After => {
+                let w = col[i].weight;
+                let weight = if w > 0.0 {
+                    col[i].weight = w / 2.0;
+                    w / 2.0
+                } else {
+                    1.0
+                };
+                let at = if d.side == DropSide::Before { i } else { i + 1 };
+                col.insert(at, Group { tabs: vec![d.panel], active: 0, weight });
+            }
+            DropSide::IntoAt(at) => {
+                let at = at.min(col[i].tabs.len());
+                col[i].tabs.insert(at, d.panel);
+                col[i].active = at;
+            }
+            _ => {
+                col[i].tabs.push(d.panel);
+                col[i].active = col[i].tabs.len() - 1;
+            }
+        }
     }
 
     /// The contents of one panel (without its header).
@@ -374,7 +1080,6 @@ impl App {
             PanelId::SelectionView => self.selection_view(ui),
             PanelId::Essential => self.essential_panel(ui),
             PanelId::Mixer => {
-                self.ensure_mixer_session();
                 let r = ui.available_rect_before_wrap();
                 let mut mui = ui.new_child(egui::UiBuilder::new().max_rect(r));
                 mui.set_clip_rect(r);
@@ -1562,66 +2267,74 @@ impl App {
     /// The workspace tabs in `shown` (the current one with its ≡ menu), then » listing every
     /// workspace not shown.
     pub fn workspace_bar(&mut self, ui: &mut egui::Ui, shown: &[String]) {
+        use craft_ui::contract::{Props as _, Show as _};
         let names = self.ws.names();
         let current = self.ws.current.clone();
         let mut pick: Option<String> = None;
         let mut action: Option<&'static str> = None;
         for n in shown {
             let on = *n == current;
-            let resp = ui.add(
-                egui::Button::new(RichText::new(n).color(if on {
-                    theme::accent()
-                } else {
-                    theme::text_dim()
-                }))
-                .frame(false),
-            );
+            // the current workspace in the accent outline, the others plain
+            let variant = if on {
+                craft_theme::variant::Variant::look(craft_theme::variant::Emphasis::Outline, craft_theme::variant::Tone::Accent)
+            } else {
+                craft_theme::variant::Variant::GHOST
+            };
+            let resp = craft_ui::buttons::Button::new(n.clone())
+                .variant(variant)
+                .selected(on)
+                .size(craft_theme::ControlSize::Sm)
+                .show(ui)
+                .response;
             if resp.clicked() && !on {
                 pick = Some(n.clone());
             }
             if on {
-                let _ = egui::containers::menu::MenuButton::from_button(
-                    egui::Button::new(RichText::new("\u{2261}").color(theme::accent()))
-                        .frame(false),
-                )
-                .ui(ui, |ui| {
-                    if ui.button("Reset to Saved Layout").clicked() {
+                let _ = { let __r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("menu"))
+                        .label("Workspace menu")
+                        .tooltip("Reset, save or edit workspaces")
+                        .size(craft_theme::ControlSize::Sm)
+                        .show(ui)
+                        .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
+                    if crate::cmenu::item(ui, true, &*("Reset to Saved Layout"), "", "").clicked() {
                         action = Some("reset");
                         ui.close();
                     }
-                    if ui.button("Save Changes to this Workspace").clicked() {
+                    if crate::cmenu::item(ui, true, &*("Save Changes to this Workspace"), "", "").clicked() {
                         action = Some("save");
                         ui.close();
                     }
-                    if ui.button("Save as New Workspace...").clicked() {
+                    if crate::cmenu::item(ui, true, &*("Save as New Workspace..."), "", "").clicked() {
                         action = Some("new");
                         ui.close();
                     }
-                    ui.separator();
-                    if ui.button("Edit Workspaces...").clicked() {
+                    crate::cmenu::sep(ui);
+                    if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
                         action = Some("edit");
                         ui.close();
                     }
-                });
+                }); (__r, if __open { Some(()) } else { None }) };
             }
-            ui.add_space(14.0);
+            ui.add_space(4.0);
         }
-        let _ = egui::containers::menu::MenuButton::from_button(
-            egui::Button::new(RichText::new("\u{00bb}").color(theme::text())).frame(false),
-        )
-        .ui(ui, |ui| {
+        let _ = { let __r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("chevrons_right"))
+            .label("More workspaces")
+            .tooltip("More workspaces")
+            .size(craft_theme::ControlSize::Sm)
+            .show(ui)
+            .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
             for n in names.iter().filter(|n| !shown.contains(n)) {
-                if ui.selectable_label(*n == current, n).clicked() {
+                if crate::cmenu::radio(ui, true, *n == current, &*(n), "").clicked() {
                     pick = Some(n.clone());
                     ui.close();
                 }
             }
-            ui.separator();
-            if ui.button("Edit Workspaces...").clicked() {
+            crate::cmenu::sep(ui);
+            if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
                 action = Some("edit");
                 ui.close();
             }
-        });
+        }); (__r, if __open { Some(()) } else { None }) };
         if let Some(n) = pick {
             self.set_workspace(&n);
         }
@@ -1641,15 +2354,14 @@ impl App {
         }
     }
 
-    /// What the right end of the toolbar shows in `avail` points: the app name, the workspace
-    /// tabs and the Search Help box (or just its magnifier). A narrow window gives things up in
-    /// this order so nothing ever runs over the tools: the app name, the other workspace tabs
+    /// What the right end of the toolbar shows in `avail` points: the workspace tabs and the
+    /// Search Help box (or just its magnifier). A narrow window gives things up in this order so
+    /// nothing ever runs over the tools: the other workspace tabs
     /// (they stay in the » menu), the search box's width, the search box itself (a magnifier
     /// remains), and finally the current workspace's tab.
     pub fn toolbar_right_plan(
         avail: f32,
         tab_w: &dyn Fn(&str, bool) -> f32,
-        label_w: f32,
         more_w: f32,
         names: &[String],
         current: &str,
@@ -1659,7 +2371,6 @@ impl App {
             shown.push(current.to_string());
         }
         let mut plan = ToolbarPlan {
-            label: true,
             shown,
             search_w: 200.0,
             search_icon: false,
@@ -1670,16 +2381,13 @@ impl App {
                 + 6.0
                 + p.shown.iter().map(|n| tab_w(n, n == current)).sum::<f32>()
                 + more_w
-                + if p.label { label_w } else { 0.0 }
         };
         for _ in 0..32 {
             let t = total(&plan);
             if t <= avail {
                 break;
             }
-            if plan.label {
-                plan.label = false;
-            } else if let Some(i) = plan.shown.iter().rposition(|n| n != current) {
+            if let Some(i) = plan.shown.iter().rposition(|n| n != current) {
                 plan.shown.remove(i);
             } else if !plan.search_icon && plan.search_w > 110.0 {
                 plan.search_w = (plan.search_w - (t - avail)).max(110.0);
@@ -1694,8 +2402,8 @@ impl App {
         plan
     }
 
-    /// Right end of the toolbar (laid out right to left): Search Help, the workspace tabs and
-    /// the app name, fitted into the space the tools leave (see [`App::toolbar_right_plan`]).
+    /// Right end of the toolbar (laid out right to left): Search Help and the workspace tabs,
+    /// fitted into the space the tools leave (see [`App::toolbar_right_plan`]).
     pub fn workspace_bar_rtl(&mut self, ui: &mut egui::Ui) {
         let avail = ui.available_width();
         let font = egui::TextStyle::Button.resolve(ui.style());
@@ -1708,11 +2416,10 @@ impl App {
         let tab_w = |n: &str, on: bool| {
             text_w(n) + pad + 14.0 + isx + if on { menu_w } else { 0.0 }
         };
-        let label_w = text_w("AudioCraft") * 1.08 + 12.0 + isx;
         let more_w = text_w("\u{00bb}") + pad + isx;
         let names = self.ws.names();
         let current = self.ws.current.clone();
-        let plan = Self::toolbar_right_plan(avail, &tab_w, label_w, more_w, &names, &current);
+        let plan = Self::toolbar_right_plan(avail, &tab_w, more_w, &names, &current);
         self.extra.toolbar_plan = Some(plan.clone());
         let tabs_w_full =
             plan.shown.iter().map(|n| tab_w(n, *n == current)).sum::<f32>() + more_w;
@@ -1750,10 +2457,6 @@ impl App {
             ui.data_mut(|d| d.insert_temp(wid, real));
             ui.ctx().request_repaint();
         }
-        if plan.label {
-            ui.add_space(12.0);
-            ui.label(RichText::new("AudioCraft").color(theme::accent()).strong());
-        }
         // did everything stay inside the room the tools left? (tests)
         let (used, room) = (ui.min_rect(), ui.max_rect());
         if let Some(p) = self.extra.toolbar_plan.as_mut() {
@@ -1763,38 +2466,25 @@ impl App {
 
     /// The Search Help box, `w` points wide, with its results under it while typing.
     fn search_help_box(&mut self, ui: &mut egui::Ui, w: f32) {
+        use craft_ui::contract::{Bind, Props as _, Show as _};
         let mut q = std::mem::take(&mut self.extra.help_query);
-        // the magnifier is drawn by hand, centred on the box's middle (a text glyph sits high)
-        let r = ui.add(
-            egui::TextEdit::singleline(&mut q)
-                .hint_text("Search Help")
-                .desired_width(w)
-                .vertical_align(egui::Align::Center)
-                .margin(egui::Margin {
-                    left: 22,
-                    right: 4,
-                    top: 2,
-                    bottom: 2,
-                }),
-        );
-        {
-            let c = pos2(r.rect.left() + 11.0, r.rect.center().y - 1.0);
-            let col = if r.has_focus() {
-                theme::text()
-            } else {
-                theme::text_dim()
-            };
-            let p = ui.painter();
-            p.circle_stroke(c, 4.0, Stroke::new(1.3, col));
-            p.line_segment(
-                [c + vec2(2.9, 2.9), c + vec2(6.0, 6.0)],
-                Stroke::new(1.6, col),
-            );
-        }
-        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && r.has_focus() {
-            q.clear();
-        }
+        // a craft search field: its magnifier, a clear part while there is text, and Escape clears
+        let out = ui
+            .allocate_ui(vec2(w, ui.available_height()), |ui| {
+                craft_ui::text::TextField::search("Search Help", Bind::bound(&mut q))
+                    .placeholder("Search Help")
+                    .submits()
+                    .size(craft_theme::ControlSize::Sm)
+                    .show(ui)
+            })
+            .inner;
+        let r = out.response;
+        // the field's text part holds the focus inside the field's rect
+        let focused = r.has_focus()
+            || ui.ctx().memory(|m| m.focused()).is_some_and(|id| {
+                ui.ctx().read_response(id).is_some_and(|f| r.rect.contains(f.rect.center()))
+            });
+        let enter = out.submitted;
         self.extra.help_query = q;
         // results drop down under the box as you type; Enter opens the first one's help
         if enter {
@@ -1804,72 +2494,65 @@ impl App {
             self.help_topic_open(first);
         } else {
             let ctx = ui.ctx().clone();
-            self.help_results_popup(&ctx, r.rect, r.has_focus());
+            self.help_results_popup(&ctx, r.rect, focused);
         }
     }
 
     /// Window menu: workspaces and every panel (ticked when it is in the workspace).
     pub fn window_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Workspace", |ui| {
+        crate::cmenu::submenu(ui, "Workspace", |ui| {
             for n in self.ws.names() {
-                if theme::radio_item(ui, true, self.ws.current == n, &n, "").clicked() {
+                if crate::cmenu::radio(ui, true, self.ws.current == n, &n, "").clicked() {
                     self.set_workspace(&n);
                     ui.close();
                 }
             }
-            ui.separator();
-            if ui.button("Reset to Saved Layout").clicked() {
+            crate::cmenu::sep(ui);
+            if crate::cmenu::item(ui, true, &*("Reset to Saved Layout"), "", "").clicked() {
                 self.ws.reset();
                 ui.close();
             }
-            if ui.button("Save Changes to this Workspace").clicked() {
+            if crate::cmenu::item(ui, true, &*("Save Changes to this Workspace"), "", "").clicked() {
                 self.ws.save_current();
                 ui.close();
             }
-            if ui.button("Save as New Workspace...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Save as New Workspace..."), "", "").clicked() {
                 self.dialog = Some(crate::app::Dialog::NewWorkspace {
                     name: format!("{} copy", self.ws.current),
                 });
                 ui.close();
             }
-            if ui.button("Edit Workspaces...").clicked() {
+            if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
                 self.dialog = Some(crate::app::Dialog::EditWorkspaces);
                 ui.close();
             }
         });
-        if ui
-            .button("New Window")
+        if crate::cmenu::item(ui, true, &*("New Window"), "", "")
             .on_hover_text("A new window to put panels in")
             .clicked()
         {
             let _ = self.exec("window.new_window", ui.ctx());
             ui.close();
         }
-        if ui
-            .add_enabled(
-                !self.ws.layout.windows.is_empty(),
-                egui::Button::new("Dock All Windows"),
-            )
+        if crate::cmenu::item(ui, !self.ws.layout.windows.is_empty(), &*("Dock All Windows"), "", "")
             .clicked()
         {
             let _ = self.exec("window.dock_all", ui.ctx());
             ui.close();
         }
-        ui.separator();
+        crate::cmenu::sep(ui);
         let mut sorted = PanelId::ALL.to_vec();
         sorted.sort_by_key(|p| p.title());
         for p in sorted {
             let on = self.ws.layout.contains(p);
-            if theme::check_item(ui, true, on, p.title(), "").clicked() {
+            if crate::cmenu::check(ui, true, on, p.title(), "").clicked() {
                 self.ws.layout.toggle(p);
                 ui.close();
             }
         }
-        ui.separator();
-        if ui.button("Editor: Mixer").clicked() {
-            self.ensure_mixer_session();
-            self.switch_mode(Mode::Multitrack);
-            self.center_tab = crate::app::CenterTab::Mixer;
+        crate::cmenu::sep(ui);
+        if crate::cmenu::item(ui, true, &*("Editor: Mixer"), "", "").clicked() {
+            self.open_mixer();
             ui.close();
         }
         theme::check_toggle(
@@ -1986,6 +2669,7 @@ impl App {
                     .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(110));
             });
         // the same window style, buttons and hover as every other dialog
+        let mut __shut = false;
         egui::Window::new("Save Changes")
             .id(egui::Id::new("close_prompt"))
             .resizable(false)
@@ -1994,7 +2678,8 @@ impl App {
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .constrain(true)
-            .show(ctx, |ui| {
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, "Save Changes", false) { __shut = true; }
                 ui.set_width(520.0);
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -2018,25 +2703,16 @@ impl App {
                     );
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!(
-                                    "Save changes to \u{2018}{name}\u{2019} before closing?"
-                                ))
-                                .size(14.0)
-                                .color(theme::strong()),
-                            )
-                            .wrap(),
+                        crate::cw::text_as(
+                            ui,
+                            format!("Save changes to \u{2018}{name}\u{2019} before closing?"),
+                            crate::cw::Look::new().strong(),
                         );
                         let rest = queue.len().saturating_sub(1);
                         if rest > 0 {
-                            ui.label(
-                                RichText::new(format!(
+                            crate::cw::text_as(ui, format!(
                                     "{rest} more unsaved item(s) after this one."
-                                ))
-                                .small()
-                                .color(theme::text_dim()),
-                            );
+                                ), crate::cw::Look::new().caption().muted());
                         }
                     });
                 });
@@ -2070,6 +2746,7 @@ impl App {
                     });
                 });
             });
+        let _ = __shut;
         // keep hover feedback moving while the question is up
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
         let save = |app: &mut App, it: CloseItem, as_new: bool| match it {
@@ -2275,8 +2952,6 @@ mod tests {
 /// The right end of the toolbar as it fits the window (see `App::toolbar_right_plan`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolbarPlan {
-    /// The app name is shown.
-    pub label: bool,
     /// Workspace tabs shown (the rest are in the » menu).
     pub shown: Vec<String>,
     /// The Search Help box's width.

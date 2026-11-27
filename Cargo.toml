@@ -31,6 +31,8 @@ craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424
 craft-ui-panels = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
 craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
 craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
+# keyboard shortcuts: the catalog, key lookup and chord text every Craft app shares
+craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f", features = ["egui"] }
 # the runtime's platform answers: the shell info at install and the window host's OS services
 craft-host = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }
 craft-window = { git = "https://github.com/storytold/craft-libs", rev = "1f5cb949424dbf482ab38015f4a4bcabe888db9f" }

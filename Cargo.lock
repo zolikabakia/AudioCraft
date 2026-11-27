@@ -467,6 +467,7 @@ dependencies = [
  "craft-audio-dsp",
  "craft-behavior",
  "craft-host",
+ "craft-keymap",
  "craft-theme",
  "craft-ui",
  "craft-ui-panels",

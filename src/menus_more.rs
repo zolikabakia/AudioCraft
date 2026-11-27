@@ -335,7 +335,7 @@ impl App {
 
     /// Edit > Set Current Clipboard.
     pub fn clipboard_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.menu_button("Set Current Clipboard", |ui| {
+        crate::cmenu::submenu(ui, "Set Current Clipboard", |ui| {
             for n in 0..5 {
                 let filled = if n == self.clipboards.current {
                     self.clipboard.is_some()
@@ -347,7 +347,7 @@ impl App {
                     n + 1,
                     if filled { "" } else { " (empty)" }
                 );
-                if crate::theme::radio_item(ui, true, n == self.clipboards.current, &label, "")
+                if crate::cmenu::radio(ui, true, n == self.clipboards.current, &label, "")
                     .clicked()
                 {
                     let id = format!("edit.clipboard_{}", n + 1);
@@ -364,25 +364,25 @@ impl App {
             .as_ref()
             .map(|s| s.metronome.clone())
             .unwrap_or_default();
-        ui.menu_button("Metronome", |ui| {
-            if crate::theme::check_item(ui, true, m.on, "Enable Metronome", "").clicked() {
+        crate::cmenu::submenu(ui, "Metronome", |ui| {
+            if crate::cmenu::check(ui, true, m.on, "Enable Metronome", "").clicked() {
                 self.menus_run(ui, "view.toggle_metronome", ctx);
             }
-            ui.separator();
-            ui.menu_button("Beats per Bar", |ui| {
+            crate::cmenu::sep(ui);
+            crate::cmenu::submenu(ui, "Beats per Bar", |ui| {
                 for b in [2u32, 3, 4, 6] {
-                    if crate::theme::radio_item(ui, true, m.beats == b, &format!("{b}"), "")
+                    if crate::cmenu::radio(ui, true, m.beats == b, &format!("{b}"), "")
                         .clicked()
                     {
                         self.menus_run(ui, &format!("metronome.beats_{b}"), ctx);
                     }
                 }
             });
-            ui.menu_button(format!("Tempo ({:.0} BPM)", m.bpm), |ui| {
-                if ui.button("Faster (+5 BPM)").clicked() {
+            crate::cmenu::submenu(ui, format!("Tempo ({:.0} BPM)", m.bpm), |ui| {
+                if crate::cmenu::item(ui, true, &*("Faster (+5 BPM)"), "", "").clicked() {
                     self.menus_run(ui, "metronome.tempo_up", ctx);
                 }
-                if ui.button("Slower (-5 BPM)").clicked() {
+                if crate::cmenu::item(ui, true, &*("Slower (-5 BPM)"), "", "").clicked() {
                     self.menus_run(ui, "metronome.tempo_down", ctx);
                 }
             });
@@ -393,7 +393,7 @@ impl App {
     pub fn track_visibility_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let on = self.session.is_some();
         ui.add_enabled_ui(on, |ui| {
-            ui.menu_button("Track Visibility", |ui| {
+            crate::cmenu::submenu(ui, "Track Visibility", |ui| {
                 self.menus_item(ui, true, "Show All Tracks", "tracks.show_all", ctx);
                 self.menus_item(ui, true, "Hide All Tracks", "tracks.hide_all", ctx);
                 self.menus_item(
@@ -404,8 +404,8 @@ impl App {
                     ctx,
                 );
                 self.menus_item(ui, true, "Hide Empty Tracks", "tracks.hide_empty", ctx);
-                ui.separator();
-                if ui.button("Tracks Panel...").clicked() {
+                crate::cmenu::sep(ui);
+                if crate::cmenu::item(ui, true, &*("Tracks Panel..."), "", "").clicked() {
                     self.show_panel(crate::workspace::PanelId::Tracks);
                     ui.close();
                 }
@@ -424,7 +424,7 @@ impl App {
                 .unwrap_or(false);
             (ids.len(), g)
         };
-        ui.menu_button("Group", |ui| {
+        crate::cmenu::submenu(ui, "Group", |ui| {
             self.menus_item(ui, n >= 2, "Group Clips", "clip.group", ctx);
             self.menus_item(ui, grouped, "Ungroup Clips", "clip.ungroup", ctx);
         });
@@ -433,13 +433,13 @@ impl App {
     /// Clip > Clip Gain.
     pub fn clip_gain_menu(&mut self, ui: &mut egui::Ui, enabled: bool, ctx: &egui::Context) {
         ui.add_enabled_ui(enabled, |ui| {
-            ui.menu_button("Clip Gain", |ui| {
+            crate::cmenu::submenu(ui, "Clip Gain", |ui| {
                 for (label, id) in [
                     ("Increase by 1 dB", "clip.gain_up"),
                     ("Decrease by 1 dB", "clip.gain_down"),
                     ("Reset to 0 dB", "clip.gain_reset"),
                 ] {
-                    if ui.button(label).clicked() {
+                    if crate::cmenu::item(ui, true, &*(label), "", "").clicked() {
                         self.menus_run(ui, id, ctx);
                     }
                 }

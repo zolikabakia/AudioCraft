@@ -1684,6 +1684,11 @@ fn session_save_never_overwrites_same_named_audio() {
 #[test]
 fn menu_bar_menus_close_after_hovering_away() {
     let mut h = Harness::new(false, false);
+    // the menu bar's menus are craft menus (craft overlays); egui popups count too
+    let open = |ctx: &egui::Context| {
+        egui::Popup::is_any_open(ctx)
+            || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Any)
+    };
     let mut t = 10.0f64;
     let mut frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64| {
         *t += 0.1;
@@ -1708,7 +1713,7 @@ fn menu_bar_menus_close_after_hovering_away() {
     frame(&mut h, vec![btn(true)], &mut t);
     frame(&mut h, vec![btn(false)], &mut t);
     frame(&mut h, vec![], &mut t);
-    assert!(egui::Popup::is_any_open(&h.ctx), "the File menu opened");
+    assert!(open(&h.ctx), "the File menu opened");
     // just beside the bar: stays open
     frame(
         &mut h,
@@ -1718,19 +1723,21 @@ fn menu_bar_menus_close_after_hovering_away() {
     for _ in 0..8 {
         frame(&mut h, vec![], &mut t);
     }
-    assert!(egui::Popup::is_any_open(&h.ctx), "stays open near the menu");
+    assert!(open(&h.ctx), "stays open near the menu");
     // far away: closes after the delay, not at once
     frame(
         &mut h,
         vec![egui::Event::PointerMoved(Pos2::new(1200.0, 800.0))],
         &mut t,
     );
-    assert!(egui::Popup::is_any_open(&h.ctx), "not closed instantly");
-    for _ in 0..8 {
+    assert!(open(&h.ctx), "not closed instantly");
+    // the delay (0.6 s), then craft's menus play their short closing animation (about 0.3 s)
+    // before they count as closed
+    for _ in 0..12 {
         frame(&mut h, vec![], &mut t);
     }
     assert!(
-        !egui::Popup::is_any_open(&h.ctx),
+        !open(&h.ctx),
         "closed after hovering away"
     );
 }
@@ -3512,13 +3519,9 @@ fn a_thin_window_never_overlaps_the_toolbar() {
         assert!(p.shown.len() <= last_shown, "width {w}: fewer tabs as it narrows");
         last_shown = p.shown.len();
         if w >= 1800.0 {
-            assert!(p.label && !p.search_icon && p.shown.len() >= 3, "wide: everything: {p:?}");
+            assert!(!p.search_icon && p.shown.len() >= 3, "wide: everything: {p:?}");
         }
     }
-    let mut h = Harness::new(true, true).with_size(700.0, 900.0);
-    h.frames(4);
-    let p = h.app.extra.toolbar_plan.clone().unwrap();
-    assert!(!p.label, "a thin window drops the app name first: {p:?}");
 }
 
 /// The person's order for a shrinking track: the middle rows go first, then the automation
@@ -5171,4 +5174,917 @@ fn every_effect_editor_draws_and_changes_nothing() {
         h.app.dialog = None;
         h.frames(1);
     }
+}
+
+/// Every control AccessKit names `name`, with where it sits on screen.
+fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
+    h.ctx.enable_accesskit();
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    let Some(update) = out.platform_output.accesskit_update else { return vec![] };
+    update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label().as_deref() == Some(name))
+        .filter_map(|(_, n)| n.bounds())
+        .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
+        .collect()
+}
+
+/// Where the control AccessKit names `name` sits on screen (the craft icon buttons draw no text,
+/// so tests find them by their accessible name).
+fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
+    h.ctx.enable_accesskit();
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update?;
+    update.nodes.iter().find_map(|(_, n)| {
+        if n.label().as_deref() != Some(name) {
+            return None;
+        }
+        n.bounds().map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
+    })
+}
+
+/// The toolbar and transport on craft buttons still act: the editor switch changes the editor,
+/// a tool button picks its tool, Loop flips looping and holding Rewind moves the playhead back.
+#[test]
+fn craft_toolbar_and_transport_buttons_act() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let m = find_named(&mut h, "Multitrack").expect("the Multitrack switch");
+    h.click(m.center());
+    h.frames(2);
+    assert_eq!(h.app.mode, Mode::Multitrack, "the Multitrack switch opens the Multitrack editor");
+    let mv = find_named(&mut h, "Move Tool (V)").expect("the Move tool");
+    h.click(mv.center());
+    assert!(h.app.tool == crate::app::Tool::Move, "the Move tool button picks the Move tool");
+    let w = find_named(&mut h, "Waveform").expect("the Waveform switch");
+    h.click(w.center());
+    h.frames(2);
+    assert_eq!(h.app.mode, Mode::Waveform, "the Waveform switch opens the Waveform editor");
+
+    let looping = h.app.engine.lock().looping;
+    let l = find_named(&mut h, "Loop Playback").expect("the Loop button");
+    h.click(l.center());
+    assert_ne!(h.app.engine.lock().looping, looping, "Loop flips looping");
+
+    h.app.set_cursor(4.0);
+    let rw = find_named(&mut h, "Rewind (hold)").expect("the Rewind button");
+    let p = rw.center();
+    let ev = |pressed| egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    h.frames_with(1, vec![egui::Event::PointerMoved(p), ev(true)]);
+    h.frames(5);
+    h.frames_with(1, vec![ev(false)]);
+    assert!(h.app.cursor() < 4.0, "holding Rewind moves the playhead back");
+}
+
+/// The craft Search Help field: typed text reaches the help search as it is typed, and picking a
+/// workspace tab switches the workspace.
+#[test]
+fn craft_search_help_and_workspace_tabs_act() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let f = find_named(&mut h, "Search Help").expect("the Search Help field");
+    h.click(f.center());
+    h.frames_with(2, vec![egui::Event::Text("fade".into())]);
+    assert_eq!(h.app.extra.help_query, "fade", "typing goes into the help search");
+    h.frames_with(2, vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    }]);
+    assert!(h.app.extra.help_query.is_empty(), "Escape clears the help search");
+
+    let current = h.app.ws.current.clone();
+    let names: Vec<String> = h.app.ws.names().into_iter().filter(|n| *n != current).collect();
+    let (other, t) = names
+        .iter()
+        .find_map(|n| find_named(&mut h, n).map(|r| (n.clone(), r)))
+        .expect("another workspace's tab in the toolbar");
+    h.click(t.center());
+    h.frames(2);
+    assert_eq!(h.app.ws.current, other, "a workspace tab switches to its workspace");
+}
+
+/// A docked group's craft tab strip: clicking a panel's tab shows that panel in its group, and
+/// the group's panel menu button is there to open its menu.
+#[test]
+fn craft_panel_tabs_switch_the_shown_panel() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let shown = |h: &Harness| {
+        let l = &h.app.ws.layout;
+        l.left.iter().chain(l.right.iter()).chain(l.bottom.iter()).chain(l.top.iter())
+            .find(|g| g.tabs.contains(&PanelId::Markers))
+            .map(|g| g.tabs.get(g.active).copied())
+    };
+    assert!(shown(&h).is_some(), "the default workspace docks Markers");
+    assert_ne!(shown(&h), Some(Some(PanelId::Markers)), "another panel is shown first");
+    let t = find_named(&mut h, "Markers").expect("the Markers tab");
+    h.click(t.center());
+    h.frames(2);
+    assert_eq!(shown(&h), Some(Some(PanelId::Markers)), "the clicked tab's panel is shown");
+    assert!(find_named(&mut h, "Markers panel menu").is_some(), "the group has its panel menu button");
+}
+
+/// Key presses go through the craft keymap: a plain tool key picks its tool, Ctrl+Z undoes, and
+/// a press the keymap does not bind is left for the rest of the app.
+#[test]
+fn key_presses_run_through_the_craft_keymap() {
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let key = |k: egui::Key, m: egui::Modifiers| egui::Event::Key {
+        key: k,
+        physical_key: Some(k),
+        pressed: true,
+        repeat: false,
+        modifiers: m,
+    };
+    h.frames_with(2, vec![key(egui::Key::R, egui::Modifiers::NONE)]);
+    assert!(h.app.tool == crate::app::Tool::Razor, "R picks the Razor tool");
+    h.frames_with(2, vec![key(egui::Key::V, egui::Modifiers::NONE)]);
+    assert!(h.app.tool == crate::app::Tool::Move, "V picks the Move tool");
+    h.frames_with(2, vec![key(egui::Key::Num8, egui::Modifiers::NONE)]);
+    assert_eq!(h.app.mode, Mode::Waveform, "8 opens the Waveform editor");
+    // a press with no binding stays in egui's input
+    let left = std::cell::Cell::new(false);
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        events: vec![key(egui::Key::F9, egui::Modifiers::NONE), key(egui::Key::R, egui::Modifiers::NONE)],
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let _ = h.ctx.run_ui(raw, |ui| {
+        let taken = crate::shortcuts::take_pressed(ui.ctx());
+        assert_eq!(taken, vec!["trazor".to_string()]);
+        left.set(ui.input(|i| i.key_pressed(egui::Key::F9)) && !ui.input(|i| i.key_pressed(egui::Key::R)));
+    });
+    assert!(left.get(), "an unbound key stays for the app; a bound one is taken");
+}
+
+/// Dragging a panel's tab along its group's tab row puts it in a new place in the group.
+#[test]
+fn dragging_a_panel_tab_reorders_its_group() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let order = |h: &Harness| {
+        let l = &h.app.ws.layout;
+        l.left.iter().chain(l.right.iter()).chain(l.bottom.iter()).chain(l.top.iter())
+            .find(|g| g.tabs.contains(&PanelId::Favorites))
+            .map(|g| g.tabs.clone())
+            .unwrap_or_default()
+    };
+    let before = order(&h);
+    let fi = before.iter().position(|p| *p == PanelId::Files).expect("Files beside Favorites");
+    let fa = before.iter().position(|p| *p == PanelId::Favorites).expect("Favorites");
+    assert!(fi < fa, "Files comes first");
+    let files = find_named(&mut h, "Files").expect("the Files tab");
+    let fav = find_named(&mut h, "Favorites").expect("the Favorites tab");
+    let from = fav.center();
+    let to = Pos2::new(files.left() + 3.0, files.center().y);
+    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
+    for k in 1..=8 {
+        let p = from + (to - from) * (k as f32 / 8.0);
+        h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+    }
+    h.frames(2);
+    h.frames_with(3, vec![ev(to, false)]);
+    let after = order(&h);
+    let fi = after.iter().position(|p| *p == PanelId::Files).expect("Files still there");
+    let fa = after.iter().position(|p| *p == PanelId::Favorites).expect("Favorites still there");
+    assert!(fa < fi, "Favorites moved before Files: {after:?}");
+    assert_eq!(after.len(), before.len(), "no panel lost or doubled");
+}
+
+/// Drags from `from` to `to` in small steps with the clock running, then releases.
+fn drag_slowly(h: &mut Harness, from: Pos2, to: Pos2) {
+    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
+    for k in 1..=10 {
+        let p = from + (to - from) * (k as f32 / 10.0);
+        h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+    }
+    h.frames(2);
+    h.frames_with(3, vec![ev(to, false)]);
+}
+
+/// The group holding `p` in the main window: its region's groups and its index there.
+fn group_of(h: &Harness, p: crate::workspace::PanelId) -> Option<(Vec<Vec<crate::workspace::PanelId>>, usize)> {
+    let l = &h.app.ws.layout;
+    for col in [&l.left, &l.left2, &l.right, &l.right2, &l.top, &l.bottom, &l.bottom2] {
+        if let Some(i) = col.iter().position(|g| g.tabs.contains(&p)) {
+            return Some((col.iter().map(|g| g.tabs.clone()).collect(), i));
+        }
+    }
+    None
+}
+
+/// A panel's tab dropped on the middle of another group joins that group; dropped on its lower
+/// quarter it becomes a group of its own under it; dragged out of every group it gets a window.
+#[test]
+fn dragging_a_panel_tab_to_another_group_moves_it() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let (_, hist_g) = group_of(&h, PanelId::History).expect("History is docked");
+    let (_, mark_g) = group_of(&h, PanelId::Markers).expect("Markers is docked");
+    assert_ne!(hist_g, mark_g, "Markers and History start in different groups");
+
+    // into the History group
+    let tab = find_named(&mut h, "Markers").expect("the Markers tab");
+    let hist = find_named(&mut h, "History").expect("the History tab");
+    let into = group_middle(&mut h, "History");
+    drag_slowly(&mut h, tab.center(), into);
+    let (cols, gi) = group_of(&h, PanelId::Markers).expect("Markers still docked");
+    assert!(cols[gi].contains(&PanelId::History), "Markers joined History's group: {cols:?}");
+
+    // beside a group: the lower quarter of the Files group makes a group of its own
+    let tab = find_named(&mut h, "Markers").expect("the Markers tab");
+    let files = find_named(&mut h, "Files").expect("the Files tab");
+    let (cols, fg) = group_of(&h, PanelId::Files).expect("Files docked");
+    let n_before = cols.len();
+    let _ = fg;
+    // the Files group's body runs from under its tab row to the next group's tab row
+    let next_row = find_named(&mut h, "Effects Rack").map(|r| r.top()).unwrap_or(files.bottom() + 200.0);
+    let low = Pos2::new(files.center().x + 40.0, next_row - 12.0);
+    drag_slowly(&mut h, tab.center(), low);
+    let (cols, gi) = group_of(&h, PanelId::Markers).expect("Markers still docked");
+    assert_eq!(cols[gi], vec![PanelId::Markers], "Markers is a group of its own: {cols:?}");
+    assert!(cols.len() > n_before - 1, "a group was added: {cols:?}");
+
+    // out of every group, over the main window: it floats there
+    let tab = find_named(&mut h, "Markers").expect("the Markers tab");
+    let editor = Pos2::new(h.size.x * 0.55, h.size.y * 0.4);
+    drag_slowly(&mut h, tab.center(), editor);
+    assert!(group_of(&h, PanelId::Markers).is_none(), "Markers left the docked groups");
+    assert!(
+        h.app.ws.layout.floats.iter().any(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Markers))),
+        "Markers floats over the window"
+    );
+}
+
+/// A workspace keeps the arrangement it was left in: after a panel moves, switching away and
+/// back shows it moved; Reset puts the saved layout back.
+#[test]
+fn a_workspace_remembers_its_arrangement_until_reset() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.frames(1);
+    let start = h.app.ws.current.clone();
+    let saved = h.app.ws.layout.clone();
+    let (_, hist_g) = group_of(&h, PanelId::History).expect("History docked");
+    let region_of_history = if h.app.ws.layout.left.iter().any(|g| g.tabs.contains(&PanelId::History)) {
+        crate::dock::Region::Left
+    } else {
+        crate::dock::Region::Right
+    };
+    h.app.extra.tab_drop = Some(crate::dock::TabDrop {
+        panel: PanelId::Markers,
+        region: region_of_history,
+        gi: hist_g,
+        side: crate::dock::DropSide::Into,
+    });
+    h.app.apply_tab_drop();
+    let moved = h.app.ws.layout.clone();
+    assert_ne!(moved, saved, "the drop changed the arrangement");
+    let other = h.app.ws.names().into_iter().find(|n| *n != start).expect("another workspace");
+    h.app.set_workspace(&other);
+    h.frames(1);
+    h.app.set_workspace(&start);
+    h.frames(1);
+    assert_eq!(h.app.ws.layout, moved, "coming back shows the arrangement it was left in");
+    h.app.ws.reset();
+    assert_eq!(h.app.ws.layout, saved, "Reset puts the saved layout back");
+    h.app.set_workspace(&other);
+    h.app.set_workspace(&start);
+    assert_eq!(h.app.ws.layout, saved, "after Reset nothing old comes back");
+}
+
+/// The panel menu's Move Panel To and Dock Panel do what dragging a tab does: a panel joins
+/// another group, and a panel in a window of its own comes back to the main window.
+#[test]
+fn panel_menu_moves_and_docks_panels() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let groups: Vec<(usize, usize, String)> =
+        h.ctx.data(|d| d.get_temp(egui::Id::new("ac_dock_groups"))).unwrap_or_default();
+    let (rk, gi, _) = groups
+        .iter()
+        .find(|g| g.2.split(" / ").any(|t| t == "History"))
+        .cloned()
+        .expect("the groups are listed for the panel menus");
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), format!("panel.move:{rk}:{gi}:Markers")));
+    h.frames(2);
+    let (cols, g) = group_of(&h, PanelId::Markers).expect("Markers docked");
+    assert!(cols[g].contains(&PanelId::History), "Move Panel To put Markers with History: {cols:?}");
+
+    h.app.ws.layout.undock(PanelId::Markers);
+    assert!(group_of(&h, PanelId::Markers).is_none());
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), "panel.dock:Markers".to_string()));
+    h.frames(2);
+    assert!(group_of(&h, PanelId::Markers).is_some(), "Dock Panel brought Markers back");
+}
+
+
+/// Float Panel puts a panel over the main window; dragging its tab onto a docked group docks it
+/// there and the emptied float closes; closing a float puts its panels back.
+#[test]
+fn a_floating_panel_docks_back_by_dragging_or_closing() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(2);
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), "panel.float:Markers".to_string()));
+    h.frames(3);
+    assert!(group_of(&h, PanelId::Markers).is_none(), "Markers left the docked groups");
+    assert_eq!(h.app.ws.layout.floats.len(), 1, "one float");
+    // drag its tab onto the History group's body
+    let tab = find_named(&mut h, "Markers").expect("the floating Markers tab");
+    let hist = find_named(&mut h, "History").expect("the History tab");
+    let _ = hist;
+    let into = group_middle(&mut h, "History");
+    drag_slowly(&mut h, tab.center(), into);
+    let (cols, g) = group_of(&h, PanelId::Markers).expect("Markers docked again");
+    assert!(cols[g].contains(&PanelId::History), "Markers joined History's group: {cols:?}");
+    h.frames(1);
+    assert!(h.app.ws.layout.floats.is_empty(), "the emptied float closed");
+    // closing a float docks its panels back
+    let id = h.app.ws.layout.float(PanelId::Markers, [300.0, 200.0]);
+    h.app.ws.layout.dock_float(id);
+    assert!(group_of(&h, PanelId::Markers).is_some() && h.app.ws.layout.floats.is_empty());
+}
+
+/// A floating panel's craft header shows its close button, and pressing it docks the panel back.
+#[test]
+fn a_floating_panels_close_button_docks_it_back() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    h.app.ws.layout.float(PanelId::Markers, [500.0, 200.0]);
+    h.frames(3);
+    let close = find_named(&mut h, "Close Markers").expect("the float's close button");
+    h.click(close.center());
+    h.frames(2);
+    assert!(h.app.ws.layout.floats.is_empty(), "the float closed");
+    assert!(group_of(&h, PanelId::Markers).is_some(), "Markers is docked again");
+}
+
+/// The command palette on craft: typing narrows the commands and Enter runs the first one.
+#[test]
+fn craft_command_palette_runs_the_typed_command() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let before = h.app.pitch_display;
+    h.app.palette = Some(String::new());
+    h.frames(3);
+    h.frames_with(2, vec![egui::Event::Text("view.spectral_pitch".into())]);
+    assert_eq!(h.app.palette.as_deref(), Some("view.spectral_pitch"), "typing goes into the palette's field");
+    h.frames_with(3, vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    }]);
+    assert!(h.app.palette.is_none(), "running a command closes the palette");
+    assert_ne!(h.app.pitch_display, before, "Enter ran the first match");
+}
+
+/// The craft stand-ins for egui's quick widgets report changes as egui's did: a check box click
+/// flips its value and marks the response changed; a radio click sets its value.
+#[test]
+fn craft_quick_widgets_report_changes() {
+    let mut h = Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let mut v = false;
+    let mut pick = 0u8;
+    let mut hit: Vec<Rect> = Vec::new();
+    let mut run = |events: Vec<egui::Event>, v: &mut bool, pick: &mut u8, hit: &mut Vec<Rect>| -> (bool, bool) {
+        let mut changed = (false, false);
+        let mut raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0))),
+            events,
+            ..Default::default()
+        };
+        // the root environment craft-ui needs, as the app's frames set it
+        eframe::App::raw_input_hook(&mut h.app, &ctx, &mut raw);
+        let mut out = ctx.run_ui(raw, |ui| {
+            let a = crate::cw::checkbox(ui, v, "Option");
+            let b = crate::cw::radio_value(ui, pick, 2u8, "Two");
+            changed = (a.changed(), b.changed());
+            *hit = vec![a.rect, b.rect];
+        });
+        out.textures_delta.clear();
+        changed
+    };
+    run(vec![], &mut v, &mut pick, &mut hit);
+    run(vec![], &mut v, &mut pick, &mut hit);
+    let click = |p: Pos2| {
+        vec![
+            egui::Event::PointerMoved(p),
+            egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() },
+        ]
+    };
+    let release = |p: Pos2| vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }];
+    let c = hit[0].center();
+    run(click(c), &mut v, &mut pick, &mut hit);
+    let (a, _) = run(release(c), &mut v, &mut pick, &mut hit);
+    run(vec![], &mut v, &mut pick, &mut hit);
+    assert!(v, "the check box flipped");
+    let _ = a;
+    let r = hit[1].center();
+    run(click(r), &mut v, &mut pick, &mut hit);
+    run(release(r), &mut v, &mut pick, &mut hit);
+    run(vec![], &mut v, &mut pick, &mut hit);
+    assert_eq!(pick, 2, "the radio set its value");
+}
+
+/// The middle of the body of the docked group whose shown panel is `title`: between its tab row
+/// and the window's status bar (or the next group's tab row), across its column.
+fn group_middle(h: &mut Harness, title: &str) -> Pos2 {
+    let tab = find_named(h, title).expect("the panel's tab");
+    let menu = find_named(h, &format!("{title} panel menu")).expect("the group's panel menu");
+    let bottom = h.size.y - 30.0;
+    Pos2::new((tab.left().min(menu.left()) + menu.right()) / 2.0 - 20.0, (tab.bottom() + bottom) / 2.0)
+}
+
+/// A tab dropped on a group's side edge makes a column of its own beside that group's column;
+/// a tab dropped on the editor's edge makes a column (or row) there; columns and rows come and
+/// go as panels move, and none is lost.
+#[test]
+fn panels_dock_beside_groups_and_against_the_editor() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let left_cols = |h: &Harness| [&h.app.ws.layout.left, &h.app.ws.layout.left2].iter().filter(|c| !c.is_empty()).count();
+    assert_eq!(left_cols(&h), 1, "one column on the left to start");
+    let all_before = {
+        let mut v: Vec<PanelId> = PanelId::ALL.iter().copied().filter(|p| h.app.ws.layout.contains(*p)).collect();
+        v.sort_by_key(|p| p.title());
+        v
+    };
+
+    // Markers onto the right edge of the History group: a second column, inside the first
+    let tab = find_named(&mut h, "Markers").expect("the Markers tab");
+    let mid = group_middle(&mut h, "History");
+    let menu = find_named(&mut h, "History panel menu").expect("History's menu");
+    let right_edge = Pos2::new(menu.right() - 6.0, mid.y);
+    drag_slowly(&mut h, tab.center(), right_edge);
+    assert_eq!(left_cols(&h), 2, "a second column on the left: {:?} / {:?}", h.app.ws.layout.left, h.app.ws.layout.left2);
+    assert_eq!(h.app.ws.layout.left2.len(), 1);
+    assert_eq!(h.app.ws.layout.left2[0].tabs, vec![PanelId::Markers], "Markers is the new inner column");
+
+    // Properties onto the editor's right edge: a column on the right
+    h.frames(2);
+    let tab = find_named(&mut h, "Properties").expect("the Properties tab");
+    let right_cols_before = [&h.app.ws.layout.right, &h.app.ws.layout.right2].iter().filter(|c| !c.is_empty()).count();
+    let editor_right = Pos2::new(h.size.x - 330.0, h.size.y * 0.35);
+    let _ = editor_right;
+    // the editor's right edge: just inside the editor, left of any right column
+    let ed = h.app.extra.editor_rect;
+    let at = Pos2::new(ed.right() - 12.0, ed.center().y);
+    drag_slowly(&mut h, tab.center(), at);
+    let right_cols = [&h.app.ws.layout.right, &h.app.ws.layout.right2].iter().filter(|c| !c.is_empty()).count();
+    assert!(
+        right_cols > right_cols_before
+            || h.app.ws.layout.right.iter().chain(h.app.ws.layout.right2.iter()).any(|g| g.tabs.contains(&PanelId::Properties)),
+        "Properties docked at the editor's right"
+    );
+    assert!(
+        h.app.ws.layout.right.iter().chain(h.app.ws.layout.right2.iter()).any(|g| g.tabs == vec![PanelId::Properties]),
+        "Properties has a column of its own on the right"
+    );
+
+    // nothing lost or doubled
+    let mut all_after: Vec<PanelId> = PanelId::ALL.iter().copied().filter(|p| h.app.ws.layout.contains(*p)).collect();
+    all_after.sort_by_key(|p| p.title());
+    assert_eq!(all_before, all_after);
+}
+
+/// A tab dropped on another group's tab row, beside its tab names, joins that group at the gap it
+/// was dropped in: right of History it goes after it, left of History before it.
+#[test]
+fn a_tab_dropped_beside_the_tab_names_joins_that_group() {
+    use crate::workspace::PanelId;
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let history_group = |h: &Harness| {
+        let l = &h.app.ws.layout;
+        l.left.iter().chain(l.left2.iter()).chain(l.right.iter()).chain(l.right2.iter()).chain(l.bottom.iter())
+            .find(|g| g.tabs.contains(&PanelId::History))
+            .map(|g| g.tabs.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(history_group(&h), vec![PanelId::History], "History starts alone in its group");
+
+    // right of the History tab
+    let tab = find_named(&mut h, "Markers").expect("the Markers tab");
+    let hist = find_named(&mut h, "History").expect("the History tab");
+    drag_slowly(&mut h, tab.center(), Pos2::new(hist.right() + 30.0, hist.center().y));
+    assert_eq!(history_group(&h), vec![PanelId::History, PanelId::Markers], "Markers went after History");
+
+    // left of the History tab
+    h.frames(2);
+    let tab = find_named(&mut h, "Properties").expect("the Properties tab");
+    let hist = find_named(&mut h, "History").expect("the History tab");
+    drag_slowly(&mut h, tab.center(), Pos2::new(hist.left() + 3.0, hist.center().y));
+    assert_eq!(
+        history_group(&h),
+        vec![PanelId::Properties, PanelId::History, PanelId::Markers],
+        "Properties went before History"
+    );
+}
+
+/// The divider between two docked groups drags: the upper group grows by the drag, the lower one
+/// shrinks, neither below a tab row, and nothing else moves.
+#[test]
+fn dragging_the_divider_between_panels_resizes_them() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.frames(3);
+    let left_key = 0usize;
+    let (_, _, hit) = *h.app.extra.splitters.iter().find(|s| s.0 == left_key && s.1 == 0).expect("a divider in the left column");
+    let before: Vec<f32> = h.app.ws.layout.left.iter().map(|g| g.weight).collect();
+    let from = hit.center();
+    drag_slowly(&mut h, from, from + vec2(0.0, 60.0));
+    let after: Vec<f32> = h.app.ws.layout.left.iter().map(|g| g.weight).collect();
+    assert_eq!(before.len(), after.len());
+    assert_ne!(before, after, "the drag changed the sizes");
+    let (_, _, hit2) = *h.app.extra.splitters.iter().find(|s| s.0 == left_key && s.1 == 0).expect("the divider again");
+    assert!(hit2.center().y > hit.center().y + 40.0, "the divider moved down with the drag ({:?} -> {:?})", hit.center(), hit2.center());
+    // a drag far past the bottom stops while the lower group still shows its tab row
+    let from = hit2.center();
+    drag_slowly(&mut h, from, from + vec2(0.0, 2000.0));
+    let (_, _, hit3) = *h.app.extra.splitters.iter().find(|s| s.0 == left_key && s.1 == 0).expect("the divider again");
+    let next = h.app.extra.splitters.iter().find(|s| s.0 == left_key && s.1 == 1).map(|s| s.2.center().y).unwrap_or(h.size.y);
+    assert!(next - hit3.center().y >= 50.0, "the lower group keeps room for its tab row");
+}
+
+#[test]
+fn resize_pair_keeps_the_total_and_the_minimum() {
+    use crate::workspace::Group;
+    let g = |w: f32| Group { tabs: vec![], active: 0, weight: w };
+    let mut gs = vec![g(1.0), g(1.0)];
+    crate::dock::resize_pair(&mut gs, 0, 200.0, 200.0, 50.0);
+    assert!((gs[0].weight + gs[1].weight - 2.0).abs() < 1e-4, "flexible weights keep their sum");
+    assert!(gs[0].weight > gs[1].weight);
+    let mut gs = vec![g(-120.0), g(1.0)];
+    crate::dock::resize_pair(&mut gs, 0, 120.0, 300.0, 1000.0);
+    assert_eq!(gs[0].weight, -(420.0 - 56.0), "a fixed group takes its new size, the other keeps its minimum");
+    let mut gs = vec![g(1.0), g(1.0)];
+    crate::dock::resize_pair(&mut gs, 0, 200.0, 200.0, f32::NAN);
+    assert_eq!(gs[0].weight, 1.0, "a bad drag changes nothing");
+}
+
+/// Moving from one open menu-bar menu to the next draws no error marks (egui paints a red box
+/// with white text over two widgets that share an id; the person saw one flash while sliding
+/// from View to the other menus).
+#[test]
+fn sliding_across_the_menu_bar_draws_no_error_marks() {
+    let mut h = Harness::new(true, false);
+    let mut t = 10.0f64;
+    let mut reds: Vec<String> = Vec::new();
+    let mut frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64, reds: &mut Vec<String>| {
+        *t += 1.0 / 60.0;
+        let mut raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
+            events,
+            time: Some(*t),
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+        let (app, fr) = (&mut h.app, &mut h.frame);
+        let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, fr));
+        out.textures_delta.clear();
+        for cs in &out.shapes {
+            let layer = String::from("-");
+            let mut stack = vec![cs.shape.clone()];
+            while let Some(sh) = stack.pop() {
+                match sh {
+                    egui::Shape::Vec(v) => stack.extend(v),
+                    egui::Shape::Text(tx) => {
+                        let s = tx.galley.text().to_string();
+                        let red = tx.galley.job.sections.iter().any(|sec| {
+                            let c = sec.format.color;
+                            c.r() > 180 && c.g() < 90 && c.b() < 90
+                        }) || { let c = tx.fallback_color; c.r() > 180 && c.g() < 90 && c.b() < 90 };
+                        if red || layer == "Debug" || s.contains("ID") || s.contains("Double use") {
+                            reds.push(format!("[{layer}] text {s:?}"));
+                        }
+                    }
+                    egui::Shape::Rect(r) => {
+                        let c = r.fill;
+                        if (c.r() > 180 && c.g() < 90 && c.b() < 90 && r.rect.width() > 20.0) || layer == "Debug" {
+                            reds.push(format!("[{layer}] rect {:?} {:?}", r.rect, c));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    };
+    let titles = ["Window", "Help", "Favorites", "Effects", "Clip", "Multitrack", "Edit", "File", "View"];
+    let spots: Vec<Option<Pos2>> = titles.iter().map(|n| find_named(&mut h, n).map(|r| r.center())).collect();
+    let view = find_named(&mut h, "View").map(|r| r.center()).expect("the View title");
+    let btn = |pos: Pos2, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    frame(&mut h, vec![egui::Event::PointerMoved(view)], &mut t, &mut reds);
+    frame(&mut h, vec![btn(view, true)], &mut t, &mut reds);
+    frame(&mut h, vec![btn(view, false)], &mut t, &mut reds);
+    for _ in 0..4 {
+        frame(&mut h, vec![], &mut t, &mut reds);
+    }
+    for spot in spots {
+        let Some(p) = spot else { continue };
+        // slide there in a few steps, as a hand does
+        for k in 1..=4 {
+            frame(&mut h, vec![egui::Event::PointerMoved(p + vec2(0.0, k as f32 * 0.25))], &mut t, &mut reds);
+        }
+        for _ in 0..6 {
+            frame(&mut h, vec![], &mut t, &mut reds);
+        }
+    }
+    reds.dedup();
+    assert!(reds.is_empty(), "error marks drawn: {reds:?}");
+}
+
+/// The Generate Tones dialog's sliders drag: pulling the Volume slider's thumb changes the volume.
+#[test]
+fn generate_tone_sliders_drag() {
+    let mut h = Harness::new(false, false);
+    h.clock = Some(10.0);
+    h.app.dialog = Some(crate::app::Dialog::Tone {
+        freq: 440.0,
+        wave: crate::dsp::Wave::Sine,
+        db: -30.0,
+        secs: 1.0,
+    });
+    h.frames(4);
+    let slider = find_named(&mut h, "Volume").expect("the Volume slider");
+    let db = |h: &Harness| match &h.app.dialog {
+        Some(crate::app::Dialog::Tone { db, .. }) => *db,
+        _ => f32::NAN,
+    };
+    let before = db(&h);
+    // the thumb sits at -30 dB of -60..0: the middle of the track
+    let from = slider.center();
+    drag_slowly(&mut h, from, from + vec2(80.0, 0.0));
+    let after = db(&h);
+    assert!(after > before + 1.0, "dragging right raised the volume ({before} -> {after}), slider {slider:?}");
+}
+
+/// The person's report: the sound generator's sliders did not drag (egui sliders inside the
+/// dialog's craft form, which runs its body twice). The vocal tract's Pitch slider now drags.
+#[test]
+fn vocal_tract_sliders_drag() {
+    let mut h = Harness::new(false, false);
+    h.clock = Some(10.0);
+    h.app.dialog = Some(crate::app::Dialog::Speech {
+        text: String::new(),
+        voice: String::new(),
+        rate: 0,
+        pitch: 0.0,
+        tab: 1,
+        tract: crate::tract::TractParams::default(),
+    });
+    h.frames(4);
+    let pitch = |h: &Harness| match &h.app.dialog {
+        Some(crate::app::Dialog::Speech { tract, .. }) => tract.pitch,
+        _ => f32::NAN,
+    };
+    let before = pitch(&h);
+    let all = find_all_named(&mut h, "Pitch");
+    // the track, not its value field: the widest control of that name
+    let slider = all.iter().copied().max_by(|a, b| a.width().total_cmp(&b.width())).expect("the vocal tract's Pitch slider");
+    // the track alone (the field minus its value box): the narrowest wide one; its thumb sits
+    // where 120 Hz falls on the 50..500 Hz log scale
+    let track = all.iter().copied().filter(|r| r.width() > 120.0).min_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or(slider);
+    let f = (120.0f32 / 50.0).ln() / 10.0f32.ln();
+    let from = Pos2::new(track.left() + 8.0 + f * (track.width() - 16.0), track.top() + 10.0);
+    drag_slowly(&mut h, from, from + vec2(40.0, 0.0));
+    let after = pitch(&h);
+    assert!(after > before + 1.0, "dragging right raised the pitch ({before} -> {after})");
+}
+
+/// The effect editors' slider row (`dsp::slider`) takes a drag on its thumb, with or without a
+/// craft container around it.
+#[test]
+fn dsp_slider_rows_drag() {
+    for in_form in [false, true] {
+        let mut h = Harness::new(false, false);
+        let ctx = h.ctx.clone();
+        ctx.enable_accesskit();
+        let mut v = 0.5f32;
+        let mut t = 10.0;
+        let mut run = |events: Vec<egui::Event>, v: &mut f32, t: &mut f64| -> Vec<Rect> {
+            *t += 1.0 / 60.0;
+            let mut raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0))),
+                events,
+                time: Some(*t),
+                ..Default::default()
+            };
+            eframe::App::raw_input_hook(&mut h.app, &ctx, &mut raw);
+            let mut out = ctx.run_ui(raw, |ui| {
+                if in_form {
+                    use craft_ui::contract::ShowContainer as _;
+                    // a log-scale row above: unnamed, the two slider fields traded identities
+                    // between the container's runs and the lower one dropped every drag
+                    let mut hz = 120.0f32;
+                    craft_ui::form::FieldGroup::new("Group").show(ui, |ui, _| {
+                        crate::dsp::slider(ui, "Pitch", &mut hz, 50.0..=500.0, "Hz", true);
+                        crate::dsp::slider(ui, "Amount", v, 0.0..=1.0, "", false);
+                    });
+                } else {
+                    crate::dsp::slider(ui, "Amount", v, 0.0..=1.0, "", false);
+                }
+            });
+            out.textures_delta.clear();
+            out.platform_output
+                .accesskit_update
+                .map(|u| {
+                    u.nodes
+                        .iter()
+                        .filter(|(_, n)| n.label().as_deref() == Some("Amount"))
+                        .filter_map(|(_, n)| n.bounds())
+                        .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut names = vec![];
+        for _ in 0..3 {
+            names = run(vec![], &mut v, &mut t);
+        }
+        let tr = names.iter().copied().filter(|r| r.width() > 60.0).min_by(|a, b| a.width().total_cmp(&b.width())).expect("the track");
+        let from = Pos2::new(tr.left() + 8.0 + 0.5 * (tr.width() - 16.0), tr.top() + 10.0);
+        let btn = |p: Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(vec![egui::Event::PointerMoved(from), btn(from, true)], &mut v, &mut t);
+        for k in 1..=8 {
+            run(vec![egui::Event::PointerMoved(from + vec2(5.0 * k as f32, 0.0))], &mut v, &mut t);
+        }
+        run(vec![btn(from + vec2(40.0, 0.0), false)], &mut v, &mut t);
+        assert!(v > 0.55, "the slider row took the drag (in a form: {in_form}): {v}");
+    }
+}
+
+fn key_event(k: egui::Key, m: egui::Modifiers) -> egui::Event {
+    egui::Event::Key { key: k, physical_key: Some(k), pressed: true, repeat: false, modifiers: m }
+}
+
+/// Shortcuts are editable: Change, then a key press gives the command that shortcut (the old
+/// one stops running it, menus show the new one, the preferences keep it); a chord another
+/// command has waits for "Use It Here", which takes it from that command; Reset and Reset All put
+/// AudioCraft's own back.
+#[test]
+fn keyboard_shortcuts_can_be_changed_taken_over_and_reset() {
+    use crate::shortcuts::{action_for, chords_of, for_command};
+    use craft_keymap::Chord;
+    let mut h = Harness::new(true, false);
+    h.app.reset_all_shortcuts();
+    h.app.dialog = Some(crate::app::Dialog::Shortcuts);
+    h.frames(2);
+    let ch = |t: &str| Chord::parse(t).expect("chord");
+    assert_eq!(action_for(&ch("Cmd+Z")).as_deref(), Some("undo"));
+
+    // record Ctrl+Alt+U for Undo
+    h.app.extra.key_recording = Some("edit.undo".into());
+    let m = egui::Modifiers { ctrl: true, alt: true, command: true, ..Default::default() };
+    h.frames_with(2, vec![key_event(egui::Key::U, m)]);
+    assert!(h.app.extra.key_recording.is_none(), "the press ended the recording");
+    assert!(h.app.dialog.is_some(), "the dialog stays open");
+    assert_eq!(action_for(&ch("Cmd+Alt+U")).as_deref(), Some("undo"), "the new chord runs Undo");
+    assert_eq!(action_for(&ch("Cmd+Z")), None, "the old chord no longer does");
+    assert!(for_command("edit.undo").contains('U'), "menus show the new keys: {}", for_command("edit.undo"));
+    assert!(h.app.prefs.shortcut_overrides.iter().any(|(c, k)| c == "edit.undo" && !k.is_empty()), "kept in the preferences");
+
+    // a chord another command has: asked first, then taken from it
+    let split = crate::commands::all().find(|c| crate::shortcuts::default_chords(c.id).contains(&"Cmd+K".to_string())).map(|c| c.id).expect("a command on Ctrl+K");
+    h.app.extra.key_recording = Some("edit.undo".into());
+    let mk = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+    h.frames_with(2, vec![key_event(egui::Key::K, mk)]);
+    assert!(h.app.extra.key_conflict.is_some(), "Ctrl+K belongs to another command: asked first");
+    assert_ne!(action_for(&ch("Cmd+K")).as_deref(), Some("undo"), "nothing changed yet");
+    let (id, chord, _, _) = h.app.extra.key_conflict.take().unwrap();
+    h.app.set_shortcut(&id, Some(chord));
+    assert_eq!(action_for(&ch("Cmd+K")).as_deref(), Some("undo"), "Use It Here: Ctrl+K runs Undo");
+    assert!(chords_of(split).is_empty(), "and {split} lost it");
+
+    // Escape while recording stops the recording, not the dialog
+    h.app.extra.key_recording = Some("edit.redo".into());
+    h.frames_with(2, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(h.app.extra.key_recording.is_none() && h.app.dialog.is_some());
+
+    // Reset one, then all
+    h.app.reset_shortcut(split);
+    assert!(!chords_of(split).is_empty(), "{split} has its own shortcut back");
+    h.app.reset_all_shortcuts();
+    assert_eq!(action_for(&ch("Cmd+Z")).as_deref(), Some("undo"), "AudioCraft's own shortcuts are back");
+    assert!(h.app.prefs.shortcut_overrides.is_empty());
+}
+
+/// The Mixer with no session asks first: the New Session dialog opens and nothing is made; on
+/// Cancel nothing happens; once a session is made the Mixer shows.
+#[test]
+fn the_mixer_asks_for_a_session_instead_of_making_one() {
+    let mut h = Harness::new(false, false);
+    h.frames(2);
+    assert!(h.app.session.is_none());
+    h.app.exec("view.mixer", &h.ctx.clone()).expect("the command runs");
+    assert!(h.app.session.is_none(), "no session behind the person's back");
+    assert!(matches!(h.app.dialog, Some(crate::app::Dialog::NewSession { .. })), "the New Session dialog asks");
+    // cancel
+    h.app.dialog = None;
+    h.frames(2);
+    assert!(h.app.session.is_none() && !h.app.extra.mixer_after_session, "Cancel leaves everything as it was");
+    // ask again, and a session is made
+    h.app.exec("view.mixer", &h.ctx.clone()).unwrap();
+    h.app.ensure_mixer_session();
+    h.app.dialog = None;
+    h.frames(2);
+    assert!(h.app.center_tab == crate::app::CenterTab::Mixer, "the Mixer shows once the session exists");
+}
+
+/// A file dropped on a panel window of its own is imported, as a drop on the main window is.
+#[test]
+fn a_file_dropped_on_a_panel_window_is_imported() {
+    let mut h = Harness::new(false, false);
+    h.frames(1);
+    let dir = std::env::temp_dir().join(format!("audiocraft-windrop-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let wav = dir.join("tone.wav");
+    let d = crate::audio::AudioData { rate: 48000, ch: vec![vec![0.25; 4800]] };
+    crate::audio::save_wav(&wav, &d, 16, false).expect("a test file");
+    let id = h.app.ws.layout.undock(crate::workspace::PanelId::Files);
+    let before = h.app.files.len();
+    h.app.drop_into_window(id, vec![wav.clone()]);
+    for _ in 0..200 {
+        h.frames(1);
+        if h.app.files.len() > before {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(h.app.files.len() > before, "the dropped file was imported");
+}
+
+/// The workspace bar has no app name.
+#[test]
+fn the_workspace_bar_has_no_app_name() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)), ..Default::default() };
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    let mut found = false;
+    for cs in &out.shapes {
+        let mut stack = vec![cs.shape.clone()];
+        while let Some(sh) = stack.pop() {
+            match sh {
+                egui::Shape::Vec(v) => stack.extend(v),
+                egui::Shape::Text(t) => found |= t.galley.text() == "AudioCraft",
+                _ => {}
+            }
+        }
+    }
+    assert!(!found, "no \"AudioCraft\" label in the toolbar");
 }

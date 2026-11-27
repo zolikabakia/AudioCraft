@@ -29,6 +29,16 @@ pub const CATEGORIES: [&str; 17] = [
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    // Audio Hardware: the devices (empty: the system default) and the extra devices whose
+    // channels follow the main device's (Out 3/4, In 3 and on)
+    pub audio_output: String,
+    pub audio_input: String,
+    pub extra_outputs: Vec<String>,
+    pub extra_inputs: Vec<String>,
+    // Keyboard shortcuts the person changed (Edit > Keyboard Shortcuts): each changed command's
+    // chords, and default chords taken from the command that had them
+    pub shortcut_overrides: Vec<(String, Vec<String>)>,
+    pub shortcut_removed: Vec<String>,
     // General
     pub show_tooltips: bool,
     pub zoom_factor: f32,
@@ -179,6 +189,12 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
+            audio_output: String::new(),
+            audio_input: String::new(),
+            extra_outputs: Vec::new(),
+            extra_inputs: Vec::new(),
+            shortcut_overrides: Vec::new(),
+            shortcut_removed: Vec::new(),
             show_tooltips: true,
             zoom_factor: 1.0,
             auto_scroll_mode: 0,

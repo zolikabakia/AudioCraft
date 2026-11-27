@@ -279,6 +279,7 @@ impl App {
         };
         let (mut ok, mut cancel, mut reset) = (false, false, false);
         let mut open = true;
+        let mut __shut = false;
         egui::Window::new("Preferences")
             .id(egui::Id::new("preferences_window"))
             .open(&mut open)
@@ -286,7 +287,8 @@ impl App {
             .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .show(ctx, |ui| {
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, "Preferences", true) { __shut = true; }
                 ui.set_width(740.0);
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -376,6 +378,7 @@ impl App {
                     });
                 });
             });
+        if __shut { open = false; }
         if reset {
             p = Prefs::default();
         }
@@ -434,7 +437,12 @@ impl App {
     }
 
     /// Use preferences right away (while the Preferences window is open), without saving them.
-    pub fn apply_prefs_live(&mut self, p: Prefs) {
+    pub fn apply_prefs_live(&mut self, mut p: Prefs) {
+        // the devices switch at once in Audio Hardware, not on OK: keep what is open now
+        p.audio_output = self.engine.out_choice.clone().unwrap_or_default();
+        p.audio_input = self.engine.in_choice.clone().unwrap_or_default();
+        p.extra_outputs = self.engine.extra_outs.clone();
+        p.extra_inputs = self.engine.extra_ins.clone();
         let theme_changed = p.color_theme != theme::theme_kind()
             || p.brightness != self.prefs.brightness
             || p.saturation != self.prefs.saturation;
@@ -1328,11 +1336,11 @@ impl App {
                     }
                 ui.end_row();
                 pref_text(ui, "Current Output");
-                ui.label(&self.engine.out_device_name);
+                crate::cw::label(ui, &self.engine.out_device_name);
                 ui.end_row();
                 pref_text(ui, "Output Rate");
                 let r = self.engine.lock().out_rate;
-                ui.label(format!("{r} Hz"));
+                crate::cw::label(ui, format!("{r} Hz"));
                 ui.end_row();
             });
         let oc = if out_choice == def {
@@ -1340,9 +1348,11 @@ impl App {
         } else {
             Some(out_choice)
         };
+        let mut changed = false;
         if oc != self.engine.out_choice {
             self.engine.out_choice = oc;
             self.engine.restart_output();
+            changed = true;
         }
         let ic = if in_choice == def {
             None
@@ -1352,7 +1362,80 @@ impl App {
         if ic != self.engine.in_choice {
             self.engine.in_choice = ic;
             self.engine.restart_input();
+            changed = true;
         }
+        changed |= self.extra_devices(ui, &outs, &ins);
+        if changed {
+            // device choices switch at once and are kept for next time
+            self.prefs.audio_output = self.engine.out_choice.clone().unwrap_or_default();
+            self.prefs.audio_input = self.engine.in_choice.clone().unwrap_or_default();
+            self.prefs.extra_outputs = self.engine.extra_outs.clone();
+            self.prefs.extra_inputs = self.engine.extra_ins.clone();
+            crate::prefs::save(&self.prefs);
+        }
+    }
+
+    /// More devices for more inputs and outputs: an interface that shows up as several stereo
+    /// devices (Out 1-2, Out 3-4...) or a second interface joins the main device, its channels
+    /// numbered after the main device's. True when the choice changed.
+    fn extra_devices(&mut self, ui: &mut egui::Ui, outs: &[String], ins: &[String]) -> bool {
+        // one lock at a time: the engine's lock is not re-entrant (holding it across the
+        // second call hung the window)
+        let o = self.engine.lock().out_channels;
+        let i = self.engine.input_channel_count();
+        ui.add_space(6.0);
+        crate::cw::text_as(ui, "Inputs and outputs", crate::cw::Look::new().strong());
+        crate::cw::text_as(
+            ui,
+            format!("{o} outputs and {i} inputs: tracks can play on any output pair and record from any input. Each device opens with every channel it offers."),
+            crate::cw::Look::new().caption().muted(),
+        );
+        let mut changed = false;
+        let mut row = |ui: &mut egui::Ui, title: &str, list: &[String], main: &str, chosen: &mut Vec<String>| {
+            let others: Vec<&String> = list.iter().filter(|d| d.as_str() != main).collect();
+            if others.is_empty() {
+                return false;
+            }
+            crate::cw::text_as(ui, title, crate::cw::Look::new().caption().muted());
+            let mut any = false;
+            for d in others {
+                let mut on = chosen.contains(d);
+                if crate::cw::checkbox(ui, &mut on, d.as_str()).changed() {
+                    if on {
+                        chosen.push(d.clone());
+                    } else {
+                        chosen.retain(|x| x != d);
+                    }
+                    any = true;
+                }
+            }
+            any
+        };
+        let main_out = self.engine.out_device_name.clone();
+        let mut extra_outs = self.engine.extra_outs.clone();
+        if row(ui, "More output devices (their outputs follow the main device's)", outs, &main_out, &mut extra_outs) {
+            self.engine.extra_outs = extra_outs;
+            self.engine.restart_output();
+            changed = true;
+        }
+        let main_in = self.engine.in_device_name.clone();
+        let mut extra_ins = self.engine.extra_ins.clone();
+        if row(ui, "More input devices (their inputs follow the main device's)", ins, &main_in, &mut extra_ins) {
+            self.engine.extra_ins = extra_ins;
+            self.engine.restart_input();
+            changed = true;
+        }
+        if !self.engine.extra_outs.is_empty() || !self.engine.extra_ins.is_empty() {
+            crate::cw::text_as(
+                ui,
+                "Devices joined this way run on clocks of their own: AudioCraft keeps them in step with a short buffer, so an extra device plays a few milliseconds later than the main one. Input monitoring hears the main input device.",
+                crate::cw::Look::new().caption().muted(),
+            );
+        }
+        for n in self.engine.extra_note.clone() {
+            crate::cw::text_as(ui, n, crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
+        }
+        changed
     }
 
     /// Audio devices: these switch at once (not on OK), like the original's Audio Hardware page.

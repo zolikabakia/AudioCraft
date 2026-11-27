@@ -800,31 +800,28 @@ impl App {
         let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
         let more = self.mcp.pending.len() - 1;
         let mut choice: Option<u8> = None;
+        let mut __shut = false;
         egui::Window::new("AI assistant request")
             .id(egui::Id::new("mcp_confirm"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.label("An AI assistant connected over MCP wants to:");
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, "AI assistant request", false) { __shut = true; }
+                crate::cw::label(ui, "An AI assistant connected over MCP wants to:");
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(&what).strong());
+                crate::cw::text_as(ui, &what, crate::cw::Look::new().strong());
                 ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(format!(
+                crate::cw::text_as(ui, format!(
                         "It can be undone with Ctrl+Z. Declined in {left} s if you don't answer.{}",
                         if more > 0 { format!(" ({more} more waiting)") } else { String::new() }
-                    ))
-                    .small()
-                    .color(crate::theme::text_dim()),
-                );
+                    ), crate::cw::Look::new().caption().muted());
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Deny").clicked() {
+                    if crate::cw::button(ui, "Deny").clicked() {
                         choice = Some(0);
                     }
-                    if ui
-                        .button("Allow all until AudioCraft closes")
+                    if crate::cw::button(ui, "Allow all until AudioCraft closes")
                         .on_hover_text("Stop asking for this run of AudioCraft")
                         .clicked()
                     {
@@ -835,6 +832,7 @@ impl App {
                     }
                 });
             });
+        let _ = __shut;
         if let Some(c) = choice {
             self.mcp_decide(c, ctx);
         }

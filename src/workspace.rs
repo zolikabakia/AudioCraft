@@ -144,6 +144,18 @@ pub struct Layout {
     /// workspace's second screen).
     #[serde(default)]
     pub windows: Vec<FloatWin>,
+    /// Panels floating over the main window (Float Panel, or a tab dragged out over the window).
+    #[serde(default)]
+    pub floats: Vec<FloatPanel>,
+}
+
+/// A panel group floating over the main window: where it stands and how big it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FloatPanel {
+    pub id: u64,
+    pub groups: Vec<Group>,
+    pub pos: [f32; 2],
+    pub size: [f32; 2],
 }
 
 /// A separate window holding panel groups stacked top to bottom.
@@ -178,7 +190,36 @@ impl Layout {
         for w in self.windows.iter_mut() {
             v.push(&mut w.groups);
         }
+        for f in self.floats.iter_mut() {
+            v.push(&mut f.groups);
+        }
         v
+    }
+
+    /// Float a panel over the main window at `pos` (points); returns the float's id.
+    pub fn float(&mut self, p: PanelId, pos: [f32; 2]) -> u64 {
+        self.remove(p);
+        let id = self.floats.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        self.floats.push(FloatPanel {
+            id,
+            groups: vec![Group { tabs: vec![p], active: 0, weight: 1.0 }],
+            pos,
+            size: [380.0, 460.0],
+        });
+        id
+    }
+
+    /// Put a float's panels back where they usually live.
+    pub fn dock_float(&mut self, id: u64) {
+        let Some(i) = self.floats.iter().position(|f| f.id == id) else {
+            return;
+        };
+        let f = self.floats.remove(i);
+        for g in f.groups {
+            for t in g.tabs {
+                self.show(t);
+            }
+        }
     }
 
     pub fn contains(&self, p: PanelId) -> bool {
@@ -193,6 +234,7 @@ impl Layout {
         ]
         .into_iter()
         .chain(self.windows.iter().map(|w| &w.groups))
+        .chain(self.floats.iter().map(|f| &f.groups))
         .any(|c| c.iter().any(|g| g.tabs.contains(&p)))
     }
 
@@ -292,6 +334,8 @@ impl Layout {
             }
             col.retain(|grp| !grp.tabs.is_empty());
         }
+        // a float whose last panel left closes
+        self.floats.retain(|f| !f.groups.is_empty());
         // a window whose last panel left stays open (empty) so panels can be added to it
     }
 
@@ -336,7 +380,7 @@ impl Layout {
             self.right_w = 300.0;
         }
         if self.bottom_h <= 0.0 {
-            self.bottom_h = 128.0;
+            self.bottom_h = 142.0;
         }
         if self.top_h <= 0.0 {
             self.top_h = 300.0;
@@ -392,7 +436,7 @@ pub fn preset(name: &str) -> Layout {
         right_w: 300.0,
         right2_w: 80.0,
         top_h: 300.0,
-        bottom_h: 128.0,
+        bottom_h: 142.0,
         bottom2_h: 104.0,
         ..Default::default()
     };
@@ -585,6 +629,10 @@ pub struct Workspaces {
     /// Layout before "Maximize Panel Group", to restore.
     #[serde(skip)]
     pub maximized: Option<Layout>,
+    /// Each workspace's arrangement as it was last left (panels dragged, split or popped out),
+    /// kept until Reset puts the saved layout back.
+    #[serde(default)]
+    pub edited: Vec<(String, Layout)>,
 }
 
 impl Default for Workspaces {
@@ -595,6 +643,7 @@ impl Default for Workspaces {
             current: "Default".into(),
             layout: preset("Default"),
             maximized: None,
+            edited: vec![],
         }
     }
 }
@@ -646,20 +695,42 @@ impl Workspaces {
             .unwrap_or_else(|| preset(name))
     }
 
+    /// Keeps the current workspace's arrangement for when it is picked again (nothing is kept
+    /// while it matches the saved layout).
+    pub fn remember_current(&mut self) {
+        let name = self.current.clone();
+        let live = self.maximized.clone().unwrap_or_else(|| self.layout.clone());
+        self.edited.retain(|(n, _)| *n != name);
+        if live != self.saved_layout(&name) {
+            self.edited.push((name, live));
+        }
+    }
+
     pub fn switch(&mut self, name: &str) {
+        self.remember_current();
         self.current = name.to_string();
-        self.layout = self.saved_layout(name);
+        self.layout = self
+            .edited
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, l)| l.clone())
+            .unwrap_or_else(|| self.saved_layout(name));
         self.maximized = None;
         self.persist();
     }
 
+    /// Puts the workspace's saved layout back and forgets the arrangement it was left in.
     pub fn reset(&mut self) {
-        self.layout = self.saved_layout(&self.current.clone());
+        let name = self.current.clone();
+        self.edited.retain(|(n, _)| *n != name);
+        self.layout = self.saved_layout(&name);
         self.maximized = None;
+        self.persist();
     }
 
     pub fn save_current(&mut self) {
         let name = self.current.clone();
+        self.edited.retain(|(n, _)| *n != name);
         self.saved.retain(|(n, _)| *n != name);
         self.saved.push((name, self.layout.clone()));
         self.persist();
@@ -679,6 +750,7 @@ impl Workspaces {
 
     pub fn delete(&mut self, name: &str) {
         self.custom.retain(|n| n != name);
+        self.edited.retain(|(n, _)| n != name);
         self.saved.retain(|(n, _)| n != name);
         if self.current == name {
             self.switch("Default");

@@ -39,6 +39,12 @@ pub struct Shared {
     pub out_map: [usize; 2],
     /// Tracks sent straight to hardware outputs, one buffer per device channel (this block).
     pub direct_out: Vec<Vec<f32>>,
+    /// Channels of the main output device; `out_channels` adds the extra devices' after them.
+    pub main_out: usize,
+    /// Extra output devices: each plays a run of the numbered outputs after the main device's.
+    pub extra_out: Vec<ExtraOut>,
+    /// Extra input devices: (first numbered input, channels), after the main device's inputs.
+    pub extra_in: Vec<(usize, usize)>,
     /// Stop once past this time and quiet for half a second (Preferences > Playback >
     /// Stop playback at the end: the session's end, after effect tails die away).
     pub stop_after: Option<f64>,
@@ -101,6 +107,9 @@ impl Shared {
             out_channels: 2,
             out_map: [0, 1],
             direct_out: vec![],
+            main_out: 2,
+            extra_out: vec![],
+            extra_in: vec![],
             stop_after: None,
             quiet: 0,
             files_preview: None,
@@ -597,7 +606,9 @@ impl Shared {
             }
             let (mut l, mut r) = (0.0f32, 0.0f32);
             for m in &self.monitors {
-                let pick = |c: usize| f[c.min(stride - 1)];
+                // only the main input device's channels are monitored (an extra device's
+                // run on their own clock); others are silent, never a wrong channel
+                let pick = |c: usize| if c < stride { f[c] } else { 0.0 };
                 let (a, b) = (pick(m.chans[0]), pick(m.chans[1]));
                 let pan = m.pan.clamp(-1.0, 1.0);
                 l += a * m.gain * (1.0 - pan.max(0.0));
@@ -628,6 +639,115 @@ pub struct Engine {
     /// The background question to the input device about its channel count (see
     /// `probe_input_channels`): its answer arrives here.
     in_probe: Option<std::sync::mpsc::Receiver<usize>>,
+    /// More output devices whose channels follow the main device's (Out 3/4 and on).
+    pub extra_outs: Vec<String>,
+    /// More input devices whose channels follow the main input's.
+    pub extra_ins: Vec<String>,
+    extra_out_streams: Vec<cpal::Stream>,
+    extra_in_streams: Vec<cpal::Stream>,
+    /// Extra devices that could not be opened, and why (shown in Preferences).
+    pub extra_note: Vec<String>,
+}
+
+/// The most channels AudioCraft plays or records at once.
+pub const MAX_CHANNELS: usize = 64;
+
+/// The ring between the main output's callback and an extra output device's: the main device
+/// writes each frame's numbered outputs `first..first + chans`, the extra device plays them.
+pub struct ExtraOut {
+    pub first: usize,
+    pub chans: usize,
+    ring: std::collections::VecDeque<f32>,
+    /// Playing (the ring had filled once); silent again after it ran dry, until it refills.
+    primed: bool,
+}
+
+impl ExtraOut {
+    pub fn new(first: usize, chans: usize) -> ExtraOut {
+        ExtraOut { first, chans: chans.max(1), ring: std::collections::VecDeque::new(), primed: false }
+    }
+
+    /// One frame from the main device (missing channels silent); at most `cap` frames wait.
+    pub fn push(&mut self, frame: &[f32], cap: usize) {
+        for c in 0..self.chans {
+            self.ring.push_back(frame.get(c).copied().unwrap_or(0.0));
+        }
+        while self.ring.len() > cap * self.chans {
+            self.ring.drain(..self.chans);
+        }
+    }
+
+    /// One frame for the extra device: whole frames only, silence until a few buffers wait (two
+    /// devices' callbacks never line up), and while the ring is dry.
+    pub fn pop_into<T: cpal::SizedSample + cpal::FromSample<f32>>(&mut self, out: &mut [T]) {
+        let need = self.chans;
+        if !self.primed && self.ring.len() >= need * 1024 {
+            self.primed = true;
+        }
+        if self.primed && self.ring.len() >= need {
+            for (c, v) in out.iter_mut().enumerate() {
+                *v = T::from_sample(if c < need { self.ring.pop_front().unwrap_or(0.0) } else { 0.0 });
+            }
+            // a channel count the device has beyond the ring's (never, but safe)
+            for _ in out.len()..need {
+                self.ring.pop_front();
+            }
+        } else {
+            self.primed = false;
+            out.iter_mut().for_each(|v| *v = T::from_sample(0.0f32));
+        }
+    }
+
+    /// Frames waiting (for tests).
+    #[cfg(test)]
+    pub fn waiting(&self) -> usize {
+        self.ring.len() / self.chans
+    }
+}
+
+/// The device format with the most channels at the default format's rate. Windows' shared mode
+/// lists only the system's mix format; other systems list every layout a multichannel interface
+/// has. The default format wins ties, and among the rest the default's sample type comes first.
+pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>) -> cpal::SupportedStreamConfig {
+    let rate = default.sample_rate();
+    let fmt = default.sample_format();
+    let ours = |f: cpal::SampleFormat| {
+        matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
+    };
+    let best = ranges
+        .into_iter()
+        .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
+        .filter(|r| ours(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .filter(|r| r.channels() > default.channels())
+        .max_by_key(|r| (r.channels(), r.sample_format() == fmt));
+    match best {
+        Some(r) => r.with_sample_rate(rate),
+        None => default,
+    }
+}
+
+/// The format with the most channels that runs at `rate` (an extra device must match the main
+/// device's rate), or none.
+pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>, rate: u32) -> Option<cpal::SupportedStreamConfig> {
+    let ours = |f: cpal::SampleFormat| {
+        matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
+    };
+    ranges
+        .into_iter()
+        .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
+        .filter(|r| ours(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .max_by_key(|r| (r.channels(), r.sample_format() == cpal::SampleFormat::F32))
+        .map(|r| r.with_sample_rate(rate))
+}
+
+/// Gives every channel of a take the first channel's length: cut, or padded with silence.
+pub fn even_out(rec: &mut [Vec<f32>]) {
+    let Some(n) = rec.first().map(|c| c.len()) else {
+        return;
+    };
+    for ch in rec.iter_mut().skip(1) {
+        ch.resize(n, 0.0);
+    }
 }
 
 fn dev_name(d: &cpal::Device) -> String {
@@ -661,6 +781,11 @@ impl Engine {
             in_failed: false,
             in_known: 0,
             in_probe: None,
+            extra_outs: vec![],
+            extra_ins: vec![],
+            extra_out_streams: vec![],
+            extra_in_streams: vec![],
+            extra_note: vec![],
         }
     }
 
@@ -688,6 +813,7 @@ impl Engine {
 
     pub fn restart_output(&mut self) {
         self.out_stream = None;
+        self.extra_out_streams.clear();
         self.ensure_output();
     }
 
@@ -703,13 +829,21 @@ impl Engine {
         }
         .ok_or("no output device")?;
         self.out_device_name = dev_name(&device);
-        let sup = device.default_output_config().map_err(|e| e.to_string())?;
+        // every channel the device offers, not only the system's mix format
+        let def = device.default_output_config().map_err(|e| e.to_string())?;
+        let sup = match device.supported_output_configs() {
+            Ok(list) => widest(def, list),
+            Err(_) => def,
+        };
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
+        let main = (config.channels as usize).clamp(1, MAX_CHANNELS);
         {
             let mut s = self.lock();
             s.out_rate = config.sample_rate;
-            s.out_channels = config.channels as usize;
+            s.main_out = main;
+            s.out_channels = main;
+            s.extra_out.clear();
         }
         let stream = match fmt {
             cpal::SampleFormat::F32 => self.build_out::<f32>(&device, config)?,
@@ -721,7 +855,87 @@ impl Engine {
         };
         stream.play().map_err(|e| e.to_string())?;
         self.out_stream = Some(stream);
+        self.open_extra_outputs(&host, main, config.sample_rate);
         Ok(())
+    }
+
+    /// Open the extra output devices: each takes the numbered outputs after the ones before it,
+    /// at the main device's rate. A device that can't run at that rate is left out and named
+    /// in `extra_note`.
+    fn open_extra_outputs(&mut self, host: &cpal::Host, main: usize, rate: u32) {
+        self.extra_out_streams.clear();
+        self.extra_note.clear();
+        let mut first = main;
+        for name in self.extra_outs.clone() {
+            if Some(&name) == self.out_choice.as_ref() || name == self.out_device_name {
+                continue;
+            }
+            let Some(device) = host.output_devices().ok().and_then(|mut it| it.find(|d| dev_name(d) == name)) else {
+                self.extra_note.push(format!("{name}: not connected"));
+                continue;
+            };
+            let Some(sup) = device.supported_output_configs().ok().and_then(|l| at_rate(l, rate)) else {
+                self.extra_note.push(format!("{name}: can't run at {rate} Hz"));
+                continue;
+            };
+            if first + sup.channels() as usize > MAX_CHANNELS {
+                self.extra_note.push(format!("{name}: more than {MAX_CHANNELS} outputs"));
+                continue;
+            }
+            let k = self.lock().extra_out.len();
+            let config: cpal::StreamConfig = sup.config();
+            let built = match sup.sample_format() {
+                cpal::SampleFormat::F32 => self.build_extra_out::<f32>(&device, config.clone(), k),
+                cpal::SampleFormat::I16 => self.build_extra_out::<i16>(&device, config.clone(), k),
+                cpal::SampleFormat::U16 => self.build_extra_out::<u16>(&device, config.clone(), k),
+                cpal::SampleFormat::I32 => self.build_extra_out::<i32>(&device, config.clone(), k),
+                cpal::SampleFormat::F64 => self.build_extra_out::<f64>(&device, config.clone(), k),
+                other => Err(format!("unsupported sample format {other}")),
+            };
+            match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
+                Ok(st) => {
+                    let chans = config.channels as usize;
+                    let mut s = self.lock();
+                    s.extra_out.push(ExtraOut::new(first, chans));
+                    first += chans;
+                    s.out_channels = first;
+                    drop(s);
+                    self.extra_out_streams.push(st);
+                }
+                Err(e) => self.extra_note.push(format!("{name}: {e}")),
+            }
+        }
+    }
+
+    /// An extra output device's stream: it plays what the main device's callback left in its
+    /// ring (`ExtraOut`), silence while the ring fills or runs dry.
+    fn build_extra_out<T>(&self, device: &cpal::Device, config: cpal::StreamConfig, k: usize) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample + cpal::FromSample<f32>,
+    {
+        let shared = self.shared.clone();
+        let chans = (config.channels as usize).max(1);
+        device
+            .build_output_stream(
+                config,
+                move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                    let mut s = match shared.lock() {
+                        Ok(g) => g,
+                        Err(p) => p.into_inner(),
+                    };
+                    match s.extra_out.get_mut(k).filter(|e| e.chans == chans) {
+                        Some(e) => {
+                            for fr in data.chunks_mut(chans) {
+                                e.pop_into(fr);
+                            }
+                        }
+                        None => data.iter_mut().for_each(|v| *v = T::from_sample(0.0f32)),
+                    }
+                },
+                |e| eprintln!("audio output error (extra device): {e}"),
+                None,
+            )
+            .map_err(|e| e.to_string())
     }
 
     fn build_out<T>(
@@ -763,29 +977,33 @@ impl Engine {
                     }
                     // the Master plays on its mapped channels (Preferences > Audio Channel
                     // Mapping), tracks sent to a hardware pair on theirs
-                    let pick = |m: usize, fallback: usize| if m < chans { m } else { fallback };
-                    let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(chans - 1)));
+                    // every numbered output: this device's first, then the extra devices'
+                    let total = s.out_channels.clamp(chans, MAX_CHANNELS);
+                    let pick = |m: usize, fallback: usize| if m < total { m } else { fallback };
+                    let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(total - 1)));
+                    let cap = (s.out_rate as usize / 4).max(1024);
                     for (i, fr) in data.chunks_mut(chans).enumerate() {
                         let l = s.scratch[0].get(i).copied().unwrap_or(0.0);
                         let r = s.scratch[1].get(i).copied().unwrap_or(0.0);
-                        for (c, smp) in fr.iter_mut().enumerate() {
-                            let mut v = s
-                                .direct_out
-                                .get(c)
-                                .and_then(|d| d.get(i))
-                                .copied()
-                                .unwrap_or(0.0);
-                            if chans == 1 {
-                                v += 0.5 * (l + r);
+                        let mut frame = [0.0f32; MAX_CHANNELS];
+                        for (c, v) in frame.iter_mut().enumerate().take(total) {
+                            *v = s.direct_out.get(c).and_then(|d| d.get(i)).copied().unwrap_or(0.0);
+                            if total == 1 {
+                                *v += 0.5 * (l + r);
                             } else {
                                 if c == ml {
-                                    v += l;
+                                    *v += l;
                                 }
                                 if c == mr {
-                                    v += r;
+                                    *v += r;
                                 }
                             }
-                            *smp = T::from_sample(v);
+                        }
+                        for (c, smp) in fr.iter_mut().enumerate() {
+                            *smp = T::from_sample(frame[c]);
+                        }
+                        for e in s.extra_out.iter_mut() {
+                            e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
                         }
                     }
                     if was {
@@ -814,6 +1032,7 @@ impl Engine {
             }
         } else if !on && self.in_stream.is_some() && !self.lock().recording {
             self.in_stream = None;
+            self.extra_in_streams.clear();
             let mut s = self.lock();
             s.in_channels = 0;
             s.in_peaks.clear();
@@ -849,6 +1068,7 @@ impl Engine {
             return;
         }
         let choice = self.in_choice.clone();
+        let extras = self.extra_ins.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.in_probe = Some(rx);
         let _ = std::thread::Builder::new()
@@ -863,11 +1083,28 @@ impl Engine {
                         .or_else(|| host.default_input_device()),
                     None => host.default_input_device(),
                 };
-                let n = device
-                    .and_then(|d| d.default_input_config().ok())
-                    .map(|c| c.channels().max(1) as usize)
-                    .unwrap_or(2);
-                let _ = tx.send(n);
+                let widest_of = |d: &cpal::Device| {
+                    let def = d.default_input_config().ok()?;
+                    Some(match d.supported_input_configs() {
+                        Ok(list) => widest(def, list),
+                        Err(_) => def,
+                    })
+                };
+                let main = device.as_ref().and_then(widest_of);
+                let mut n = main.as_ref().map(|c| c.channels().max(1) as usize).unwrap_or(2);
+                if let Some(rate) = main.map(|c| c.sample_rate()) {
+                    let main_name = device.as_ref().map(dev_name);
+                    for name in &extras {
+                        if Some(name) == main_name.as_ref() {
+                            continue;
+                        }
+                        let d = host.input_devices().ok().and_then(|mut it| it.find(|d| &dev_name(d) == name));
+                        if let Some(c) = d.and_then(|d| d.supported_input_configs().ok()).and_then(|l| at_rate(l, rate)) {
+                            n += c.channels() as usize;
+                        }
+                    }
+                }
+                let _ = tx.send(n.min(MAX_CHANNELS));
             });
     }
 
@@ -881,6 +1118,7 @@ impl Engine {
         self.in_probe = None;
         if !self.lock().recording {
             self.in_stream = None;
+            self.extra_in_streams.clear();
             self.lock().in_channels = 0;
         }
         self.in_failed = false;
@@ -913,16 +1151,22 @@ impl Engine {
         }
         .ok_or("No input (microphone) device found")?;
         self.in_device_name = dev_name(&device);
-        let sup = device.default_input_config().map_err(|e| e.to_string())?;
+        let def = device.default_input_config().map_err(|e| e.to_string())?;
+        let sup = match device.supported_input_configs() {
+            Ok(list) => widest(def, list),
+            Err(_) => def,
+        };
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
+        let main = (config.channels as usize).clamp(1, MAX_CHANNELS);
         {
             let mut s = self.lock();
             s.rec_rate = config.sample_rate;
-            s.in_channels = config.channels.max(1) as usize;
-            s.in_peaks = vec![0.0; s.in_channels];
+            s.in_channels = main;
+            s.in_peaks = vec![0.0; main];
+            s.extra_in.clear();
         }
-        self.in_known = config.channels.max(1) as usize;
+        self.in_known = main;
         let stream = match fmt {
             cpal::SampleFormat::F32 => self.build_in::<f32>(&device, config)?,
             cpal::SampleFormat::I16 => self.build_in::<i16>(&device, config)?,
@@ -932,7 +1176,99 @@ impl Engine {
         };
         stream.play().map_err(|e| e.to_string())?;
         self.in_stream = Some(stream);
+        self.open_extra_inputs(&host, main, config.sample_rate);
         Ok(())
+    }
+
+    /// Open the extra input devices: each takes the numbered inputs after the ones before it,
+    /// at the main input's rate (others are named in `extra_note`).
+    fn open_extra_inputs(&mut self, host: &cpal::Host, main: usize, rate: u32) {
+        self.extra_in_streams.clear();
+        let mut first = main;
+        for name in self.extra_ins.clone() {
+            if Some(&name) == self.in_choice.as_ref() || name == self.in_device_name {
+                continue;
+            }
+            let Some(device) = host.input_devices().ok().and_then(|mut it| it.find(|d| dev_name(d) == name)) else {
+                self.extra_note.push(format!("{name}: not connected"));
+                continue;
+            };
+            let Some(sup) = device.supported_input_configs().ok().and_then(|l| at_rate(l, rate)) else {
+                self.extra_note.push(format!("{name}: can't record at {rate} Hz"));
+                continue;
+            };
+            if first + sup.channels() as usize > MAX_CHANNELS {
+                self.extra_note.push(format!("{name}: more than {MAX_CHANNELS} inputs"));
+                continue;
+            }
+            let config: cpal::StreamConfig = sup.config();
+            let built = match sup.sample_format() {
+                cpal::SampleFormat::F32 => self.build_extra_in::<f32>(&device, config.clone(), first),
+                cpal::SampleFormat::I16 => self.build_extra_in::<i16>(&device, config.clone(), first),
+                cpal::SampleFormat::U16 => self.build_extra_in::<u16>(&device, config.clone(), first),
+                cpal::SampleFormat::I32 => self.build_extra_in::<i32>(&device, config.clone(), first),
+                other => Err(format!("unsupported input format {other}")),
+            };
+            match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
+                Ok(st) => {
+                    let chans = config.channels as usize;
+                    let mut s = self.lock();
+                    s.extra_in.push((first, chans));
+                    first += chans;
+                    s.in_channels = first;
+                    if s.in_peaks.len() < first {
+                        s.in_peaks.resize(first, 0.0);
+                    }
+                    drop(s);
+                    self.extra_in_streams.push(st);
+                }
+                Err(e) => self.extra_note.push(format!("{name}: {e}")),
+            }
+        }
+        self.in_known = first;
+    }
+
+    /// An extra input device's stream: its channels go into the take after the main device's,
+    /// and onto the armed tracks' meters.
+    fn build_extra_in<T>(&self, device: &cpal::Device, config: cpal::StreamConfig, first: usize) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample,
+        f32: cpal::FromSample<T>,
+    {
+        let shared = self.shared.clone();
+        let chans = (config.channels as usize).max(1);
+        device
+            .build_input_stream(
+                config,
+                move |data: &[T], _: &cpal::InputCallbackInfo| {
+                    let mut s = match shared.lock() {
+                        Ok(g) => g,
+                        Err(p) => p.into_inner(),
+                    };
+                    if s.in_peaks.len() < first + chans {
+                        s.in_peaks.resize(first + chans, 0.0);
+                    }
+                    let mut per = [0.0f32; MAX_CHANNELS];
+                    for fr in data.chunks(chans) {
+                        for (c, v) in fr.iter().enumerate() {
+                            let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
+                            per[c.min(MAX_CHANNELS - 1)] = per[c.min(MAX_CHANNELS - 1)].max(f.abs());
+                            if s.recording {
+                                if let Some(ch) = s.rec.get_mut(first + c) {
+                                    ch.push(f);
+                                }
+                            }
+                        }
+                    }
+                    for c in 0..chans.min(MAX_CHANNELS) {
+                        let i = first + c;
+                        s.in_peaks[i] = per[c].max(s.in_peaks[i] * 0.8);
+                    }
+                },
+                |e| eprintln!("audio input error (extra device): {e}"),
+                None,
+            )
+            .map_err(|e| e.to_string())
     }
 
     fn build_in<T>(
@@ -956,8 +1292,9 @@ impl Engine {
                         Err(p) => p.into_inner(),
                     };
                     let mut pk = [0.0f32; 2];
-                    if s.in_peaks.len() != chans {
-                        s.in_peaks = vec![0.0; chans];
+                    // the extra devices' inputs follow this device's: keep their meters
+                    if s.in_peaks.len() < chans {
+                        s.in_peaks.resize(chans, 0.0);
                     }
                     let mut per = vec![0.0f32; chans];
                     let monitoring = !s.monitors.is_empty();
@@ -1007,6 +1344,8 @@ impl Engine {
     pub fn shutdown(&mut self) {
         self.out_stream = None;
         self.in_stream = None;
+        self.extra_out_streams.clear();
+        self.extra_in_streams.clear();
         self.lock().release_plugins();
     }
 
@@ -1018,11 +1357,170 @@ impl Engine {
             return None;
         }
         s.recording = false;
-        let rec = std::mem::take(&mut s.rec);
+        let mut rec = std::mem::take(&mut s.rec);
+        // the extra devices run on clocks of their own: their channels take the main device's
+        // length (cut, or padded with silence)
+        even_out(&mut rec);
         let d = AudioData {
             rate: s.rec_rate,
             ch: rec,
         };
         if d.frames() == 0 { None } else { Some(d) }
+    }
+}
+
+#[cfg(test)]
+mod multichannel_tests {
+    use super::*;
+    use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfig, SupportedStreamConfigRange};
+
+    fn range(ch: u16, lo: u32, hi: u32, f: SampleFormat) -> SupportedStreamConfigRange {
+        SupportedStreamConfigRange::new(ch, lo, hi, SupportedBufferSize::Unknown, f)
+    }
+
+    /// A device that lists more channels than its default format opens with all of them, at
+    /// the default rate; a list with nothing wider (Windows' shared mode) keeps the default.
+    #[test]
+    fn devices_open_with_every_channel_they_offer() {
+        let def = SupportedStreamConfig::new(2, 48000, SupportedBufferSize::Unknown, SampleFormat::F32);
+        let list = vec![
+            range(2, 44100, 96000, SampleFormat::F32),
+            range(8, 44100, 96000, SampleFormat::I32),
+            range(8, 44100, 96000, SampleFormat::F32),
+            range(18, 96000, 192000, SampleFormat::F32),
+        ];
+        let w = widest(def.clone(), list);
+        assert_eq!(w.channels(), 8, "the widest layout at 48 kHz");
+        assert_eq!(w.sample_rate(), 48000);
+        assert_eq!(w.sample_format(), SampleFormat::F32, "the default's sample type wins a tie");
+        let only = widest(def.clone(), vec![range(2, 48000, 48000, SampleFormat::F32)]);
+        assert_eq!(only.channels(), 2);
+        // an extra device must run at the main device's rate
+        assert!(at_rate(vec![range(4, 44100, 44100, SampleFormat::F32)], 48000).is_none());
+        assert_eq!(at_rate(vec![range(4, 44100, 48000, SampleFormat::I16)], 48000).map(|c| c.channels()), Some(4));
+    }
+
+    /// An extra output device plays the frames the main device left for its channels, whole
+    /// frames in order, silent until a few buffers wait and when the ring runs dry; the ring
+    /// never grows past its cap.
+    #[test]
+    fn an_extra_output_device_plays_its_channels_in_step() {
+        let mut e = ExtraOut::new(2, 2);
+        let mut out = [9.0f32; 2];
+        e.pop_into(&mut out);
+        assert_eq!(out, [0.0, 0.0], "silent before anything waits");
+        for i in 0..1200 {
+            let frame = [0.0, 0.0, i as f32, -(i as f32)];
+            e.push(&frame[2..4], 4800);
+        }
+        e.pop_into(&mut out);
+        assert_eq!(out, [0.0, -0.0], "the first frame, both channels, in order");
+        e.pop_into(&mut out);
+        assert_eq!(out, [1.0, -1.0]);
+        for _ in 0..10_000 {
+            e.push(&[0.5, 0.5], 4800);
+        }
+        assert!(e.waiting() <= 4800, "the ring keeps to its cap ({})", e.waiting());
+    }
+
+    /// On a real machine: how many channels each device opens with (default format vs the
+    /// widest). Run by hand: `cargo test --target-dir target-alt real_device_channels -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_device_channels() {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        let host = cpal::default_host();
+        for (kind, devs) in [("out", host.output_devices().map(|d| d.collect::<Vec<_>>())), ("in", host.input_devices().map(|d| d.collect::<Vec<_>>()))] {
+            for d in devs.unwrap_or_default() {
+                let def = if kind == "out" { d.default_output_config() } else { d.default_input_config() };
+                let Ok(def) = def else { continue };
+                let list: Vec<_> = if kind == "out" {
+                    d.supported_output_configs().map(|l| l.collect()).unwrap_or_default()
+                } else {
+                    d.supported_input_configs().map(|l| l.collect()).unwrap_or_default()
+                };
+                let w = widest(def.clone(), list.clone());
+                println!("{kind} {:50} default {} ch, opens {} ch @ {} Hz ({} layouts listed)", dev_name(&d), def.channels(), w.channels(), w.sample_rate(), list.len());
+            }
+        }
+    }
+
+    /// On a real machine: the default output joined by a second device gives four outputs, and
+    /// the second device really plays (its ring is drained, not left full). Run by hand with a
+    /// device name: `AUDIOCRAFT_EXTRA_OUT="Voicemeeter In 1 (VB-Audio Voicemeeter VAIO)" cargo test
+    /// --target-dir target-alt real_extra_output -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_extra_output() {
+        let Ok(name) = std::env::var("AUDIOCRAFT_EXTRA_OUT") else {
+            println!("set AUDIOCRAFT_EXTRA_OUT to a device name");
+            return;
+        };
+        let mut e = Engine::new();
+        e.extra_outs = vec![name.clone()];
+        e.start_output().expect("the main output opens");
+        println!("main {:?}, notes {:?}", e.out_device_name, e.extra_note);
+        let total = e.lock().out_channels;
+        let main = e.lock().main_out;
+        println!("outputs: {total} ({main} on the main device)");
+        assert!(total > main, "the extra device added outputs");
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let s = e.lock();
+        let x = &s.extra_out[0];
+        println!("extra device: first {}, {} ch, {} frames waiting, primed {}", x.first, x.chans, x.waiting(), x.primed);
+        assert!(x.primed, "the extra device started playing");
+        assert!(x.waiting() < s.out_rate as usize / 4, "the extra device keeps draining its ring");
+    }
+
+    /// On a real machine: a second input device adds its inputs to a take, every channel as
+    /// long as the first. `AUDIOCRAFT_EXTRA_IN="<device>" cargo test --target-dir target-alt
+    /// real_extra_input -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_extra_input() {
+        let Ok(name) = std::env::var("AUDIOCRAFT_EXTRA_IN") else {
+            println!("set AUDIOCRAFT_EXTRA_IN to a device name");
+            return;
+        };
+        let mut e = Engine::new();
+        e.extra_ins = vec![name.clone()];
+        e.open_input().expect("the main input opens");
+        let n = e.lock().in_channels;
+        println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note);
+        {
+            let mut s = e.lock();
+            s.rec = vec![vec![]; n];
+            s.recording = true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        let take = e.stop_recording().expect("a take");
+        println!("take: {} channels, {} frames", take.ch.len(), take.frames());
+        assert!(take.ch.len() == n && n > 1);
+        assert!(take.ch.iter().all(|c| c.len() == take.ch[0].len()));
+    }
+
+    /// A take from several devices comes out with every channel as long as the first.
+    #[test]
+    fn a_multi_device_take_has_even_channels() {
+        let mut rec = vec![vec![0.1; 100], vec![0.2; 100], vec![0.3; 97], vec![0.4; 104]];
+        even_out(&mut rec);
+        assert!(rec.iter().all(|c| c.len() == 100));
+        assert_eq!(rec[2][99], 0.0, "a short channel is padded with silence");
+    }
+
+    /// A monitored input channel the main input device doesn't have is silent, never another
+    /// channel.
+    #[test]
+    fn monitoring_an_input_beyond_the_main_device_is_silent() {
+        let mut s = Shared::new();
+        s.scratch = vec![vec![0.0; 4], vec![0.0; 4]];
+        s.mon_stride = 2;
+        for _ in 0..4 {
+            s.mon_ring.push_back(0.5);
+            s.mon_ring.push_back(0.25);
+        }
+        s.monitors = vec![Monitor { chans: [5, 5], gain: 1.0, pan: 0.0 }];
+        s.mix_monitors(4);
+        assert!(s.scratch[0].iter().chain(s.scratch[1].iter()).all(|v| *v == 0.0), "input 6 is not on this device: silence");
     }
 }

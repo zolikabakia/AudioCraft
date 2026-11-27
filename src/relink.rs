@@ -8,8 +8,6 @@
 
 use crate::app::{App, AudioFile};
 use crate::library::{self, Detect};
-use crate::theme;
-use egui::RichText;
 use std::path::{Path, PathBuf};
 
 /// A media file the session uses but that could not be found.
@@ -293,54 +291,42 @@ impl App {
         let mut locate: Option<usize> = None;
         let mut browse = false;
         let offline_n = self.offline.len();
+        let mut __shut = false;
         egui::Window::new("Relink Media")
             .id(egui::Id::new("relink_media"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_width(680.0)
-            .show(ctx, |ui| {
+            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+            if crate::cw::window_header(ui, "Relink Media", true) { __shut = true; }
                 let Some(st) = self.relink.as_mut() else {
                     return;
                 };
                 if !st.message.is_empty() {
-                    ui.label(RichText::new(&st.message).color(theme::text()));
+                    crate::cw::label(ui, &st.message);
                 }
-                ui.label(
-                    RichText::new(format!(
+                crate::cw::text_as(ui, format!(
                         "{offline_n} file(s) offline. A session finds its media relative to its own folder, so moving the whole library folder (the one holding the session and all its media) keeps every link."
-                    ))
-                    .small()
-                    .color(theme::text_dim()),
-                );
+                    ), crate::cw::Look::new().caption().muted());
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label("Search in:");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut st.folder)
-                            .desired_width((ui.available_width() - 90.0).max(120.0)),
-                    );
-                    if ui.button("Browse...").clicked() {
+                    crate::cw::label(ui, "Search in:");
+                    let w = (ui.available_width() - 90.0).max(120.0);
+                    crate::cw::text_field(ui, &mut st.folder, "Folder to search", w);
+                    if crate::cw::button(ui, "Browse...").clicked() {
                         browse = true;
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut st.detect.recursive, false, "This folder only");
-                    ui.radio_value(
-                        &mut st.detect.recursive,
-                        true,
-                        "This folder and every folder inside it",
-                    );
+                    crate::cw::radio_value(ui, &mut st.detect.recursive, false, "This folder only");
+                    crate::cw::radio_value(ui, &mut st.detect.recursive, true, "This folder and every folder inside it");
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut st.detect.ignore_case, "Ignore upper/lower case");
-                    ui.checkbox(
-                        &mut st.detect.any_extension,
-                        "Same name with any audio extension",
-                    );
-                    ui.checkbox(&mut st.check_length, "Must be long enough for its clips");
-                    if ui
-                        .checkbox(&mut st.all_files, "List all session files")
+                    crate::cw::checkbox(ui, &mut st.detect.ignore_case, "Ignore upper/lower case");
+                    crate::cw::checkbox(ui, &mut st.detect.any_extension, "Same name with any audio extension");
+                    crate::cw::checkbox(ui, &mut st.check_length, "Must be long enough for its clips");
+                    if crate::cw::checkbox(ui, &mut st.all_files, "List all session files")
                         .changed()
                     {
                         refill = true;
@@ -356,36 +342,26 @@ impl App {
                             .striped(true)
                             .spacing([10.0, 4.0])
                             .show(ui, |ui| {
-                                ui.label(RichText::new("File").small().color(theme::text_dim()));
-                                ui.label(
-                                    RichText::new("Expected at").small().color(theme::text_dim()),
-                                );
-                                ui.label(RichText::new("Found").small().color(theme::text_dim()));
-                                ui.label("");
+                                crate::cw::text_as(ui, "File", crate::cw::Look::new().caption().muted());
+                                crate::cw::text_as(ui, "Expected at", crate::cw::Look::new().caption().muted());
+                                crate::cw::text_as(ui, "Found", crate::cw::Look::new().caption().muted());
+                                crate::cw::label(ui, "");
                                 ui.end_row();
                                 for (i, r) in st.rows.iter_mut().enumerate() {
-                                    ui.label(&r.name);
-                                    ui.label(
-                                        RichText::new(
+                                    crate::cw::label(ui, &r.name);
+                                    crate::cw::text_as(ui, 
                                             r.expected
                                                 .parent()
                                                 .map(|p| p.display().to_string())
-                                                .unwrap_or_default(),
-                                        )
-                                        .small()
-                                        .color(theme::text_dim()),
-                                    )
+                                                .unwrap_or_default()
+                                        , crate::cw::Look::new().caption().muted())
                                     .on_hover_text(r.expected.display().to_string());
                                     if r.found.is_empty() {
-                                        ui.label(
-                                            RichText::new(if r.note.is_empty() {
+                                        crate::cw::text_as(ui, if r.note.is_empty() {
                                                 "-"
                                             } else {
                                                 r.note.as_str()
-                                            })
-                                            .small()
-                                            .color(theme::text_dim()),
-                                        );
+                                            }, crate::cw::Look::new().caption().muted());
                                     } else {
                                         ui.vertical(|ui| {
                                             let shown = r
@@ -393,46 +369,30 @@ impl App {
                                                 .get(r.pick)
                                                 .map(|p| p.display().to_string())
                                                 .unwrap_or_default();
-                                            egui::ComboBox::from_id_salt(("relink_pick", i))
-                                                .width(260.0)
-                                                .selected_text(shown)
-                                                .show_ui(ui, |ui| {
+                                            crate::cmenu::combo(ui, 260.0, (shown).to_string(), |ui| { 
                                                     for (k, p) in r.found.iter().enumerate() {
-                                                        ui.selectable_value(
-                                                            &mut r.pick,
-                                                            k,
-                                                            p.display().to_string(),
-                                                        );
+                                                        crate::cmenu::value(ui, &mut r.pick, k, &*(p.display().to_string()));
                                                     }
-                                                });
+                                                 });
                                             if !r.note.is_empty() {
-                                                ui.label(
-                                                    RichText::new(&r.note)
-                                                        .small()
-                                                        .color(theme::text_dim()),
-                                                );
+                                                crate::cw::text_as(ui, &r.note, crate::cw::Look::new().caption().muted());
                                             }
                                         });
                                     }
-                                    if ui.button("Locate...").clicked() {
+                                    if crate::cw::button(ui, "Locate...").clicked() {
                                         locate = Some(i);
                                     }
                                     ui.end_row();
                                 }
                             });
                         if st.rows.is_empty() {
-                            ui.label(
-                                RichText::new("No media to relink.")
-                                    .small()
-                                    .color(theme::text_dim()),
-                            );
+                            crate::cw::text_as(ui, "No media to relink.", crate::cw::Look::new().caption().muted());
                         }
                     });
                 ui.separator();
                 ui.horizontal(|ui| {
                     let busy = st.searching.is_some();
-                    if ui
-                        .add_enabled(!busy && !st.rows.is_empty(), egui::Button::new("Search"))
+                    if crate::cw::button_if(ui, !busy && !st.rows.is_empty(), "Search")
                         .clicked()
                     {
                         search = true;
@@ -441,14 +401,14 @@ impl App {
                         ui.spinner();
                     }
                     let any = st.rows.iter().any(|r| !r.found.is_empty());
-                    if ui
-                        .add_enabled(any && !busy, egui::Button::new("Relink"))
+                    if crate::cw::button_if(ui, any && !busy, "Relink")
                         .clicked()
                     {
                         apply = true;
                     }
                 });
             });
+        if __shut { open = false; }
         if browse {
             let start = self.relink.as_ref().map(|s| s.folder.clone()).unwrap_or_default();
             let mut dlg = rfd::FileDialog::new();

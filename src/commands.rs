@@ -1377,11 +1377,7 @@ impl App {
                 let mut s = self.engine.lock();
                 s.looping = !s.looping;
             }
-            "view.mixer" => {
-                self.ensure_mixer_session();
-                self.switch_mode(Mode::Multitrack);
-                self.center_tab = crate::app::CenterTab::Mixer;
-            }
+            "view.mixer" => self.open_mixer(),
             "view.zoom_selection" => self.zoom_selection(),
             "view.envelopes" => self.show_env = !self.show_env,
             "view.pan_envelopes" => self.show_pan_env = !self.show_pan_env,
@@ -1971,7 +1967,7 @@ impl App {
 
             // ---- volume automation (the chevron beside each Read selector) -------------------
             "view.volume_automation" => {
-                self.ensure_mixer_session();
+                self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
                 self.switch_mode(Mode::Multitrack);
                 if let Some(s) = self.session.as_mut() {
                     let master = s.master_selected || s.tracks.is_empty();
@@ -1989,7 +1985,7 @@ impl App {
                 self.session_push("Toggle Volume Automation Lane");
             }
             "track.automation_point" => {
-                self.ensure_mixer_session();
+                self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
                 self.switch_mode(Mode::Multitrack);
                 let t = self.session.as_ref().map(|s| s.cursor).unwrap_or(0.0);
                 if let Some(s) = self.session.as_mut() {
@@ -2006,7 +2002,7 @@ impl App {
                 self.session_push("Add Volume Automation Point");
             }
             "track.automation_clear" => {
-                self.ensure_mixer_session();
+                self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
                 if let Some(s) = self.session.as_mut() {
                     if s.master_selected || s.tracks.is_empty() {
                         s.master.vol_env.clear();
@@ -2119,19 +2115,45 @@ impl App {
         };
         let mut open = true;
         let mut run: Option<&'static str> = None;
+        // a craft search field over craft command rows, in a box with a craft caption and close
+        // button in AudioCraft's colours
+        let frame = egui::Frame::new()
+            .fill(crate::theme::panel())
+            .stroke(egui::Stroke::new(1.0, crate::theme::gray(60)))
+            .corner_radius(crate::theme::ROUND)
+            .shadow(ctx.global_style().visuals.popup_shadow)
+            .inner_margin(egui::Margin::same(8));
         egui::Window::new("Command Palette")
-            .open(&mut open)
+            .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 80.0])
             .fixed_size([520.0, 380.0])
+            .frame(frame)
             .show(ctx, |ui| {
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .hint_text("Type a command name or ID...")
-                        .desired_width(f32::INFINITY),
-                );
-                r.request_focus();
+                use craft_ui::contract::{Bind, Props as _, Show as _};
+                ui.horizontal(|ui| {
+                    crate::cw::text_as(ui, "Command Palette", crate::cw::Look::new().caption().muted());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("close"))
+                            .label("Close the Command Palette")
+                            .size(craft_theme::ControlSize::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
+                            open = false;
+                        }
+                    });
+                });
+                let fresh = query.is_empty();
+                let mut field = craft_ui::text::TextField::search("Search commands", Bind::bound(&mut query))
+                    .placeholder("Type a command name or ID...")
+                    .submits();
+                // the field takes the keys while the palette is fresh
+                if fresh {
+                    field = field.request_focus(craft_ui::runtime::focus::FocusRequest::Take);
+                }
+                let out = field.show(ui);
                 let q = query.to_lowercase();
                 let matches: Vec<&'static Cmd> = all()
                     .filter(|c| {
@@ -2141,21 +2163,15 @@ impl App {
                             || c.doc.to_lowercase().contains(&q)
                     })
                     .collect();
-                if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if out.submitted {
                     run = matches.first().map(|c| c.id);
                 }
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for c in matches {
-                            let resp = ui.add(
-                                egui::Button::new(egui::RichText::new(c.title).strong())
-                                    .right_text(
-                                        egui::RichText::new(c.shortcut)
-                                            .color(crate::theme::time_blue()),
-                                    )
-                                    .min_size(egui::vec2(ui.available_width(), 22.0)),
-                            );
+                            let resp = crate::cw::command_row(ui, c.title, &crate::shortcuts::for_command(c.id));
                             let resp = resp.on_hover_text(format!("{}\n{}", c.id, c.doc));
                             if resp.clicked() {
                                 run = Some(c.id);

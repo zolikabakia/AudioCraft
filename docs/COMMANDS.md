@@ -245,6 +245,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `view.zoom_in_amp` | Zoom In Amplitude | Alt+= | Make the waveform taller. |
 | `view.zoom_out_amp` | Zoom Out Amplitude | Alt+- | Make the waveform shorter. |
 | `view.zoom_reset_amp` | Reset Amplitude Zoom |  | Show the waveform at its normal height. |
+| `file.export_video` | Export Video with Mix... |  | Write the video shown in the Video panel with the current mix as its sound (the multitrack mixdown, or the open file in the Waveform Editor): the picture is copied as it is, the sound encoded as AAC, as long as the video. |
 | `file.export_file` | Export Audio File... | Ctrl+Shift+E | Export the current file: name, folder, format (WAV, AIFF, FLAC, MP3, AAC), sample rate, channels, bit depth and metadata. |
 | `file.export_mixdown_selection` | Export Multitrack Mixdown: Time Selection... |  | Export the session's time selection as one audio file, with format and sample type choices. |
 | `file.export_settings` | Export Application Settings... |  | Save the preferences, workspaces, favorites and other settings into one file (to move them to another computer). |

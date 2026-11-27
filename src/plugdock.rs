@@ -9,13 +9,14 @@
 //! Preferences > Effects turns docking off) the editors keep their own floating windows and the
 //! panel lists them.
 
+use craft_ui::contract::{Props as _, Show as _};
 use crate::app::App;
 use crate::dsp::{Effect, EffectSlot};
 use crate::plugins::{self, OpenEditor};
 use crate::rack::RackTarget;
 use crate::theme;
 use crate::workspace::PanelId;
-use egui::{Color32, FontId, Rect, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Rect, Sense, vec2};
 
 /// One open plug-in editor.
 pub struct PlugWin {
@@ -554,103 +555,48 @@ impl App {
     pub fn plugins_panel(&mut self, ui: &mut egui::Ui) {
         if self.plug_dock.wins.is_empty() {
             ui.add_space(8.0);
-            ui.label(RichText::new("No plug-in windows are open.").color(theme::text()));
+            craft_ui::display::Text::new("No plug-in windows are open.").show(ui);
             ui.add_space(4.0);
-            ui.label(
-                RichText::new(
-                    "Insert a VST3 or CLAP effect in the Effects Rack (or click one that is already there) and its own window opens here.",
-                )
-                .color(theme::text_dim()),
-            );
+            craft_ui::display::Text::new("Insert a VST3 or CLAP effect in the Effects Rack (or click one that is already there) and its own window opens here.").shade(craft_ui::display::Shade::Muted).show(ui);
             if !native::SUPPORTED {
                 ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "On this system plug-in windows float; they are listed here while open.",
-                    )
-                    .small()
-                    .color(theme::text_dim()),
-                );
+                craft_ui::display::Text::new("On this system plug-in windows float; they are listed here while open.").role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);
             }
             return;
         }
         if self.is_playing() || self.is_recording() {
-            ui.label(
-                RichText::new(
-                    "\u{23f8} Plug-in editing is paused while playing. Stop to change settings.",
-                )
-                .small()
-                .color(Color32::from_rgb(232, 176, 70)),
-            );
+            craft_ui::display::Text::new("\u{23f8} Plug-in editing is paused while playing. Stop to change settings.").role(craft_ui::style::TypeRole::Caption).tone(craft_theme::variant::Tone::Warn).show(ui);
         }
         let front = self.plug_dock.front().unwrap_or(0);
         // the editors' tabs
         let mut pick: Option<usize> = None;
         let mut close: Option<usize> = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            for (i, w) in self.plug_dock.wins.iter().enumerate() {
-                let on = i == front;
-                let g = ui.painter().layout_no_wrap(
-                    w.name.clone(),
-                    FontId::proportional(12.0),
-                    theme::text(),
-                );
-                let (r, resp) =
-                    ui.allocate_exact_size(vec2(g.size().x + 34.0, 22.0), Sense::click());
-                let p = ui.painter();
-                p.rect_filled(
-                    r,
-                    theme::ROUND as f32,
-                    theme::control_fill(on, theme::selected(), &resp, true),
-                );
-                p.text(
-                    pos2(r.left() + 8.0, r.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    &w.name,
-                    FontId::proportional(12.0),
-                    if on { Color32::WHITE } else { theme::text() },
-                );
-                let xr =
-                    Rect::from_center_size(pos2(r.right() - 11.0, r.center().y), vec2(14.0, 14.0));
-                let xh = ui.rect_contains_pointer(xr);
-                if xh {
-                    p.rect_filled(xr, 0.0, crate::theme::gray(80));
-                }
-                let c = if xh {
-                    Color32::WHITE
-                } else {
-                    theme::text_dim()
-                };
-                p.line_segment(
-                    [xr.min + vec2(4.0, 4.0), xr.max - vec2(4.0, 4.0)],
-                    Stroke::new(1.3, c),
-                );
-                p.line_segment(
-                    [
-                        pos2(xr.right() - 4.0, xr.top() + 4.0),
-                        pos2(xr.left() + 4.0, xr.bottom() - 4.0),
-                    ],
-                    Stroke::new(1.3, c),
-                );
-                let resp = resp.on_hover_text(format!(
-                    "{} - {}, slot {}",
-                    w.name,
-                    target_label(self, w.target),
-                    w.slot + 1
-                ));
-                if resp.clicked() {
-                    if xh {
-                        close = Some(i);
-                    } else {
-                        pick = Some(i);
-                    }
-                }
-                if resp.middle_clicked() {
-                    close = Some(i);
+        {
+            use craft_ui::tabs::{DocumentTab, DocumentTabs, DocumentTabsEvent};
+            let tabs: Vec<DocumentTab<usize>> = self
+                .plug_dock
+                .wins
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    DocumentTab::new(i, w.name.clone())
+                        .tooltip(format!("{} - {}, slot {}", w.name, target_label(self, w.target), w.slot + 1))
+                        .movable(false)
+                })
+                .collect();
+            let out = DocumentTabs::new("Plug-in windows", &tabs)
+                .selected(front)
+                .reorderable(false)
+                .tear_off(false)
+                .show(ui);
+            for e in out.events {
+                match e {
+                    DocumentTabsEvent::Selected(i) | DocumentTabsEvent::Picked(i) | DocumentTabsEvent::Activated(i) => pick = Some(i),
+                    DocumentTabsEvent::CloseRequested(i) => close = Some(i),
+                    _ => {}
                 }
             }
-        });
+        }
         if let Some(i) = pick {
             self.plug_dock.active = i;
             // the column fits the editor brought to the front
@@ -693,15 +639,11 @@ impl App {
                     self.rack_set(t, s, None);
                 }
             }
-            ui.label(
-                RichText::new(format!("{}  |  Slot {}", target_label(self, t), slot + 1))
-                    .small()
-                    .color(theme::text_dim()),
-            );
+            craft_ui::display::Text::new(format!("{}  |  Slot {}", target_label(self, t), slot + 1)).role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button("Generic Controls")
-                    .on_hover_text("Show the plug-in's parameters as sliders in a floating window")
+                if craft_ui::buttons::Button::new("Generic Controls")
+                    .tooltip("Show the plug-in's parameters as sliders in a floating window")
+                    .show(ui)
                     .clicked()
                 {
                     self.rack_generic = Some((t, slot));
@@ -716,7 +658,7 @@ impl App {
                             "Put this plug-in's window back into the Plug-ins panel",
                         )
                     };
-                    if ui.small_button(label).on_hover_text(tip).clicked() {
+                    if craft_ui::buttons::Button::new(label).tooltip(tip).show(ui).clicked() {
                         pop = true;
                     }
                 }
@@ -731,16 +673,13 @@ impl App {
         ui.add_space(2.0);
         let Some(e) = self.plug_dock.wins[front].embed.as_ref().filter(|_| docked) else {
             ui.add_space(6.0);
-            ui.label(
-                RichText::new(format!("{name} shows its own floating window."))
-                    .color(theme::text()),
-            );
+            craft_ui::display::Text::new(format!("{name} shows its own floating window.")).show(ui);
             let hint = if self.plug_can_pop(front) {
                 "Dock in Panel brings it back here; close it there or with the × on its tab."
             } else {
                 "Close it there, or with the × on its tab."
             };
-            ui.label(RichText::new(hint).small().color(theme::text_dim()));
+            craft_ui::display::Text::new(hint).role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);
             return;
         };
         let ppp = ui.ctx().pixels_per_point().max(0.1);
@@ -1464,7 +1403,7 @@ mod tests {
 
     #[test]
     fn points_become_whole_pixels() {
-        let r = Rect::from_min_max(pos2(10.2, 20.6), pos2(110.4, 220.5));
+        let r = Rect::from_min_max(egui::pos2(10.2, 20.6), egui::pos2(110.4, 220.5));
         assert_eq!(to_px(r, 1.0), [10, 21, 110, 221]);
         assert_eq!(to_px(r, 1.5), [15, 31, 166, 331]);
     }
