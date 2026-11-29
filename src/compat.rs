@@ -210,7 +210,7 @@ impl App {
         let name = pend.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let issues: Vec<String> = pend.issues.iter().map(|i| format!("\u{2022} {i}")).collect();
         egui::Window::new("")
-            .id(egui::Id::new("sesx_compat"))
+            .id(egui::Id::unique("sesx_compat"))
             .title_bar(false)
             .frame(egui::Frame::NONE)
             .collapsible(false)

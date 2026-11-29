@@ -179,6 +179,31 @@ impl Shared {
         self.files_preview = None;
     }
 
+    /// The effect a dialog previews (`None`: no preview). UI thread only, as the racks are: the
+    /// chain is built here, and a changed setting updates the running effect in place (the
+    /// built-in effects, which run as plug-ins, can't be made on the audio thread), so the
+    /// preview follows every change while it plays.
+    pub fn set_preview(&mut self, slots: Option<Vec<EffectSlot>>) {
+        let rate = self.out_rate as f32;
+        match slots {
+            None => {
+                self.preview = None;
+                self.preview_chain = None;
+            }
+            Some(p) => {
+                match self.preview_chain.as_mut() {
+                    Some((held, ch)) if *held != p => {
+                        ch.update(&p, rate);
+                        *held = p.clone();
+                    }
+                    Some(_) => {}
+                    None => self.preview_chain = Some((p.clone(), Chain::new(&p, rate))),
+                }
+                self.preview = Some(p);
+            }
+        }
+    }
+
     /// Forget the built chains so the next sync rebuilds them (after the output rate changed).
     /// UI thread only.
     pub fn reset_chains(&mut self) {
@@ -416,21 +441,11 @@ impl Shared {
                     self.rack_in_meter[k] = inm[k].max(self.rack_in_meter[k] * 0.85);
                     self.rack_out_meter[k] = outm[k].max(self.rack_out_meter[k] * 0.85);
                 }
-                match &self.preview {
-                    Some(p) => {
-                        if self
-                            .preview_chain
-                            .as_ref()
-                            .map(|r| &r.0 != p)
-                            .unwrap_or(true)
-                        {
-                            self.preview_chain = Some((p.clone(), Chain::new(p, rate)));
-                        }
-                        if let Some((_, ch)) = self.preview_chain.as_mut() {
-                            ch.process(&mut self.tmp);
-                        }
+                // the dialog's preview chain, built and updated on the UI thread (`set_preview`)
+                if self.preview.is_some() {
+                    if let Some((_, ch)) = self.preview_chain.as_mut() {
+                        ch.process(&mut self.tmp);
                     }
-                    None => self.preview_chain = None,
                 }
                 for i in 0..n {
                     self.scratch[0][i] = self.tmp[0][i];
@@ -1522,5 +1537,119 @@ mod multichannel_tests {
         s.monitors = vec![Monitor { chans: [5, 5], gain: 1.0, pan: 0.0 }];
         s.mix_monitors(4);
         assert!(s.scratch[0].iter().chain(s.scratch[1].iter()).all(|v| *v == 0.0), "input 6 is not on this device: silence");
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use crate::dsp::{Effect, EffectSlot};
+
+    fn peak_of(s: &Shared, n: usize) -> f32 {
+        s.scratch.iter().flat_map(|c| c.iter().take(n)).fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    /// The effect dialog's preview follows its settings while it plays: a changed setting reaches
+    /// the running chain at once (it is updated in place on the UI thread, never built in the
+    /// audio callback), and the sound changes with it.
+    #[test]
+    fn an_effect_preview_follows_every_change_live() {
+        let mut s = Shared::new();
+        s.out_rate = 48000;
+        let tone: Vec<f32> = (0..48000).map(|i| 0.25 * (i as f32 * 0.05).sin()).collect();
+        let data = std::sync::Arc::new(crate::audio::AudioData { rate: 48000, ch: vec![tone.clone(), tone] });
+        s.end = data.duration();
+        s.source = Source::File(data);
+        s.playing = true;
+        let amp = |db: f32| vec![EffectSlot::new(Effect::Amplify { gain_db: db })];
+        s.set_preview(Some(amp(0.0)));
+        s.render(2048);
+        let loud = peak_of(&s, 2048);
+        // a slider moved while playing: heard in the very next block
+        s.set_preview(Some(amp(-12.0)));
+        s.render(2048);
+        let quiet = peak_of(&s, 2048);
+        assert!(loud > 0.2, "the preview plays ({loud})");
+        assert!(quiet < loud * 0.4, "the change is heard at once: {loud} -> {quiet}");
+        s.set_preview(Some(amp(6.0)));
+        s.render(2048);
+        assert!(peak_of(&s, 2048) > loud * 1.5, "and again (not only the first change)");
+        // a built-in effect that runs as a plug-in previews and changes too
+        let entry = crate::plugins::builtin_list().into_iter().find(|e| e.id == "craft:pitch_shifter").expect("the Pitch Shifter");
+        let mut e = crate::plugins::effect_for(&entry);
+        s.set_preview(Some(vec![EffectSlot::new(e.clone())]));
+        s.render(2048);
+        assert!(s.preview_chain.is_some(), "its chain is built (on this thread)");
+        if let Effect::Plugin { params, .. } = &mut e {
+            if let Some(p) = params.first_mut() {
+                p.1 += 0.25;
+            }
+        }
+        s.set_preview(Some(vec![EffectSlot::new(e.clone())]));
+        assert_eq!(s.preview_chain.as_ref().map(|c| c.0.clone()), Some(vec![EffectSlot::new(e)]), "the changed setting reached the running chain");
+        s.render(2048);
+        assert!(s.scratch.iter().flat_map(|c| c.iter()).all(|v| v.is_finite()));
+        s.set_preview(None);
+        assert!(s.preview_chain.is_none());
+    }
+}
+
+#[cfg(test)]
+mod live_diag {
+    use super::*;
+    use crate::dsp::{Effect, EffectSlot};
+
+    fn zc_freq(x: &[f32], rate: f32) -> f32 {
+        let n = x.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        n as f32 / 2.0 / (x.len() as f32 / rate)
+    }
+
+    fn run(s: &mut Shared, blocks: usize) -> Vec<f32> {
+        let mut out = Vec::new();
+        for _ in 0..blocks {
+            s.render(512);
+            out.extend_from_slice(&s.scratch[0][..512]);
+        }
+        out
+    }
+
+    #[test]
+    #[ignore]
+    fn live_param_change_diagnostic() {
+        let entry = crate::plugins::builtin_list().into_iter().find(|e| e.id == "craft:pitch_shifter").unwrap();
+        let e0 = crate::plugins::effect_for(&entry);
+        println!("params: {:?}", if let Effect::Plugin { params, .. } = &e0 { params.clone() } else { vec![] });
+        let mk = |semis: f32| {
+            let mut e = e0.clone();
+            if let Effect::Plugin { params, .. } = &mut e {
+                for p in params.iter_mut() {
+                    if p.0.contains("semi") || p.0.contains("pitch") || p.0.contains("shift") {
+                        p.1 = semis;
+                    }
+                }
+            }
+            vec![EffectSlot::new(e)]
+        };
+        let new_shared = || {
+            let mut s = Shared::new();
+            s.out_rate = 48000;
+            let tone: Vec<f32> = (0..48000 * 4).map(|i| 0.3 * (std::f32::consts::TAU * 440.0 * i as f32 / 48000.0).sin()).collect();
+            let data = std::sync::Arc::new(crate::audio::AudioData { rate: 48000, ch: vec![tone.clone(), tone] });
+            s.end = data.duration();
+            s.source = Source::File(data);
+            s.playing = true;
+            s
+        };
+        let mut a = new_shared();
+        a.set_preview(Some(mk(0.0)));
+        let x0 = run(&mut a, 40);
+        a.set_preview(Some(mk(12.0)));
+        let _ = run(&mut a, 20);
+        let x1 = run(&mut a, 40);
+        let mut b = new_shared();
+        b.set_preview(Some(mk(12.0)));
+        let _ = run(&mut b, 60);
+        let y = run(&mut b, 40);
+        println!("before {:.0} Hz, in place after change {:.0} Hz, fresh chain {:.0} Hz", zc_freq(&x0[4096..], 48000.0), zc_freq(&x1, 48000.0), zc_freq(&y, 48000.0));
     }
 }

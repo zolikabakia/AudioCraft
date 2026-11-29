@@ -453,11 +453,11 @@ fn split(len: f32, gs: &[Group]) -> Vec<f32> {
 
 /// While docked panels draw, their own headers are left out (the group draws the tabs).
 pub fn set_skip_headers(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("ac_skip_headers"), on));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ac_skip_headers"), on));
 }
 
 pub fn skip_headers(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::new("ac_skip_headers")))
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("ac_skip_headers")))
         .unwrap_or(false)
 }
 
@@ -484,12 +484,12 @@ impl App {
                 named.push((r.key(), gi, label.join(" / ")));
             }
         }
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("ac_dock_groups"), named));
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("ac_dock_groups"), named));
         self.extra.splitters.clear();
         let key = self.ws.current.clone();
         let fill = Frame::new().fill(theme::bg()).inner_margin(Margin::same(1));
         if !lay.bottom2.is_empty() {
-            egui::Panel::bottom(egui::Id::new(("ws_b2", &key)))
+            egui::Panel::bottom(egui::Id::unique(("ws_b2", &key)))
                 .resizable(true)
                 .default_size(lay.bottom2_h)
                 .size_range(60.0..=400.0)
@@ -497,7 +497,7 @@ impl App {
                 .show(ui, |ui| self.dock_row(ui, Region::Bottom2));
         }
         if !lay.left.is_empty() {
-            egui::Panel::left(egui::Id::new(("ws_l", &key)))
+            egui::Panel::left(egui::Id::unique(("ws_l", &key)))
                 .resizable(true)
                 .default_size(lay.left_w)
                 .size_range(160.0..=900.0)
@@ -505,7 +505,7 @@ impl App {
                 .show(ui, |ui| self.dock_column(ui, Region::Left));
         }
         if !lay.left2.is_empty() {
-            egui::Panel::left(egui::Id::new(("ws_l2", &key)))
+            egui::Panel::left(egui::Id::unique(("ws_l2", &key)))
                 .resizable(true)
                 .default_size(lay.left2_w)
                 .size_range(90.0..=600.0)
@@ -530,7 +530,7 @@ impl App {
             fit.filter(|_| gs.iter().any(|g| g.tabs.contains(&PanelId::PlugIns)))
         };
         if !lay.right2.is_empty() {
-            let mut p = egui::Panel::right(egui::Id::new(("ws_r2", &key)))
+            let mut p = egui::Panel::right(egui::Id::unique(("ws_r2", &key)))
                 .resizable(true)
                 .default_size(lay.right2_w)
                 .size_range(60.0..=1600.0)
@@ -541,7 +541,7 @@ impl App {
             p.show(ui, |ui| self.dock_column(ui, Region::Right2));
         }
         if !lay.right.is_empty() {
-            let mut p = egui::Panel::right(egui::Id::new(("ws_r", &key)))
+            let mut p = egui::Panel::right(egui::Id::unique(("ws_r", &key)))
                 .resizable(true)
                 .default_size(lay.right_w)
                 .size_range(160.0..=1600.0)
@@ -563,7 +563,7 @@ impl App {
             } else {
                 60.0
             };
-            egui::Panel::bottom(egui::Id::new(("ws_b", &key)))
+            egui::Panel::bottom(egui::Id::unique(("ws_b", &key)))
                 .resizable(true)
                 .default_size(lay.bottom_h.max(min_b))
                 .size_range(min_b..=700.0)
@@ -571,7 +571,7 @@ impl App {
                 .show(ui, |ui| self.dock_row(ui, Region::Bottom));
         }
         if !lay.top.is_empty() {
-            egui::Panel::top(egui::Id::new(("ws_t", &key)))
+            egui::Panel::top(egui::Id::unique(("ws_t", &key)))
                 .resizable(true)
                 .default_size(lay.top_h)
                 .size_range(80.0..=800.0)
@@ -604,7 +604,7 @@ impl App {
                 .shadow(ctx.global_style().visuals.popup_shadow)
                 .inner_margin(Margin::same(2));
             let shown = egui::Window::new(title.clone())
-                .id(egui::Id::new(("ac_float_panel", id)))
+                .id(egui::Id::unique(("ac_float_panel", id)))
                 .title_bar(false)
                 .default_pos(pos)
                 .default_size(size)
@@ -722,7 +722,7 @@ impl App {
                     window_drops.push((id, here));
                 }
                 ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
-                egui::Panel::top(egui::Id::new(("float_bar", id))).exact_size(26.0).frame(Frame::new().fill(theme::panel_header()).inner_margin(Margin::symmetric(6, 2))).show(ui, |ui| {
+                egui::Panel::top(egui::Id::unique(("float_bar", id))).exact_size(26.0).frame(Frame::new().fill(theme::panel_header()).inner_margin(Margin::symmetric(6, 2))).show(ui, |ui| {
                     ui.horizontal_centered(|ui| {
                         crate::cmenu::menu_button(ui, "Add Panel", |ui| {
                             for p in PanelId::ALL {
@@ -818,7 +818,7 @@ impl App {
                 Rect::from_min_max(pos2(at - 4.0, r.top()), pos2(at + 4.0, r.bottom()))
             };
             self.extra.splitters.push((region.key(), i, hit));
-            let resp = ui.interact(hit, egui::Id::new(("ac_group_split", region.key(), i)), Sense::drag());
+            let resp = ui.interact(hit, egui::Id::unique(("ac_group_split", region.key(), i)), Sense::drag());
             if resp.hovered() || resp.dragged() {
                 ui.ctx().set_cursor_icon(if stacked {
                     egui::CursorIcon::ResizeVertical
@@ -898,7 +898,7 @@ impl App {
                     own: tabs.iter().map(|t| t.1.to_string()).collect(),
                 };
                 let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), row.rect);
-                let owner = egui::Id::new(("ac_row_drop", region.key(), gi));
+                let owner = egui::Id::unique(("ac_row_drop", region.key(), gi));
                 if let Some((title, at)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
                     if let Some(p) = PanelId::from_title(&title) {
                         self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side: DropSide::IntoAt(at) });
@@ -910,7 +910,7 @@ impl App {
             if body.height() > 8.0 {
                 let target = GroupTarget { body, stacks: region.stacks() };
                 let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), body);
-                let owner = egui::Id::new(("ac_group_drop", region.key(), gi));
+                let owner = egui::Id::unique(("ac_group_drop", region.key(), gi));
                 if let Some((title, side)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
                     if let Some(p) = PanelId::from_title(&title) {
                         self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side });
@@ -2660,7 +2660,7 @@ impl App {
             choice = Some(5);
         }
         // dim the window behind; the dim layer never takes the pointer
-        egui::Area::new(egui::Id::new("close_dim"))
+        egui::Area::new(egui::Id::unique("close_dim"))
             .order(egui::Order::Middle)
             .interactable(false)
             .fixed_pos(pos2(0.0, 0.0))
@@ -2671,7 +2671,7 @@ impl App {
         // the same window style, buttons and hover as every other dialog
         let mut __shut = false;
         egui::Window::new("Save Changes")
-            .id(egui::Id::new("close_prompt"))
+            .id(egui::Id::unique("close_prompt"))
             .resizable(false)
             .collapsible(false)
             .order(egui::Order::Foreground)

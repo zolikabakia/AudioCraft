@@ -1605,6 +1605,11 @@ pub struct ChainCache {
     /// The effects have been fed the audio before the play position (see `preroll`); false
     /// after a flush, so playing from a new place first runs the delayed effects up to it.
     pub primed: bool,
+    /// Offline renders (export, mixdown): the tracks' own sound renders on several cores.
+    /// Live playback leaves this off (the audio thread starts no threads).
+    pub parallel: bool,
+    /// Each track's block buffer, kept between blocks.
+    track_bufs: Vec<Vec<Vec<f32>>>,
 }
 
 impl ChainCache {
@@ -1742,7 +1747,7 @@ pub fn render_mix(
         }
     }
     let dt = 1.0 / rate as f64;
-    let t1 = t0 + n as f64 * dt;
+    let _t1 = t0 + n as f64 * dt;
     let (lead_own, lead_after) = cache.leads(mix);
     // busses last, so everything sent to them this block is in
     let any_bus = mix.tracks.iter().any(|t| t.bus);
@@ -1763,164 +1768,90 @@ pub fn render_mix(
     } else {
         (0..mix.tracks.len()).collect()
     };
-    for ti in order {
-        let t = &mix.tracks[ti];
-        for c in tmp.iter_mut() {
-            c.clear();
-            c.resize(n, 0.0);
+    let plain: Vec<usize> = order.iter().copied().filter(|i| !mix.tracks[*i].bus).collect();
+    let mut bufs = std::mem::take(&mut cache.track_bufs);
+    bufs.resize_with(order.len(), Vec::new);
+    let slot_of: Vec<usize> = {
+        let mut v = vec![0; mix.tracks.len()];
+        for (slot, ti) in order.iter().enumerate() {
+            v[*ti] = slot;
         }
-        let mut any = false;
-        // a bus starts with what the other tracks sent it this block
-        if t.bus {
-            if let Some(b) = cache.bus_in.get(ti) {
-                for k in 0..2 {
-                    for i in 0..n {
-                        tmp[k][i] = b[k][i];
-                    }
+        v
+    };
+    let mut sigs: Vec<Option<TrackSignal>> = (0..mix.tracks.len()).map(|_| None).collect();
+    {
+        // each plain track's chains, apart from every other track's
+        let mut chains: Vec<Option<&mut (Vec<EffectSlot>, Chain)>> = cache.chains.iter_mut().map(Some).collect();
+        let mut slots: Vec<Option<&mut Vec<Vec<f32>>>> = bufs.iter_mut().map(Some).collect();
+        let mut work: Vec<(usize, TrackChains, &mut Vec<Vec<f32>>)> = Vec::new();
+        for &ti in &plain {
+            let own: std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)> =
+                mix.tracks[ti].clips.iter().filter_map(|c| cache.clips.remove(&c.id).map(|e| (c.id, e))).collect();
+            let chain = chains.get_mut(ti).and_then(|c| c.take());
+            if let Some(buf) = slots.get_mut(slot_of[ti]).and_then(|b| b.take()) {
+                work.push((ti, (chain, own), buf));
+            }
+        }
+        let jobs = work.len();
+        let threads = if cache.parallel { crate::par::threads().min(jobs) } else { 1 };
+        let (lo, la): (&[usize], &[usize]) = (&lead_own, &lead_after);
+        let run = |part: Vec<(usize, TrackChains, &mut Vec<Vec<f32>>)>, scratch: &mut Scratch| {
+            part.into_iter()
+                .map(|(ti, (chain, mut clips), buf)| {
+                    let sig = track_signal(mix, ti, rate, t0, n, lo, la, chain, &mut clips, scratch, buf, None);
+                    (ti, sig, clips)
+                })
+                .collect::<Vec<_>>()
+        };
+        let results = if threads > 1 {
+            let per = jobs.div_ceil(threads);
+            let run = &run;
+            std::thread::scope(|sc| {
+                let mut handles = Vec::new();
+                let mut rest = work;
+                while !rest.is_empty() {
+                    let part: Vec<_> = rest.drain(..per.min(rest.len())).collect();
+                    handles.push(sc.spawn(move || run(part, &mut Scratch::default())));
                 }
-                any = b.iter().any(|c| c.iter().any(|v| *v != 0.0));
-            }
+                handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect::<Vec<_>>()
+            })
+        } else {
+            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry) };
+            let out = run(work, &mut scratch);
+            cache.cbuf = scratch.cbuf;
+            cache.dry = scratch.dry;
+            out
+        };
+        for (ti, sig, clips) in results {
+            cache.clips.extend(clips);
+            sigs[ti] = Some(sig);
         }
-        // delay compensation: the track's input is read ahead by the latency of what comes
-        // after it (its own rack unless pre-rendered, the bus it plays into, the Master), so
-        // its sound comes out on time
-        let after = lead_after.get(ti).copied().unwrap_or(0) as f64 * dt;
-        // a pre-rendered stretch covering this block replaces the live clips and rack
-        let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + after, t1 + after));
-        let lead = after
-            + if use_pre.is_none() {
-                lead_own.get(ti).copied().unwrap_or(0) as f64 * dt
-            } else {
-                0.0
-            };
-        let (t0, t1) = (t0 + lead, t1 + lead);
-        if let Some(pr) = use_pre {
-            for i in 0..n {
-                let (l, r) = pr.frame_at(t0 + i as f64 * dt);
-                tmp[0][i] = l;
-                tmp[1][i] = r;
+    }
+    for (slot, ti) in order.iter().copied().enumerate() {
+        let t = &mix.tracks[ti];
+        let sig = match sigs[ti].take() {
+            Some(sig) => sig,
+            None if t.bus => {
+                // a bus renders in its turn: everything sent to it is in by now
+                let input = cache.bus_in.get(ti).cloned();
+                let mut clips: std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)> =
+                    t.clips.iter().filter_map(|c| cache.clips.remove(&c.id).map(|e| (c.id, e))).collect();
+                let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry) };
+                let chain = cache.chains.get_mut(ti);
+                let sig = track_signal(mix, ti, rate, t0, n, &lead_own, &lead_after, chain, &mut clips, &mut scratch, &mut bufs[slot], input.as_ref());
+                cache.cbuf = scratch.cbuf;
+                cache.dry = scratch.dry;
+                cache.clips.extend(clips);
+                sig
             }
-            any = true;
-        }
-        for c in &t.clips {
-            if use_pre.is_some() {
-                break;
-            }
-            if c.start >= t1 || c.start + c.len <= t0 {
+            None => {
+                // a track whose render went missing (a worker failed): silent this block
+                track_peaks[ti] = [0.0; 2];
                 continue;
             }
-            any = true;
-            let chs = c.data.channels();
-            // render the clip into its own buffer when it has effects or a pan envelope
-            let own =
-                cache.clips.contains_key(&c.id) || !c.pan_env.is_empty() || !c.fx.is_neutral(true);
-            if own {
-                cache.cbuf.resize(2, vec![]);
-                for b in cache.cbuf.iter_mut() {
-                    b.clear();
-                    b.resize(n, 0.0);
-                }
-            }
-            for i in 0..n {
-                let tt = t0 + i as f64 * dt;
-                let rel = tt - c.start;
-                if rel < 0.0 || rel >= c.len {
-                    continue;
-                }
-                if !c.hidden.is_empty() && c.hidden.iter().any(|(a, b)| tt >= *a && tt < *b) {
-                    continue;
-                }
-                let mut g = c.gain;
-                if c.fade_in > 0.0 && rel < c.fade_in {
-                    g *= fade_at(&c.fin_curve, rel / c.fade_in, c.xin);
-                }
-                let to_end = c.len - rel;
-                if c.fade_out > 0.0 && to_end < c.fade_out {
-                    g *= fade_at(&c.fout_curve, to_end / c.fade_out, c.xout);
-                }
-                if !c.env.is_empty() {
-                    g *= undb(env_db(&c.env, rel));
-                }
-                let st = c.offset + rel * c.speed;
-                let (mut l, mut r) = if chs == 1 || t.mono {
-                    let v = if chs == 1 {
-                        sample_at(&c.data, 0, st)
-                    } else {
-                        (0..chs).map(|ch| sample_at(&c.data, ch, st)).sum::<f32>() / chs as f32
-                    } * g;
-                    (v, v)
-                } else {
-                    (sample_at(&c.data, 0, st) * g, sample_at(&c.data, 1, st) * g)
-                };
-                if !c.pan_env.is_empty() {
-                    let p = env_db(&c.pan_env, rel).clamp(-1.0, 1.0);
-                    l *= (1.0 - p).min(1.0);
-                    r *= (1.0 + p).min(1.0);
-                }
-                if own {
-                    cache.cbuf[0][i] = l;
-                    cache.cbuf[1][i] = r;
-                } else {
-                    tmp[0][i] += l;
-                    tmp[1][i] += r;
-                }
-            }
-            if own {
-                let mut buf = std::mem::take(&mut cache.cbuf);
-                match cache.clips.get_mut(&c.id) {
-                    Some((_, chain)) => {
-                        crate::dsp::run_rack(chain, &c.fx, &mut buf, &mut cache.dry)
-                    }
-                    None => {
-                        crate::dsp::run_rack(&mut Chain::default(), &c.fx, &mut buf, &mut cache.dry)
-                    }
-                }
-                for k in 0..2 {
-                    for i in 0..n {
-                        tmp[k][i] += buf[k][i];
-                    }
-                }
-                cache.cbuf = buf;
-            }
-        }
-        // post-fader racks see the track's volume, pan and automation first (a pre-render
-        // holds the rack's output already: its fader comes after, once)
-        let pre = t.fx.pre_fader || use_pre.is_some();
-        if !pre {
-            for i in 0..n {
-                let tt = t0 + i as f64 * dt;
-                let ag = automation_gain(&t.vol_env, tt, t.automation);
-                let (gl, gr) = t.gains(tt);
-                tmp[0][i] *= gl * ag;
-                tmp[1][i] *= gr * ag;
-            }
-        }
-        // automated effect settings: the rack's chain follows them, block by block
-        if !t.extra.fx.is_empty() && use_pre.is_none() {
-            let mut rack = t.rack.clone();
-            for (slot, name, path, env) in &t.extra.fx {
-                if let Some(s) = rack.get_mut(*slot) {
-                    if s.effect.name() == name.as_str() {
-                        s.effect.set_auto_param(path, env_db(env, t0));
-                    }
-                }
-            }
-            if let Some(entry) = cache.chains.get_mut(ti) {
-                if entry.0 != rack {
-                    entry.1.update(&rack, rate);
-                    entry.0 = rack;
-                }
-            }
-        }
-        let fx_now = t.extra.rack_opts(&t.fx, t0);
-        let fxo = fx_now.as_ref().unwrap_or(&t.fx);
-        // run the track rack even without clips so tails ring out
-        if let Some((_, chain)) = cache.chains.get_mut(ti).filter(|_| use_pre.is_none()) {
-            if !fxo.is_neutral(chain.is_empty()) {
-                crate::dsp::run_rack(chain, fxo, tmp, &mut cache.dry);
-                any = true;
-            }
-        }
+        };
+        let TrackSignal { any, pre, t0 } = sig;
+        let tmp = &bufs[slot];
         if !any || !t.audible {
             track_peaks[ti] = [0.0; 2];
             continue;
@@ -1973,6 +1904,7 @@ pub fn render_mix(
         }
         track_peaks[ti] = pk;
     }
+    cache.track_bufs = bufs;
     if let Some(click) = &mix.metronome {
         for i in 0..n {
             let v = click.at(t0 + i as f64 * dt);
@@ -2001,6 +1933,205 @@ pub fn render_mix(
             *s *= mix.master * ag;
         }
     }
+}
+
+/// Scratch buffers of one track's render (one set per worker when tracks render side by side).
+#[derive(Default)]
+pub struct Scratch {
+    cbuf: Vec<Vec<f32>>,
+    dry: Vec<Vec<f32>>,
+}
+
+/// What a track's own render leaves for the mix: whether it sounds, whether its fader comes
+/// after its rack (`pre`), and the time its block was read at (after delay compensation).
+struct TrackSignal {
+    any: bool,
+    pre: bool,
+    t0: f64,
+}
+
+/// The chains one track's render runs: its rack's, and its clips' by clip id.
+type TrackChains<'a> = (Option<&'a mut (Vec<EffectSlot>, Chain)>, std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)>);
+
+/// One track's own sound for this block into `tmp` (2 channels, `n` frames): a bus's input,
+/// its clips (with their effects and fades), the fader before a post-fader rack, and its rack.
+/// It touches only this track's chains, so tracks can render side by side.
+#[allow(clippy::too_many_arguments)]
+fn track_signal(
+    mix: &Mix,
+    ti: usize,
+    rate: f32,
+    t0: f64,
+    n: usize,
+    lead_own: &[usize],
+    lead_after: &[usize],
+    mut chain: Option<&mut (Vec<EffectSlot>, Chain)>,
+    clips: &mut std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)>,
+    scratch: &mut Scratch,
+    tmp: &mut Vec<Vec<f32>>,
+    bus_input: Option<&[Vec<f32>; 2]>,
+) -> TrackSignal {
+    let t = &mix.tracks[ti];
+    let dt = 1.0 / rate as f64;
+    let t1 = t0 + n as f64 * dt;
+    tmp.resize(2, vec![]);
+        for c in tmp.iter_mut() {
+            c.clear();
+            c.resize(n, 0.0);
+        }
+        let mut any = false;
+        // a bus starts with what the other tracks sent it this block
+        if t.bus {
+            if let Some(b) = bus_input {
+                for k in 0..2 {
+                    for i in 0..n {
+                        tmp[k][i] = b[k][i];
+                    }
+                }
+                any = b.iter().any(|c| c.iter().any(|v| *v != 0.0));
+            }
+        }
+        // delay compensation: the track's input is read ahead by the latency of what comes
+        // after it (its own rack unless pre-rendered, the bus it plays into, the Master), so
+        // its sound comes out on time
+        let after = lead_after.get(ti).copied().unwrap_or(0) as f64 * dt;
+        // a pre-rendered stretch covering this block replaces the live clips and rack
+        let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + after, t1 + after));
+        let lead = after
+            + if use_pre.is_none() {
+                lead_own.get(ti).copied().unwrap_or(0) as f64 * dt
+            } else {
+                0.0
+            };
+        let (t0, t1) = (t0 + lead, t1 + lead);
+        if let Some(pr) = use_pre {
+            for i in 0..n {
+                let (l, r) = pr.frame_at(t0 + i as f64 * dt);
+                tmp[0][i] = l;
+                tmp[1][i] = r;
+            }
+            any = true;
+        }
+        for c in &t.clips {
+            if use_pre.is_some() {
+                break;
+            }
+            if c.start >= t1 || c.start + c.len <= t0 {
+                continue;
+            }
+            any = true;
+            let chs = c.data.channels();
+            // render the clip into its own buffer when it has effects or a pan envelope
+            let own =
+                clips.contains_key(&c.id) || !c.pan_env.is_empty() || !c.fx.is_neutral(true);
+            if own {
+                scratch.cbuf.resize(2, vec![]);
+                for b in scratch.cbuf.iter_mut() {
+                    b.clear();
+                    b.resize(n, 0.0);
+                }
+            }
+            for i in 0..n {
+                let tt = t0 + i as f64 * dt;
+                let rel = tt - c.start;
+                if rel < 0.0 || rel >= c.len {
+                    continue;
+                }
+                if !c.hidden.is_empty() && c.hidden.iter().any(|(a, b)| tt >= *a && tt < *b) {
+                    continue;
+                }
+                let mut g = c.gain;
+                if c.fade_in > 0.0 && rel < c.fade_in {
+                    g *= fade_at(&c.fin_curve, rel / c.fade_in, c.xin);
+                }
+                let to_end = c.len - rel;
+                if c.fade_out > 0.0 && to_end < c.fade_out {
+                    g *= fade_at(&c.fout_curve, to_end / c.fade_out, c.xout);
+                }
+                if !c.env.is_empty() {
+                    g *= undb(env_db(&c.env, rel));
+                }
+                let st = c.offset + rel * c.speed;
+                let (mut l, mut r) = if chs == 1 || t.mono {
+                    let v = if chs == 1 {
+                        sample_at(&c.data, 0, st)
+                    } else {
+                        (0..chs).map(|ch| sample_at(&c.data, ch, st)).sum::<f32>() / chs as f32
+                    } * g;
+                    (v, v)
+                } else {
+                    (sample_at(&c.data, 0, st) * g, sample_at(&c.data, 1, st) * g)
+                };
+                if !c.pan_env.is_empty() {
+                    let p = env_db(&c.pan_env, rel).clamp(-1.0, 1.0);
+                    l *= (1.0 - p).min(1.0);
+                    r *= (1.0 + p).min(1.0);
+                }
+                if own {
+                    scratch.cbuf[0][i] = l;
+                    scratch.cbuf[1][i] = r;
+                } else {
+                    tmp[0][i] += l;
+                    tmp[1][i] += r;
+                }
+            }
+            if own {
+                let mut buf = std::mem::take(&mut scratch.cbuf);
+                match clips.get_mut(&c.id) {
+                    Some((_, chain)) => {
+                        crate::dsp::run_rack(chain, &c.fx, &mut buf, &mut scratch.dry)
+                    }
+                    None => {
+                        crate::dsp::run_rack(&mut Chain::default(), &c.fx, &mut buf, &mut scratch.dry)
+                    }
+                }
+                for k in 0..2 {
+                    for i in 0..n {
+                        tmp[k][i] += buf[k][i];
+                    }
+                }
+                scratch.cbuf = buf;
+            }
+        }
+        // post-fader racks see the track's volume, pan and automation first (a pre-render
+        // holds the rack's output already: its fader comes after, once)
+        let pre = t.fx.pre_fader || use_pre.is_some();
+        if !pre {
+            for i in 0..n {
+                let tt = t0 + i as f64 * dt;
+                let ag = automation_gain(&t.vol_env, tt, t.automation);
+                let (gl, gr) = t.gains(tt);
+                tmp[0][i] *= gl * ag;
+                tmp[1][i] *= gr * ag;
+            }
+        }
+        // automated effect settings: the rack's chain follows them, block by block
+        if !t.extra.fx.is_empty() && use_pre.is_none() {
+            let mut rack = t.rack.clone();
+            for (slot, name, path, env) in &t.extra.fx {
+                if let Some(s) = rack.get_mut(*slot) {
+                    if s.effect.name() == name.as_str() {
+                        s.effect.set_auto_param(path, env_db(env, t0));
+                    }
+                }
+            }
+            if let Some(entry) = chain.as_deref_mut() {
+                if entry.0 != rack {
+                    entry.1.update(&rack, rate);
+                    entry.0 = rack;
+                }
+            }
+        }
+        let fx_now = t.extra.rack_opts(&t.fx, t0);
+        let fxo = fx_now.as_ref().unwrap_or(&t.fx);
+        // run the track rack even without clips so tails ring out
+        if let Some((_, chain)) = chain.filter(|_| use_pre.is_none()) {
+            if !fxo.is_neutral(chain.is_empty()) {
+                crate::dsp::run_rack(chain, fxo, tmp, &mut scratch.dry);
+                any = true;
+            }
+        }
+    TrackSignal { any, pre, t0 }
 }
 
 /// Offline mixdown of [a,b) seconds.
@@ -2123,6 +2254,21 @@ impl MixRender {
             left -= 1;
         }
         self.done >= self.total
+    }
+
+    /// Let the tracks render side by side on several cores (an export, a mixdown).
+    pub fn set_parallel(&mut self, on: bool) {
+        self.cache.parallel = on;
+    }
+
+    /// How much of the range is rendered (0..1).
+    pub fn fraction(&self) -> f64 {
+        if self.total == 0 { 1.0 } else { self.done as f64 / self.total as f64 }
+    }
+
+    /// The rendered audio, leaving the render (and its effects) behind.
+    pub fn take(&mut self) -> AudioData {
+        std::mem::replace(&mut self.res, AudioData::new(self.rate, 2, 0))
     }
 
     /// Session time (seconds) the render has reached.

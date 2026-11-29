@@ -175,12 +175,42 @@ pub fn resample(d: &AudioData, rate: u32) -> AudioData {
     let n_out = ((d.frames() as f64) * ratio).round() as usize;
     let taps: i64 = 16;
     let cutoff = ratio.min(1.0);
-    let ch =
-        d.ch.iter()
-            .map(|src| {
-                let n = src.len() as i64;
-                let mut out = vec![0.0f32; n_out];
-                for (i, o) in out.iter_mut().enumerate() {
+    // the Hann-windowed sinc, tabled finely across its 2 x 16 taps and read with linear
+    // interpolation: computing a sine and a cosine for every tap of every sample made this the
+    // slow half of a pitch shift
+    const STEPS: usize = 1024;
+    let table: Vec<f64> = (0..=(taps as usize * STEPS))
+        .map(|j| {
+            let x = j as f64 / STEPS as f64;
+            let sinc = if x < 1e-9 {
+                1.0
+            } else {
+                let px = std::f64::consts::PI * x * cutoff;
+                px.sin() / px
+            };
+            sinc * (0.5 + 0.5 * (std::f64::consts::PI * x / taps as f64).cos())
+        })
+        .chain(std::iter::once(0.0))
+        .collect();
+    let kernel = |x: f64| {
+        let p = x.abs() * STEPS as f64;
+        let j = p as usize;
+        if j >= taps as usize * STEPS {
+            return 0.0;
+        }
+        let f = p - j as f64;
+        table[j] * (1.0 - f) + table[j + 1] * f
+    };
+    // every channel in blocks of output samples, on all cores
+    const BLOCK: usize = 65536;
+    let blocks = n_out.div_ceil(BLOCK);
+    let mut ch: Vec<Vec<f32>> = Vec::with_capacity(d.channels());
+    for src in &d.ch {
+        let n = src.len() as i64;
+        let parts = crate::par::map(blocks, || (), |_, b| {
+            let (lo, hi) = (b * BLOCK, ((b + 1) * BLOCK).min(n_out));
+            (lo..hi)
+                .map(|i| {
                     let t = i as f64 / ratio;
                     let center = t.floor() as i64;
                     let mut acc = 0.0f64;
@@ -189,27 +219,16 @@ pub fn resample(d: &AudioData, rate: u32) -> AudioData {
                         if k < 0 || k >= n {
                             continue;
                         }
-                        let x = t - k as f64;
-                        let sinc = if x.abs() < 1e-9 {
-                            1.0
-                        } else {
-                            let px = std::f64::consts::PI * x * cutoff;
-                            px.sin() / px
-                        };
-                        let w = 0.5 + 0.5 * (std::f64::consts::PI * x / taps as f64).cos();
-                        let wk = sinc * w;
+                        let wk = kernel(t - k as f64);
                         acc += src[k as usize] as f64 * wk;
                         wsum += wk;
                     }
-                    *o = if wsum.abs() > 1e-9 {
-                        (acc / wsum) as f32
-                    } else {
-                        0.0
-                    };
-                }
-                out
-            })
-            .collect();
+                    if wsum.abs() > 1e-9 { (acc / wsum) as f32 } else { 0.0 }
+                })
+                .collect::<Vec<f32>>()
+        });
+        ch.push(parts.into_iter().flatten().collect());
+    }
     AudioData { rate, ch }
 }
 
@@ -1009,7 +1028,7 @@ mod codec_tests {
                 (0..frames)
                     .map(|i| match fixed.get(i) {
                         Some(v) => *v * if c % 2 == 1 { -1.0 } else { 1.0 },
-                        None => ((i as f32 * 0.013 * (c + 1) as f32).sin() * 0.9),
+                        None => (i as f32 * 0.013 * (c + 1) as f32).sin() * 0.9,
                     })
                     .collect()
             })

@@ -614,8 +614,8 @@ fn snap_split_button(
     let menu_zone_w = 9.0;
     let toggle_r = Rect::from_min_max(r.min, pos2(r.right() - menu_zone_w, r.bottom()));
     let menu_r = Rect::from_min_max(pos2(r.right() - menu_zone_w, r.top()), r.max);
-    let toggle = ui.interact(toggle_r, ui.id().with("snap_toggle"), egui::Sense::click());
-    let menu = ui.interact(menu_r, ui.id().with("snap_menu"), egui::Sense::click());
+    let toggle = ui.interact(toggle_r, ui.scope_id().with("snap_toggle"), egui::Sense::click());
+    let menu = ui.interact(menu_r, ui.scope_id().with("snap_menu"), egui::Sense::click());
     let p = ui.painter();
     // the same face the other corner buttons use (on state tinted, hover and press shown)
     let bg = if on {
@@ -1026,7 +1026,7 @@ impl App {
         let eq_title = format!("Track EQ: {}", t.name);
         let mut __shut = false;
         egui::Window::new(eq_title.clone())
-            .id(egui::Id::new(("track_eq", id)))
+            .id(egui::Id::unique(("track_eq", id)))
             .open(&mut open)
             .resizable(false)
             .default_width(760.0)
@@ -1232,7 +1232,7 @@ impl App {
     /// View > Multitrack Tools hides the tool row again.
     fn multitrack_tools_corner(&mut self, ui: &mut egui::Ui, panel: Rect) {
         let mut open_prefs_multi = false;
-        egui::Area::new(egui::Id::new("multitrack_tools"))
+        egui::Area::new(egui::Id::unique("multitrack_tools"))
             .order(egui::Order::Middle)
             .movable(false)
             .fixed_pos(panel.min)
@@ -1315,7 +1315,7 @@ impl App {
                     // anywhere else or on the arrow again
                     // a click-through popup, not a menu: the corner's tool buttons keep working
                     // while it is open (a menu would take the click that closes it)
-                    let popup_id = egui::Id::new("snap_targets_popup");
+                    let popup_id = egui::Id::unique("snap_targets_popup");
                     egui::Popup::menu(&targets)
                         .id(popup_id)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -3394,7 +3394,7 @@ impl App {
         // ---------- interaction
         let resp = ui.interact(
             lanes.intersect(tracks_rect),
-            egui::Id::new("multitrack timeline canvas"),
+            egui::Id::unique("multitrack timeline canvas"),
             Sense::click_and_drag(),
         );
         // craft-ui's runtime: the timeline is this window's document canvas while it shows, so
@@ -5509,7 +5509,7 @@ fn strip(
         .add(
             egui::TextEdit::singleline(name)
                 .desired_width(nr.width())
-                .horizontal_align(egui::Align::Center),
+                .align(egui::Align2::CENTER_CENTER),
         )
         .changed()
     {

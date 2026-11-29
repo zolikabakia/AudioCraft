@@ -36,7 +36,7 @@ const MENU_AWAY_SECS: f64 = 0.6;
 /// Close the menu bar's open menus once the pointer has been away from them for a moment
 /// (never while it is over the bar, a menu or a submenu, or just beside them).
 fn menu_autoclose(ctx: &egui::Context, bar: egui::Rect) {
-    let key = egui::Id::new("ac_menu_away_since");
+    let key = egui::Id::unique("ac_menu_away_since");
     let craft_open = craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Any);
     if !egui::Popup::is_any_open(ctx) && !craft_open {
         ctx.data_mut(|d| d.remove::<f64>(key));
@@ -163,6 +163,7 @@ impl eframe::App for App {
     /// `:h` only moves the pointer to) those points at those frames, so a shot can show an open
     /// menu or a hovered item.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.claim_button_keys(ctx, raw);
         // craft-ui's root values before every pass: the guidelines' look pinned to AudioCraft's
         // own light or dark choice (the OS's setting says nothing about the app's theme), at
         // the compact density the reference picture's panels keep. The pass's begin hook
@@ -263,7 +264,7 @@ impl eframe::App for App {
             .and_then(|v| v.parse::<f64>().ok())
         {
             let now = ctx.input(|i| i.time);
-            let id = egui::Id::new("idle_test");
+            let id = egui::Id::unique("idle_test");
             let (mut last, mut frames): (f64, u32) =
                 ctx.data(|d| d.get_temp(id)).unwrap_or((now, 0));
             frames += 1;
@@ -368,6 +369,8 @@ impl eframe::App for App {
         self.track_eq_windows(&ctx);
         self.help_window(&ctx);
         self.relink_window(&ctx);
+        // an export running on its worker: its progress window, and its end
+        self.export_service(&ctx);
         // AI assistants over MCP (Preferences > Control Surface): requests and Allow / Deny
         if self.screenshot.is_none() || cfg!(test) {
             self.mcp_service(&ctx);
@@ -398,7 +401,53 @@ impl eframe::App for App {
 impl App {
     // ------------------------------------------------------------ keyboard
 
+    /// A button clicked last keeps the keyboard focus, and Space (or Enter) would press it again
+    /// instead of playing. Outside text fields and open menus (dialogs included), a Space or Enter press
+    /// the keymap binds is taken out of the input before any control sees it, and runs its
+    /// shortcut in `handle_keys` (Space plays and stops, whatever was clicked last).
+    fn claim_button_keys(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let typing = craft_ui::runtime::windows::WindowHost::of(ctx).typing();
+        // dialogs are no exception: a focused slider or button in an effect's dialog took Space
+        // while the person previewed (only text fields, open menus and pickers keep it)
+        let busy = self.prefs_edit.is_some()
+            || self.palette.is_some()
+            || self.close_queue.is_some()
+            || self.extra.key_recording.is_some()
+            || egui::Popup::is_any_open(ctx)
+            || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+        if typing || busy {
+            return;
+        }
+        let mut taken = Vec::new();
+        let mut took_space = false;
+        raw.events.retain(|e| {
+            let egui::Event::Key { key, pressed, .. } = e else { return true };
+            if !matches!(key, egui::Key::Space | egui::Key::Enter) {
+                return true;
+            }
+            if *pressed {
+                if crate::shortcuts::action_of_press(e, ctx).is_none() {
+                    return true;
+                }
+                took_space |= *key == egui::Key::Space;
+                taken.push(e.clone());
+            }
+            // the release goes too: a button presses on the release of Space
+            false
+        });
+        if took_space {
+            raw.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == " "));
+        }
+        self.extra.held_keys.extend(taken);
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        // Space / Enter taken from a focused button (claim_button_keys) run their shortcut
+        for e in std::mem::take(&mut self.extra.held_keys) {
+            if let Some(a) = crate::shortcuts::action_of_press(&e, ctx) {
+                self.run(&a, ctx);
+            }
+        }
         // the Preferences window takes the keys while it is open (Escape cancels it); a text
         // edit's focus keeps the shortcuts off, but the focused editor canvas does not (under
         // craft-ui's runtime the canvas holds the focus and its keys stay in egui's input)
@@ -2328,7 +2377,7 @@ impl App {
         let target = crate::dock::EditorTarget { body: body.shrink(2.0) };
         let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), body);
         if let Some((title, edge)) =
-            craft_ui::runtime::drag::zone_target(ui, egui::Id::new("ac_editor_drop"), zone, &target)
+            craft_ui::runtime::drag::zone_target(ui, egui::Id::unique("ac_editor_drop"), zone, &target)
         {
             if let Some(p) = crate::workspace::PanelId::from_title(&title) {
                 self.extra.tab_drop = Some(crate::dock::TabDrop {
@@ -2361,14 +2410,16 @@ impl App {
             ui.add_space(10.0);
             let t = self.cursor();
             let txt = self.fmt(t);
-            let resp = ui.add(
-                egui::Label::new(
-                    RichText::new(txt)
-                        .font(egui::FontId::proportional(19.0))
-                        .color(theme::time_blue()),
-                )
-                .sense(egui::Sense::click()),
-            );
+            // a box of steady width: the running time never pushes the transport buttons
+            let font = egui::FontId::proportional(19.0);
+            let key = egui::Id::unique(("ac_transport_time_w", std::mem::discriminant(&self.time_format)));
+            let w = crate::cw::steady_width(ui, key, &txt, font.clone(), 2.0);
+            let resp = ui
+                .allocate_ui_with_layout(egui::vec2(w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_width(w);
+                    ui.add(egui::Label::new(RichText::new(txt).font(font).color(theme::time_blue())).sense(egui::Sense::click()))
+                })
+                .inner;
             if resp
                 .on_hover_text("Click to change the time format (View > Time Display)")
                 .clicked()

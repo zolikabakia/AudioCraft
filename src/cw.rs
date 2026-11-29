@@ -173,19 +173,115 @@ pub fn command_row(ui: &mut egui::Ui, title: &str, shortcut: &str) -> egui::Resp
     .inner
 }
 
+/// The value to hand a slider this pass: while a drag that edited it is held, the value the
+/// slider set itself. Callers round or convert what a slider gives (to 0.1 semitone, through a
+/// 0..1 scale and back); handing the slider back a value a hair away from its own made it take
+/// that as a change from outside and let go of the drag.
+pub fn steady_value(ui: &egui::Ui, key: egui::Id, from_caller: f64) -> f64 {
+    let down = ui.input(|i| i.pointer.primary_down());
+    let held: Option<f64> = ui.data(|d| d.get_temp(key));
+    match held {
+        Some(x) if down && x.is_finite() => x,
+        Some(_) => {
+            ui.data_mut(|d| d.remove::<f64>(key));
+            from_caller
+        }
+        None => from_caller,
+    }
+}
+
+thread_local! {
+    /// The places of [`in_place`]: one lasting box per control.
+    static PLACES: std::cell::RefCell<std::collections::HashMap<egui::Id, Box<dyn std::any::Any>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Runs `f` on `value` kept at a place in memory of its own for the control `key`, and gives
+/// back what `f` left there. craft-ui knows a bound value by its address: two helpers' locals at
+/// the same stack address (one slider after another) looked like one value, so an edit of the
+/// second changed "a value the first had read" and egui laid every frame of the drag out twice
+/// (with a red "request_discard" warning over the window).
+pub fn in_place<T: 'static, R>(key: egui::Id, value: T, f: impl FnOnce(&mut T) -> R) -> (T, R)
+where
+    T: Clone,
+{
+    let taken = PLACES.with(|p| p.borrow_mut().remove(&key)).and_then(|b| b.downcast::<T>().ok());
+    let mut place = match taken {
+        Some(mut b) => {
+            *b = value;
+            b
+        }
+        None => Box::new(value),
+    };
+    let r = f(&mut place);
+    let out = (*place).clone();
+    PLACES.with(|p| {
+        let mut p = p.borrow_mut();
+        // controls come and go (dialogs close): the places of a few hundred are kept
+        if p.len() > 512 {
+            p.clear();
+        }
+        p.insert(key, place);
+    });
+    (out, r)
+}
+
+/// A width for a changing number shown as `text` in `font` that does not move what stands
+/// beside it: the text with every digit as wide as the widest, plus `pad`, and never narrower
+/// than what the same `key` took before (a running time, a field that follows the playhead).
+pub fn steady_width(ui: &egui::Ui, key: egui::Id, text: &str, font: egui::FontId, pad: f32) -> f32 {
+    let widest = ["0", "2", "4", "5", "8"]
+        .iter()
+        .map(|d| {
+            let sample: String = text.chars().map(|c| if c.is_ascii_digit() { d.chars().next().unwrap_or('0') } else { c }).collect();
+            ui.painter().layout_no_wrap(sample, font.clone(), egui::Color32::WHITE).size().x
+        })
+        .fold(0.0f32, f32::max);
+    let kept: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let w = (widest + pad).max(kept);
+    if w > kept {
+        ui.data_mut(|d| d.insert_temp(key, w));
+    }
+    w
+}
+
+/// Remember that the steady-width box `key` took `used` (a field wider than measured): the
+/// next frames keep at least that.
+pub fn keep_width(ui: &egui::Ui, key: egui::Id, used: f32) {
+    let kept: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(0.0);
+    if used > kept + 0.5 {
+        ui.data_mut(|d| d.insert_temp(key, used.ceil()));
+    }
+}
+
+/// After the slider ran: remember the value it set while the pointer is held (for
+/// [`steady_value`]).
+pub fn keep_steady(ui: &egui::Ui, key: egui::Id, fed: f64, now: f64) {
+    let down = ui.input(|i| i.pointer.primary_down());
+    let held = ui.data(|d| d.get_temp::<f64>(key)).is_some();
+    if down && (held || now != fed) && now.is_finite() {
+        ui.data_mut(|d| d.insert_temp(key, now));
+    }
+}
+
 /// A bare slider over `v` in `range` (`egui::Slider` without its value): a craft slider named
 /// `name` for assistive technology.
 pub fn slider(ui: &mut egui::Ui, name: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {
-    let mut x = *v as f64;
-    let before = x;
     // a stable id of its own (see `dsp::craft_track`): the same in every run of a container
     let slot = ui.next_auto_id();
-    let mut r = craft_ui::value_drag::Slider::new(Bind::bound(&mut x), *range.start() as f64..=*range.end() as f64)
-        .id_salt(("ac_cw_slider", name.to_string(), slot))
-        .label(name.to_string())
-        .show(ui)
-        .response;
-    if x != before && x.is_finite() {
+    let key = egui::Id::unique(("ac_cw_slider_steady", name, slot));
+    // a drag keeps the value the slider set, whatever the caller makes of it (a plug-in's
+    // setting goes through a 0..1 scale and back)
+    let before = steady_value(ui, key, *v as f64);
+    let (x, mut r) = in_place(key, before, |x| {
+        craft_ui::value_drag::Slider::new(Bind::bound(x), *range.start() as f64..=*range.end() as f64)
+            .id_salt(("ac_cw_slider", name.to_string(), slot))
+            .label(name.to_string())
+            .show(ui)
+            .response
+    });
+    keep_steady(ui, key, before, x);
+    if (x as f32 != *v || x != before) && x.is_finite() {
         *v = x as f32;
         r.mark_changed();
     }

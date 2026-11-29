@@ -227,6 +227,17 @@ pub fn windows_res() -> Vec<u8> {
     out
 }
 
-/// A Linux desktop entry for the program (installed beside the icon).
+/// The application id: the name of the desktop entry (`audiocraft.desktop`), its icon in the
+/// icon theme, and the window's app id (Wayland) and class (X11), so a Linux desktop puts the
+/// icon on the window, the taskbar and the app menu.
 #[allow(dead_code)]
-pub const DESKTOP: &str = "[Desktop Entry]\nType=Application\nName=AudioCraft\nComment=Audio editor and multitrack mixer\nExec=audiocraft %F\nIcon=audiocraft\nTerminal=false\nCategories=AudioVideo;Audio;AudioVideoEditing;\nMimeType=audio/wav;audio/x-wav;audio/flac;audio/mpeg;audio/ogg;\n";
+pub const APP_ID: &str = "audiocraft";
+
+/// The icon theme's standard sizes (`icons/hicolor/<n>x<n>/apps/audiocraft.png`).
+#[allow(dead_code)]
+pub const THEME_SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
+
+/// A Linux desktop entry for the program (installed beside the icon). `StartupWMClass` matches
+/// the window's class, so the taskbar groups the window under this entry and its icon.
+#[allow(dead_code)]
+pub const DESKTOP: &str = "[Desktop Entry]\nType=Application\nName=AudioCraft\nGenericName=Audio Editor\nComment=Audio editor and multitrack mixer\nExec=audiocraft %F\nIcon=audiocraft\nStartupWMClass=audiocraft\nTerminal=false\nCategories=AudioVideo;Audio;AudioVideoEditing;\nMimeType=audio/wav;audio/x-wav;audio/flac;audio/mpeg;audio/ogg;audio/aiff;audio/x-aiff;video/mp4;video/quicktime;video/x-matroska;\nKeywords=audio;wave;mixer;multitrack;record;\n";

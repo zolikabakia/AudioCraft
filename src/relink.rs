@@ -293,7 +293,7 @@ impl App {
         let offline_n = self.offline.len();
         let mut __shut = false;
         egui::Window::new("Relink Media")
-            .id(egui::Id::new("relink_media"))
+            .id(egui::Id::unique("relink_media"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)

@@ -629,7 +629,7 @@ impl App {
         let title = format!("Rack Effect - {}", slots[i].effect.name());
         let mut __shut = false;
         egui::Window::new(title.clone())
-            .id(egui::Id::new(("rack_effect", format!("{t:?}"), i)))
+            .id(egui::Id::unique(("rack_effect", format!("{t:?}"), i)))
             .open(&mut open)
             .resizable(true)
             .default_width(560.0)
@@ -1166,7 +1166,7 @@ impl App {
                 // the effect's name rides with the pointer
                 let ghost = ui.ctx().layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    egui::Id::new("rack_drag_ghost"),
+                    egui::Id::unique("rack_drag_ghost"),
                 ));
                 let name = slots[from].effect.name().to_string();
                 let g = ghost.layout_no_wrap(name, egui::FontId::proportional(12.5), theme::text());

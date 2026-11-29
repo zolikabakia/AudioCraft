@@ -18,15 +18,15 @@ rfd = "0.18.0"
 num-complex = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-# craft-libs (storytold/craft-libs), vendored from commit
-# 1f5cb949424dbf482ab38015f4a4bcabe888db9f into vendor/craft-libs (see docs/CRAFT-LIBS.md)
+# craft-libs (storytold/craft-libs), vendored in vendor/craft-libs (copied from reference/) at commit
+# 1f5cb949424dbf482ab38015f4a4bcabe888db9f (see docs/CRAFT-LIBS.md)
 craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "lossless-encode"] }
 craft-xml = { path = "vendor/craft-libs/crates/xml" }
 craft-atomic = { path = "vendor/craft-libs/crates/atomic" }
 # vendored and modified (public FFT): vendor/craft-audio-dsp/VENDORED.md
 craft-audio-dsp = { path = "vendor/craft-audio-dsp" }
 # the craft-ui interface library the ArtCraft guidelines build on (widgets, panels, dialogs),
-# from the same vendored craft-libs commit (see docs/CRAFT-LIBS.md and docs/CRAFT-UI-AUDIT.md)
+# from the same local craft-libs copy (see docs/CRAFT-LIBS.md and docs/CRAFT-UI-AUDIT.md)
 craft-ui = { path = "vendor/craft-libs/crates/ui" }
 craft-ui-panels = { path = "vendor/craft-libs/crates/ui-panels" }
 craft-theme = { path = "vendor/craft-libs/crates/theme" }
@@ -39,19 +39,18 @@ craft-window = { path = "vendor/craft-libs/crates/window" }
 
 # craft-ui is built against storytold's egui fork (craft-libs docs/craft-framework.md 3.7);
 # the fork is egui 0.37 with additions, so AudioCraft's own panels compile against it too.
-# The revisions are the ones craft-libs at 1f5cb949 pins in its own workspace [patch]; the used
-# crates are vendored in vendor/egui and vendor/winit, so nothing is downloaded from GitHub.
+# The revisions are the ones craft-libs at 1f5cb949 pins in its own workspace [patch].
 [patch.crates-io]
-ecolor = { path = "vendor/egui/crates/ecolor" }
-emath = { path = "vendor/egui/crates/emath" }
-epaint = { path = "vendor/egui/crates/epaint" }
-epaint_default_fonts = { path = "vendor/egui/crates/epaint_default_fonts" }
-egui = { path = "vendor/egui/crates/egui" }
-egui-winit = { path = "vendor/egui/crates/egui-winit" }
-egui-wgpu = { path = "vendor/egui/crates/egui-wgpu" }
-egui_glow = { path = "vendor/egui/crates/egui_glow" }
-eframe = { path = "vendor/egui/crates/eframe" }
-winit = { path = "vendor/winit" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }
 
 [dev-dependencies]
 # the FFT used before craft-audio-dsp's, kept only to check that the new one gives the same transforms

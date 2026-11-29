@@ -3788,10 +3788,7 @@ impl Effect {
                 dry,
                 wet,
             )),
-            Effect::ConvolutionReverb { kind, mix } => Box::new(crate::fx2::Convolver::new(
-                crate::fx2::synthetic_ir(rate, kind),
-                mix,
-            )),
+            Effect::ConvolutionReverb { kind, mix } => Box::new(crate::fx2::Convolver::preset(rate, kind, mix)),
             Effect::GuitarSuite {
                 comp,
                 drive,
@@ -4056,7 +4053,9 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
     // run is a new ui), so it is the same in every run and every pass, and apart for two rows
     // of one name (an effect with two "Gain" rows)
     let slot = ui.next_auto_id();
-    let mut x = *v as f64;
+    let key = egui::Id::unique(("ac_track_steady", label, slot));
+    // a drag keeps the value the slider set, whatever the caller makes of it
+    let fed = crate::cw::steady_value(ui, key, *v as f64);
     // at most five labelled marks (the ends and evenly spaced ones), so a short track's scale
     // never runs together
     let every = labels.len().div_ceil(4).max(1);
@@ -4069,24 +4068,28 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
     // an id of its own: unnamed, craft tells slider fields in egui's anonymous child scopes
     // apart by their count, which a container's measuring run shifts; the run that took a drag
     // then was not the one drawn, and the drag was cancelled (the Generate Speech sliders)
-    let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), lo as f64..=hi as f64)
-        .id_salt(("ac_track", label.to_owned(), slot))
-        .layout(craft_ui::form::SliderFieldLayout::Inline)
-        .marks_labelled(shown);
-    if log {
-        f = f.scale(craft_ui::value_drag::SliderScale::Log);
-    }
-    let unit = suffix.trim();
-    if !unit.is_empty() {
-        f = f.unit(unit.to_owned());
-    }
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width().clamp(160.0, 420.0), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        // the same height in a dialog's measuring run as when drawn (the labelled marks only
-        // count once drawn), so the dialog never cuts off its last row
-        ui.set_min_height(44.0);
-        f.show(ui);
+    // the value at a place of its own (see `cw::in_place`)
+    let (x, ()) = crate::cw::in_place(key, fed, |x| {
+        let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(x), lo as f64..=hi as f64)
+            .id_salt(("ac_track", label.to_owned(), slot))
+            .layout(craft_ui::form::SliderFieldLayout::Inline)
+            .marks_labelled(shown);
+        if log {
+            f = f.scale(craft_ui::value_drag::SliderScale::Log);
+        }
+        let unit = suffix.trim();
+        if !unit.is_empty() {
+            f = f.unit(unit.to_owned());
+        }
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width().clamp(160.0, 420.0), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            // the same height in a dialog's measuring run as when drawn (the labelled marks only
+            // count once drawn), so the dialog never cuts off its last row
+            ui.set_min_height(44.0);
+            f.show(ui);
+        });
     });
-    if x.is_finite() {
+    crate::cw::keep_steady(ui, key, fed, x);
+    if x.is_finite() && x != fed {
         *v = (x as f32).clamp(lo.min(hi), hi.max(lo));
     }
     *v != before
@@ -5441,93 +5444,191 @@ pub fn fade_pow(d: &mut AudioData, a: usize, b: usize, fade_in: bool, p: f32) {
     }
 }
 
-// ---------------------------------------------------------------- time stretch (WSOLA)
+// ---------------------------------------------------------------- time stretch
 
-/// Stretch planar audio by `alpha` (output length = input length * alpha) keeping pitch.
-pub fn wsola(src: &AudioData, alpha: f64) -> AudioData {
+/// Time stretch for music and voices alike, keeping pitch (output length = input length *
+/// `alpha`): a phase vocoder with identity phase locking. Each frame (about 85 ms, 75 % overlap)
+/// is analysed; every spectral peak's phase advances by its own measured frequency over the new
+/// hop, and the bins around a peak keep their phase relation to it, so partials stay whole and
+/// steady (no WSOLA "in and out" from grains that cancel). A sudden rise in the spectrum (a hit)
+/// resets the phases to the analysed ones, so attacks stay sharp instead of smearing.
+pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
+    use num_complex::Complex;
     let n_in = src.frames();
     let rate = src.rate;
-    if n_in == 0 || (alpha - 1.0).abs() < 1e-6 {
+    let chs = src.channels();
+    if n_in == 0 || chs == 0 || !alpha.is_finite() || alpha <= 0.0 || (alpha - 1.0).abs() < 1e-6 {
         return src.clone();
     }
-    let frame = ((rate as f64 * 0.04) as usize).max(256) & !1;
-    let hop = frame / 2;
-    let tol = frame / 4;
+    let n = if rate > 64000 { 8192 } else { 4096 };
+    let bins = n / 2 + 1;
+    let hs = n / 4;
+    let ha = hs as f64 / alpha;
     let n_out = (n_in as f64 * alpha).round() as usize;
-    let win = hann(frame);
-    // mono guide signal, decimated for a cheap coarse search
-    let mono: Vec<f32> = (0..n_in)
-        .map(|i| src.ch.iter().map(|c| c[i]).sum::<f32>() / src.channels() as f32)
-        .collect();
-    let dec = 8usize;
-    let small: Vec<f32> = mono
-        .chunks(dec)
-        .map(|w| w.iter().sum::<f32>() / w.len() as f32)
-        .collect();
-    let corr = |sig: &[f32], a: usize, b: usize, len: usize, step: usize| -> f32 {
-        let mut s = 0.0f32;
-        let mut i = 0;
-        while i < len {
-            let x = sig.get(a + i).copied().unwrap_or(0.0);
-            let y = sig.get(b + i).copied().unwrap_or(0.0);
-            s += x * y;
-            i += step;
-        }
-        s
-    };
-    let mut out = vec![vec![0.0f32; n_out + frame]; src.channels()];
-    let mut wsum = vec![0.0f32; n_out + frame];
-    let mut prev: usize = 0;
-    let mut k = 0usize;
-    loop {
-        let op = k * hop;
-        if op >= n_out {
-            break;
-        }
-        let nominal = (op as f64 / alpha) as isize;
-        let pos = if k == 0 {
-            0usize
+    let half = n / 2;
+    let win = hann(n);
+    // the input padded by half a frame each side, so the first and last frames are centred on
+    // the ends; the output is written with the same offset and cut back
+    let at = |c: usize, i: usize| -> f32 {
+        if i < half || i - half >= n_in {
+            0.0
         } else {
-            let target = prev + hop; // natural continuation of the previous frame
-            let lo = (nominal - tol as isize).max(0) as usize;
-            let hi = ((nominal + tol as isize).max(0) as usize).min(n_in.saturating_sub(1));
-            // coarse search on decimated signal
-            let mut best = lo;
-            let mut bv = f32::MIN;
-            let mut cand = lo / dec;
-            while cand * dec <= hi {
-                let v = corr(&small, target / dec, cand, frame / dec, 1);
-                if v > bv {
-                    bv = v;
-                    best = cand * dec;
+            src.ch[c][i - half]
+        }
+    };
+    let ipos: Vec<usize> = (0..n_out / hs + 2)
+        .map(|m| (m as f64 * ha).round() as usize)
+        .take_while(|&p| p < n_in + n)
+        .collect();
+    let frames = ipos.len();
+    // channels go two to an FFT: one real in the real part, the other in the imaginary part
+    let pairs = chs.div_ceil(2);
+    let two_pi = std::f32::consts::TAU;
+    let wrap = |x: f32| x - two_pi * (x / two_pi).round();
+    let mut out = vec![vec![0.0f32; n_out + n + hs]; chs];
+    let mut wsum = vec![0.0f32; n_out + n + hs];
+    let mut prev_ph = vec![vec![0.0f32; bins]; chs];
+    let mut syn_ph = vec![vec![0.0f32; bins]; chs];
+    let mut prev_mono = vec![0.0f32; bins];
+    let mut flux_avg = 0.0f32;
+    let mut prev_ipos = 0usize;
+    // frames go in blocks: the spectra of a block are worked out on all cores, the phases (each
+    // frame's from the one before) in order, then the frames back to sound on all cores again
+    const BLOCK: usize = 64;
+    let mut start = 0;
+    while start < frames {
+        let end = (start + BLOCK).min(frames);
+        // 1. analysis: every channel's magnitudes and phases for each frame of the block
+        let spectra: Vec<Vec<(Vec<f32>, Vec<f32>)>> = crate::par::map(
+            end - start,
+            || (crate::fft::forward(n), vec![Complex::new(0.0f32, 0.0); n]),
+            |(fwd, buf), j| {
+                let ip = ipos[start + j];
+                let mut per: Vec<(Vec<f32>, Vec<f32>)> = Vec::with_capacity(chs);
+                for p in 0..pairs {
+                    let (c0, c1) = (2 * p, 2 * p + 1);
+                    for i in 0..n {
+                        let r = at(c0, ip + i) * win[i];
+                        let im = if c1 < chs { at(c1, ip + i) * win[i] } else { 0.0 };
+                        buf[i] = Complex::new(r, im);
+                    }
+                    fwd.process(buf);
+                    let (mut m0, mut p0) = (vec![0.0f32; bins], vec![0.0f32; bins]);
+                    let (mut m1, mut p1) = (vec![0.0f32; bins], vec![0.0f32; bins]);
+                    for k in 0..bins {
+                        let (x0, x1) = crate::fft::unpack_pair(buf, k);
+                        m0[k] = x0.norm();
+                        p0[k] = x0.arg();
+                        m1[k] = x1.norm();
+                        p1[k] = x1.arg();
+                    }
+                    per.push((m0, p0));
+                    if c1 < chs {
+                        per.push((m1, p1));
+                    }
                 }
-                cand += 1;
+                per
+            },
+        );
+        // 2. the new phases, frame after frame
+        let mut syn_block: Vec<Vec<Vec<f32>>> = Vec::with_capacity(end - start);
+        for (j, spec) in spectra.iter().enumerate() {
+            let m = start + j;
+            let ipos_m = ipos[m];
+            let step = ipos_m.saturating_sub(prev_ipos).max(1) as f32;
+            // a hit: the summed spectrum rises well above its recent rise
+            let mono: Vec<f32> = (0..bins).map(|k| spec.iter().map(|(mg, _)| mg[k]).sum::<f32>()).collect();
+            let flux: f32 = mono.iter().zip(&prev_mono).map(|(a, b)| (a - b).max(0.0)).sum();
+            let energy: f32 = mono.iter().sum::<f32>() + 1e-9;
+            let hit = m > 0 && flux > 2.0 * flux_avg + 1e-6 && flux > 0.25 * energy;
+            flux_avg = 0.9 * flux_avg + 0.1 * flux;
+            prev_mono = mono;
+            for c in 0..chs {
+                let (mg, ph) = (&spec[c].0, &spec[c].1);
+                if m == 0 || hit {
+                    syn_ph[c].copy_from_slice(ph);
+                } else {
+                    let floor = mg.iter().cloned().fold(0.0f32, f32::max) * 1e-4;
+                    let mut peaks: Vec<usize> = Vec::new();
+                    for k in 2..bins - 2 {
+                        if mg[k] > floor && mg[k] > mg[k - 1] && mg[k] >= mg[k + 1] && mg[k] > mg[k - 2] && mg[k] >= mg[k + 2] {
+                            peaks.push(k);
+                        }
+                    }
+                    if peaks.is_empty() {
+                        syn_ph[c].copy_from_slice(ph);
+                    } else {
+                        let mut new_ph = vec![0.0f32; bins];
+                        for (pi, &p) in peaks.iter().enumerate() {
+                            let omega = two_pi * p as f32 / n as f32;
+                            let dphi = wrap(ph[p] - prev_ph[c][p] - omega * step);
+                            let inst = omega + dphi / step;
+                            let peak_ph = syn_ph[c][p] + inst * hs as f32;
+                            let lo = if pi == 0 { 0 } else { (peaks[pi - 1] + p) / 2 + 1 };
+                            let hi = if pi + 1 == peaks.len() { bins - 1 } else { (p + peaks[pi + 1]) / 2 };
+                            for k in lo..=hi {
+                                new_ph[k] = peak_ph + (ph[k] - ph[p]);
+                            }
+                        }
+                        syn_ph[c] = new_ph;
+                    }
+                }
+                prev_ph[c].copy_from_slice(ph);
             }
-            // refine around the coarse best
-            let r0 = best.saturating_sub(dec).max(lo);
-            let r1 = (best + dec).min(hi);
-            let mut fine = best;
-            let mut fv = f32::MIN;
-            for c2 in r0..=r1 {
-                let v = corr(&mono, target, c2, frame, 2);
-                if v > fv {
-                    fv = v;
-                    fine = c2;
+            syn_block.push(syn_ph.clone());
+            prev_ipos = ipos_m;
+        }
+        // 3. back to sound: the analysed magnitudes with the new phases, two channels an FFT
+        let frames_out: Vec<Vec<Vec<f32>>> = crate::par::map(
+            end - start,
+            || (crate::fft::inverse(n), vec![Complex::new(0.0f32, 0.0); n]),
+            |(inv, buf), j| {
+                let (spec, syn) = (&spectra[j], &syn_block[j]);
+                let mut res: Vec<Vec<f32>> = Vec::with_capacity(chs);
+                for p in 0..pairs {
+                    let (c0, c1) = (2 * p, 2 * p + 1);
+                    let y = |c: usize, k: usize| -> Complex<f32> {
+                        if c >= chs {
+                            return Complex::new(0.0, 0.0);
+                        }
+                        let v = Complex::from_polar(spec[c].0[k], syn[c][k]);
+                        // the DC and Nyquist bins of a real signal are real
+                        if k == 0 || k == n / 2 { Complex::new(v.re, 0.0) } else { v }
+                    };
+                    let i_unit = Complex::new(0.0f32, 1.0);
+                    for k in 0..bins {
+                        buf[k] = y(c0, k) + i_unit * y(c1, k);
+                    }
+                    for k in 1..n / 2 {
+                        buf[n - k] = y(c0, k).conj() + i_unit * y(c1, k).conj();
+                    }
+                    inv.process(buf);
+                    let scale = 1.0 / n as f32;
+                    res.push((0..n).map(|i| buf[i].re * scale * win[i]).collect());
+                    if c1 < chs {
+                        res.push((0..n).map(|i| buf[i].im * scale * win[i]).collect());
+                    }
+                }
+                res
+            },
+        );
+        // 4. overlap-add
+        for (j, fr) in frames_out.iter().enumerate() {
+            let o = (start + j) * hs;
+            for (c, samples) in fr.iter().enumerate() {
+                for (i, v) in samples.iter().enumerate() {
+                    if let Some(d) = out[c].get_mut(o + i) {
+                        *d += v;
+                    }
                 }
             }
-            fine
-        };
-        for (ci, ch) in src.ch.iter().enumerate() {
-            for i in 0..frame {
-                let v = ch.get(pos + i).copied().unwrap_or(0.0);
-                out[ci][op + i] += v * win[i];
+            for i in 0..n {
+                if let Some(w) = wsum.get_mut(o + i) {
+                    *w += win[i] * win[i];
+                }
             }
         }
-        for i in 0..frame {
-            wsum[op + i] += win[i];
-        }
-        prev = pos;
-        k += 1;
+        start = end;
     }
     for c in out.iter_mut() {
         for (i, s) in c.iter_mut().enumerate() {
@@ -5536,14 +5637,15 @@ pub fn wsola(src: &AudioData, alpha: f64) -> AudioData {
                 *s /= w;
             }
         }
-        c.truncate(n_out);
     }
-    AudioData { rate, ch: out }
+    let ch = out.into_iter().map(|c| c.get(half..half + n_out).map(|s| s.to_vec()).unwrap_or_default()).collect();
+    AudioData { rate, ch }
 }
 
-/// Replace [a,b) with a time-stretched version (`alpha` = new length / old length).
+/// Replace [a,b) with a time-stretched version (`alpha` = new length / old length): the phase
+/// vocoder ([`pv_stretch`]), which keeps music steady where WSOLA went in and out.
 pub fn stretch_range(d: &AudioData, a: usize, b: usize, alpha: f64) -> AudioData {
-    let seg = wsola(&d.slice(a, b), alpha);
+    let seg = pv_stretch(&d.slice(a, b), alpha);
     d.without(a, b).inserted(a, &seg)
 }
 
@@ -5552,7 +5654,7 @@ pub fn pitch_range(d: &AudioData, a: usize, b: usize, semis: f64) -> AudioData {
     let f = 2f64.powf(semis / 12.0);
     let seg = d.slice(a, b);
     let len = seg.frames();
-    let stretched = wsola(&seg, f);
+    let stretched = pv_stretch(&seg, f);
     let mut tmp = stretched;
     tmp.rate = ((d.rate as f64) * f).round().max(1.0) as u32;
     let mut res = crate::audio::resample(&tmp, d.rate);

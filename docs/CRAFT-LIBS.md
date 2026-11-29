@@ -6,23 +6,19 @@ these crates yet, so the exact source is recorded here.
 
 | | |
 |---|---|
-| Source | https://github.com/storytold/craft-libs |
-| Commit | `1f5cb949424dbf482ab38015f4a4bcabe888db9f` |
+| Source | `vendor/craft-libs`: the craft-libs workspace (its `Cargo.toml`, licences, `crates/` and `vendor/`), copied from `../reference/craft-libs-main/craft-libs-main` (unpacked from `reference/craft-libs-main.zip`) |
+| Commit | `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (the commit GitHub stored in the zip) |
 | Files dated | 2026-11-25 |
-| How it is linked | Vendored: only the crates AudioCraft's build uses are copied into `vendor/craft-libs/crates/` (31 crates) and linked as Cargo `path` dependencies. Their manifests are the normalized form `cargo vendor` writes (workspace settings filled in), with paths changed to `/` and craft-svg's VectorCraft links pointed at `vendor/vectorcraft`. |
+| How it is linked | Cargo `path` dependencies. The crates inherit `version`, `edition`, `license`, `rust-version`, `lints` and some dependency versions from the craft-libs workspace `Cargo.toml`. Cargo resolves those from the craft-libs folder, so the folder must stay whole. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
 
-**Portability:** nothing is downloaded from GitHub. The storytold forks craft-libs builds on are
-vendored the same way: `vendor/egui` (egui at `b9770908e0f304896f9658d239a7b29cf8af1564`, 10
-crates, wired in through `[patch.crates-io]`), `vendor/winit` (winit at
-`a517b3846ee8457d84ee4975110bfda6797c44dc`, its own `[workspace]` section removed) and
-`vendor/vectorcraft` (`vectorcraft-geom` and `vectorcraft-pathops` at
-`6b3a6b8788ebcb420d69449199cbdf323888d27e`). Each folder keeps its upstream licence files.
-Crates.io dependencies are still fetched by Cargo as usual.
-
-**Updating:** point the dependencies back at the git revisions, run
-`cargo vendor --versioned-dirs <dir>`, and copy the storytold crates (those whose
-`.cargo-checksum.json` has `"package":null`) back into the same folders.
+**Portability:** everything the build reads is inside this folder. craft-libs is in
+`vendor/craft-libs`, and the other crates are in `vendor/crates`, where `.cargo/config.toml`
+points Cargo for an offline build. A copy of `app/` (the Linux machine, another clone, the
+packaged folder) builds on its own with `cargo build --offline`. To move to a newer craft-libs,
+copy the new workspace over `vendor/craft-libs` (keep it whole: the crates inherit from its
+`Cargo.toml`) and record the commit above. `scripts/check-build-files.py` lists any path the
+build reads outside the folder.
 
 ## Crates used
 

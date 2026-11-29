@@ -51,11 +51,18 @@ mkdir -p dist
 cp target/release/audiocraft dist/audiocraft-linux-x86_64
 chmod +x dist/audiocraft-linux-x86_64
 cp README.md LICENSE dist/
-# the same icon every build uses, and a desktop entry (copy both to ~/.local/share/... to install)
+# the same icon every build uses, in the icon theme's sizes, a desktop entry, and the
+# installer that puts them where the desktop finds them (sh install.sh)
 cp target/release/audiocraft.png target/release/audiocraft.desktop dist/ 2>/dev/null || true
+rm -rf dist/icons
+cp -r target/release/icons dist/icons 2>/dev/null || true
+cp packaging/linux/install.sh packaging/linux/uninstall.sh dist/
+chmod +x dist/install.sh dist/uninstall.sh
 if [ -f docs/COMMANDS.md ]; then cp docs/COMMANDS.md dist/; fi
 tar -czf dist/audiocraft-linux-x86_64.tar.gz -C dist audiocraft-linux-x86_64 README.md LICENSE \
+  install.sh uninstall.sh \
   $( [ -f dist/audiocraft.png ] && echo audiocraft.png audiocraft.desktop || true ) \
+  $( [ -d dist/icons ] && echo icons || true ) \
   $( [ -f dist/COMMANDS.md ] && echo COMMANDS.md || true )
 
 echo

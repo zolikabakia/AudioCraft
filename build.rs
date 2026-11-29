@@ -30,6 +30,14 @@ fn icons(dir: &std::path::Path) {
     let _ = fs::write(dir.join("audiocraft.ico"), icon::ico());
     let _ = fs::write(dir.join("audiocraft.icns"), icon::icns());
     let _ = fs::write(dir.join("audiocraft.desktop"), icon::DESKTOP);
+    // the icon theme's sizes, laid out as a Linux desktop finds them (install.sh copies the
+    // tree into ~/.local/share/icons)
+    for size in icon::THEME_SIZES {
+        let apps = dir.join(format!("icons/hicolor/{size}x{size}/apps"));
+        if fs::create_dir_all(&apps).is_ok() {
+            let _ = fs::write(apps.join(format!("{}.png", icon::APP_ID)), icon::png(size));
+        }
+    }
     let windows = env::var("CARGO_CFG_TARGET_OS")
         .map(|o| o == "windows")
         .unwrap_or(false);

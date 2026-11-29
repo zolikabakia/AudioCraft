@@ -274,6 +274,66 @@ pub fn import_settings(dir: &Path, input: &Path) -> Result<usize, String> {
     Ok(n)
 }
 
+/// What a render job works from: a file's audio, or a session mixdown (its render and mix).
+pub(crate) enum JobSource {
+    Audio(std::sync::Arc<AudioData>),
+    Mix(Box<(crate::session::MixRender, crate::session::Mix)>),
+}
+
+/// Where a render job's sound goes: a file (converted to its rate and channels and written in
+/// its format), or a new file in the editor.
+pub(crate) enum JobTarget {
+    File {
+        path: PathBuf,
+        rate: u32,
+        channels: usize,
+        bits: u16,
+        float: bool,
+        meta: std::collections::BTreeMap<String, String>,
+    },
+    Editor {
+        name: String,
+    },
+}
+
+/// What the worker answers: the sound for the editor (or the file written), and the mixdown's
+/// render, closed on the interface thread where its effects were made.
+type JobEnd = (Result<Option<AudioData>, String>, Option<Box<(crate::session::MixRender, crate::session::Mix)>>);
+
+const CANCELLED: &str = "cancelled";
+const PROGRESS_FULL: u32 = 1_000_000;
+const STAGE_RENDER: u8 = 0;
+const STAGE_CONVERT: u8 = 1;
+const STAGE_WRITE: u8 = 2;
+
+/// An export or mixdown running on a worker.
+pub struct ExportJob {
+    /// The file written, or the name of the new file for the editor.
+    pub path: PathBuf,
+    to_editor: bool,
+    progress: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    stage: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: std::sync::mpsc::Receiver<JobEnd>,
+    started: std::time::Instant,
+}
+
+impl ExportJob {
+    /// How far it got (0..1), what it is doing, the file's name and the seconds it has taken.
+    pub fn view(&self) -> (f32, &'static str, String, f64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let f = self.progress.load(Relaxed) as f32 / PROGRESS_FULL as f32;
+        let stage = match self.stage.load(Relaxed) {
+            STAGE_RENDER => "Rendering the mix",
+            STAGE_CONVERT => "Converting",
+            _ if self.to_editor => "Opening it in the editor",
+            _ => "Writing the file",
+        };
+        let name = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        (f, stage, name, self.started.elapsed().as_secs_f64())
+    }
+}
+
 impl App {
     /// Open the export dialog for a file or the session mixdown.
     pub fn open_export(&mut self, src: ExportSource) -> Result<(), String> {
@@ -338,26 +398,21 @@ impl App {
         }
     }
 
-    /// The export dialog's controls. Returns true when Export was pressed.
-    /// Write the export. Errors are shown; the dialog closes either way.
+    /// Start the export: the mixdown renders, the sound is converted and the file written on a
+    /// worker, while a window shows how far it got (with Cancel); the window stays responsive
+    /// however long the project. Errors are shown when it ends.
     pub fn export_commit(&mut self, o: &ExportOpts) {
-        let (data, meta) = match o.src {
+        if o.folder.trim().is_empty() || !Path::new(&o.folder).is_dir() {
+            self.message("Export", "Choose a folder that exists (Browse...).");
+            return;
+        }
+        let source = match o.src {
             ExportSource::File(id) => match self.file(id) {
-                Some(f) => (
-                    f.data.as_ref().clone(),
-                    if o.meta {
-                        f.meta.clone()
-                    } else {
-                        Default::default()
-                    },
-                ),
+                Some(f) => JobSource::Audio(f.data.clone()),
                 None => return,
             },
             ExportSource::Mixdown { selection } => {
                 let Some(s) = &self.session else { return };
-                let files = &self.files;
-                let mix =
-                    s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
                 let (a, b) = match (selection, s.selection) {
                     (true, Some((a, b))) if b > a => (a, b),
                     _ => (0.0, s.length()),
@@ -366,28 +421,174 @@ impl App {
                     self.message("Nothing to export", "The session has no clips.");
                     return;
                 }
-                (
-                    crate::session::mixdown(&mix, s.rate, a, b),
-                    Default::default(),
-                )
+                // the effects (plug-ins too) are made here, on the interface thread; the worker
+                // only runs them, and hands them back to be closed here
+                match self.mix_job_source(a, b) {
+                    Some(src) => src,
+                    None => return,
+                }
             }
         };
-        let data = data.conform(o.rate, o.channels);
+        let meta = match o.src {
+            ExportSource::File(id) if o.meta => self.file(id).map(|f| f.meta.clone()).unwrap_or_default(),
+            _ => Default::default(),
+        };
         let (bits, float) = o.bits_float();
-        let path = o.path();
-        if o.folder.trim().is_empty() || !Path::new(&o.folder).is_dir() {
-            self.message("Export", "Choose a folder that exists (Browse...).");
+        let target = JobTarget::File { path: o.path(), rate: o.rate, channels: o.channels, bits, float, meta };
+        self.start_render_job(source, target);
+    }
+
+    /// The render made for a session mixdown of `a..b` (its effects made here, on the interface
+    /// thread), to run on a worker.
+    pub(crate) fn mix_job_source(&self, a: f64, b: f64) -> Option<JobSource> {
+        let s = self.session.as_ref()?;
+        let files = &self.files;
+        let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+        let mut render = crate::session::MixRender::new(&mix, s.rate, a, b);
+        render.set_parallel(crate::par::threads() > 1);
+        Some(JobSource::Mix(Box::new((render, mix))))
+    }
+
+    /// Run a render job on a worker (the mixdown renders, the sound is converted and written,
+    /// or handed to the editor), with a progress window and Cancel: the window stays
+    /// responsive however long the project.
+    pub(crate) fn start_render_job(&mut self, source: JobSource, target: JobTarget) {
+        if self.extra.export_job.is_some() {
+            self.message("Export", "An export is still running; wait for it or cancel it first.");
             return;
         }
-        self.status = format!("Exporting {}...", path.display());
-        match audio::save_with_meta(&path, &data, bits, float, false, &meta) {
-            Ok(()) => {
-                self.note_saved(&path);
-                self.add_recent(&path);
-                self.status = format!("Exported {}", path.display());
+        let (path, to_editor) = match &target {
+            JobTarget::File { path, .. } => (path.clone(), false),
+            JobTarget::Editor { name } => (PathBuf::from(name), true),
+        };
+        let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let stage = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(STAGE_RENDER));
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (p, st, c) = (progress.clone(), stage.clone(), cancel.clone());
+        let spawned = std::thread::Builder::new().name("export".into()).spawn(move || {
+            use std::sync::atomic::Ordering::Relaxed;
+            let set = |f: f64| p.store((f.clamp(0.0, 1.0) * PROGRESS_FULL as f64) as u32, Relaxed);
+            let (data, back) = match source {
+                JobSource::Audio(d) => (d.as_ref().clone(), None),
+                JobSource::Mix(mut job) => {
+                    let (render, mix) = &mut *job;
+                    loop {
+                        if c.load(Relaxed) {
+                            let _ = tx.send((Err(CANCELLED.to_string()), Some(job)));
+                            return;
+                        }
+                        let done = render.step(mix, 16);
+                        set(0.85 * render.fraction());
+                        if done {
+                            break;
+                        }
+                    }
+                    let data = render.take();
+                    (data, Some(job))
+                }
+            };
+            match target {
+                JobTarget::Editor { .. } => {
+                    set(1.0);
+                    let _ = tx.send((Ok(Some(data)), back));
+                }
+                JobTarget::File { path, rate, channels, bits, float, meta } => {
+                    st.store(STAGE_CONVERT, Relaxed);
+                    set(0.87);
+                    let data = data.conform(rate, channels);
+                    if c.load(Relaxed) {
+                        let _ = tx.send((Err(CANCELLED.to_string()), back));
+                        return;
+                    }
+                    st.store(STAGE_WRITE, Relaxed);
+                    set(0.9);
+                    let r = audio::save_with_meta(&path, &data, bits, float, false, &meta).map(|()| None);
+                    set(1.0);
+                    let _ = tx.send((r, back));
+                }
             }
-            Err(e) => self.message("Export failed", &e),
+        });
+        if let Err(e) = spawned {
+            self.message("Export failed", &format!("Could not start the export: {e}"));
+            return;
         }
+        self.status = if to_editor { "Mixing down...".into() } else { format!("Exporting {}...", path.display()) };
+        self.extra.export_job = Some(ExportJob { path, to_editor, progress, stage, cancel, done: rx, started: std::time::Instant::now() });
+    }
+
+    /// Each frame: the export's progress window, and its end (the file noted, or the error).
+    pub fn export_service(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.extra.export_job else { return };
+        match job.done.try_recv() {
+            Ok((result, back)) => {
+                let path = job.path.clone();
+                self.extra.export_job = None;
+                // the render's effects close here, where they were made
+                drop(back);
+                match result {
+                    Ok(Some(data)) => {
+                        let name = path.display().to_string();
+                        self.add_file(name, None, data, 32, true, "Mixdown");
+                        self.switch_mode(crate::app::Mode::Waveform);
+                        self.status = "Mixdown done".into();
+                    }
+                    Ok(None) => {
+                        self.note_saved(&path);
+                        self.add_recent(&path);
+                        self.status = format!("Exported {}", path.display());
+                    }
+                    Err(e) if e == CANCELLED => self.status = "Export cancelled".into(),
+                    Err(e) => self.message("Export failed", &e),
+                }
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.extra.export_job = None;
+                self.message("Export failed", "The export stopped unexpectedly.");
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+        let (fraction, stage, name, secs) = job.view();
+        let title = if job.to_editor { "Mixing down" } else { "Exporting" };
+        let mut cancel = false;
+        egui::Window::new("Exporting")
+            .id(egui::Id::unique("export_progress"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .title_bar(false)
+            .frame(crate::cw::window_frame(ctx))
+            .show(ctx, |ui| {
+                let _ = crate::cw::window_header(ui, title, false);
+                ui.set_min_width(360.0);
+                crate::cw::text_as(ui, &name, crate::cw::Look::new().strong());
+                ui.add_space(6.0);
+                {
+                    use craft_ui::contract::Show as _;
+                    ui.allocate_ui_with_layout(egui::vec2(360.0, 14.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_min_width(360.0);
+                        craft_ui::display::Progress::new(fraction).show(ui);
+                    });
+                }
+                ui.add_space(4.0);
+                crate::cw::text_as(
+                    ui,
+                    format!("{stage}  {:.0} %  ·  {secs:.0} s", fraction * 100.0),
+                    crate::cw::Look::new().caption().muted(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if crate::cw::button(ui, "Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
 
     /// Export or import the Application Settings (preferences, workspaces, favorites, recent files).

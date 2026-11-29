@@ -841,8 +841,9 @@ pub fn scientific_bank(rate: f32, kind: u8, order: u32, f1: f32, f2: f32, gain_d
 /// Linear-phase FIR filter designed from a drawn response (frequency-sampling method).
 pub struct Fir {
     taps: Vec<f32>,
-    hist: Vec<Vec<f32>>,
-    pos: Vec<usize>,
+    /// The taps run as a partitioned convolution: a 1023-tap filter costs a few transforms a
+    /// block instead of 1023 multiply-adds a sample.
+    conv: Convolver,
 }
 
 impl Fir {
@@ -872,50 +873,63 @@ impl Fir {
         let mags: Vec<f32> = (0..=m)
             .map(|k| gain_at(k as f32 / m as f32 * rate * 0.5))
             .collect();
+        // the impulse of that zero-phase response: (mags[0] + 2·Σ mags[k]·cos(πkx/m) +
+        // mags[m]·cos(πx)) / 2m, which is the inverse transform of the response mirrored to 2m
+        // bins, read at x mod 2m (one transform instead of n × m cosines)
+        let period = 2 * m;
+        let mut spec: Vec<num_complex::Complex<f32>> = (0..period)
+            .map(|k| num_complex::Complex::new(mags[if k <= m { k } else { period - k }], 0.0))
+            .collect();
+        crate::fft::inverse(period).process(&mut spec);
         let mut taps = vec![0.0f32; n];
         for (i, t) in taps.iter_mut().enumerate() {
-            let x = i as f32 - half as f32;
-            let mut acc = mags[0];
-            for k in 1..m {
-                acc += 2.0 * mags[k] * (PI * k as f32 * x / m as f32).cos();
-            }
-            acc += mags[m] * (PI * x).cos();
+            let x = i as i64 - half as i64;
+            let acc = spec[x.rem_euclid(period as i64) as usize].re;
             let w = 0.42 - 0.5 * (2.0 * PI * i as f32 / (n - 1) as f32).cos()
                 + 0.08 * (4.0 * PI * i as f32 / (n - 1) as f32).cos();
-            *t = acc / (2.0 * m as f32) * w;
+            *t = acc / period as f32 * w;
         }
-        Fir {
-            taps,
-            hist: vec![],
-            pos: vec![],
-        }
+        Fir::from_taps(taps)
+    }
+
+    /// A filter of these taps, run by the partitioned convolver.
+    pub fn from_taps(taps: Vec<f32>) -> Fir {
+        let conv = Convolver::with_block(vec![taps.clone()], FIR_BLOCK, 1.0);
+        Fir { taps, conv }
+    }
+}
+
+/// The FFT Filter's block: its added latency (about 11 ms at 48 kHz).
+const FIR_BLOCK: usize = 512;
+
+#[cfg(test)]
+impl Fir {
+    pub fn taps_for_test(&self) -> Vec<f32> {
+        self.taps.clone()
     }
 }
 
 impl Processor for Fir {
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let n = self.taps.len();
-        ensure(&mut self.hist, buf.len(), vec![0.0; n]);
-        ensure(&mut self.pos, buf.len(), 0);
-        for (ci, c) in buf.iter_mut().enumerate() {
-            let h = &mut self.hist[ci];
-            let mut p = self.pos[ci];
-            for s in c.iter_mut() {
-                h[p] = *s;
-                let mut acc = 0.0f32;
-                let mut idx = p;
-                for t in self.taps.iter() {
-                    acc += t * h[idx];
-                    idx = if idx == 0 { n - 1 } else { idx - 1 };
-                }
-                *s = acc;
-                p = (p + 1) % n;
-            }
-            self.pos[ci] = p;
+    fn latency(&self) -> usize {
+        self.conv.latency()
+    }
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        // a redrawn curve swaps the filter and keeps what is playing through it
+        let Some(f) = fresh.as_any().downcast_ref::<Fir>() else {
+            return false;
+        };
+        if f.taps.len() != self.taps.len() || f.conv.ir.block != self.conv.ir.block {
+            return false;
         }
+        self.taps.clone_from(&f.taps);
+        self.conv.ir = f.conv.ir.clone();
+        true
+    }
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        self.conv.process(buf);
     }
     fn tail(&self) -> usize {
-        self.taps.len()
+        self.taps.len() + self.conv.latency()
     }
 }
 
@@ -1075,106 +1089,324 @@ pub fn synthetic_ir(rate: f32, kind: u8) -> Vec<Vec<f32>> {
     out
 }
 
-/// FFT convolution reverb (overlap-add with a fixed input block). Adds `block` samples latency.
-pub struct Convolver {
-    ir_f: Vec<Vec<num_complex::Complex<f32>>>,
-    nfft: usize,
+/// The impulse response cut into blocks, each block's spectrum (`block` + 1 bins, real and
+/// imaginary parts apart so the multiply-adds run as plain float loops): `[channel][block]`.
+pub struct IrParts {
     block: usize,
+    re: Vec<Vec<Vec<f32>>>,
+    im: Vec<Vec<Vec<f32>>>,
+    /// The response after its first `TAIL_BLOCK` samples, in pieces of `TAIL_BLOCK` (a long
+    /// room: the tail costs far fewer multiply-adds in big pieces, and it is heard late enough
+    /// for their longer wait).
+    tail: Option<std::sync::Arc<IrParts>>,
+}
+
+impl IrParts {
+    /// Cuts `ir` into `block`-sample pieces and takes each piece's spectrum (zero-padded to
+    /// twice the block, for overlap-save).
+    pub fn new(ir: &[Vec<f32>], block: usize) -> IrParts {
+        use num_complex::Complex;
+        let n = 2 * block;
+        let bins = block + 1;
+        let fwd = crate::fft::forward(n);
+        let mut buf = vec![Complex::new(0.0f32, 0.0); n];
+        let (mut re, mut im) = (Vec::new(), Vec::new());
+        for c in ir {
+            let parts = c.len().div_ceil(block).max(1);
+            let (mut cr, mut ci) = (Vec::with_capacity(parts), Vec::with_capacity(parts));
+            for p in 0..parts {
+                buf.iter_mut().for_each(|z| *z = Complex::new(0.0, 0.0));
+                for (z, x) in buf.iter_mut().zip(c.iter().skip(p * block).take(block)) {
+                    z.re = *x;
+                }
+                fwd.process(&mut buf);
+                cr.push(buf[..bins].iter().map(|z| z.re).collect::<Vec<f32>>());
+                ci.push(buf[..bins].iter().map(|z| z.im).collect::<Vec<f32>>());
+            }
+            re.push(cr);
+            im.push(ci);
+        }
+        IrParts { block, re, im, tail: None }
+    }
+
+    /// Like [`IrParts::new`], with a long response's tail cut off into big pieces: the first
+    /// `TAIL_BLOCK` samples in `block` pieces (heard after `block`), the rest in `TAIL_BLOCK`
+    /// pieces. The same sound, in about half the work for a 6 s room.
+    pub fn split(ir: &[Vec<f32>], block: usize) -> IrParts {
+        let len = ir.iter().map(|c| c.len()).max().unwrap_or(0);
+        if block >= TAIL_BLOCK || len < 12 * TAIL_BLOCK {
+            return IrParts::new(ir, block);
+        }
+        let head: Vec<Vec<f32>> = ir.iter().map(|c| c[..c.len().min(TAIL_BLOCK)].to_vec()).collect();
+        let rest: Vec<Vec<f32>> = ir.iter().map(|c| c.get(TAIL_BLOCK..).map(|t| t.to_vec()).unwrap_or_default()).collect();
+        let mut parts = IrParts::new(&head, block);
+        parts.tail = Some(std::sync::Arc::new(IrParts::new(&rest, TAIL_BLOCK)));
+        parts
+    }
+
+    fn parts(&self) -> usize {
+        self.re.iter().map(|c| c.len()).max().unwrap_or(0)
+    }
+
+    /// How long the whole response is, in samples (its pieces, the tail's too).
+    fn length(&self) -> usize {
+        self.parts() * self.block + self.tail.as_ref().map(|t| t.length()).unwrap_or(0)
+    }
+}
+
+/// The piece size of a long response's tail (see [`IrParts::split`]).
+const TAIL_BLOCK: usize = 16384;
+
+/// The convolution reverb's rooms, cut and transformed once per room and rate and shared by
+/// every instance (a mix change, a new preview, a second track).
+pub fn preset_parts(rate: f32, kind: u8) -> std::sync::Arc<IrParts> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<(u32, u8), Arc<IrParts>>>> = OnceLock::new();
+    let key = (rate.round().max(1.0) as u32, kind);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(p) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return p;
+    }
+    let parts = Arc::new(IrParts::split(&synthetic_ir(rate, kind), CONV_BLOCK));
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, parts.clone());
+    }
+    parts
+}
+
+/// The convolution reverb's block: its latency, and the size of each piece of the response.
+const CONV_BLOCK: usize = 2048;
+
+/// Convolution reverb by uniformly partitioned overlap-save: the response in `block`-sample
+/// pieces, each block of input transformed once and kept in a frequency-domain delay line, and
+/// every output block the sum of the last blocks' spectra times the pieces'. A 6 s cathedral
+/// no longer transforms 512k points for every 4096 samples. Adds `block` samples latency.
+pub struct Convolver {
+    ir: std::sync::Arc<IrParts>,
+    /// The room it plays (`None` for a response given as samples), so a mix change keeps it.
+    kind: Option<u8>,
     fwd: std::sync::Arc<crate::fft::Fft>,
     inv: std::sync::Arc<crate::fft::Fft>,
-    inbuf: Vec<Vec<f32>>,
-    overlap: Vec<Vec<f32>>,
-    outq: Vec<std::collections::VecDeque<f32>>,
+    ch: Vec<ConvCh>,
     mix: f32,
-    dryq: Vec<std::collections::VecDeque<f32>>,
     work: Vec<num_complex::Complex<f32>>,
+    /// A long response's tail, run in big pieces (its own output, the tail alone, comes out on
+    /// time: it starts as late as its pieces wait), delayed by `block` to meet the head's.
+    tail: Option<Box<Convolver>>,
+    tail_q: Vec<std::collections::VecDeque<f32>>,
+    tbuf: Vec<Vec<f32>>,
+    /// How much of the current block every channel holds.
+    fill: usize,
+}
+
+#[derive(Clone)]
+struct ConvCh {
+    /// The last two blocks of input (overlap-save); the first is also the dry sound, one
+    /// block late as the wet sound is.
+    input: Vec<f32>,
+    /// The spectra of the last blocks of input, newest at `head`.
+    fdl_re: Vec<Vec<f32>>,
+    fdl_im: Vec<Vec<f32>>,
+    head: usize,
+    /// The wet sound of the block now playing (worked out when the block before it filled).
+    out: Vec<f32>,
 }
 
 impl Convolver {
+    /// A response in the reverb's own block size (the tests' way in; the app uses rooms and
+    /// the FFT Filter's own block).
+    #[cfg(test)]
     pub fn new(ir: Vec<Vec<f32>>, mix: f32) -> Self {
-        use num_complex::Complex;
-        let block = 4096usize;
-        let irlen = ir.iter().map(|c| c.len()).max().unwrap_or(1).max(1);
-        let nfft = (block + irlen).next_power_of_two();
-        let fwd = crate::fft::forward(nfft);
-        let inv = crate::fft::inverse(nfft);
-        let ir_f = ir
-            .iter()
-            .map(|c| {
-                let mut v: Vec<Complex<f32>> = c.iter().map(|x| Complex::new(*x, 0.0)).collect();
-                v.resize(nfft, Complex::new(0.0, 0.0));
-                fwd.process(&mut v);
-                v
-            })
-            .collect();
+        Self::with_block(ir, CONV_BLOCK, mix)
+    }
+
+    /// A response cut into `block`-sample pieces (the latency); a power of two.
+    pub fn with_block(ir: Vec<Vec<f32>>, block: usize, mix: f32) -> Self {
+        let block = block.clamp(16, 1 << 16).next_power_of_two();
+        Self::with_parts(std::sync::Arc::new(IrParts::split(&ir, block)), None, mix)
+    }
+
+    /// One of the built-in rooms (shared, see [`preset_parts`]).
+    pub fn preset(rate: f32, kind: u8, mix: f32) -> Self {
+        Self::with_parts(preset_parts(rate, kind), Some(kind), mix)
+    }
+
+    fn with_parts(ir: std::sync::Arc<IrParts>, kind: Option<u8>, mix: f32) -> Self {
+        let n = 2 * ir.block;
+        let tail = ir.tail.clone().map(|t| Box::new(Convolver::with_parts(t, None, 1.0)));
         Convolver {
-            ir_f,
-            nfft,
-            block,
-            fwd,
-            inv,
-            inbuf: vec![],
-            overlap: vec![],
-            outq: vec![],
+            fwd: crate::fft::forward(n),
+            inv: crate::fft::inverse(n),
+            ir,
+            kind,
+            ch: vec![],
             mix: mix.clamp(0.0, 1.0),
-            dryq: vec![],
             work: vec![],
+            tail,
+            tail_q: vec![],
+            tbuf: vec![],
+            fill: 0,
         }
+    }
+
+    /// The spectrum of channel `ci`'s newest block into its delay line, and the sum of its
+    /// recent blocks times the response's pieces (`bins` values, real and imaginary apart).
+    fn accumulate(&mut self, ci: usize, x: impl Fn(usize) -> num_complex::Complex<f32>) -> (Vec<f32>, Vec<f32>) {
+        let b = self.ir.block;
+        let bins = b + 1;
+        let parts = self.ir.parts();
+        let irc = ci % self.ir.re.len().max(1);
+        let ch = &mut self.ch[ci];
+        ch.head = (ch.head + 1) % parts;
+        for k in 0..bins {
+            let v = x(k);
+            ch.fdl_re[ch.head][k] = v.re;
+            ch.fdl_im[ch.head][k] = v.im;
+        }
+        let (mut ar, mut ai) = (vec![0.0f32; bins], vec![0.0f32; bins]);
+        let (hre, him) = (&self.ir.re[irc], &self.ir.im[irc]);
+        for p in 0..hre.len() {
+            let slot = (ch.head + parts - p) % parts;
+            let (xr, xi) = (&ch.fdl_re[slot][..bins], &ch.fdl_im[slot][..bins]);
+            let (hr, hi) = (&hre[p][..bins], &him[p][..bins]);
+            for k in 0..bins {
+                ar[k] += xr[k] * hr[k] - xi[k] * hi[k];
+                ai[k] += xr[k] * hi[k] + xi[k] * hr[k];
+            }
+        }
+        (ar, ai)
+    }
+
+    /// A block of channels `c0` and `c1` (when there is one) is in: one transform carries both
+    /// (the first in the real part, the second in the imaginary part) there and back.
+    fn block_out_pair(&mut self, c0: usize, c1: Option<usize>) {
+        use num_complex::Complex;
+        let b = self.ir.block;
+        let n = 2 * b;
+        let mut work = std::mem::take(&mut self.work);
+        work.clear();
+        {
+            let a = &self.ch[c0].input;
+            match c1 {
+                Some(c) => {
+                    let bb = &self.ch[c].input;
+                    work.extend(a.iter().zip(bb.iter()).map(|(x, y)| Complex::new(*x, *y)));
+                }
+                None => work.extend(a.iter().map(|x| Complex::new(*x, 0.0))),
+            }
+        }
+        self.fwd.process(&mut work);
+        let spec = work.clone();
+        let (r0, i0) = self.accumulate(c0, |k| crate::fft::unpack_pair(&spec, k).0);
+        let y1 = c1.map(|c| self.accumulate(c, |k| crate::fft::unpack_pair(&spec, k).1));
+        let iu = Complex::new(0.0f32, 1.0);
+        for k in 0..=b {
+            let y0 = Complex::new(r0[k], i0[k]);
+            let y1k = y1.as_ref().map(|(r, i)| Complex::new(r[k], i[k])).unwrap_or_default();
+            work[k] = y0 + iu * y1k;
+            if k > 0 && k < b {
+                work[n - k] = y0.conj() + iu * y1k.conj();
+            }
+        }
+        self.inv.process(&mut work);
+        let scale = 1.0 / n as f32;
+        // overlap-save: the second half is the clean result; the current block becomes the
+        // previous one
+        for (slot, c) in [Some(c0), c1].into_iter().enumerate() {
+            let Some(c) = c else { continue };
+            let ch = &mut self.ch[c];
+            for (o, z) in ch.out.iter_mut().zip(work[b..n].iter()) {
+                *o = if slot == 0 { z.re } else { z.im } * scale;
+            }
+            ch.input.copy_within(b..n, 0);
+        }
+        self.work = work;
     }
 }
 
 impl Processor for Convolver {
     fn latency(&self) -> usize {
-        self.block
+        self.ir.block
+    }
+    fn update(&mut self, e: &crate::dsp::Effect) -> bool {
+        // a new mix keeps the room and its tail; another room is built anew
+        match e {
+            crate::dsp::Effect::ConvolutionReverb { kind, mix } if Some(*kind) == self.kind => {
+                self.mix = mix.clamp(0.0, 1.0);
+                true
+            }
+            _ => false,
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        use num_complex::Complex;
-        if self.ir_f.is_empty() {
+        let parts = self.ir.parts();
+        if parts == 0 || self.ir.re.is_empty() {
             return;
         }
+        let b = self.ir.block;
+        let bins = b + 1;
         let nc = buf.len();
-        ensure(&mut self.inbuf, nc, vec![]);
-        ensure(&mut self.overlap, nc, vec![0.0; self.nfft]);
-        ensure(&mut self.outq, nc, std::collections::VecDeque::new());
-        ensure(&mut self.dryq, nc, std::collections::VecDeque::new());
-        for ci in 0..nc {
-            if self.outq[ci].is_empty() && self.dryq[ci].is_empty() {
-                // prime the latency so output never runs dry
-                self.outq[ci].extend(std::iter::repeat(0.0).take(self.block));
-                self.dryq[ci].extend(std::iter::repeat(0.0).take(self.block));
+        if let Some(tail) = self.tail.as_mut() {
+            self.tbuf.resize(nc, vec![]);
+            for (t, c) in self.tbuf.iter_mut().zip(buf.iter()) {
+                t.clear();
+                t.extend_from_slice(c);
             }
-            let irc = ci % self.ir_f.len();
-            for s in buf[ci].iter_mut() {
-                self.inbuf[ci].push(*s);
-                self.dryq[ci].push_back(*s);
-                if self.inbuf[ci].len() == self.block {
-                    self.work.clear();
-                    self.work
-                        .extend(self.inbuf[ci].iter().map(|x| Complex::new(*x, 0.0)));
-                    self.work.resize(self.nfft, Complex::new(0.0, 0.0));
-                    self.fwd.process(&mut self.work);
-                    for (w, h) in self.work.iter_mut().zip(self.ir_f[irc].iter()) {
-                        *w *= *h;
-                    }
-                    self.inv.process(&mut self.work);
-                    let scale = 1.0 / self.nfft as f32;
-                    let ov = &mut self.overlap[ci];
-                    for (o, w) in ov.iter_mut().zip(self.work.iter()) {
-                        *o += w.re * scale;
-                    }
-                    let ready: Vec<f32> = ov.drain(0..self.block).collect();
-                    ov.resize(self.nfft, 0.0);
-                    self.outq[ci].extend(ready);
-                    self.inbuf[ci].clear();
+            tail.process(&mut self.tbuf);
+            while self.tail_q.len() < nc {
+                self.tail_q.push(std::iter::repeat_n(0.0, b).collect());
+            }
+            for (q, t) in self.tail_q.iter_mut().zip(self.tbuf.iter()) {
+                q.extend(t.iter().copied());
+            }
+        }
+        if self.ch.len() != nc {
+            // every channel starts together, so they fill their blocks together (in pairs)
+            self.ch = (0..nc)
+                .map(|_| ConvCh {
+                    input: vec![0.0; 2 * b],
+                    fdl_re: vec![vec![0.0; bins]; parts],
+                    fdl_im: vec![vec![0.0; bins]; parts],
+                    head: 0,
+                    out: vec![0.0; b],
+                })
+                .collect();
+            self.fill = 0;
+        }
+        let (wet_g, dry_g) = (self.mix, 1.0 - self.mix);
+        let len = buf.iter().map(|c| c.len()).min().unwrap_or(0);
+        let mut i = 0;
+        while i < len {
+            // as much as fits in the current block
+            let f = self.fill;
+            let take = (b - f).min(len - i);
+            for ci in 0..nc {
+                let ch = &mut self.ch[ci];
+                ch.input[b + f..b + f + take].copy_from_slice(&buf[ci][i..i + take]);
+                let late = self.tail_q.get_mut(ci);
+                let mut late = late.map(|q| q.drain(..take.min(q.len())));
+                for k in 0..take {
+                    // the dry sound and the wet one, both a block late
+                    let dry = ch.input[f + k];
+                    let wet = ch.out[f + k] + late.as_mut().and_then(|d| d.next()).unwrap_or(0.0);
+                    buf[ci][i + k] = dry * dry_g + wet * wet_g;
                 }
-                let wet = self.outq[ci].pop_front().unwrap_or(0.0);
-                let dry = self.dryq[ci].pop_front().unwrap_or(0.0);
-                *s = dry * (1.0 - self.mix) + wet * self.mix;
             }
+            self.fill += take;
+            if self.fill == b {
+                self.fill = 0;
+                let mut c = 0;
+                while c < nc {
+                    self.block_out_pair(c, (c + 1 < nc).then_some(c + 1));
+                    c += 2;
+                }
+            }
+            i += take;
         }
     }
     fn tail(&self) -> usize {
-        self.nfft
+        self.ir.length() + self.ir.block
     }
 }
 
@@ -1206,7 +1438,7 @@ pub struct Spectral {
     work: Vec<num_complex::Complex<f32>>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct SpecCh {
     input: Vec<f32>,
     fill: usize,
@@ -1237,67 +1469,121 @@ impl Spectral {
         }
     }
 
-    fn frame(&mut self, ci: usize) {
+    /// The gain of bin `k` of channel `c` at magnitude `mag` (the mode's rule, smoothed with
+    /// the bin's last gain).
+    fn gain(&self, c: &mut SpecCh, k: usize, mag: f32, warm: bool) -> f32 {
+        let g = match self.mode {
+            SpecMode::Adaptive | SpecMode::Hiss => {
+                // minimum-tracking noise estimate: falls fast, rises slowly
+                let nz = &mut c.noise[k];
+                if warm || mag < *nz {
+                    *nz = if warm { mag } else { 0.7 * *nz + 0.3 * mag };
+                } else {
+                    *nz *= 1.0035;
+                }
+                if self.mode == SpecMode::Hiss && k < self.cut_bin {
+                    1.0
+                } else if mag > 1e-12 {
+                    ((mag - *nz * self.amount * 2.0) / mag).max(self.floor)
+                } else {
+                    self.floor
+                }
+            }
+            SpecMode::DeReverb => {
+                // late reverb ~ smoothed past energy; keep what rises above it
+                let h = &mut c.hist[k];
+                let late = *h * 0.85;
+                *h = 0.92 * *h + 0.08 * mag;
+                if mag > 1e-12 {
+                    ((mag - late * self.amount) / mag).max(self.floor)
+                } else {
+                    1.0
+                }
+            }
+        };
+        let g = 0.5 * g + 0.5 * c.prev_gain[k];
+        c.prev_gain[k] = g;
+        g
+    }
+
+    /// One frame of channels `c0` and `c1` (when there is one) through a single transform: the
+    /// first in the real part, the second in the imaginary part. Both are real, so each one's
+    /// spectrum comes apart from the other's by symmetry, takes its own gains, and the two go
+    /// back together through one inverse transform (half the transforms of one per channel).
+    fn frame_pair(&mut self, c0: usize, c1: Option<usize>) {
         use num_complex::Complex;
         let n = self.n;
         let half = n / 2;
-        let c = &mut self.ch[ci];
         self.work.clear();
-        self.work.extend(
-            c.input
-                .iter()
-                .zip(self.win.iter())
-                .map(|(x, w)| Complex::new(x * w, 0.0)),
-        );
+        {
+            let a = &self.ch[c0].input;
+            let zero = vec![0.0f32; 0];
+            let b = c1.map(|c| &self.ch[c].input).unwrap_or(&zero);
+            for i in 0..n {
+                let w = self.win[i];
+                self.work.push(Complex::new(a[i] * w, b.get(i).copied().unwrap_or(0.0) * w));
+            }
+        }
         self.fwd.process(&mut self.work);
-        c.frames += 1;
-        let warm = c.frames < 8;
+        let mut chs = [std::mem::take(&mut self.ch[c0]), c1.map(|c| std::mem::take(&mut self.ch[c])).unwrap_or_default()];
+        for c in chs.iter_mut() {
+            c.frames += 1;
+        }
+        let warm = [chs[0].frames < 8, chs[1].frames < 8];
+        let i_unit = Complex::new(0.0f32, 1.0);
+        let mut y0 = vec![Complex::new(0.0f32, 0.0); half + 1];
+        let mut y1 = vec![Complex::new(0.0f32, 0.0); half + 1];
         for k in 0..=half {
-            let mag = self.work[k].norm();
-            let g = match self.mode {
-                SpecMode::Adaptive | SpecMode::Hiss => {
-                    // minimum-tracking noise estimate: falls fast, rises slowly
-                    let nz = &mut c.noise[k];
-                    if warm || mag < *nz {
-                        *nz = if warm { mag } else { 0.7 * *nz + 0.3 * mag };
-                    } else {
-                        *nz *= 1.0035;
-                    }
-                    if self.mode == SpecMode::Hiss && k < self.cut_bin {
-                        1.0
-                    } else if mag > 1e-12 {
-                        ((mag - *nz * self.amount * 2.0) / mag).max(self.floor)
-                    } else {
-                        self.floor
-                    }
-                }
-                SpecMode::DeReverb => {
-                    // late reverb ~ smoothed past energy; keep what rises above it
-                    let h = &mut c.hist[k];
-                    let late = *h * 0.85;
-                    *h = 0.92 * *h + 0.08 * mag;
-                    if mag > 1e-12 {
-                        ((mag - late * self.amount) / mag).max(self.floor)
-                    } else {
-                        1.0
-                    }
-                }
-            };
-            let g = 0.5 * g + 0.5 * c.prev_gain[k];
-            c.prev_gain[k] = g;
-            self.work[k] *= g;
+            let (x0, x1) = crate::fft::unpack_pair(&self.work, k);
+            let g0 = self.gain(&mut chs[0], k, x0.norm(), warm[0]);
+            y0[k] = x0 * g0;
+            if c1.is_some() {
+                let g1 = self.gain(&mut chs[1], k, x1.norm(), warm[1]);
+                y1[k] = x1 * g1;
+            }
+        }
+        for k in 0..=half {
+            self.work[k] = y0[k] + i_unit * y1[k];
             if k > 0 && k < half {
-                self.work[n - k] *= g;
+                self.work[n - k] = y0[k].conj() + i_unit * y1[k].conj();
             }
         }
         self.inv.process(&mut self.work);
         let norm = 1.0 / (n as f32 * 1.5);
-        for i in 0..n {
-            c.acc[i] += self.work[i].re * self.win[i] * norm;
+        for (slot, c) in chs.iter_mut().enumerate() {
+            if slot == 1 && c1.is_none() {
+                break;
+            }
+            for i in 0..n {
+                let v = if slot == 0 { self.work[i].re } else { self.work[i].im };
+                c.acc[i] += v * self.win[i] * norm;
+            }
+            let out: Vec<f32> = c.acc.drain(0..self.hop).collect();
+            c.acc.resize(n, 0.0);
+            c.outq.extend(out);
         }
-        let out: Vec<f32> = c.acc.drain(0..self.hop).collect();
-        c.acc.resize(n, 0.0);
-        c.outq.extend(out);
+        let [a, b] = chs;
+        self.ch[c0] = a;
+        if let Some(c) = c1 {
+            self.ch[c] = b;
+        }
+    }
+
+    fn new_ch(&self) -> SpecCh {
+        let n = self.n;
+        let half = n / 2;
+        let mut q = std::collections::VecDeque::new();
+        q.extend(std::iter::repeat_n(0.0, n));
+        SpecCh {
+            input: vec![0.0; n],
+            fill: 0,
+            acc: vec![0.0; n],
+            outq: q,
+            noise: vec![0.0; half + 1],
+            hist: vec![0.0; half + 1],
+            prev_gain: vec![1.0; half + 1],
+            frames: 0,
+        }
     }
 }
 
@@ -1309,36 +1595,39 @@ impl Processor for Spectral {
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = self.n;
-        let half = n / 2;
-        while self.ch.len() < buf.len() {
-            let mut q = std::collections::VecDeque::new();
-            q.extend(std::iter::repeat(0.0).take(n));
-            self.ch.push(SpecCh {
-                input: vec![0.0; n],
-                fill: 0,
-                acc: vec![0.0; n],
-                outq: q,
-                noise: vec![0.0; half + 1],
-                hist: vec![0.0; half + 1],
-                prev_gain: vec![1.0; half + 1],
-                frames: 0,
-            });
+        let hop = self.hop;
+        let nch = buf.len();
+        if self.ch.len() != nch {
+            // every channel starts together, so they reach each frame together (in pairs)
+            self.ch = (0..nch).map(|_| self.new_ch()).collect();
         }
-        for ci in 0..buf.len() {
-            for i in 0..buf[ci].len() {
-                let x = buf[ci][i];
-                {
-                    let c = &mut self.ch[ci];
-                    c.input.rotate_left(1);
-                    c.input[n - 1] = x;
-                    c.fill += 1;
-                }
-                if self.ch[ci].fill >= self.hop {
-                    self.ch[ci].fill = 0;
-                    self.frame(ci);
-                }
-                buf[ci][i] = self.ch[ci].outq.pop_front().unwrap_or(0.0);
+        let len = buf.iter().map(|c| c.len()).min().unwrap_or(0);
+        let mut i = 0;
+        while i < len {
+            // the samples up to the next frame go in at once: the window moves on by a whole
+            // hop per frame (it moved by one sample per sample, shifting all 2048)
+            let take = (hop - self.ch[0].fill).min(len - i);
+            for (ci, c) in self.ch.iter_mut().enumerate() {
+                c.input.copy_within(take.., 0);
+                c.input[n - take..].copy_from_slice(&buf[ci][i..i + take]);
+                c.fill += take;
             }
+            if self.ch[0].fill >= hop {
+                for c in self.ch.iter_mut() {
+                    c.fill = 0;
+                }
+                let mut c = 0;
+                while c < nch {
+                    self.frame_pair(c, (c + 1 < nch).then_some(c + 1));
+                    c += 2;
+                }
+            }
+            for (ci, c) in self.ch.iter_mut().enumerate() {
+                for s in buf[ci][i..i + take].iter_mut() {
+                    *s = c.outq.pop_front().unwrap_or(0.0);
+                }
+            }
+            i += take;
         }
     }
     fn tail(&self) -> usize {
@@ -1377,11 +1666,17 @@ pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
     let win = 256usize;
     let mut fixed = 0;
     let k = 4.0 + (1.0 - sensitivity) * 16.0;
+    // running totals of the residual's size, so each sample's local average is one
+    // subtraction (it summed 256 values for every sample)
+    let mut total = vec![0.0f64; n + 1];
+    for (j, r) in res.iter().enumerate() {
+        total[j + 1] = total[j] + r.abs() as f64;
+    }
     let mut i = 2;
     while i < n - 2 {
         let a = i.saturating_sub(win / 2);
         let b = (i + win / 2).min(n);
-        let mut s = res[a..b].iter().map(|v| v.abs()).sum::<f32>() / (b - a) as f32;
+        let mut s = ((total[b] - total[a]) / (b - a) as f64) as f32;
         s = s.max(1e-4);
         if res[i].abs() > k * s {
             // extent of the click
@@ -1662,6 +1957,6 @@ mod tests {
         c.process(&mut b);
         assert_eq!(b[0].len(), 10000);
         let at = b[0].iter().position(|v| v.abs() > 0.5).unwrap_or(0);
-        assert_eq!(at, 10 + 4096);
+        assert_eq!(at, 10 + c.latency());
     }
 }

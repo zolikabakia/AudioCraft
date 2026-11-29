@@ -82,6 +82,32 @@ impl Harness {
         self.frames_with(n, vec![]);
     }
 
+    /// One frame with `events`; the reasons its passes asked egui to run them again (empty when
+    /// the frame took one pass).
+    pub fn frame_reruns(&mut self, events: Vec<egui::Event>) -> Vec<String> {
+        if let Some(c) = self.clock.as_mut() {
+            *c += 1.0 / 60.0;
+        }
+        let mut raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            events,
+            time: self.clock,
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut raw);
+        let (app, frame) = (&mut self.app, &mut self.frame);
+        let mut reasons = Vec::new();
+        let mut out = self.ctx.run_ui(raw, |ui| {
+            eframe::App::ui(app, ui, frame);
+            ui.ctx().output(|o| reasons.extend(o.request_discard_reasons.iter().map(|r| r.to_string())));
+        });
+        out.textures_delta.clear();
+        if out.platform_output.num_completed_passes <= 1 {
+            reasons.clear();
+        }
+        reasons
+    }
+
     /// Drop OS files at `p`, then draw one frame so the app handles the drop.
     pub fn frames_with_drop(&mut self, p: Pos2, paths: Vec<PathBuf>) {
         let dropped: Vec<egui::DroppedFileHandle> = paths
@@ -1690,7 +1716,7 @@ fn menu_bar_menus_close_after_hovering_away() {
             || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Any)
     };
     let mut t = 10.0f64;
-    let mut frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64| {
+    let frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64| {
         *t += 0.1;
         let raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
@@ -2956,6 +2982,104 @@ fn stepped_mixdown_matches_a_whole_mixdown() {
     assert_eq!(whole.ch[1], stepped.ch[1]);
 }
 
+/// Export runs on a worker: the window keeps drawing (a progress window shows) while it renders
+/// and writes, the file is there when it ends, and Cancel stops a mixdown without writing it.
+#[test]
+fn export_runs_in_the_background_with_progress_and_cancel() {
+    let dir = std::env::temp_dir().join(format!("ac_export_bg_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    for (src, name) in [
+        (crate::export::ExportSource::Mixdown { selection: false }, "bg_mix"),
+        (crate::export::ExportSource::File(h.app.files[0].id), "bg_file"),
+    ] {
+        h.app.open_export(src).expect("the export dialog");
+        let Some(crate::app::Dialog::Export(mut o)) = h.app.dialog.take() else { panic!("an export dialog") };
+        o.folder = dir.display().to_string();
+        o.name = name.into();
+        let path = o.path();
+        h.app.export_commit(&o);
+        assert!(h.app.extra.export_job.is_some(), "{name}: the export runs on a worker");
+        assert!(shows_text(&mut h, "Exporting"), "{name}: its progress window shows");
+        for _ in 0..2000 {
+            if h.app.extra.export_job.is_none() {
+                break;
+            }
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(h.app.extra.export_job.is_none(), "{name}: the export ended");
+        assert!(path.is_file(), "{name}: the file was written");
+        let back = crate::audio::load(&path).expect("it reads back");
+        assert!(back.data.duration() > 0.5, "{name}: with the sound in it");
+    }
+    // Cancel: a mixdown stopped at once writes nothing
+    h.app.open_export(crate::export::ExportSource::Mixdown { selection: false }).expect("the dialog");
+    let Some(crate::app::Dialog::Export(mut o)) = h.app.dialog.take() else { panic!("an export dialog") };
+    o.folder = dir.display().to_string();
+    o.name = "bg_cancel".into();
+    let path = o.path();
+    h.app.export_commit(&o);
+    if let Some(job) = &h.app.extra.export_job {
+        job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    for _ in 0..2000 {
+        if h.app.extra.export_job.is_none() {
+            break;
+        }
+        h.frames(1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(h.app.extra.export_job.is_none(), "the cancelled export ended");
+    assert!(!path.exists() || h.app.status.contains("Exported"), "a cancelled export leaves no file (unless it had already finished)");
+}
+
+/// An export's mixdown renders the tracks side by side on several cores, and it is the very
+/// same sound as rendering them one after another: tracks with effects, a clip effect, a bus
+/// fed by a send, and the Master's effects.
+#[test]
+fn a_mixdown_on_several_cores_matches_one_on_one_core() {
+    let mut h = Harness::new(true, true);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        // a third track as a bus, fed by the first track's send
+        let mut bus = s.tracks[0].clone();
+        bus.id = 9_999;
+        bus.name = "Bus A".into();
+        bus.clips.clear();
+        bus.bus = true;
+        bus.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Studio Reverb").expect("a reverb"))];
+        s.tracks.push(bus);
+        let echo = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Analog Delay").expect("a delay");
+        let comp = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Single-band Compressor").expect("a compressor");
+        s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(echo.clone())];
+        s.tracks[1].rack = vec![crate::dsp::EffectSlot::new(comp.clone())];
+        if let Some(c) = s.tracks[1].clips.first_mut() {
+            c.rack = vec![crate::dsp::EffectSlot::new(echo)];
+        }
+        s.master.rack = vec![crate::dsp::EffectSlot::new(comp)];
+    }
+    let s = h.app.session.as_ref().unwrap();
+    let files = &h.app.files;
+    let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+    // the send from track 1 to the bus (index 2)
+    mix.tracks[0].send = Some((2, 0.7, false));
+    let render = |parallel: bool| {
+        let mut r = crate::session::MixRender::new(&mix, s.rate, 0.0, 3.0);
+        r.set_parallel(parallel);
+        while !r.step(&mix, 4) {}
+        r.finish()
+    };
+    let one = render(false);
+    let many = render(true);
+    assert!(crate::par::threads() > 1 || cfg!(not(test)), "this machine has more than one core");
+    assert_eq!(one.ch[0].len(), many.ch[0].len());
+    assert!(one.ch[0].iter().any(|v| v.abs() > 1e-3), "the mix sounds");
+    assert_eq!(one.ch[0], many.ch[0], "left identical");
+    assert_eq!(one.ch[1], many.ch[1], "right identical");
+}
+
 /// The person's request: a clip's edge snaps to the other clips' edges on the tracks above and
 /// below too. Trimming the melody's end (track 1) near a beat clip's end (track 2) lands
 /// exactly on it, holds there while the drag goes on, and only with Snapping off stays where
@@ -3648,16 +3772,16 @@ fn the_colour_picker_keeps_its_hue_when_grey() {
     let ctx = egui::Context::default();
     let mut rgb = [46u8, 170, 140]; // a teal
     let start_hue = egui::ecolor::Hsva::from(egui::Color32::from_rgb(46, 170, 140)).h;
-    let id = egui::Id::new("pick_test");
+    let id = egui::Id::unique("pick_test");
     let mut top_left = Pos2::ZERO;
-    let mut frame = |events: Vec<egui::Event>, rgb: &mut [u8; 3], tl: &mut Pos2| {
+    let frame = |events: Vec<egui::Event>, rgb: &mut [u8; 3], tl: &mut Pos2| {
         let raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))),
             events,
             ..Default::default()
         };
         let mut out = ctx.run_ui(raw, |ui| {
-            egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 *tl = ui.cursor().min;
                 crate::theme::colour_field(ui, id, rgb);
             });
@@ -5197,6 +5321,16 @@ fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
         .collect()
 }
 
+/// The smallest control named `name` whose place passes `keep`: several controls can share a
+/// name (a menu and a toolbar switch, a panel and its tab), and the order AccessKit lists them in
+/// follows the widget ids, which change with where the libraries' sources sit.
+fn smallest_named(h: &mut Harness, name: &str, keep: impl Fn(&Rect) -> bool) -> Option<Rect> {
+    find_all_named(h, name)
+        .into_iter()
+        .filter(|r| keep(r) && r.width() > 0.0)
+        .min_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+}
+
 /// Where the control AccessKit names `name` sits on screen (the craft icon buttons draw no text,
 /// so tests find them by their accessible name).
 fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
@@ -5218,13 +5352,32 @@ fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     })
 }
 
+/// Whether the next frame shows a text containing `part` (a label or value read out to screen
+/// readers).
+fn shows_text(h: &mut Harness, part: &str) -> bool {
+    h.ctx.enable_accesskit();
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    let Some(update) = out.platform_output.accesskit_update else { return false };
+    update.nodes.iter().any(|(_, n)| {
+        n.label().is_some_and(|l| l.contains(part)) || n.value().is_some_and(|v| v.contains(part))
+    })
+}
+
 /// The toolbar and transport on craft buttons still act: the editor switch changes the editor,
 /// a tool button picks its tool, Loop flips looping and holding Rewind moves the playhead back.
 #[test]
 fn craft_toolbar_and_transport_buttons_act() {
     let mut h = Harness::new(true, false);
     h.frames(2);
-    let m = find_named(&mut h, "Multitrack").expect("the Multitrack switch");
+    // the toolbar's switch, not the Multitrack menu above it (both have the name)
+    let m = smallest_named(&mut h, "Multitrack", |r| r.center().y > 32.0).expect("the Multitrack switch");
     h.click(m.center());
     h.frames(2);
     assert_eq!(h.app.mode, Mode::Multitrack, "the Multitrack switch opens the Multitrack editor");
@@ -5361,8 +5514,10 @@ fn dragging_a_panel_tab_reorders_its_group() {
     let fi = before.iter().position(|p| *p == PanelId::Files).expect("Files beside Favorites");
     let fa = before.iter().position(|p| *p == PanelId::Favorites).expect("Favorites");
     assert!(fi < fa, "Files comes first");
-    let files = find_named(&mut h, "Files").expect("the Files tab");
-    let fav = find_named(&mut h, "Favorites").expect("the Favorites tab");
+    // the tabs, not the Favorites menu in the menu bar (both have the name)
+    let below_menus = |r: &Rect| r.center().y > 32.0;
+    let files = smallest_named(&mut h, "Files", below_menus).expect("the Files tab");
+    let fav = smallest_named(&mut h, "Favorites", below_menus).expect("the Favorites tab");
     let from = fav.center();
     let to = Pos2::new(files.left() + 3.0, files.center().y);
     let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
@@ -5427,7 +5582,7 @@ fn dragging_a_panel_tab_to_another_group_moves_it() {
 
     // into the History group
     let tab = find_named(&mut h, "Markers").expect("the Markers tab");
-    let hist = find_named(&mut h, "History").expect("the History tab");
+    let _hist = find_named(&mut h, "History").expect("the History tab");
     let into = group_middle(&mut h, "History");
     drag_slowly(&mut h, tab.center(), into);
     let (cols, gi) = group_of(&h, PanelId::Markers).expect("Markers still docked");
@@ -5503,20 +5658,20 @@ fn panel_menu_moves_and_docks_panels() {
     let mut h = Harness::new(true, false);
     h.frames(2);
     let groups: Vec<(usize, usize, String)> =
-        h.ctx.data(|d| d.get_temp(egui::Id::new("ac_dock_groups"))).unwrap_or_default();
+        h.ctx.data(|d| d.get_temp(egui::Id::unique("ac_dock_groups"))).unwrap_or_default();
     let (rk, gi, _) = groups
         .iter()
         .find(|g| g.2.split(" / ").any(|t| t == "History"))
         .cloned()
         .expect("the groups are listed for the panel menus");
-    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), format!("panel.move:{rk}:{gi}:Markers")));
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("audiocraft_panel_cmd"), format!("panel.move:{rk}:{gi}:Markers")));
     h.frames(2);
     let (cols, g) = group_of(&h, PanelId::Markers).expect("Markers docked");
     assert!(cols[g].contains(&PanelId::History), "Move Panel To put Markers with History: {cols:?}");
 
     h.app.ws.layout.undock(PanelId::Markers);
     assert!(group_of(&h, PanelId::Markers).is_none());
-    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), "panel.dock:Markers".to_string()));
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("audiocraft_panel_cmd"), "panel.dock:Markers".to_string()));
     h.frames(2);
     assert!(group_of(&h, PanelId::Markers).is_some(), "Dock Panel brought Markers back");
 }
@@ -5530,7 +5685,7 @@ fn a_floating_panel_docks_back_by_dragging_or_closing() {
     let mut h = Harness::new(true, false);
     h.clock = Some(10.0);
     h.frames(2);
-    h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), "panel.float:Markers".to_string()));
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("audiocraft_panel_cmd"), "panel.float:Markers".to_string()));
     h.frames(3);
     assert!(group_of(&h, PanelId::Markers).is_none(), "Markers left the docked groups");
     assert_eq!(h.app.ws.layout.floats.len(), 1, "one float");
@@ -5782,7 +5937,7 @@ fn sliding_across_the_menu_bar_draws_no_error_marks() {
     let mut h = Harness::new(true, false);
     let mut t = 10.0f64;
     let mut reds: Vec<String> = Vec::new();
-    let mut frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64, reds: &mut Vec<String>| {
+    let frame = |h: &mut Harness, events: Vec<egui::Event>, t: &mut f64, reds: &mut Vec<String>| {
         *t += 1.0 / 60.0;
         let mut raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
@@ -6087,4 +6242,342 @@ fn the_workspace_bar_has_no_app_name() {
         }
     }
     assert!(!found, "no \"AudioCraft\" label in the toolbar");
+}
+
+/// Space plays and stops whatever was clicked last: a craft button that kept the keyboard focus
+/// does not take it (it pressed the button again before).
+#[test]
+fn space_plays_even_when_a_button_has_the_focus() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    // click the Loop button in the transport: it keeps the keyboard focus
+    let looping = h.app.engine.lock().looping;
+    let l = find_named(&mut h, "Loop Playback").expect("the Loop button");
+    h.click(l.center());
+    assert_ne!(h.app.engine.lock().looping, looping, "the click pressed Loop");
+    let after_click = h.app.engine.lock().looping;
+    let space = |pressed: bool| egui::Event::Key { key: egui::Key::Space, physical_key: Some(egui::Key::Space), pressed, repeat: false, modifiers: Default::default() };
+    let before = h.app.is_playing();
+    h.frames_with(1, vec![space(true), egui::Event::Text(" ".into())]);
+    h.frames_with(2, vec![space(false)]);
+    assert_ne!(h.app.is_playing(), before, "Space started (or stopped) playback");
+    assert_eq!(h.app.engine.lock().looping, after_click, "and did not press the focused Loop button again");
+}
+
+/// A running time does not move what stands beside it: the transport's Play button and the
+/// Selection/View fields stay where they are whatever time the playhead shows.
+#[test]
+fn a_changing_time_moves_no_buttons_or_fields() {
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let mut places = Vec::new();
+    for t in [0.0, 1.111, 4.444, 8.888, 0.5] {
+        if let Some(f) = h.app.cur_mut() {
+            f.selection = None;
+            f.cursor = t;
+        }
+        h.frames(2);
+        let play = find_named(&mut h, "Play (Space)").expect("the Play button");
+        let end = find_named(&mut h, "Selection end").expect("the Selection end field");
+        let dur = find_named(&mut h, "Selection duration").expect("the Selection duration field");
+        places.push((play.left(), end.left(), dur.left()));
+    }
+    for p in &places {
+        assert!((p.0 - places[0].0).abs() < 0.5, "Play stays put: {places:?}");
+        assert!((p.1 - places[0].1).abs() < 0.5 && (p.2 - places[0].2).abs() < 0.5, "the fields stay put: {places:?}");
+    }
+}
+
+/// Stretch and Pitch's outcome can be typed: a New Duration sets the stretch that makes it.
+#[test]
+fn typing_a_new_duration_sets_the_stretch() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    let cd = h.app.cur().map(|f| match f.selection {
+        Some((a, b)) if b > a => b - a,
+        _ => f.data.duration(),
+    });
+    let cd = cd.expect("a file");
+    h.app.dialog = Some(crate::app::Dialog::Speed { ratio: 1.0, semis: 0.0, mode: 1 });
+    h.frames(4);
+    let f = find_named(&mut h, "New Duration").expect("the New Duration field");
+    h.click(f.center());
+    let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+    let want = cd * 2.0;
+    h.frames_with(1, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
+    h.frames_with(1, vec![egui::Event::Text(format!("{want:.3}"))]);
+    h.frames_with(3, vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    let ratio = match &h.app.dialog {
+        Some(crate::app::Dialog::Speed { ratio, .. }) => *ratio,
+        _ => f32::NAN,
+    };
+    assert!((ratio - 0.5).abs() < 0.01, "a duration twice as long stretches to 200 % (tempo {ratio}, {cd} s -> {want} s)");
+}
+
+/// Waits (frame by frame, as the app runs) until `until` holds.
+fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
+    for _ in 0..1500 {
+        h.frames(1);
+        if until(h) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A Stretch and Pitch test file: `secs` of a stereo tone, no selection, playhead at `at`,
+/// the dialog open at `ratio`.
+fn stretch_harness(secs: f64, at: f64, ratio: f32) -> Harness {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    if let Some(f) = h.app.cur_mut() {
+        let rate = 48000u32;
+        let n = (rate as f64 * secs) as usize;
+        let ch: Vec<f32> = (0..n).map(|i| (i as f32 * 0.02).sin() * 0.3).collect();
+        f.data = std::sync::Arc::new(crate::audio::AudioData { rate, ch: vec![ch.clone(), ch] });
+        f.selection = None;
+        f.cursor = at;
+    }
+    h.app.dialog = Some(crate::app::Dialog::Speed { ratio, semis: 0.0, mode: 1 });
+    h.frames(2);
+    h
+}
+
+/// The engine position in the playing piece that holds file time `t`.
+fn stretch_pos_for(h: &Harness, t: f64) -> f64 {
+    let (start, tempo) = h.app.extra.stretch_playing.expect("a piece plays");
+    (t - start) / tempo
+}
+
+/// Stretch and Pitch's preview follows the sliders while they move: a change while previewing
+/// renders again in the background and plays from the same point of the file (no letting go).
+#[test]
+fn the_stretch_preview_follows_the_slider_while_it_moves() {
+    let mut h = stretch_harness(9.0, 2.0, 1.0);
+    h.app.play();
+    wait_for(&mut h, &|h| h.app.preview_audio.is_some());
+    let first = h.app.preview_audio.clone().expect("the preview plays");
+    let now = h.app.stretch_src_time().unwrap_or(-1.0);
+    assert!((now - 2.0).abs() < 0.05, "it takes over where the file played ({now})");
+    let p = stretch_pos_for(&h, 4.5);
+    h.app.engine.lock().pos = p;
+    // a slider still held down: stretch to 200 %
+    h.app.request_stretch_preview(0.5, 0.0, 1);
+    wait_for(&mut h, &|h| h.app.extra.stretch_playing.is_some_and(|(_, t)| (t - 0.5).abs() < 1e-6));
+    let second = h.app.preview_audio.clone().expect("still previewing");
+    assert!((second.duration() - first.duration() * 2.0).abs() < 0.05, "the new stretch is heard: {} -> {}", first.duration(), second.duration());
+    let now = h.app.stretch_src_time().unwrap_or(-1.0);
+    assert!((now - 4.5).abs() < 0.05, "from the same point of the file ({now})");
+    h.app.stop_preview();
+    assert!(!h.app.extra.stretch_previewing);
+}
+
+/// A long file plays stretched all the way: the pieces around the playhead render in the
+/// background both ways, playback moves on to the next piece at the seam, and going back to a
+/// piece already rendered plays it at once (the person's report: back started over).
+#[test]
+fn the_stretch_preview_renders_ahead_and_behind_through_a_long_file() {
+    let mut h = stretch_harness(70.0, 30.0, 0.5);
+    h.app.play();
+    wait_for(&mut h, &|h| h.app.preview_audio.is_some());
+    let now = h.app.stretch_src_time().unwrap_or(-1.0);
+    assert!((now - 30.0).abs() < 0.05, "from the playhead ({now})");
+    // the pieces around it, both ways, render in the background
+    let pieces = |h: &Harness| h.app.extra.stretch_parts.iter().map(|p| p.piece).collect::<Vec<_>>();
+    wait_for(&mut h, &|h| [0, 1, 2, 3].iter().all(|n| pieces(h).contains(n)));
+    let have = pieces(&h);
+    assert!([0, 1, 2, 3].iter().all(|n| have.contains(n)), "every piece of the 70 s file is ready: {have:?}");
+    // at the seam (41 s, inside the overlap) playback moves on to the next piece
+    let p = stretch_pos_for(&h, 41.0);
+    h.app.engine.lock().pos = p;
+    h.frames(1);
+    let (start, _) = h.app.extra.stretch_playing.expect("playing");
+    assert!((start - 38.0).abs() < 0.05, "the next piece plays ({start})");
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 41.0).abs() < 0.05, "from the same point");
+    // back to 5 s: that piece is ready, so it plays at once (no original, no new render)
+    h.app.set_cursor(5.0);
+    assert!(h.app.preview_audio.is_some() && h.app.extra.stretch_job.is_none(), "the stretched sound plays on");
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 5.0).abs() < 0.02, "from 5 s at once");
+    // and forward again to 60 s, also at once
+    h.app.set_cursor(60.0);
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 60.0).abs() < 0.02, "from 60 s at once");
+    h.app.stop();
+}
+
+/// The person's request: with Stretch and Pitch open, the playhead moves with the stretched
+/// sound (on the file's own timeline), a click or scrub moves the sound there, and Stop leaves
+/// the playhead where it was heard.
+#[test]
+fn the_stretch_preview_moves_the_playhead_and_follows_a_scrub() {
+    let mut h = stretch_harness(9.0, 1.0, 0.5);
+    h.app.play();
+    wait_for(&mut h, &|h| h.app.preview_audio.is_some());
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 1.0).abs() < 0.05, "from the playhead");
+    let cursor = |h: &Harness| h.app.cur().map(|f| f.cursor).unwrap_or(-1.0);
+    let p = stretch_pos_for(&h, 1.5);
+    h.app.engine.lock().pos = p;
+    h.frames(1);
+    assert!((cursor(&h) - 1.5).abs() < 0.02, "the playhead moves with the sound: {}", cursor(&h));
+    // a click: the sound is there at once
+    h.app.set_cursor(3.0);
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 3.0).abs() < 0.01, "the sound jumps to the click");
+    h.frames(1);
+    assert!((cursor(&h) - 3.0).abs() < 0.02, "and the playhead stays there: {}", cursor(&h));
+    // the playhead moved by the waveform itself (a scrub writes it): the sound follows, back too
+    if let Some(f) = h.app.cur_mut() {
+        f.cursor = 0.25;
+    }
+    h.frames(1);
+    assert!((h.app.stretch_src_time().unwrap_or(-1.0) - 0.25).abs() < 0.02, "the sound follows the scrub back");
+    // Stop: the playhead stays where the sound was
+    let p = stretch_pos_for(&h, 0.5);
+    h.app.engine.lock().pos = p;
+    h.frames(1);
+    let heard = cursor(&h);
+    h.app.stop();
+    h.frames(2);
+    assert!(!h.app.is_playing());
+    assert!((cursor(&h) - heard).abs() < 0.02, "Stop leaves the playhead where it was heard ({heard} -> {})", cursor(&h));
+    assert!(h.app.preview_audio.is_none(), "and the preview ended");
+}
+
+/// Dragging Stretch and Pitch's sliders does not make egui lay every frame out twice (egui
+/// paints a red "request_discard has been called N frames in a row" warning over the window
+/// when a frame after frame asks for a second pass).
+#[test]
+fn dragging_the_stretch_sliders_lays_each_frame_out_once() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.app.dialog = Some(crate::app::Dialog::Speed { ratio: 1.0, semis: 0.0, mode: 1 });
+    h.frames(4);
+    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    for (name, at) in [("Stretch", 0.1), ("Pitch Shift", 0.5)] {
+        let track = slider_track(&mut h, name);
+        let from = Pos2::new(track.left() + 8.0 + at * (track.width() - 16.0), track.top() + 10.0);
+        h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
+        let mut in_row = 0;
+        let mut most = 0;
+        let mut seen = Vec::new();
+        for k in 1..=15 {
+            let r = h.frame_reruns(vec![egui::Event::PointerMoved(from + vec2(5.0 * k as f32, 0.0))]);
+            in_row = if r.is_empty() { 0 } else { in_row + 1 };
+            most = most.max(in_row);
+            seen.extend(r);
+        }
+        h.frames_with(2, vec![ev(from + vec2(75.0, 0.0), false)]);
+        seen.dedup();
+        assert!(most < 3, "{name}: {most} frames in a row ran twice while dragging: {seen:?}");
+    }
+}
+
+/// Stretch and Pitch has no Preview button: playing (Space) with the dialog open renders the
+/// stretched sound in the background, the dialog shows that it is rendering, the render takes
+/// over, and stopping ends it.
+#[test]
+fn stretch_and_pitch_plays_with_space_and_shows_when_it_renders() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.app.dialog = Some(crate::app::Dialog::Speed { ratio: 0.5, semis: 0.0, mode: 1 });
+    h.frames(3);
+    assert!(find_named(&mut h, "Preview").is_none(), "no Preview button");
+    let space = |pressed: bool| egui::Event::Key { key: egui::Key::Space, physical_key: Some(egui::Key::Space), pressed, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![space(true)]);
+    h.frames_with(1, vec![space(false)]);
+    assert!(h.app.is_playing(), "Space plays with the dialog open");
+    assert!(h.app.extra.stretch_previewing, "and the dialog renders what it makes");
+    if h.app.extra.stretch_job.is_some() {
+        let shown = shows_text(&mut h, "Rendering the stretched sound") || h.app.extra.stretch_job.is_none();
+        assert!(shown, "the dialog shows that it is rendering");
+    }
+    for _ in 0..400 {
+        h.frames(1);
+        if h.app.preview_audio.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let heard = h.app.preview_audio.clone().expect("the stretched sound takes over");
+    assert!(heard.duration() > 0.5, "the stretched sound has length ({})", heard.duration());
+    assert_eq!(h.app.extra.stretch_playing.map(|(_, t)| t), Some(0.5), "at the dialog's half speed");
+    h.frames_with(1, vec![space(true)]);
+    h.frames_with(2, vec![space(false)]);
+    assert!(!h.app.is_playing(), "Space stops");
+    assert!(!h.app.extra.stretch_previewing && h.app.extra.stretch_playing.is_none(), "and the preview ends");
+}
+
+/// The track of the slider AudioCraft names `name`: the narrowest control of that name wider
+/// than a number field.
+fn slider_track(h: &mut Harness, name: &str) -> Rect {
+    let all = find_all_named(h, name);
+    all.iter().copied().filter(|r| r.width() > 120.0).min_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("a slider named {name}: {all:?}"))
+}
+
+/// The person's report: Stretch and Pitch's bottom slider (Pitch Shift) let go after its first
+/// change (the dialog rounds the value to 0.1 semitone; handed back the rounded value, the slider
+/// took it as a change from outside). A long drag now carries the value all the way.
+#[test]
+fn the_pitch_shift_slider_follows_a_whole_drag() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    h.app.dialog = Some(crate::app::Dialog::Speed { ratio: 1.0, semis: 0.0, mode: 1 });
+    h.frames(4);
+    let track = slider_track(&mut h, "Pitch Shift");
+    // 0 st sits in the middle of -36..36
+    let from = Pos2::new(track.left() + 8.0 + 0.5 * (track.width() - 16.0), track.top() + 10.0);
+    let semis = |h: &Harness| match &h.app.dialog {
+        Some(crate::app::Dialog::Speed { semis, .. }) => *semis,
+        _ => f32::NAN,
+    };
+    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
+    let mut seen = Vec::new();
+    for k in 1..=12 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(from + vec2(6.0 * k as f32, 0.0))]);
+        seen.push(semis(&h));
+    }
+    h.frames_with(2, vec![ev(from + vec2(72.0, 0.0), false)]);
+    let end = semis(&h);
+    let steps = seen.windows(2).filter(|w| w[1] > w[0]).count();
+    assert!(steps >= 8, "the value kept following the drag: {seen:?}");
+    let want = 72.0 * 72.0 / (track.width() - 16.0);
+    assert!(end > want * 0.6, "a 72-point drag moved {end} st (about {want:.1} expected)");
+}
+
+/// An effect's setting dragged in its dialog while it plays is heard at once: the Pitch
+/// Shifter's semitones reach the running preview during the drag, and the dialog's effect is
+/// heard however playback started.
+#[test]
+fn an_effect_setting_dragged_while_playing_is_heard_at_once() {
+    let mut h = Harness::new(true, false);
+    h.clock = Some(10.0);
+    let entry = crate::plugins::builtin_list().into_iter().find(|e| e.id == "craft:pitch_shifter").expect("the Pitch Shifter");
+    h.app.dialog = Some(crate::app::Dialog::Effect { effect: crate::plugins::effect_for(&entry), preview: false });
+    h.frames(3);
+    // playback started with Space (not the Preview button): the effect is heard
+    let space = |pressed: bool| egui::Event::Key { key: egui::Key::Space, physical_key: Some(egui::Key::Space), pressed, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![space(true)]);
+    h.frames_with(2, vec![space(false)]);
+    assert!(h.app.is_playing(), "Space plays with the dialog open");
+    assert!(h.app.engine.lock().preview.is_some(), "and the dialog's effect is heard");
+    let name = crate::plugins::info("craft:pitch_shifter").and_then(|i| i.params.first().map(|p| p.name.to_string())).expect("a setting");
+    let track = slider_track(&mut h, &name);
+    let from = Pos2::new(track.center().x, track.top() + 10.0);
+    let live = |h: &Harness| {
+        h.app.engine.lock().preview.as_ref().and_then(|p| p.first().cloned()).and_then(|s| match s.effect {
+            crate::dsp::Effect::Plugin { params, .. } => params.first().map(|p| p.1),
+            _ => None,
+        })
+    };
+    let before = live(&h);
+    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
+    let mut seen = Vec::new();
+    for k in 1..=10 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(from + vec2(6.0 * k as f32, 0.0))]);
+        seen.push(live(&h));
+    }
+    let moving = seen.windows(2).filter(|w| w[1] != w[0]).count();
+    assert!(moving >= 6, "the playing effect followed the drag ({before:?}: {seen:?})");
+    h.frames_with(2, vec![ev(from + vec2(60.0, 0.0), false)]);
+    h.app.stop();
 }

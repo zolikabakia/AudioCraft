@@ -662,7 +662,6 @@ pub struct App {
     pub clip_clipboard: Option<crate::session::Clip>,
     /// A rendered preview playing instead of the file (Stretch and Pitch).
     pub preview_audio: Option<Arc<AudioData>>,
-    pub preview_dirty: bool,
     pub files_tab: FilesTab,
     pub center_tab: CenterTab,
     pub panels: Panels,
@@ -845,6 +844,7 @@ impl App {
         crate::theme::set_theme(prefs.color_theme);
         crate::theme::set_adjust(prefs.brightness, prefs.saturation);
         crate::theme::set_snap_override(prefs.snap_line_color);
+        crate::par::set_limit(prefs.fx_parallel, prefs.cpu_threads);
         theme::setup(&cc.egui_ctx);
         // craft-ui's interface faces for every script (the guidelines' fonts): installed once,
         // so the craft widgets and the rest of the app measure and draw text the same way
@@ -891,7 +891,6 @@ impl App {
             clipboards: Default::default(),
             clip_clipboard: None,
             preview_audio: None,
-            preview_dirty: false,
             files_tab: FilesTab::Files,
             center_tab: CenterTab::Editor,
             panels: Panels {
@@ -2654,6 +2653,11 @@ impl App {
         }
         if playing {
             let c = self.cursor();
+            if self.stretch_src_time().is_some() {
+                // Stretch and Pitch's sound plays: it jumps to the same point of the file
+                self.stretch_seek(c);
+                return;
+            }
             self.engine.lock().pos = c;
             self.play_origin = c;
         }
@@ -2875,11 +2879,13 @@ impl App {
     }
 
     pub fn pause(&mut self) {
+        // Stretch and Pitch's sound: paused at the point of the file it plays
+        let stretched = self.stretch_src_time();
         let paused_at = {
             let mut s = self.engine.lock();
             if s.playing {
                 s.playing = false;
-                Some(s.pos)
+                Some(stretched.unwrap_or(s.pos))
             } else {
                 None
             }
@@ -3553,7 +3559,7 @@ The take is still open; save it with File > Save As."
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position
         // pull the visible playhead backwards: if the UI cursor has moved, move the engine to it.
-        if playing && !rec && (pos - self.play_origin).abs() < 1e-6 {
+        if playing && !rec && self.preview_audio.is_none() && (pos - self.play_origin).abs() < 1e-6 {
             let shown = self.cursor();
             if (shown - self.play_origin).abs() > 1e-3 {
                 self.engine.lock().pos = shown;
@@ -3592,7 +3598,30 @@ The take is still open; save it with File > Save As."
             Mode::Multitrack if self.preview_audio.is_none() => self.refresh_mix(false),
             Mode::Multitrack => {}
         }
-        if self.preview_audio.is_some() {
+        if let (Some(src), true) = (self.stretch_src_time(), self.mode == Mode::Waveform && playing) {
+            // Stretch and Pitch's sound plays: the playhead shows the point of the file heard
+            // now, and a playhead the person moved (a click, a scrub) takes the sound there
+            let shown = self.cur().map(|f| f.cursor);
+            match (self.extra.stretch_shown, shown) {
+                (Some(was), Some(now)) if (now - was).abs() > 1e-4 => self.stretch_seek(now),
+                _ => {
+                    let scroll_mode = crate::prefs::auto_scroll_mode();
+                    let follow = self.auto_scroll && scroll_mode != 2 && playing;
+                    if let Some(f) = self.cur_mut() {
+                        f.cursor = src.clamp(0.0, f.data.duration());
+                        if follow {
+                            let w = f.view.1 - f.view.0;
+                            let max_start = Some(f.data.duration() - w);
+                            if let Some(v) = crate::prefs::follow_view(f.view, f.cursor, max_start, scroll_mode) {
+                                f.view = v;
+                            }
+                        }
+                        let c = f.cursor;
+                        self.extra.stretch_shown = Some(c);
+                    }
+                }
+            }
+        } else if self.preview_audio.is_some() {
             // a dialog's preview plays: the playhead stays where OK will insert
         } else if playing || rec {
             // the auto-scroll button, and how the view follows (Preferences > General)
@@ -3975,8 +4004,6 @@ The take is still open; save it with File > Save As."
 
     pub fn mixdown(&mut self, selection_only: bool, to_file: bool) {
         let Some(s) = &self.session else { return };
-        let files = &self.files;
-        let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
         let (a, b) = match (selection_only, s.selection) {
             (true, Some((a, b))) if b > a => (a, b),
             _ => (0.0, s.length()),
@@ -3985,22 +4012,22 @@ The take is still open; save it with File > Save As."
             self.message("Nothing to mix", "The session has no clips.");
             return;
         }
-        let d = crate::session::mixdown(&mix, s.rate, a, b);
-        let name = format!("{}_Mixdown.wav", s.name);
-        if to_file {
-            if let Some(p) = rfd::FileDialog::new()
+        let (name, rate) = (format!("{}_Mixdown.wav", s.name), s.rate);
+        // rendered on a worker with a progress window, so a long session never freezes the window
+        let target = if to_file {
+            let Some(path) = rfd::FileDialog::new()
                 .add_filter("WAV audio", &["wav"])
                 .set_file_name(&name)
                 .ask_save()
-            {
-                match audio::save_wav(&p, &d, 24, false) {
-                    Ok(()) => self.status = format!("Exported {}", p.display()),
-                    Err(e) => self.message("Export failed", &e),
-                }
-            }
+            else {
+                return;
+            };
+            crate::export::JobTarget::File { path, rate, channels: 2, bits: 24, float: false, meta: Default::default() }
         } else {
-            self.add_file(name, None, d, 32, true, "Mixdown");
-            self.switch_mode(Mode::Waveform);
+            crate::export::JobTarget::Editor { name }
+        };
+        if let Some(src) = self.mix_job_source(a, b) {
+            self.start_render_job(src, target);
         }
     }
 

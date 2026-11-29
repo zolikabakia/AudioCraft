@@ -29,6 +29,9 @@ const SEARCH: &[(&str, &str)] = &[
     ("Data", "Dither"),
     ("Data", "Smooth delete and cut boundaries"),
     ("Effects", "Default mix"),
+    ("Effects", "Use several processor cores"),
+    ("Effects", "Most cores to use"),
+    ("Effects", "Graphics card (GPU) drawing"),
     ("Effects", "Scan for plug-ins on start-up"),
     ("Markers & Metadata", "Snap to markers"),
     ("Media & Disk Cache", "Save peak files"),
@@ -125,17 +128,20 @@ fn slider(
             .response
             .rect;
         let name = ui
-            .interact(lr, ui.id().with(("pref_slider_name", label)), egui::Sense::click())
+            .interact(lr, ui.scope_id().with(("pref_slider_name", label)), egui::Sense::click())
             .on_hover_text("Double-click to reset to the default");
-        let mut x = *v as f64;
-        let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), *r.start() as f64..=*r.end() as f64)
-            .layout(craft_ui::form::SliderFieldLayout::Inline);
-        let unit = suffix.trim();
-        if !unit.is_empty() {
-            f = f.unit(unit.to_owned());
-        }
-        ui.allocate_ui_with_layout(vec2(300.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            f.show(ui);
+        // the value at a place of its own (see `cw::in_place`)
+        let key = egui::Id::unique(("ac_pref_slider", label, ui.next_auto_id()));
+        let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+            let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(x), *r.start() as f64..=*r.end() as f64)
+                .layout(craft_ui::form::SliderFieldLayout::Inline);
+            let unit = suffix.trim();
+            if !unit.is_empty() {
+                f = f.unit(unit.to_owned());
+            }
+            ui.allocate_ui_with_layout(vec2(300.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                f.show(ui);
+            });
         });
         if name.double_clicked() {
             *v = default;
@@ -281,7 +287,7 @@ impl App {
         let mut open = true;
         let mut __shut = false;
         egui::Window::new("Preferences")
-            .id(egui::Id::new("preferences_window"))
+            .id(egui::Id::unique("preferences_window"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -413,7 +419,7 @@ impl App {
     /// Preferences the interface itself follows (interface size, tool tips); applied when they
     /// change, so Ctrl+wheel/keyboard zoom in between is not fought every frame.
     pub fn apply_ui_prefs(&self, ctx: &egui::Context) {
-        let key = egui::Id::new("ac_applied_ui_prefs");
+        let key = egui::Id::unique("ac_applied_ui_prefs");
         let want = (
             self.prefs.ui_scale.clamp(0.75, 2.0),
             self.prefs.show_tooltips,
@@ -448,6 +454,7 @@ impl App {
             || p.saturation != self.prefs.saturation;
         theme::set_adjust(p.brightness, p.saturation);
         theme::set_snap_override(p.snap_line_color);
+        crate::par::set_limit(p.fx_parallel, p.cpu_threads);
         self.engine.lock().out_map = [
             p.map_left.max(1) as usize - 1,
             p.map_right.max(1) as usize - 1,
@@ -683,7 +690,22 @@ impl App {
                 );
             }
             "Effects" => {
-                check(ui, &mut p.fx_parallel, "Process effects in parallel where possible");
+                check(ui, &mut p.fx_parallel, "Use several processor cores");
+                note(
+                    ui,
+                    &format!(
+                        "An export or mixdown renders its tracks side by side, and stretching, pitch shifting and resampling share the work out. Live playback stays on one core, so it never waits on the others. This computer has {} cores.",
+                        crate::par::cores()
+                    ),
+                );
+                let mut cores = p.cpu_threads as f32;
+                slider(ui, &mut cores, 0.0, 0.0..=crate::par::cores().min(32) as f32, "Most cores to use (0: all)", "");
+                p.cpu_threads = cores.round().max(0.0) as u32;
+                check(ui, &mut p.gpu_renderer, "Draw through the graphics card's own interface (Direct3D 12, Vulkan or Metal)");
+                note(
+                    ui,
+                    "Off: OpenGL, which starts fastest and is accelerated by the graphics card as well. On: wgpu, which may draw large waveforms and spectra more smoothly on some cards. Takes effect when AudioCraft starts again. The effects themselves run on the processor (as vector instructions); a graphics card would add delay to live sound.",
+                );
                 slider(
                     ui,
                     &mut p.fx_default_mix,
@@ -1391,7 +1413,7 @@ impl App {
             crate::cw::Look::new().caption().muted(),
         );
         let mut changed = false;
-        let mut row = |ui: &mut egui::Ui, title: &str, list: &[String], main: &str, chosen: &mut Vec<String>| {
+        let row = |ui: &mut egui::Ui, title: &str, list: &[String], main: &str, chosen: &mut Vec<String>| {
             let others: Vec<&String> = list.iter().filter(|d| d.as_str() != main).collect();
             if others.is_empty() {
                 return false;

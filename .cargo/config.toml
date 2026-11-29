@@ -1,5 +1,21 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
+# the forks of egui, winit and VectorCraft that craft-libs pins come from git: vendored too
+[source."git+https://github.com/storytold/egui.git?rev=b9770908e0f304896f9658d239a7b29cf8af1564"]
+git = "https://github.com/storytold/egui.git"
+rev = "b9770908e0f304896f9658d239a7b29cf8af1564"
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/storytold/vectorcraft.git?rev=6b3a6b8788ebcb420d69449199cbdf323888d27e"]
+git = "https://github.com/storytold/vectorcraft.git"
+rev = "6b3a6b8788ebcb420d69449199cbdf323888d27e"
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/storytold/winit.git?rev=a517b3846ee8457d84ee4975110bfda6797c44dc"]
+git = "https://github.com/storytold/winit.git"
+rev = "a517b3846ee8457d84ee4975110bfda6797c44dc"
+replace-with = "vendored-sources"
+
 [source.vendored-sources]
 directory = "vendor/crates"

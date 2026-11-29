@@ -5,7 +5,7 @@
 use craft_ui::contract::{Props as _, Show as _};
 
 fn flag_id() -> egui::Id {
-    egui::Id::new("ac_craft_menu_active")
+    egui::Id::unique("ac_craft_menu_active")
 }
 
 /// Marks the menu bar's drawing: craft rows from here until `set_active(ctx, false)`.

@@ -1148,7 +1148,7 @@ pub fn theme_snap_line() -> Color32 {
 pub fn drag_readout(ctx: &egui::Context, at: Pos2, text: &str) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
-        egui::Id::new("drag_readout"),
+        egui::Id::unique("drag_readout"),
     ));
     let font = FontId::proportional(12.0);
     let galley = painter.layout_no_wrap(text.to_string(), font, strong());
@@ -2663,13 +2663,13 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
 /// Ask the app to run something from a panel menu (picked up once per frame).
 fn panel_request(ui: &egui::Ui, what: String) {
     ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("audiocraft_panel_cmd"), what));
+        .data_mut(|d| d.insert_temp(egui::Id::unique("audiocraft_panel_cmd"), what));
     ui.close();
 }
 
 /// Take the panel-menu request of this frame, if any.
 pub fn take_panel_request(ctx: &egui::Context) -> Option<String> {
-    ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("audiocraft_panel_cmd")))
+    ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique("audiocraft_panel_cmd")))
 }
 
 /// The panel menu: the docking items every panel has, then the panel's own items.
@@ -2831,7 +2831,7 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
     }
     // the keyboard and menu way to do what dragging a tab does
     let groups: Vec<(usize, usize, String)> =
-        ui.ctx().data(|d| d.get_temp(egui::Id::new("ac_dock_groups"))).unwrap_or_default();
+        ui.ctx().data(|d| d.get_temp(egui::Id::unique("ac_dock_groups"))).unwrap_or_default();
     let others: Vec<&(usize, usize, String)> =
         groups.iter().filter(|g| !g.2.split(" / ").any(|t| t == key)).collect();
     if movable && !others.is_empty() {
@@ -3330,7 +3330,7 @@ impl<N: egui::emath::Numeric> egui::Widget for RSlider<'_, N> {
         }
         let body = |ui: &mut egui::Ui| {
             let mut r = ui.add(inner);
-            let key = egui::Id::new(("rslider_default", r.id));
+            let key = egui::Id::unique(("rslider_default", r.id));
             let first: Option<f64> = ui.data(|d| d.get_temp(key));
             if first.is_none() {
                 ui.data_mut(|d| d.insert_temp(key, before.to_f64()));
@@ -3360,8 +3360,8 @@ impl<N: egui::emath::Numeric> egui::Widget for RSlider<'_, N> {
 /// toggle's response (sense click-and-drag, so the drag stays with the toggles) instead of
 /// flipping on `clicked()`. Returns true when `value` changed.
 pub fn drag_toggle(ui: &egui::Ui, group: &str, resp: &egui::Response, value: &mut bool) -> bool {
-    let key = egui::Id::new("ac_drag_toggle");
-    let gid = egui::Id::new(("ac_drag_toggle_group", group));
+    let key = egui::Id::unique("ac_drag_toggle");
+    let gid = egui::Id::unique(("ac_drag_toggle_group", group));
     let (pressed, down, pos) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),

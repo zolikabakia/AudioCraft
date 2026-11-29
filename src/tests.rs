@@ -2365,7 +2365,7 @@ fn drag_toggle_sweeps_across_toggles() {
     let ctx = egui::Context::default();
     let mut vals = [false, true, false, false];
     let pos = |i: usize| egui::pos2(20.0, 30.0 + i as f32 * 30.0);
-    let mut frame = |events: Vec<egui::Event>, vals: &mut [bool; 4]| {
+    let frame = |events: Vec<egui::Event>, vals: &mut [bool; 4]| {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -2375,11 +2375,11 @@ fn drag_toggle_sweeps_across_toggles() {
             ..Default::default()
         };
         let mut out = ctx.run_ui(raw, |ui| {
-            egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 for (i, v) in vals.iter_mut().enumerate() {
                     let r = egui::Rect::from_center_size(pos(i), egui::vec2(20.0, 20.0));
                     let resp =
-                        ui.interact(r, egui::Id::new(("t", i)), egui::Sense::click_and_drag());
+                        ui.interact(r, egui::Id::unique(("t", i)), egui::Sense::click_and_drag());
                     crate::theme::drag_toggle(ui, "test", &resp, v);
                 }
             });
@@ -2880,4 +2880,404 @@ fn time_codec_round_trips_every_time_format() {
     let c = crate::panels::TimeCodec { fmt: crate::app::TimeFormat::Decimal, rate: 48000 };
     let v = c.parse("1.5", &0.0).expect("plain seconds");
     assert!((v - 1.5).abs() < 1e-9);
+}
+
+/// Linux shows AudioCraft's icon through its desktop entry and the icon theme: the entry names
+/// the icon and the window class the window carries (its app id), every theme size is a real PNG
+/// of that size, and the installer is a Unix script that installs exactly those files.
+#[test]
+fn the_linux_icon_and_desktop_entry_belong_together() {
+    let d = crate::icon::DESKTOP;
+    assert!(d.contains(&format!("Icon={}\n", crate::icon::APP_ID)), "{d}");
+    assert!(d.contains(&format!("StartupWMClass={}\n", crate::icon::APP_ID)), "the taskbar groups the window under the entry");
+    assert!(d.starts_with("[Desktop Entry]\n") && d.contains("Exec=") && d.ends_with('\n'));
+    for size in crate::icon::THEME_SIZES {
+        let png = crate::icon::png(size);
+        let img = image::load_from_memory(&png).expect("a real PNG");
+        assert_eq!((img.width(), img.height()), (size, size), "the {size} px icon");
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/linux");
+    let install = std::fs::read(root.join("install.sh")).expect("install.sh");
+    let uninstall = std::fs::read_to_string(root.join("uninstall.sh")).expect("uninstall.sh");
+    assert!(!install.contains(&b'\r') && !uninstall.contains('\r'), "Unix line endings (\"/bin/sh\\r\" does not run)");
+    let install = String::from_utf8(install).unwrap();
+    assert!(install.starts_with("#!/bin/sh\n"));
+    for needle in ["audiocraft-linux-x86_64", "icons/hicolor", "audiocraft.desktop", "applications"] {
+        assert!(install.contains(needle), "install.sh uses {needle}");
+    }
+    for size in crate::icon::THEME_SIZES {
+        assert!(uninstall.contains(&format!("{size}x{size}")), "uninstall.sh removes the {size} px icon");
+    }
+}
+
+/// The person's report: stretching a song to 200 % went "in and out". The phase vocoder keeps a
+/// steady tone steady: the stretched sound's short-time level hardly moves, it keeps its pitch
+/// and its length is right.
+#[test]
+fn stretching_keeps_the_channels_apart() {
+    // two channels share an FFT inside the stretch: a tone on the left must not leak right,
+    // and each side keeps its own sound
+    let rate = 44100u32;
+    let n = rate as usize * 2;
+    let l: Vec<f32> = (0..n).map(|i| 0.5 * (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin()).collect();
+    let r: Vec<f32> = (0..n).map(|i| 0.3 * (std::f32::consts::TAU * 1250.0 * i as f32 / rate as f32).sin()).collect();
+    let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len().max(1) as f32).sqrt();
+    for alpha in [2.0, 0.5] {
+        let quiet = crate::dsp::pv_stretch(&AudioData { rate, ch: vec![l.clone(), vec![0.0; n]] }, alpha);
+        assert!(rms(&quiet.ch[1]) < 1e-4, "silence stays silent (x{alpha}): {}", rms(&quiet.ch[1]));
+        assert!((rms(&quiet.ch[0]) - 0.5 / 2f32.sqrt()).abs() < 0.05, "the tone keeps its level (x{alpha})");
+        // three channels: the odd one out (its own FFT) as well
+        let both = crate::dsp::pv_stretch(&AudioData { rate, ch: vec![l.clone(), r.clone(), l.clone()] }, alpha);
+        assert!((rms(&both.ch[1]) - 0.3 / 2f32.sqrt()).abs() < 0.03, "the right keeps its level (x{alpha})");
+        let mid = both.ch[0].len() / 2;
+        let diff: f32 = rms(&both.ch[0][mid - 2000..mid + 2000].iter().zip(&both.ch[2][mid - 2000..mid + 2000]).map(|(a, b)| a - b).collect::<Vec<_>>());
+        assert!(diff < 1e-4, "the same input comes out the same in either slot (x{alpha}): {diff}");
+    }
+}
+
+#[test]
+fn stretching_keeps_a_steady_sound_steady() {
+    let rate = 48000;
+    // a chord of three partials, two seconds
+    let n = rate as usize * 2;
+    let x: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / rate as f32;
+            0.2 * (std::f32::consts::TAU * 220.0 * t).sin() + 0.15 * (std::f32::consts::TAU * 277.2 * t).sin() + 0.1 * (std::f32::consts::TAU * 329.6 * t).sin()
+        })
+        .collect();
+    let d = crate::audio::AudioData { rate, ch: vec![x.clone(), x] };
+    for alpha in [2.0, 0.5, 1.37] {
+        let s = dsp::pv_stretch(&d, alpha);
+        let want = (n as f64 * alpha).round() as usize;
+        assert_eq!(s.frames(), want, "length at {alpha}");
+        // short-time RMS in 20 ms windows, away from the ends
+        let w = (rate / 50) as usize;
+        let c = &s.ch[0];
+        let rms: Vec<f32> = c[w * 5..c.len() - w * 5].chunks(w).filter(|b| b.len() == w).map(|b| (b.iter().map(|v| v * v).sum::<f32>() / w as f32).sqrt()).collect();
+        let mean = rms.iter().sum::<f32>() / rms.len() as f32;
+        let worst = rms.iter().map(|r| (r - mean).abs() / mean).fold(0.0f32, f32::max);
+        assert!(mean > 0.1, "the sound is there at {alpha}: {mean}");
+        assert!(worst < 0.12, "no going in and out at {alpha}: the level moves {:.0} %", worst * 100.0);
+    }
+}
+
+/// How long every built-in effect takes to build and to play 10 s of stereo at 48 kHz in
+/// 512-frame buffers (as the audio thread does): the best of three runs, slowest first, written
+/// to `docs/EFFECTS_PERFORMANCE.md` (with a "before" column when `docs/effects_bench_before.tsv`
+/// holds an earlier run; `AC_BENCH_SAVE=before` writes that file):
+/// `cargo test --target-dir target-alt bench_effects -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn bench_effects() {
+    let rate = 48000.0f32;
+    let n = 480_000usize;
+    let src: Vec<Vec<f32>> = (0..2)
+        .map(|c| (0..n).map(|i| (i as f32 * (0.031 + c as f32 * 0.007)).sin() * 0.4 + ((i * 7919) % 1000) as f32 / 5000.0 - 0.1).collect())
+        .collect();
+    let mut effects: Vec<(String, String, crate::dsp::Effect)> = crate::dsp::Effect::all_defaults()
+        .into_iter()
+        .map(|e| (e.name().to_string(), "AudioCraft".to_string(), e))
+        .collect();
+    let rooms = ["Small Room", "Medium Hall", "Large Hall", "Plate", "Cathedral"];
+    for (kind, room) in rooms.iter().enumerate() {
+        effects.push((format!("Convolution Reverb: {room}"), "AudioCraft".into(), crate::dsp::Effect::ConvolutionReverb { kind: kind as u8, mix: 0.4 }));
+    }
+    for entry in crate::plugins::builtin_list() {
+        effects.push((entry.name.to_string(), format!("{} ({})", entry.vendor, entry.id), crate::plugins::effect_for(&entry)));
+    }
+    let mut rows = Vec::new();
+    for (name, from, e) in effects {
+        let (mut ran, mut built) = (f64::MAX, f64::MAX);
+        for _ in 0..3 {
+            let t0 = std::time::Instant::now();
+            let mut p = e.make(rate);
+            built = built.min(t0.elapsed().as_secs_f64() * 1000.0);
+            let t1 = std::time::Instant::now();
+            let mut at = 0;
+            while at < n {
+                let m = 512.min(n - at);
+                let mut b: Vec<Vec<f32>> = src.iter().map(|c| c[at..at + m].to_vec()).collect();
+                p.process(&mut b);
+                at += m;
+            }
+            ran = ran.min(t1.elapsed().as_secs_f64() * 1000.0);
+        }
+        rows.push((ran, built, name, from));
+    }
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (ran, built, name, from) in &rows {
+        println!("{ran:9.1} ms per 10 s  (built in {built:7.1} ms)  {name}  [{from}]");
+    }
+    let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let key = |name: &str, from: &str| format!("{name}\t{from}");
+    let tsv: String = rows.iter().map(|(ran, built, name, from)| format!("{}\t{ran:.1}\t{built:.1}\n", key(name, from))).collect();
+    if let Ok(label) = std::env::var("AC_BENCH_SAVE") {
+        let _ = std::fs::write(docs.join(format!("effects_bench_{label}.tsv")), &tsv);
+    }
+    let before: std::collections::HashMap<String, f64> = std::fs::read_to_string(docs.join("effects_bench_before.tsv"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            (f.len() >= 3).then(|| (format!("{}\t{}", f[0], f[1]), f[2].parse().ok())).and_then(|(k, v)| v.map(|v| (k, v)))
+        })
+        .collect();
+    let mut md = String::from(
+        "# Effect performance\n\n\
+         How long each built-in effect takes to play 10 s of stereo audio at 48 kHz, in 512-frame\n\
+         buffers as the audio thread hands them over (best of three runs, one core, the app's\n\
+         optimised debug build). \"Real time\" is the share of one core the effect needs while it\n\
+         plays: 1 % means it could run a hundred times over. \"Built\" is how long the effect takes\n\
+         to set up (a new preview, a changed room). Regenerate with\n\
+         `cargo test --target-dir target-alt bench_effects -- --ignored --nocapture`.\n\n",
+    );
+    let with_before = !before.is_empty();
+    if with_before {
+        md.push_str("| Effect | Code | Before (ms / 10 s) | Now (ms / 10 s) | Real time | Built (ms) |\n|---|---|---:|---:|---:|---:|\n");
+    } else {
+        md.push_str("| Effect | Code | ms / 10 s | Real time | Built (ms) |\n|---|---|---:|---:|---:|\n");
+    }
+    for (ran, built, name, from) in &rows {
+        let share = ran / 10_000.0 * 100.0;
+        if with_before {
+            let b = before.get(&key(name, from)).map(|b| format!("{b:.1}")).unwrap_or_else(|| "-".into());
+            md.push_str(&format!("| {name} | {from} | {b} | {ran:.1} | {share:.2} % | {built:.1} |\n"));
+        } else {
+            md.push_str(&format!("| {name} | {from} | {ran:.1} | {share:.2} % | {built:.1} |\n"));
+        }
+    }
+    // what was done to them (kept by hand in docs/effects_notes.md)
+    if let Ok(notes) = std::fs::read_to_string(docs.join("effects_notes.md")) {
+        md.push('\n');
+        md.push_str(&notes);
+    }
+    let _ = std::fs::write(docs.join("EFFECTS_PERFORMANCE.md"), md);
+}
+
+/// Partitioned convolution sounds as direct convolution does: a response several blocks long,
+/// noise in, the same samples out (after the latency), in every channel.
+#[test]
+fn a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution() {
+    // a response long enough to have its tail run in big pieces
+    let mut seed = 777u32;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+    };
+    let len = 200_000usize;
+    let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..len).map(|i| rnd() * (-(i as f32) / 30000.0).exp() * 0.05).collect()).collect();
+    let n = 230_000usize;
+    let x: Vec<Vec<f32>> = (0..2).map(|_| (0..n).map(|_| rnd()).collect()).collect();
+    let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
+    let lat = crate::dsp::Processor::latency(&c);
+    let mut out: Vec<Vec<f32>> = vec![Vec::new(); 2];
+    let mut at = 0;
+    for step in [512usize, 3000, 777, 16384, 100].iter().cycle() {
+        if at >= n {
+            break;
+        }
+        let m = (*step).min(n - at);
+        let mut b: Vec<Vec<f32>> = x.iter().map(|ch| ch[at..at + m].to_vec()).collect();
+        crate::dsp::Processor::process(&mut c, &mut b);
+        for (o, ch) in out.iter_mut().zip(b) {
+            o.extend(ch);
+        }
+        at += m;
+    }
+    assert!(crate::dsp::Processor::tail(&c) >= len, "its tail rings for the whole response");
+    for ch in 0..2 {
+        // across the head, the seam at 16384 and deep into the tail
+        for t in (0..n - lat).step_by(1009).chain([16383, 16384, 16385, 32768, 70000, 139_999, 199_999, 210_000]) {
+            let want: f64 = (0..=t.min(len - 1)).map(|k| ir[ch][k] as f64 * x[ch][t - k] as f64).sum();
+            let got = out[ch][t + lat] as f64;
+            assert!((got - want).abs() < 3e-3, "channel {ch}, sample {t}: {got} instead of {want}");
+        }
+    }
+}
+
+#[test]
+fn the_partitioned_convolver_matches_direct_convolution() {
+    let mut seed = 12345u32;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+    };
+    let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..5000).map(|i| rnd() * (-(i as f32) / 1500.0).exp()).collect()).collect();
+    let x: Vec<Vec<f32>> = (0..2).map(|_| (0..12000).map(|_| rnd()).collect()).collect();
+    let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
+    let lat = crate::dsp::Processor::latency(&c);
+    // uneven buffers, as the audio thread hands them over
+    let mut out: Vec<Vec<f32>> = vec![Vec::new(); 2];
+    let mut at = 0;
+    for step in [300usize, 1000, 4096, 17, 2048, 5000].iter().cycle() {
+        if at >= x[0].len() {
+            break;
+        }
+        let m = (*step).min(x[0].len() - at);
+        let mut b: Vec<Vec<f32>> = x.iter().map(|ch| ch[at..at + m].to_vec()).collect();
+        crate::dsp::Processor::process(&mut c, &mut b);
+        for (o, ch) in out.iter_mut().zip(b) {
+            o.extend(ch);
+        }
+        at += m;
+    }
+    for ch in 0..2 {
+        for t in (0..x[0].len() - lat).step_by(37) {
+            let want: f32 = (0..=t.min(ir[ch].len() - 1)).map(|k| ir[ch][k] * x[ch][t - k]).sum();
+            let got = out[ch][t + lat];
+            assert!((got - want).abs() < 2e-3, "channel {ch}, sample {t}: {got} instead of {want}");
+        }
+    }
+}
+
+/// The spectral cleaners and the Graphic Phase Shifter carry two channels in one transform:
+/// each channel of a stereo pair comes out as it does on its own (nothing of one leaks into the
+/// other), across uneven buffers.
+#[test]
+fn stereo_spectral_effects_keep_each_channel_as_it_is_alone() {
+    let n = 30_000usize;
+    let l: Vec<f32> = (0..n).map(|i| (i as f32 * 0.03).sin() * 0.4 + (((i * 7919) % 1013) as f32 / 1013.0 - 0.5) * 0.05).collect();
+    let r: Vec<f32> = (0..n).map(|i| (i as f32 * 0.011).sin() * 0.2 + (((i * 104729) % 997) as f32 / 997.0 - 0.5) * 0.08).collect();
+    let run = |p: &mut dyn crate::dsp::Processor, chans: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
+        let mut out = vec![Vec::new(); chans.len()];
+        let mut at = 0;
+        for step in [512usize, 100, 2048, 37, 1000].iter().cycle() {
+            if at >= n {
+                break;
+            }
+            let m = (*step).min(n - at);
+            let mut b: Vec<Vec<f32>> = chans.iter().map(|c| c[at..at + m].to_vec()).collect();
+            p.process(&mut b);
+            for (o, c) in out.iter_mut().zip(b) {
+                o.extend(c);
+            }
+            at += m;
+        }
+        out
+    };
+    let effects = [
+        crate::dsp::Effect::SpectralRepair { mode: 1, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
+        crate::dsp::Effect::SpectralRepair { mode: 2, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
+        crate::dsp::Effect::SpectralRepair { mode: 3, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
+    ];
+    let mut makers: Vec<Box<dyn Fn() -> Box<dyn crate::dsp::Processor>>> =
+        effects.iter().map(|e| { let e = e.clone(); Box::new(move || e.make(48000.0)) as Box<dyn Fn() -> Box<dyn crate::dsp::Processor>> }).collect();
+    makers.push(Box::new(|| {
+        let mut pc = crate::fx3::PhaseCurve::new(vec![(20.0, 30.0), (2000.0, 120.0), (20000.0, -60.0)], 0, 2048);
+        pc.set_rate(48000.0);
+        Box::new(pc)
+    }));
+    for (i, make) in makers.iter().enumerate() {
+        let both = run(make().as_mut(), vec![l.clone(), r.clone()]);
+        let left = run(make().as_mut(), vec![l.clone()]);
+        let right = run(make().as_mut(), vec![r.clone()]);
+        let worst = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+        assert!(worst(&both[0], &left[0]) < 1e-4, "effect {i}: the left as alone ({})", worst(&both[0], &left[0]));
+        assert!(worst(&both[1], &right[0]) < 1e-4, "effect {i}: the right as alone ({})", worst(&both[1], &right[0]));
+        let level = both[0][n / 2..].iter().map(|v| v * v).sum::<f32>();
+        assert!(level > 1.0, "effect {i}: sound comes through ({level})");
+    }
+}
+
+/// The pitch search's difference function through transforms equals the plain sum of squared
+/// differences at every lag, and the phase search finds the same best shift as comparing every
+/// shift directly.
+#[test]
+fn the_fast_pitch_and_phase_searches_match_the_plain_ones() {
+    let x: Vec<f32> = (0..2048).map(|i| (i as f32 * 0.05).sin() * 0.5 + (((i * 7919) % 997) as f32 / 997.0 - 0.5) * 0.2).collect();
+    let (w, max_lag) = (1024usize, 800usize);
+    let plans = (crate::fft::forward(2048), crate::fft::inverse(2048));
+    let d = crate::fx3::difference_fn(&x, w, max_lag, &plans);
+    for lag in (1..=max_lag).step_by(3) {
+        let want: f32 = (0..w).map(|i| (x[i] - x[i + lag]).powi(2)).sum();
+        assert!((d[lag] - want).abs() < 1e-3 * want.max(1.0), "lag {lag}: {} instead of {want}", d[lag]);
+    }
+    // the right channel 37 samples behind the left
+    let l: Vec<f32> = (0..8192).map(|i| ((i * 2654435761usize) % 1009) as f32 / 1009.0 - 0.5).collect();
+    let r: Vec<f32> = (0..8192).map(|i| if i >= 37 { l[i - 37] } else { 0.0 }).collect();
+    assert_eq!(crate::fx3::PhaseCorrection::best_lag(&l, &r, 480), 37);
+    assert_eq!(crate::fx3::PhaseCorrection::best_lag(&r, &l, 480), -37);
+}
+
+/// The FFT Filter's FIR gives what the plain sum of taps times past samples gives, across
+/// buffers of every size.
+#[test]
+fn the_fir_filter_matches_the_plain_sum() {
+    let points = [(200.0, -12.0), (2000.0, 6.0), (9000.0, -3.0)];
+    let mut fir = crate::fx2::Fir::design(48000.0, &points, 255);
+    let taps = fir.taps_for_test();
+    // the taps are the windowed cosine sum of the drawn response (worked out through one
+    // inverse transform)
+    {
+        let m = 512usize;
+        let n = taps.len();
+        let half = n / 2;
+        let gain_at = |f: f32| {
+            let lf = f.max(1.0).ln();
+            let p: Vec<(f32, f32)> = points.to_vec();
+            if f <= p[0].0 {
+                return crate::audio::undb(p[0].1);
+            }
+            for w in p.windows(2) {
+                if f <= w[1].0 {
+                    let t = (lf - w[0].0.ln()) / (w[1].0.ln() - w[0].0.ln());
+                    return crate::audio::undb(w[0].1 + (w[1].1 - w[0].1) * t.clamp(0.0, 1.0));
+                }
+            }
+            crate::audio::undb(p[p.len() - 1].1)
+        };
+        let mags: Vec<f32> = (0..=m).map(|k| gain_at(k as f32 / m as f32 * 24000.0)).collect();
+        let pi = std::f32::consts::PI;
+        for i in (0..n).step_by(7) {
+            let x = i as f32 - half as f32;
+            let mut acc = mags[0] + mags[m] * (pi * x).cos();
+            for k in 1..m {
+                acc += 2.0 * mags[k] * (pi * k as f32 * x / m as f32).cos();
+            }
+            let w = 0.42 - 0.5 * (2.0 * pi * i as f32 / (n - 1) as f32).cos() + 0.08 * (4.0 * pi * i as f32 / (n - 1) as f32).cos();
+            let want = acc / (2.0 * m as f32) * w;
+            assert!((taps[i] - want).abs() < 1e-4, "tap {i}: {} instead of {want}", taps[i]);
+        }
+    }
+    let lat = crate::dsp::Processor::latency(&fir);
+    let x: Vec<f32> = (0..3000).map(|i| ((i * 7919) % 2003) as f32 / 1001.0 - 1.0).collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    for step in [100usize, 7, 512, 1, 999].iter().cycle() {
+        if at >= x.len() {
+            break;
+        }
+        let m = (*step).min(x.len() - at);
+        let mut b = vec![x[at..at + m].to_vec()];
+        crate::dsp::Processor::process(&mut fir, &mut b);
+        out.extend(b.remove(0));
+        at += m;
+    }
+    for t in (0..x.len() - lat).step_by(13) {
+        let want: f32 = (0..taps.len().min(t + 1)).map(|k| taps[k] * x[t - k]).sum();
+        assert!((out[t + lat] - want).abs() < 1e-3, "sample {t}: {} instead of {want}", out[t + lat]);
+    }
+}
+
+/// How long the stretch takes on a 15 s stereo clip (what the preview renders):
+/// `cargo test --target-dir target-alt bench_pv_stretch -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn bench_pv_stretch() {
+    let rate = 48000u32;
+    let n = rate as usize * 15;
+    let x: Vec<f32> = (0..n).map(|i| {
+        let t = i as f32 / rate as f32;
+        0.2 * (std::f32::consts::TAU * 220.0 * t).sin() + 0.1 * (std::f32::consts::TAU * 1234.5 * t * (1.0 + 0.01 * (t * 3.0).sin())).sin()
+    }).collect();
+    let d = crate::audio::AudioData { rate, ch: vec![x.clone(), x] };
+    for alpha in [2.0, 0.5] {
+        let t0 = std::time::Instant::now();
+        let s = dsp::pv_stretch(&d, alpha);
+        println!("pv_stretch 15 s stereo x{alpha}: {} ms ({} frames out)", t0.elapsed().as_millis(), s.frames());
+    }
+    let t0 = std::time::Instant::now();
+    let _ = dsp::pitch_range(&d, 0, n, 7.0);
+    println!("pitch_range +7 st: {} ms", t0.elapsed().as_millis());
 }

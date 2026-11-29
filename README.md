@@ -1,12 +1,4 @@
-# AudioCraft (CraftLibs edition)
-
-> **Notice: this version IS based on the CraftLibs library.**
-> AudioCraft rebuilt on [craft-libs](https://github.com/storytold/craft-libs) (`craft-ui`,
-> `craft-ui-panels`, `craft-theme`, `craft-audio`, `craft-audio-dsp`, ...) from commit
-> `1f5cb949424dbf482ab38015f4a4bcabe888db9f`, vendored in `vendor/` so building downloads nothing
-> from GitHub (see [docs/CRAFT-LIBS.md](docs/CRAFT-LIBS.md)).
-> The original standalone version, which does not use CraftLibs, is
-> [zolikabakia/AudioCraft](https://github.com/zolikabakia/AudioCraft).
+# AudioCraft
 
 A native Rust audio editor and multitrack mixer (eframe/egui, no web views). It follows the
 ArtCraft guidelines: familiar professional layout and shortcuts, local files only, every feature is a
@@ -335,6 +327,18 @@ starts. For the link step the script builds a stand-in for ALSA that is never sh
 with `tar xzf audiocraft-linux-x86_64.tar.gz` and run `./audiocraft-linux-x86_64/audiocraft-linux-x86_64`.
 Generate Speech uses `espeak` or `flite` from the distribution's packages.
 
+**The icon on Linux.** The window carries the app id `audiocraft` (Wayland's app id and X11's
+window class) and the AudioCraft icon. Desktops take the icon from the app menu's entry, so
+the package also has the desktop entry and the icon in the icon theme's sizes (16 to 512 px,
+`icons/hicolor/<n>x<n>/apps/audiocraft.png`). `sh audiocraft-linux-x86_64/install.sh` installs
+them for you alone, with no root needed: the program in `~/.local/bin/audiocraft`, the icons in
+`~/.local/share/icons/hicolor`, the entry in `~/.local/share/applications`. AudioCraft then shows
+in the app menu, the taskbar and the dock with its icon. `uninstall.sh` takes all of it away again.
+
+**Offline builds.** `.cargo/config.toml` points Cargo at `vendor/crates` (every crates.io and git
+dependency, made with `cargo vendor --locked vendor/crates`), so the program builds without the
+internet: `cargo build --offline`.
+
 For a binary without installing anything locally, push this folder to GitHub: the
 `Linux build` workflow (`build-linux.yml`) compiles it on Ubuntu and uploads
 `audiocraft-linux-x86_64` as a downloadable build artifact. The `--screenshot out.png` check works
@@ -390,19 +394,16 @@ are in `vendor/ffmpeg/NOTICE.md`. It is started as a separate process, not linke
 
 AudioCraft reads and writes audio files with crates from **craft-libs** (storytold/craft-libs):
 `craft-audio` (with `craft-media` through it). Sessions are read with `craft-xml`, every save goes
-through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from
-commit `1f5cb949424dbf482ab38015f4a4bcabe888db9f`, vendored in `vendor/craft-libs` together with
-the storytold egui, winit and VectorCraft crates they need (`vendor/egui`, `vendor/winit`,
-`vendor/vectorcraft`; see `docs/CRAFT-LIBS.md`), so the build downloads nothing from GitHub.
-craft-libs is licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
+through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
+local copy at commit `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (see `docs/CRAFT-LIBS.md`),
+licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs
 > Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
 > Licensed under the MIT License or the Apache License, Version 2.0, at your option
 > (LICENSE-MIT, LICENSE-APACHE).
 
-The licence texts are `vendor/craft-libs/LICENSE-MIT` and `vendor/craft-libs/LICENSE-APACHE`
-(egui: `vendor/egui/LICENSE-*`, winit: `vendor/winit/LICENSE`, VectorCraft: `vendor/vectorcraft/`). The third-party material
+The licence texts are `LICENSE-MIT` and `LICENSE-APACHE` in that copy. The third-party material
 listed further down its NOTICE (the DWG bridge, colour profiles, dictionaries, the PDF reader's
 fonts) belongs to crates AudioCraft does not use. Since step 7 the interface also runs on
 **craft-ui** (`craft-ui`, `craft-ui-panels`, `craft-theme`, MIT OR Apache-2.0) and the storytold

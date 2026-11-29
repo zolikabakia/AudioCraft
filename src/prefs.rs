@@ -68,7 +68,14 @@ pub struct Prefs {
     pub smooth_delete_ms: f32,
     pub smooth_edit_crossfade: bool,
     // Effects
+    /// Use several processor cores: tracks render side by side in an export or mixdown, and
+    /// stretching, pitch shifting and resampling work in parallel.
     pub fx_parallel: bool,
+    /// How many cores at most (0: every core).
+    pub cpu_threads: u32,
+    /// Draw the window through the GPU's own interface (wgpu: Direct3D 12, Vulkan or Metal)
+    /// instead of OpenGL. Read at start-up.
+    pub gpu_renderer: bool,
     pub fx_default_mix: f32,
     pub plugin_scan_start: bool,
     /// VST3/CLAP editors open docked in the Plug-ins panel (off: in their own windows).
@@ -217,6 +224,8 @@ impl Default for Prefs {
             smooth_delete_ms: 5.0,
             smooth_edit_crossfade: true,
             fx_parallel: true,
+            cpu_threads: 0,
+            gpu_renderer: false,
             fx_default_mix: 100.0,
             plugin_scan_start: true,
             dock_plugin_editors: true,

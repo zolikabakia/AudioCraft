@@ -282,16 +282,19 @@ impl FxNumber for f32 {
 pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, hi: f64, step: f64, unit: &str) -> bool {
     use craft_ui::contract::{Bind, Props as _, Show as _};
     let before = *v;
-    let mut n = Some(v.to_f64());
-    let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n))
-        .range(lo..=hi)
-        .step(step)
-        .sizing(craft_ui::contract::Sizing::Content);
-    let unit = unit.trim();
-    if !unit.is_empty() {
-        f = f.unit(unit.to_owned());
-    }
-    f.show(ui);
+    // the value at a place of its own (see `cw::in_place`)
+    let key = egui::Id::unique(("ac_fx_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::in_place(key, Some(v.to_f64()), |n| {
+        let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+            .range(lo..=hi)
+            .step(step)
+            .sizing(craft_ui::contract::Sizing::Content);
+        let unit = unit.trim();
+        if !unit.is_empty() {
+            f = f.unit(unit.to_owned());
+        }
+        f.show(ui);
+    });
     if let Some(x) = n.filter(|x| x.is_finite()) {
         let x = x.clamp(lo, hi);
         // a stepped count (an order of 2, 4, 6 ...) stays on its steps
@@ -305,14 +308,17 @@ pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, h
 pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u32, step: u32) -> bool {
     use craft_ui::contract::{Bind, Show as _};
     let before = *v;
-    let mut x = *v as f64;
-    ui.horizontal(|ui| {
-        crate::fx_ui::label(ui, label);
-        ui.allocate_ui_with_layout(vec2(200.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), lo as f64..=hi as f64)
-                .layout(craft_ui::form::SliderFieldLayout::Inline)
-                .step(step.max(1) as f64)
-                .show(ui);
+    // the value at a place of its own (see `cw::in_place`)
+    let key = egui::Id::unique(("ac_count_slider", label, ui.next_auto_id()));
+    let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+        ui.horizontal(|ui| {
+            crate::fx_ui::label(ui, label);
+            ui.allocate_ui_with_layout(vec2(200.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), lo as f64..=hi as f64)
+                    .layout(craft_ui::form::SliderFieldLayout::Inline)
+                    .step(step.max(1) as f64)
+                    .show(ui);
+            });
         });
     });
     if x.is_finite() {

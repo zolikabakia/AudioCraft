@@ -87,15 +87,18 @@ fn head(ui: &mut egui::Ui, text: &str) {
 /// A labelled slider with its number field on one row, over an f32 setting, greyed out when
 /// `enabled` is false.
 fn panel_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f64>, unit: &str, enabled: bool) {
-    let mut x = *v as f64;
-    craft_ui::form::Field::new(label.to_owned()).enabled(enabled).show(ui, |ui, _| {
-        let mut s = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), range.clone())
-            .layout(craft_ui::form::SliderFieldLayout::Inline)
-            .enabled(enabled);
-        if !unit.is_empty() {
-            s = s.unit(unit.to_owned());
-        }
-        s.show(ui);
+    // the value at a place of its own (see `cw::in_place`)
+    let key = egui::Id::unique(("ac_panel_slider", label, ui.next_auto_id()));
+    let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+        craft_ui::form::Field::new(label.to_owned()).enabled(enabled).show(ui, |ui, _| {
+            let mut s = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), range.clone())
+                .layout(craft_ui::form::SliderFieldLayout::Inline)
+                .enabled(enabled);
+            if !unit.is_empty() {
+                s = s.unit(unit.to_owned());
+            }
+            s.show(ui);
+        });
     });
     if x.is_finite() {
         *v = x as f32;
@@ -175,11 +178,22 @@ const TIME_SCRUB: f64 = 0.01;
 /// typing. Returns whether the time changed.
 pub fn time_field(ui: &mut egui::Ui, label: &str, v: &mut f64, fmt: TimeFormat, rate: u32, enabled: bool) -> bool {
     let before = *v;
-    let out = craft_ui::text::TextField::with_codec(label.to_owned(), Bind::bound(&mut *v), TimeCodec { fmt, rate })
-        .width_chars(8)
-        .sizing(craft_ui::contract::Sizing::Content)
-        .enabled(enabled)
-        .show(ui);
+    // a box of steady width: the field follows its text, and a time that changes as it plays
+    // (0:01.111 to 0:04.888) would otherwise move the fields beside it
+    let key = egui::Id::unique(("ac_time_field_w", label, std::mem::discriminant(&fmt)));
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let w = crate::cw::steady_width(ui, key, &fmt.format(*v, rate), font, 20.0);
+    let h = ui.spacing().interact_size.y;
+    let cell = ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(w);
+        craft_ui::text::TextField::with_codec(label.to_owned(), Bind::bound(&mut *v), TimeCodec { fmt, rate })
+            .width_chars(8)
+            .sizing(craft_ui::contract::Sizing::Content)
+            .enabled(enabled)
+            .show(ui)
+    });
+    crate::cw::keep_width(ui, key, cell.response.rect.width());
+    let out = cell.inner;
     let field = out.response.clone();
     if enabled && !field.has_focus() {
         let drag = ui.interact(field.rect, field.id.with("time_scrub"), Sense::drag());
@@ -432,7 +446,7 @@ impl App {
                 }
                 if resp.dragged() {
                     if let Some(pp) = ui.ctx().pointer_hover_pos() {
-                        let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dragfile")));
+                        let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragfile")));
                         let tr = Rect::from_min_size(pp + vec2(12.0, 4.0), vec2(190.0, 20.0));
                         lp.rect_filled(tr, 0.0, Color32::from_rgba_unmultiplied(40, 110, 190, 220));
                         lp.text(tr.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, &f.name, FontId::proportional(11.5), theme::strong());

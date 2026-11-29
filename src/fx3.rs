@@ -132,6 +132,89 @@ impl Processor for LoudnessMeter {
     }
 }
 
+/// The sum of `(a[i] - b[i])²`, in eight running sums (so it runs on vector registers).
+fn sq_diff(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    let (a, b) = (&a[..n], &b[..n]);
+    let mut acc = [0.0f32; 8];
+    let (ac, bc) = (a.chunks_exact(8), b.chunks_exact(8));
+    let (ar, br) = (ac.remainder(), bc.remainder());
+    for (x, y) in ac.zip(bc) {
+        for k in 0..8 {
+            let e = x[k] - y[k];
+            acc[k] += e * e;
+        }
+    }
+    let mut s: f32 = acc.iter().sum();
+    for (x, y) in ar.iter().zip(br) {
+        let e = x - y;
+        s += e * e;
+    }
+    s
+}
+
+/// The sum of `a[i] * b[i]`, in eight running sums (so it runs on vector registers).
+fn dot8(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    let (a, b) = (&a[..n], &b[..n]);
+    let mut acc = [0.0f32; 8];
+    let (ac, bc) = (a.chunks_exact(8), b.chunks_exact(8));
+    let (ar, br) = (ac.remainder(), bc.remainder());
+    for (x, y) in ac.zip(bc) {
+        for k in 0..8 {
+            acc[k] += x[k] * y[k];
+        }
+    }
+    let mut s: f32 = acc.iter().sum();
+    for (x, y) in ar.iter().zip(br) {
+        s += x * y;
+    }
+    s
+}
+
+/// The difference function of pitch search: `d[lag]` = the sum over `i < w` of
+/// `(x[i] - x[i + lag])²`, for every lag up to `max_lag` (`x` holds `w + max_lag` samples or
+/// more). Worked out as the two stretches' energies less twice their correlation, the
+/// correlation for every lag at once through one transform and one back (it took `w` steps for
+/// each of hundreds of lags).
+pub fn difference_fn(x: &[f32], w: usize, max_lag: usize, plans: &(std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>)) -> Vec<f32> {
+    use num_complex::Complex;
+    let span = w + max_lag;
+    let size = plans.0.len();
+    let mut d = vec![0.0f32; max_lag + 1];
+    if x.len() < span || size < span || plans.1.len() != size {
+        for (lag, dv) in d.iter_mut().enumerate().skip(1) {
+            if lag + w <= x.len() {
+                *dv = sq_diff(&x[..w], &x[lag..lag + w]);
+            }
+        }
+        return d;
+    }
+    // the first stretch in the real part, the whole span in the imaginary part
+    let mut z = vec![Complex::new(0.0f32, 0.0); size];
+    for (i, v) in x[..w].iter().enumerate() {
+        z[i].re = *v;
+    }
+    for (i, v) in x[..span].iter().enumerate() {
+        z[i].im = *v;
+    }
+    plans.0.process(&mut z);
+    let mut c = crate::fft::cross_spectrum(&z);
+    plans.1.process(&mut c);
+    // the energies of x[lag .. lag + w], from running totals
+    let mut total = vec![0.0f64; span + 1];
+    for (i, v) in x[..span].iter().enumerate() {
+        total[i + 1] = total[i] + (*v as f64) * (*v as f64);
+    }
+    let e0 = total[w];
+    for (lag, dv) in d.iter_mut().enumerate().skip(1) {
+        let corr = c[lag].re as f64 / size as f64;
+        let el = total[lag + w] - total[lag];
+        *dv = (e0 + el - 2.0 * corr).max(0.0) as f32;
+    }
+    d
+}
+
 /// Automatic pitch correction: finds the pitch of the sound, picks the nearest note of the
 /// chosen scale and key, and moves the pitch towards it at the attack speed.
 pub struct AutoPitch {
@@ -151,6 +234,8 @@ pub struct AutoPitch {
     pos: usize,
     phase: f32,
     since: usize,
+    /// The transforms of the pitch search (one size, made once).
+    plans: (std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>),
 }
 
 impl AutoPitch {
@@ -173,6 +258,10 @@ impl AutoPitch {
             ref_ch,
             a4: a4.clamp(410.0, 470.0),
             win: (fft as usize).clamp(512, 8192),
+            plans: {
+                let size = (fft as usize).clamp(512, 8192).next_power_of_two();
+                (crate::fft::forward(size), crate::fft::inverse(size))
+            },
             hist: vec![],
             cents: 0.0,
             target: 0.0,
@@ -198,15 +287,7 @@ impl AutoPitch {
         let min_lag = (self.rate / 1000.0) as usize;
         let max_lag = ((self.rate / 60.0) as usize).min(self.win / 2);
         let w = self.win / 2;
-        let mut d = vec![0.0f32; max_lag + 1];
-        for (lag, dv) in d.iter_mut().enumerate().take(max_lag + 1).skip(1) {
-            let mut s = 0.0;
-            for i in 0..w {
-                let e = x[i] - x[i + lag];
-                s += e * e;
-            }
-            *dv = s;
-        }
+        let d = difference_fn(x, w, max_lag, &self.plans);
         // cumulative mean normalised difference
         let mut run = 0.0;
         let mut best: Option<usize> = None;
@@ -268,6 +349,9 @@ impl Processor for AutoPitch {
         let hop = self.win / 4;
         // attack: 1 slow .. 10 fast
         let k = 0.0005 * self.attack * self.attack;
+        // the pitch ratio is worked out again only when the correction has moved
+        let mut ratio_at = f32::NAN;
+        let mut ratio = 1.0f32;
         for i in 0..n {
             let r = match (self.ref_ch, nch) {
                 (1, 2..) => buf[1][i],
@@ -289,12 +373,16 @@ impl Processor for AutoPitch {
                 }
             }
             self.cents += (self.target - self.cents) * k;
-            let ratio = 2f32.powf(self.cents / 1200.0);
-            // two read heads half a window apart, each faded by a sine window
+            if !((self.cents - ratio_at).abs() < 0.01) {
+                ratio = 2f32.powf(self.cents / 1200.0);
+                ratio_at = self.cents;
+            }
+            // two read heads half a window apart, each faded by a sine window; the second
+            // head's gain, sin² of the angle a quarter turn on, is the first one's cos²
             self.phase = (self.phase + (1.0 - ratio) / size as f32).rem_euclid(1.0);
             let p2 = (self.phase + 0.5).rem_euclid(1.0);
             let g1 = (std::f32::consts::PI * self.phase).sin().powi(2);
-            let g2 = (std::f32::consts::PI * p2).sin().powi(2);
+            let g2 = 1.0 - g1;
             for c in 0..nch {
                 self.line[c][self.pos] = buf[c][i];
                 let read = |ph: f32, line: &Vec<f32>| {
@@ -332,12 +420,7 @@ pub fn detect_pitch(x: &[f32], rate: f32, sensitivity: f32) -> Option<f32> {
     let w = n - max_lag;
     let mut d = vec![0.0f32; max_lag + 1];
     for (lag, dv) in d.iter_mut().enumerate().skip(1) {
-        let mut s = 0.0;
-        for i in 0..w {
-            let e = x[i] - x[i + lag];
-            s += e * e;
-        }
-        *dv = s;
+        *dv = sq_diff(&x[..w], &x[lag..lag + w]);
     }
     let thr = 0.05 + 0.4 * (sensitivity.clamp(0.0, 200.0) / 200.0);
     let mut run = 0.0;
@@ -427,6 +510,47 @@ impl PhaseCurve {
         }
     }
 
+    /// Both channels of a stereo buffer through one transform per frame.
+    fn process_pair(&mut self, buf: &mut [Vec<f32>], len: usize) {
+        use num_complex::Complex;
+        let n = self.n;
+        for i in 0..len {
+            self.inp[0].push(buf[0][i]);
+            self.inp[1].push(buf[1][i]);
+            if self.inp[0].len() == n {
+                let mut fr: Vec<Complex<f32>> = (0..n)
+                    .map(|k| Complex::new(self.inp[0][k] * self.win[k], self.inp[1][k] * self.win[k]))
+                    .collect();
+                self.fwd.process(&mut fr);
+                // the curve's turn for the positive frequencies, its mirror for the negative
+                for j in 1..n / 2 {
+                    fr[j] *= self.rot[j];
+                    fr[n - j] *= self.rot[j].conj();
+                }
+                // DC and Nyquist of a real sound stay real: only the turn's real part counts
+                // there (as it did taking the real part of one channel's result)
+                fr[0] *= self.rot[0].re;
+                fr[n / 2] *= self.rot[n / 2].re;
+                self.inv.process(&mut fr);
+                let scale = 1.0 / (n as f32 * 1.5);
+                for c in 0..2 {
+                    for k in 0..n {
+                        let v = if c == 0 { fr[k].re } else { fr[k].im };
+                        self.acc[c][k] += v * self.win[k] * scale;
+                    }
+                    for k in 0..self.hop {
+                        self.outq[c].push_back(self.acc[c][k]);
+                    }
+                    self.acc[c].drain(..self.hop);
+                    self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
+                    self.inp[c].drain(..self.hop);
+                }
+            }
+            buf[0][i] = self.outq[0].pop_front().unwrap_or(0.0);
+            buf[1][i] = self.outq[1].pop_front().unwrap_or(0.0);
+        }
+    }
+
     pub fn set_rate(&mut self, rate: f32) {
         if (self.rate_set - rate).abs() < 0.5 {
             return;
@@ -463,6 +587,13 @@ impl Processor for PhaseCurve {
             self.acc = vec![vec![0.0; n]; nch];
         }
         let len = buf.first().map(|c| c.len()).unwrap_or(0);
+        if nch == 2 && self.channel == 0 && buf[1].len() == len && self.inp[0].len() == self.inp[1].len() {
+            // both channels turned the same way: one transform carries both (the left in the
+            // real part, the right in the imaginary part), since a curve that turns a real
+            // sound's spectrum symmetrically keeps each part real
+            self.process_pair(buf, len);
+            return;
+        }
         for c in 0..nch {
             let active =
                 self.channel == 0 || (self.channel == 1 && c == 0) || (self.channel == 2 && c == 1);
@@ -533,12 +664,28 @@ impl PhaseCorrection {
             return 0;
         }
         let mut best = (0i64, f32::MIN);
-        for lag in -(max as i64)..=(max as i64) {
-            let mut s = 0.0f32;
-            for i in max..n - max {
-                let j = (i as i64 + lag) as usize;
-                s += l[i] * r[j];
+        let a = &l[max..n - max];
+        // every shift's score at once: the cross-correlation through one transform of both
+        // channels (the left in the real part, the right in the imaginary part) and one back
+        let size = n.next_power_of_two();
+        let scores: Vec<f32> = if 2 * max + 1 > 64 {
+            use num_complex::Complex;
+            let mut z = vec![Complex::new(0.0f32, 0.0); size];
+            for (i, v) in a.iter().enumerate() {
+                z[i].re = *v;
             }
+            for (i, v) in r[..n].iter().enumerate() {
+                z[i].im = *v;
+            }
+            crate::fft::forward(size).process(&mut z);
+            let mut c = crate::fft::cross_spectrum(&z);
+            crate::fft::inverse(size).process(&mut c);
+            (0..=2 * max).map(|m| c[m].re / size as f32).collect()
+        } else {
+            (0..=2 * max).map(|m| dot8(a, &r[m..m + a.len()])).collect()
+        };
+        for lag in -(max as i64)..=(max as i64) {
+            let s = scores[(max as i64 + lag) as usize];
             if s > best.1 {
                 best = (lag, s);
             }

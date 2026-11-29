@@ -122,17 +122,36 @@ def main():
         if os.path.exists(src):
             shutil.copyfile(src, os.path.join(DIST, name))
             files.append(name)
+    # the installer and uninstaller, with Unix line endings whatever the checkout has
+    for name in ["install.sh", "uninstall.sh"]:
+        with open(os.path.join(APP, "packaging", "linux", name), "rb") as f:
+            text = f.read().replace(b"\r\n", b"\n")
+        with open(os.path.join(DIST, name), "wb") as f:
+            f.write(text)
+        files.append(name)
+    # the icon in the icon theme's sizes (install.sh copies them into ~/.local/share/icons)
+    theme = os.path.join(out, "icons", "hicolor")
+    if os.path.isdir(theme):
+        shutil.rmtree(os.path.join(DIST, "icons"), ignore_errors=True)
+        for size in sorted(os.listdir(theme)):
+            rel = os.path.join("icons", "hicolor", size, "apps", "audiocraft.png")
+            src = os.path.join(out, rel)
+            if os.path.isfile(src):
+                os.makedirs(os.path.dirname(os.path.join(DIST, rel)), exist_ok=True)
+                shutil.copyfile(src, os.path.join(DIST, rel))
+                files.append(rel.replace(os.sep, "/"))
     tgz = os.path.join(DIST, NAME + ".tar.gz")
     with tarfile.open(tgz, "w:gz") as t:
         for name in files:
             info = t.gettarinfo(os.path.join(DIST, name), arcname=f"{NAME}/{name}")
             # Windows has no exec bit: set it in the archive so the program runs after unpacking
-            info.mode = 0o755 if name == NAME else 0o644
+            info.mode = 0o755 if name == NAME or name.endswith(".sh") else 0o644
             with open(os.path.join(DIST, name), "rb") as f:
                 t.addfile(info, f)
     print(f"\nLinux build ready: {os.path.join(DIST, NAME)}")
     print(f"Archive: {tgz}")
     print("On Linux: tar xzf audiocraft-linux-x86_64.tar.gz && ./audiocraft-linux-x86_64/audiocraft-linux-x86_64")
+    print("To add it to the app menu with its icon: sh audiocraft-linux-x86_64/install.sh")
 
 
 if __name__ == "__main__":

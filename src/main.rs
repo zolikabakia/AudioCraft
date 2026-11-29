@@ -34,6 +34,7 @@ mod peakcache;
 mod menus;
 mod menus_more;
 mod panels;
+mod par;
 mod plugdock;
 mod plugins;
 mod prefs;
@@ -267,6 +268,9 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AudioCraft")
         .with_icon(std::sync::Arc::new(app_icon(256)))
+        // Linux: the window's app id (Wayland) and class (X11) name the desktop entry and its
+        // icon (Wayland ignores the icon above and shows the installed one)
+        .with_app_id(icon::APP_ID)
         .with_inner_size([1440.0, 880.0])
         .with_min_inner_size([960.0, 600.0]);
     if screenshot.is_some() {
@@ -287,9 +291,10 @@ fn main() -> eframe::Result<()> {
     #[allow(unused_mut)]
     // OpenGL starts in a fraction of the time the wgpu renderer takes on Windows;
     // AUDIOCRAFT_RENDERER=wgpu switches back.
+    // Preferences > Effects > "Draw through the graphics card's own interface" picks wgpu too
     let renderer = if std::env::var("AUDIOCRAFT_RENDERER")
         .map(|v| v.eq_ignore_ascii_case("wgpu"))
-        .unwrap_or(false)
+        .unwrap_or_else(|_| prefs::load().gpu_renderer)
     {
         eframe::Renderer::Wgpu
     } else {

@@ -279,6 +279,13 @@ pub fn action_for(chord: &Chord) -> Option<String> {
     }
 }
 
+/// The action a key press runs, if the keymap binds it.
+pub fn action_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {
+    let input = craft_keymap::KeyInput::from_egui(ev, craft_keymap::egui::platform(ctx))?;
+    let layout = Layout::new();
+    layout.resolve(&input).and_then(|c| action_for(&c)).or_else(|| layout.candidates(&input).iter().find_map(action_for))
+}
+
 /// The chord a key press means (for recording a new shortcut): `None` for a press that names no
 /// key, and for a modifier alone.
 pub fn chord_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {

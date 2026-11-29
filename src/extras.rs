@@ -100,6 +100,28 @@ pub struct Extras {
     pub tab_drop: Option<crate::dock::TabDrop>,
     /// Where the editor was drawn last frame (its edges take panel tabs).
     pub editor_rect: egui::Rect,
+    /// A piece of Stretch and Pitch's preview being rendered in the background.
+    pub stretch_job: Option<std::sync::mpsc::Receiver<crate::dialogs::StretchPart>>,
+    /// The piece the running render makes (its number; -1: the selection).
+    pub stretch_job_piece: Option<i64>,
+    /// The pieces rendered with the current settings, kept so that going back (or forward
+    /// again) plays at once: the file in 20 s pieces around the playhead, or the selection.
+    pub stretch_parts: Vec<crate::dialogs::StretchPart>,
+    /// Counts the settings changes: a piece rendered with older settings is let go.
+    pub stretch_gen: u64,
+    /// The Stretch and Pitch sound playing: where its source starts in the file (seconds) and its
+    /// tempo (a second of it holds `tempo` seconds of the source).
+    pub stretch_playing: Option<(f64, f64)>,
+    /// An export rendering and writing on a worker (its progress window shows while it runs).
+    pub export_job: Option<crate::export::ExportJob>,
+    /// The settings the Stretch and Pitch preview renders with (tempo, semitones, mode).
+    pub stretch_settings: Option<(f32, f32, u8)>,
+    /// The file time the playhead was last shown at while the stretched sound played: a
+    /// playhead somewhere else was moved by the person (a click, a scrub), and the preview seeks.
+    pub stretch_shown: Option<f64>,
+    pub stretch_previewing: bool,
+    /// Space or Enter taken from a focused button for its shortcut (`App::claim_button_keys`).
+    pub held_keys: Vec<egui::Event>,
     /// Keyboard Shortcuts: the command whose new keys are being recorded.
     pub key_recording: Option<String>,
     /// A recorded chord another command has: (command, chord, its owner's id, its title).
@@ -146,6 +168,16 @@ impl Default for Extras {
             editor_rect: egui::Rect::NOTHING,
             video_export: None,
             mixer_after_session: false,
+            stretch_job: None,
+            stretch_job_piece: None,
+            stretch_parts: Vec::new(),
+            stretch_gen: 0,
+            stretch_playing: None,
+            export_job: None,
+            stretch_settings: None,
+            stretch_shown: None,
+            stretch_previewing: false,
+            held_keys: Vec::new(),
             key_recording: None,
             key_conflict: None,
             key_filter: String::new(),
@@ -538,7 +570,7 @@ impl App {
         if q.trim().is_empty() {
             return;
         }
-        let id = egui::Id::new("help_results");
+        let id = egui::Id::unique("help_results");
         let hovering = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         if !focused && !hovering {
             return;
@@ -614,7 +646,7 @@ impl App {
         let mut run: Option<&'static str> = None;
         let mut pick: Option<&'static str> = None;
         let mut __shut = false;
-        egui::Window::new("AudioCraft Help").id(egui::Id::new("help_window")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 460.0]).resizable(true).collapsible(false).title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
+        egui::Window::new("AudioCraft Help").id(egui::Id::unique("help_window")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 460.0]).resizable(true).collapsible(false).title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
             if crate::cw::window_header(ui, "AudioCraft Help", true) { __shut = true; }
             ui.horizontal(|ui| {
                 crate::cw::label(ui, "Search:");

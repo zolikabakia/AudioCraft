@@ -1736,7 +1736,7 @@ impl App {
         // ---------- interaction on lanes
         let resp = ui.interact(
             lanes_all,
-            egui::Id::new("waveform editor canvas"),
+            egui::Id::unique("waveform editor canvas"),
             Sense::click_and_drag(),
         );
         // craft-ui's runtime: the editor is this window's document canvas, so the keys a
@@ -2621,7 +2621,7 @@ impl App {
     fn empty_editor(&mut self, ui: &mut egui::Ui, r: Rect) {
         // the empty editor is the window's document canvas while it shows, as the editor with
         // a file is: the keys a focused view takes stay in egui's input for the app
-        let resp = ui.interact(r, egui::Id::new("waveform editor canvas"), Sense::click_and_drag());
+        let resp = ui.interact(r, egui::Id::unique("waveform editor canvas"), Sense::click_and_drag());
         self.editor_canvas = Some(resp.id);
         craft_ui::runtime::focus::host_canvas(ui.ctx(), resp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
         if ui.memory(|m| m.focused().is_none()) {

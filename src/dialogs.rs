@@ -221,19 +221,28 @@ fn craft_name_field(ui: &mut egui::Ui, label: &str, value: &mut String, canvas: 
 
 /// A labelled slider with its number field (and unit) on one row, over an f32 setting.
 fn craft_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f64>, unit: &str, log: bool) {
-    let mut x = *v as f64;
-    Field::new(label.to_owned()).show(ui, |ui, _| {
-        let mut s = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut x), range.clone())
-            .layout(craft_ui::form::SliderFieldLayout::Inline);
-        if !unit.is_empty() {
-            s = s.unit(unit.to_owned());
-        }
-        if log {
-            s = s.scale(craft_ui::value_drag::SliderScale::Log);
-        }
-        s.show(ui);
+    // a drag keeps the value the slider set, whatever the dialog makes of it (it rounds the
+    // pitch to 0.1 semitone, the speaking rate to whole steps): handed back a rounded value,
+    // the slider let go of the drag
+    let key = egui::Id::unique(("ac_craft_slider_steady", label, ui.next_auto_id()));
+    let fed = crate::cw::steady_value(ui, key, *v as f64);
+    // the value at a place of its own (two sliders' locals shared an address, so craft-ui took
+    // them for one value and laid each frame of a drag out twice)
+    let (x, ()) = crate::cw::in_place(key, fed, |x| {
+        Field::new(label.to_owned()).show(ui, |ui, _| {
+            let mut s = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), range.clone())
+                .layout(craft_ui::form::SliderFieldLayout::Inline);
+            if !unit.is_empty() {
+                s = s.unit(unit.to_owned());
+            }
+            if log {
+                s = s.scale(craft_ui::value_drag::SliderScale::Log);
+            }
+            s.show(ui);
+        });
     });
-    if x.is_finite() {
+    crate::cw::keep_steady(ui, key, fed, x);
+    if x.is_finite() && x != fed {
         *v = x as f32;
     }
 }
@@ -511,28 +520,298 @@ pub fn stretch_and_pitch(
     }
 }
 
+/// A rendered piece of Stretch and Pitch's preview: the stretched sound of the file from
+/// `start` (seconds), a second of it holding `tempo` seconds of the file.
+#[derive(Clone)]
+pub struct StretchPart {
+    /// Which piece (`n` covers `n·PIECE .. (n+1)·PIECE` of the file, with `OVERLAP` either side;
+    /// -1 the selection).
+    pub piece: i64,
+    pub start: f64,
+    pub tempo: f64,
+    pub data: std::sync::Arc<AudioData>,
+    /// The settings it was rendered with (`StretchPart`s of older settings are let go).
+    pub version: u64,
+}
+
+impl StretchPart {
+    /// The stretch of the file it holds (seconds).
+    pub fn span(&self) -> (f64, f64) {
+        (self.start, self.start + self.data.duration() * self.tempo)
+    }
+}
+
+/// The length of a preview piece (seconds of the file), and how far each piece reaches into
+/// its neighbours, so playback moves from one to the next while both hold the sound.
+const PIECE: f64 = 20.0;
+const OVERLAP: f64 = 2.0;
+/// Pieces kept around the playhead: this many behind it and ahead of it.
+const KEEP_BEHIND: i64 = 4;
+const KEEP_AHEAD: i64 = 5;
+
 impl App {
-    /// Play what Stretch and Pitch would make of the selection (or the next 15 s), looping.
-    pub fn start_stretch_preview(&mut self, ratio: f32, semis: f32, mode: u8) {
-        let Some(f) = self.cur() else { return };
-        let r = f.data.rate as f64;
-        let (a, b) = match f.selection {
-            Some((x, y)) if y > x => ((x * r) as usize, ((y * r) as usize).min(f.data.frames())),
-            _ => {
-                let s = (f.cursor * r) as usize;
-                (
-                    s.min(f.data.frames()),
-                    (s + (15.0 * r) as usize).min(f.data.frames()),
-                )
-            }
+    /// Stretch and Pitch's preview follows the dialog live: each change (also while a slider is
+    /// still moving) renders again in the background, first the piece playing, then the
+    /// pieces around it both ways; the pieces already made are kept until the settings change,
+    /// so going back or forward through the file plays at once.
+    pub fn request_stretch_preview(&mut self, ratio: f32, semis: f32, mode: u8) {
+        if self.extra.stretch_settings != Some((ratio, semis, mode)) {
+            // new settings: the pieces made so far no longer hold this sound (the playing one
+            // plays on until its new version is ready)
+            self.extra.stretch_settings = Some((ratio, semis, mode));
+            self.extra.stretch_gen += 1;
+            self.extra.stretch_parts.clear();
+        }
+        self.extra.stretch_previewing = true;
+        self.stretch_schedule();
+    }
+
+    /// The file time the preview is about now: what the stretched sound plays, else where the
+    /// file plays, else the playhead.
+    fn stretch_target(&self) -> f64 {
+        if let Some(t) = self.stretch_src_time() {
+            return t;
+        }
+        if self.is_playing() && self.preview_audio.is_none() {
+            return self.engine.lock().pos;
+        }
+        self.cur().map(|f| f.cursor).unwrap_or(0.0)
+    }
+
+    /// The selection the preview loops, if there is one.
+    fn stretch_selection(&self) -> Option<(f64, f64)> {
+        self.cur().and_then(|f| f.selection).filter(|(a, b)| b > a)
+    }
+
+    /// The stretch of the file piece `n` renders (seconds): the selection for -1.
+    fn stretch_piece_range(&self, n: i64) -> Option<(f64, f64)> {
+        let dur = self.cur()?.data.duration();
+        let (a, b) = if n < 0 {
+            self.stretch_selection()?
+        } else {
+            ((n as f64 * PIECE - OVERLAP).max(0.0), ((n + 1) as f64 * PIECE + OVERLAP).min(dur))
         };
-        if b <= a {
+        (b > a).then_some((a, b))
+    }
+
+    /// The pieces wanted now, most needed first: the selection; or the piece playing, the next,
+    /// the one before, and further out both ways.
+    fn stretch_wanted(&self) -> Vec<i64> {
+        if self.stretch_selection().is_some() {
+            return vec![-1];
+        }
+        let Some(f) = self.cur() else { return vec![] };
+        let last = (f.data.duration() / PIECE).floor() as i64;
+        let here = ((self.stretch_target() / PIECE).floor() as i64).clamp(0, last.max(0));
+        let mut v = vec![here];
+        for k in 1..=KEEP_AHEAD.max(KEEP_BEHIND) {
+            if k <= KEEP_AHEAD && here + k <= last {
+                v.push(here + k);
+            }
+            if k <= KEEP_BEHIND && here - k >= 0 {
+                v.push(here - k);
+            }
+        }
+        v
+    }
+
+    /// Start rendering the most needed piece not made yet (one at a time), and let go of the
+    /// pieces far from the playhead.
+    fn stretch_schedule(&mut self) {
+        if !self.extra.stretch_previewing {
             return;
         }
-        let seg = f.data.slice(a, b);
-        let n = seg.frames();
-        let out = stretch_and_pitch(&seg, 0, n, ratio as f64, semis as f64, mode);
-        self.play_preview(std::sync::Arc::new(out), true);
+        let wanted = self.stretch_wanted();
+        let version = self.extra.stretch_gen;
+        self.extra.stretch_parts.retain(|p| p.version == version && wanted.contains(&p.piece));
+        if self.extra.stretch_job.is_some() {
+            return;
+        }
+        let Some((ratio, semis, mode)) = self.extra.stretch_settings else { return };
+        let Some(n) = wanted.into_iter().find(|n| !self.extra.stretch_parts.iter().any(|p| p.piece == *n)) else { return };
+        let Some((a, b)) = self.stretch_piece_range(n) else { return };
+        let Some(f) = self.cur() else { return };
+        let r = f.data.rate as f64;
+        let (i0, i1) = ((a * r) as usize, ((b * r) as usize).min(f.data.frames()));
+        if i1 <= i0 {
+            return;
+        }
+        let seg = f.data.slice(i0, i1);
+        let start = i0 as f64 / r;
+        let tempo = ratio.max(0.01) as f64;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new().name("stretch-preview".into()).spawn(move || {
+            let len = seg.frames();
+            let data = std::sync::Arc::new(stretch_and_pitch(&seg, 0, len, ratio as f64, semis as f64, mode));
+            let _ = tx.send(StretchPart { piece: n, start, tempo, data, version });
+        });
+        self.extra.stretch_job = Some(rx);
+        self.extra.stretch_job_piece = Some(n);
+    }
+
+    /// Each frame while the dialog is open: takes a finished piece, plays the piece the
+    /// playhead is in (moving to the next one at the seam), and renders the next piece wanted.
+    pub fn poll_stretch_preview(&mut self) {
+        if let Some(rx) = &self.extra.stretch_job {
+            match rx.try_recv() {
+                Ok(part) => {
+                    self.extra.stretch_job = None;
+                    self.extra.stretch_job_piece = None;
+                    if part.version == self.extra.stretch_gen && self.extra.stretch_previewing {
+                        self.extra.stretch_parts.retain(|p| p.piece != part.piece);
+                        self.extra.stretch_parts.push(part);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.extra.stretch_job = None;
+                    self.extra.stretch_job_piece = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        self.stretch_follow();
+        self.stretch_schedule();
+    }
+
+    /// The rendered piece to play at file time `t`: the one whose own stretch holds it (so
+    /// playback moves on at the seams), else any piece holding it.
+    fn stretch_part_at(&self, t: f64) -> Option<StretchPart> {
+        let version = self.extra.stretch_gen;
+        let parts = self.extra.stretch_parts.iter().filter(|p| p.version == version);
+        let own = |p: &&StretchPart| {
+            p.piece < 0 || (t >= p.piece as f64 * PIECE && t < (p.piece + 1) as f64 * PIECE)
+        };
+        let holds = |p: &&StretchPart| {
+            let (a, b) = p.span();
+            t >= a && t < b - 0.05
+        };
+        parts.clone().find(|p| own(p) && holds(p)).or_else(|| parts.clone().find(holds)).cloned()
+    }
+
+    /// While the preview plays: the piece for the point heard now plays (a new version after a
+    /// settings change, the next piece at a seam); where no piece is ready yet, the original
+    /// plays from that point until one is.
+    fn stretch_follow(&mut self) {
+        if !self.extra.stretch_previewing || !self.is_playing() {
+            return;
+        }
+        let t = self.stretch_target();
+        let playing = self.preview_audio.clone();
+        match self.stretch_part_at(t) {
+            Some(part) => {
+                let same = playing.as_ref().is_some_and(|d| std::sync::Arc::ptr_eq(d, &part.data));
+                if !same {
+                    self.swap_stretch(&part, t);
+                }
+            }
+            None => {
+                // nothing rendered here: the stretched sound playing runs out (or holds another
+                // version of the sound): the original takes over at this point
+                let (a, b) = self.stretch_span().unwrap_or((0.0, 0.0));
+                let stale = self.preview_audio.is_some()
+                    && (t >= b - 0.1 || t < a || !self.extra.stretch_parts.iter().any(|p| playing.as_ref().is_some_and(|d| std::sync::Arc::ptr_eq(d, &p.data))));
+                if stale && self.extra.stretch_parts.is_empty() && t < b - 0.1 && t >= a {
+                    // new settings, nothing of them ready: the old version plays on meanwhile
+                    return;
+                }
+                if stale {
+                    self.play_original_at(t);
+                }
+            }
+        }
+    }
+
+    /// The original file plays from `t` (the preview waits for its stretched sound there).
+    fn play_original_at(&mut self, t: f64) {
+        self.preview_audio = None;
+        self.extra.stretch_playing = None;
+        self.extra.stretch_shown = None;
+        if let Some(f) = self.cur() {
+            let data = f.data.clone();
+            let mut s = self.engine.lock();
+            s.source = crate::engine::Source::File(data.clone());
+            s.flush_effects();
+            s.pos = t.clamp(0.0, data.duration());
+            s.end = data.duration();
+            s.loop_start = 0.0;
+            s.looping = false;
+            s.playing = true;
+        }
+    }
+
+    /// The file time (seconds) of what the stretched preview plays now, while it plays.
+    pub fn stretch_src_time(&self) -> Option<f64> {
+        let (start, tempo) = self.extra.stretch_playing?;
+        let data = self.preview_audio.as_ref()?;
+        let pos = self.engine.lock().pos.clamp(0.0, data.duration());
+        Some(start + pos * tempo)
+    }
+
+    /// The stretch of the file the playing preview holds (file seconds).
+    fn stretch_span(&self) -> Option<(f64, f64)> {
+        let (start, tempo) = self.extra.stretch_playing?;
+        let data = self.preview_audio.as_ref()?;
+        Some((start, start + data.duration() * tempo))
+    }
+
+    /// The person moved the playhead (a click, a scrub) to file time `t` while the stretched
+    /// sound plays: a piece already rendered there plays at once, backwards as forwards;
+    /// elsewhere the original plays from there until that piece is rendered (it renders first).
+    pub fn stretch_seek(&mut self, t: f64) {
+        if !self.is_playing() {
+            return;
+        }
+        self.extra.stretch_shown = Some(t);
+        self.play_origin = t;
+        match self.stretch_part_at(t) {
+            Some(part) => {
+                self.swap_stretch(&part, t);
+                self.engine.lock().flush_effects();
+            }
+            None => self.play_original_at(t),
+        }
+        self.extra.stretch_shown = Some(t);
+        self.stretch_schedule();
+    }
+
+    /// Plays piece `part` from the point of it that holds file time `t`.
+    fn swap_stretch(&mut self, part: &StretchPart, t: f64) {
+        let at = ((t - part.start).max(0.0) / part.tempo.max(1e-6)).min(part.data.duration());
+        // a selection loops as playing it does; otherwise the next piece takes over in time
+        let looping = part.piece < 0;
+        self.engine.ensure_output();
+        {
+            let mut s = self.engine.lock();
+            s.source = crate::engine::Source::File(part.data.clone());
+            s.end = part.data.duration();
+            s.pos = at;
+            s.loop_start = 0.0;
+            s.looping = looping;
+            s.playing = true;
+        }
+        self.preview_audio = Some(part.data.clone());
+        self.extra.stretch_playing = Some((part.start, part.tempo));
+        self.extra.stretch_shown = None;
+    }
+
+    /// Plays `data` as the preview; a preview already playing goes on at the same share of
+    /// its length.
+    fn swap_preview(&mut self, data: std::sync::Arc<AudioData>) {
+        if self.preview_audio.is_none() {
+            self.play_preview(data, true);
+            return;
+        }
+        {
+            let mut s = self.engine.lock();
+            let frac = if s.end > 0.0 { (s.pos / s.end).clamp(0.0, 1.0) } else { 0.0 };
+            s.source = crate::engine::Source::File(data.clone());
+            s.end = data.duration();
+            s.pos = frac * s.end;
+            s.loop_start = 0.0;
+            s.looping = true;
+            s.playing = true;
+        }
+        self.preview_audio = Some(data);
     }
 
     /// Play rendered audio instead of the file (dialog previews); `stop_preview` ends it.
@@ -627,31 +906,30 @@ impl App {
 
     /// What the generator dialogs' Preview does after their craft form drew (once a pass, never
     /// in the form's measuring run): `pressed` toggles playback of what OK would insert (looping,
-    /// at most 10 s); while it plays, a change is heard once the pointer is let go.
-    fn gen_preview_after(&mut self, ctx: &egui::Context, pressed: bool, changed: bool, make: impl FnOnce() -> AudioData) {
+    /// at most 10 s); while it plays, every change is heard at once (also while a slider is still
+    /// moving), from the same point of the sound.
+    fn gen_preview_after(&mut self, _ctx: &egui::Context, pressed: bool, changed: bool, make: impl FnOnce() -> AudioData) {
         let previewing = self.preview_audio.is_some();
-        let mut start = false;
-        if pressed {
-            if previewing {
-                self.stop_preview();
-                return;
-            }
-            start = true;
+        if pressed && previewing {
+            self.stop_preview();
+            return;
         }
-        if previewing && changed {
-            self.preview_dirty = true;
-        }
-        let held = ctx.input(|i| i.pointer.any_down());
-        if start || (self.preview_audio.is_some() && self.preview_dirty && !held) {
-            self.preview_dirty = false;
+        if pressed || (previewing && changed) {
             let d = make();
             if d.frames() > 0 {
-                self.play_preview(std::sync::Arc::new(d), true);
+                self.swap_preview(std::sync::Arc::new(d));
             }
         }
     }
 
     pub fn stop_preview(&mut self) {
+        // a Stretch and Pitch render still running is let go (its result is not played)
+        self.extra.stretch_previewing = false;
+        self.extra.stretch_shown = None;
+        self.extra.stretch_playing = None;
+        // the pieces are let go too: the file may change before the next preview
+        self.extra.stretch_parts.clear();
+        self.extra.stretch_gen += 1;
         if self.preview_audio.take().is_some() {
             {
                 let mut s = self.engine.lock();
@@ -759,7 +1037,7 @@ impl App {
             || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
 
         let win = egui::Window::new(if craft_shell { "" } else { title.as_str() })
-            .id(egui::Id::new(("dialog", title.as_str())))
+            .id(egui::Id::unique(("dialog", title.as_str())))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -1058,34 +1336,22 @@ impl App {
                     new_session_craft_body(ui, &title, self.editor_canvas, &mut ok, &mut close, form);
                 }
                 Dialog::Effect { effect, preview } => {
-                    let mut toggle = false;
                     let previewing = *preview;
                     craft_form(ui, &title, Footer::pair("Close", "Apply"), &mut ok, &mut close, |ui| {
                         craft_note(ui, format!("Applies to {scope}."));
                         // the effect's own editor (its graphs, knobs and sliders: AudioCraft's
                         // drawn controls, inert in the form's measuring run)
                         effect.ui(ui, rate);
-                        toggle |= Button::new(if previewing { "Stop Preview" } else { "Preview" })
-                            .tooltip("Loop playback with the effect applied in real time")
-                            .show(ui)
-                            .clicked();
+                        // no Preview button: playing the file (Play, Space) plays it through the
+                        // effect, and every change is heard at once
+                        craft_note(ui, if previewing { "Playing through the effect." } else { "Press Play (Space) to hear it." });
                     });
-                    if toggle {
-                        *preview = !*preview;
-                        if *preview {
-                            self.engine.lock().preview = Some(vec![EffectSlot::new(effect.clone())]);
-                            if !self.is_playing() {
-                                self.engine.lock().looping = true;
-                                self.play();
-                            }
-                        } else {
-                            self.engine.lock().preview = None;
-                            self.stop();
-                            self.engine.lock().looping = false;
-                        }
-                    }
+                    // the effect is heard whenever the file plays while this dialog is open,
+                    // however playback started (the transport, Space)
+                    *preview = self.is_playing();
+                    // every change is heard at once, also while a slider is still moving
                     if *preview {
-                        self.engine.lock().preview = Some(vec![EffectSlot::new(effect.clone())]);
+                        self.engine.lock().set_preview(Some(vec![EffectSlot::new(effect.clone())]));
                     }
                 }
                 Dialog::Normalize { db } => {
@@ -1127,9 +1393,16 @@ impl App {
                         _ => f.data.duration(),
                     });
                     let before = (*ratio, *semis, *mode);
-                    let previewing = self.preview_audio.is_some();
-                    let mut pressed = false;
-                    let pid = egui::Id::new("stretch_precision");
+                    let time_fmt = self.time_format;
+                    let file_rate = self.cur().map(|f| f.data.rate).unwrap_or(48000);
+                    // rendering what is heard now (the pieces around it render quietly): the
+                    // original plays, or a version of older settings
+                    let current = self.preview_audio.as_ref().is_some_and(|d| {
+                        self.extra.stretch_parts.iter().any(|p| std::sync::Arc::ptr_eq(&p.data, d))
+                    });
+                    let rendering = self.extra.stretch_job.is_some() && !current;
+                    let heard = self.preview_audio.is_some();
+                    let pid = egui::Id::unique("stretch_precision");
                     let mut prec: usize = ctx.data(|d| d.get_temp(pid)).unwrap_or(2);
                     craft_form(ui, &title, Footer::pair("Close", "Apply"), &mut ok, &mut close, |ui| {
                         let algos = [Entry::new(1u8, "High Quality"), Entry::new(0u8, "Varispeed")];
@@ -1145,10 +1418,11 @@ impl App {
                         Field::new("Current Duration").show(ui, |ui, _| {
                             craft_ui::display::Text::new(crate::audio::fmt_time(cd)).show(ui);
                         });
+                        // the outcome can be typed (or scrubbed) too: a new length sets the stretch
+                        let mut new_dur = cd * stretch_now as f64 / 100.0;
+                        let mut typed = false;
                         Field::new("New Duration").show(ui, |ui, _| {
-                            craft_ui::display::Text::new(crate::audio::fmt_time(cd * stretch_now as f64 / 100.0))
-                                .tone(craft_theme::variant::Tone::Accent)
-                                .show(ui);
+                            typed |= crate::panels::time_field(ui, "New Duration", &mut new_dur, time_fmt, file_rate, cd > 0.0);
                         });
                         let mut locked = *mode == 0;
                         let _ = Checkbox::new(Bind::bound(&mut locked)).label("Lock Stretch and Pitch Shift (Resample)").show(ui);
@@ -1156,6 +1430,9 @@ impl App {
                             *mode = if locked { 0 } else { 1 };
                         }
                         let mut stretch = stretch_now;
+                        if typed && cd > 0.0 && new_dur.is_finite() {
+                            stretch = (new_dur / cd * 100.0).clamp(10.0, 1000.0) as f32;
+                        }
                         craft_slider(ui, "Stretch", &mut stretch, 10.0..=1000.0, "%", true);
                         if (stretch - stretch_now).abs() > 1e-4 {
                             *ratio = 100.0 / stretch.max(1.0);
@@ -1172,25 +1449,40 @@ impl App {
                             }
                         }
                         craft_note(ui, format!("Processes {scope}.  In: L, R | Out: L, R"));
-                        pressed |= craft_preview_button(ui, previewing);
+                        // no Preview button: playing the file (Play, Space) plays what this makes,
+                        // and the sound is rendered in the background whenever a setting moves
+                        if rendering {
+                            ui.horizontal(|ui| {
+                                use craft_ui::contract::Show as _;
+                                craft_ui::display::Spinner::new().show(ui);
+                                crate::cw::text_as(
+                                    ui,
+                                    if heard { "Updating the stretched sound\u{2026}" } else { "Rendering the stretched sound\u{2026} you hear the original until it is ready" },
+                                    crate::cw::Look::new().tone(craft_theme::variant::Tone::Info),
+                                );
+                            });
+                        } else if heard {
+                            craft_status(ui, craft_theme::variant::Tone::Good, "Playing the stretched sound.");
+                        } else {
+                            craft_note(ui, "Press Play (Space) to hear it.");
+                        }
                     });
                     ctx.data_mut(|d| d.insert_temp(pid, prec));
                     let changed = before != (*ratio, *semis, *mode);
-                    let held = ctx.input(|i| i.pointer.any_down());
-                    if pressed {
-                        if previewing {
-                            self.stop_preview();
-                        } else {
-                            self.start_stretch_preview(*ratio, *semis, *mode);
-                        }
-                    } else if previewing && changed && !held {
-                        // while previewing, a change is heard once the slider is let go
-                        self.start_stretch_preview(*ratio, *semis, *mode);
-                    } else if previewing && changed {
-                        self.preview_dirty = true;
-                    } else if previewing && self.preview_dirty && !held {
-                        self.preview_dirty = false;
-                        self.start_stretch_preview(*ratio, *semis, *mode);
+                    let playing = self.is_playing();
+                    if playing && !self.extra.stretch_previewing {
+                        // playback started (Play, Space): play what this dialog makes
+                        self.request_stretch_preview(*ratio, *semis, *mode);
+                    } else if playing && changed {
+                        // heard at once, also while a slider is still moving
+                        self.request_stretch_preview(*ratio, *semis, *mode);
+                    } else if !playing && self.extra.stretch_previewing {
+                        // playback stopped: the next Play starts from the playhead again
+                        self.stop_preview();
+                    }
+                    self.poll_stretch_preview();
+                    if self.extra.stretch_job.is_some() {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(30));
                     }
                 }
                 Dialog::Loudness { target } => {
@@ -1298,6 +1590,8 @@ impl App {
                 }
                 Dialog::InterpretSampleRate { rate } => {
                     let old = self.cur().map(|f| f.data.rate).unwrap_or(*rate);
+                    let cur_len = self.cur().map(|f| f.data.duration()).unwrap_or(0.0);
+                    let time_fmt = self.time_format;
                     craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
                         craft_note(ui, "Changes the rate written in the file header; no samples are resampled.");
                         let mut n = Some(*rate as f64);
@@ -1307,11 +1601,32 @@ impl App {
                         if let Some(v) = n.filter(|v| v.is_finite()) {
                             *rate = v.round().clamp(1000.0, 384000.0) as u32;
                         }
-                        craft_note(ui, format!(
-                            "Current: {old} Hz  •  duration × {:.3}  •  pitch × {:.3}",
-                            old as f64 / (*rate).max(1) as f64,
-                            *rate as f64 / old.max(1) as f64
-                        ));
+                        craft_note(ui, format!("Current: {old} Hz, {}", crate::audio::fmt_time(cur_len)));
+                        // the outcomes can be typed too: a new length or pitch sets the rate
+                        let set_rate = |r: f64| r.is_finite().then(|| r.round().clamp(1000.0, 384000.0) as u32);
+                        let mut new_len = cur_len * old as f64 / (*rate).max(1) as f64;
+                        let mut len_typed = false;
+                        Field::new("New Duration").show(ui, |ui, _| {
+                            len_typed |= crate::panels::time_field(ui, "New Duration", &mut new_len, time_fmt, old, cur_len > 0.0);
+                        });
+                        if len_typed && cur_len > 0.0 && new_len > 1e-6 {
+                            if let Some(r) = set_rate(old as f64 * cur_len / new_len) {
+                                *rate = r;
+                            }
+                        }
+                        let st_now = 12.0 * (*rate as f64 / old.max(1) as f64).log2();
+                        let mut st = Some((st_now * 100.0).round() / 100.0);
+                        let st_shown = st;
+                        Field::new("Pitch").show(ui, |ui, _| {
+                            NumberField::new("Pitch", Bind::bound(&mut st)).range(-48.0..=48.0).step(0.1).unit("st").show(ui);
+                        });
+                        if st != st_shown {
+                            if let Some(s) = st.filter(|s| s.is_finite()) {
+                                if let Some(r) = set_rate(old as f64 * 2f64.powf(s / 12.0)) {
+                                    *rate = r;
+                                }
+                            }
+                        }
                     });
                 }
                 Dialog::FrequencySplit { bands, cross } => {
@@ -1798,7 +2113,9 @@ impl App {
             self.stop_preview();
         }
         if matches!(dlg, Dialog::Effect { .. }) && (!open || close) && !ok {
-            if self.engine.lock().preview.take().is_some() {
+            let was = self.engine.lock().preview.is_some();
+            self.engine.lock().set_preview(None);
+            if was {
                 self.stop();
                 self.engine.lock().looping = false;
             }
@@ -2042,7 +2359,9 @@ impl App {
             }
             Dialog::Effect { effect, .. } => {
                 let slot = EffectSlot::new(effect.clone());
-                if self.engine.lock().preview.take().is_some() {
+                let was = self.engine.lock().preview.is_some();
+                self.engine.lock().set_preview(None);
+                if was {
                     self.stop();
                     self.engine.lock().looping = false;
                 }
