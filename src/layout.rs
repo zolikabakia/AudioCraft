@@ -606,7 +606,7 @@ impl App {
                     Mode::Multitrack => self.save_session(as_),
                     Mode::Waveform => {
                         if let Some(id) = self.current {
-                            self.save_file(id, as_);
+                            self.save_file_menu(id, as_);
                         }
                     }
                 }

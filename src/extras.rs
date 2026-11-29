@@ -114,6 +114,8 @@ pub struct Extras {
     pub stretch_playing: Option<(f64, f64)>,
     /// An export rendering and writing on a worker (its progress window shows while it runs).
     pub export_job: Option<crate::export::ExportJob>,
+    /// A Save from the File menu is running: a long recording is written in the background.
+    pub save_background: bool,
     /// The settings the Stretch and Pitch preview renders with (tempo, semitones, mode).
     pub stretch_settings: Option<(f32, f32, u8)>,
     /// The file time the playhead was last shown at while the stretched sound played: a
@@ -174,6 +176,7 @@ impl Default for Extras {
             stretch_gen: 0,
             stretch_playing: None,
             export_job: None,
+            save_background: false,
             stretch_settings: None,
             stretch_shown: None,
             stretch_previewing: false,

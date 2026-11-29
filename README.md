@@ -295,16 +295,31 @@ an open menu.
 
 ## Linux build
 
-The same source builds on Linux (x86_64). On a Debian/Ubuntu machine:
+The same source builds on Linux (x86_64). Tested on Fedora 44; Debian/Ubuntu, Arch and openSUSE
+are handled as well:
 
 ```
 bash scripts/build-linux.sh
 ```
 
-The script installs the required system libraries (ALSA, X11/Wayland, GTK, fontconfig and OpenGL
-headers), builds a release binary with `cargo build --release --locked`, and leaves a ready-to-run
-copy at `dist/audiocraft-linux-x86_64` plus a `dist/audiocraft-linux-x86_64.tar.gz` archive.
-Fedora and Arch are supported too; pass `--no-deps` when the libraries are already installed.
+What the build needs:
+
+- Rust 1.95 or newer. Fedora's own `rust` package (1.100 on Fedora 44) is new enough; elsewhere
+  use rustup.
+- A C compiler, pkg-config and the ALSA development package (`alsa-lib-devel` on Fedora).
+- Everything else comes from this folder (`vendor/`), so the build needs no network. Copy the
+  whole folder, `vendor/` and `.cargo/` included.
+
+The script checks these first and says what is missing. It installs the packages (the window
+system, OpenGL and keyboard libraries are loaded when AudioCraft starts, so their runtime
+packages are enough), then builds with `cargo build --release --locked --offline`. It leaves a
+ready-to-run copy at `dist/audiocraft-linux-x86_64` plus a `dist/audiocraft-linux-x86_64.tar.gz`
+archive.
+
+- Pass `--no-deps` when the packages are already installed.
+- Set `CARGO_TARGET_DIR` to keep a Linux build apart from a Windows one in the same folder.
+- `python scripts/check-case.py` finds file names the code writes in another letter case.
+  Windows does not mind; Linux does.
 On Linux the status bar reads free disk space, RAM and CPU time from the system and `/proc`.
 Files dragged in from a file manager need X11: under a Wayland desktop AudioCraft opens through
 XWayland so drag and drop works (`AUDIOCRAFT_WAYLAND=1` runs it as a native Wayland window, which

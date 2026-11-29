@@ -2982,6 +2982,51 @@ fn stepped_mixdown_matches_a_whole_mixdown() {
     assert_eq!(whole.ch[1], stepped.ch[1]);
 }
 
+/// Save from the File menu writes a long recording in the background (the window keeps
+/// drawing, a progress window shows) and the file counts as saved when it is written; a short
+/// one saves at once, as before.
+#[test]
+fn saving_a_long_recording_runs_in_the_background() {
+    let dir = std::env::temp_dir().join(format!("ac_save_bg_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, false);
+    h.frames(2);
+    let id = h.app.current.expect("a file");
+    for (secs, name, background) in [(90.0, "long.wav", true), (2.0, "short.wav", false)] {
+        let path = dir.join(name);
+        let rate = 48000u32;
+        let n = (rate as f64 * secs) as usize;
+        let ch: Vec<f32> = (0..n).map(|i| (i as f32 * 0.01).sin() * 0.2).collect();
+        crate::audio::save_wav(&path, &crate::audio::AudioData { rate, ch: vec![ch.clone(), ch.clone()] }, 16, false).expect("a file to save over");
+        if let Some(f) = h.app.file_mut(id) {
+            f.data = std::sync::Arc::new(crate::audio::AudioData { rate, ch: vec![ch.clone(), ch.iter().map(|v| -v).collect()] });
+            f.path = Some(path.clone());
+            f.bits = 16;
+            f.float = false;
+            f.hist_pos += 1;
+        }
+        assert!(h.app.save_file_menu(id, false), "{name}: saving");
+        assert_eq!(h.app.extra.export_job.is_some(), background, "{name}: in the background only when long");
+        if background {
+            assert!(shows_text(&mut h, "Saving"), "the progress window shows");
+            for _ in 0..3000 {
+                if h.app.extra.export_job.is_none() {
+                    break;
+                }
+                h.frames(1);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        assert!(h.app.extra.export_job.is_none(), "{name}: written");
+        let f = h.app.file(id).expect("the file");
+        assert_eq!(f.saved_pos, Some(f.hist_pos), "{name}: counts as saved");
+        let back = crate::audio::load(&path).expect("it reads back").data;
+        // the new sound has its right channel turned over (the old file had both the same)
+        let (l, r) = (back.ch[0][1000], back.ch[1][1000]);
+        assert!(l.abs() > 0.01 && (l + r).abs() < 1e-3, "{name}: the new sound was written ({l}, {r})");
+    }
+}
+
 /// Export runs on a worker: the window keeps drawing (a progress window shows) while it renders
 /// and writes, the file is there when it ends, and Cancel stops a mixdown without writing it.
 #[test]

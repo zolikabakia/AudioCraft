@@ -294,6 +294,17 @@ pub(crate) enum JobTarget {
     Editor {
         name: String,
     },
+    /// File `id` saved to `path` in its own sample type (no conversion); `at` is the edit it
+    /// counts as saved at.
+    Save {
+        id: u64,
+        path: PathBuf,
+        bits: u16,
+        float: bool,
+        bwf: bool,
+        meta: std::collections::BTreeMap<String, String>,
+        at: usize,
+    },
 }
 
 /// What the worker answers: the sound for the editor (or the file written), and the mixdown's
@@ -311,6 +322,8 @@ pub struct ExportJob {
     /// The file written, or the name of the new file for the editor.
     pub path: PathBuf,
     to_editor: bool,
+    /// A Save: the file and the edit it counts as saved at once written.
+    saving: Option<(u64, usize)>,
     progress: std::sync::Arc<std::sync::atomic::AtomicU32>,
     stage: std::sync::Arc<std::sync::atomic::AtomicU8>,
     pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -327,6 +340,7 @@ impl ExportJob {
             STAGE_RENDER => "Rendering the mix",
             STAGE_CONVERT => "Converting",
             _ if self.to_editor => "Opening it in the editor",
+            _ if self.saving.is_some() => "Saving",
             _ => "Writing the file",
         };
         let name = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -457,9 +471,10 @@ impl App {
             self.message("Export", "An export is still running; wait for it or cancel it first.");
             return;
         }
-        let (path, to_editor) = match &target {
-            JobTarget::File { path, .. } => (path.clone(), false),
-            JobTarget::Editor { name } => (PathBuf::from(name), true),
+        let (path, to_editor, saving) = match &target {
+            JobTarget::File { path, .. } => (path.clone(), false, None),
+            JobTarget::Editor { name } => (PathBuf::from(name), true, None),
+            JobTarget::Save { id, path, at, .. } => (path.clone(), false, Some((*id, *at))),
         };
         let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let stage = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(STAGE_RENDER));
@@ -493,6 +508,13 @@ impl App {
                     set(1.0);
                     let _ = tx.send((Ok(Some(data)), back));
                 }
+                JobTarget::Save { path, bits, float, bwf, meta, .. } => {
+                    st.store(STAGE_WRITE, Relaxed);
+                    set(0.5);
+                    let r = audio::save_with_meta(&path, &data, bits, float, bwf, &meta).map(|()| None);
+                    set(1.0);
+                    let _ = tx.send((r, back));
+                }
                 JobTarget::File { path, rate, channels, bits, float, meta } => {
                     st.store(STAGE_CONVERT, Relaxed);
                     set(0.87);
@@ -514,7 +536,10 @@ impl App {
             return;
         }
         self.status = if to_editor { "Mixing down...".into() } else { format!("Exporting {}...", path.display()) };
-        self.extra.export_job = Some(ExportJob { path, to_editor, progress, stage, cancel, done: rx, started: std::time::Instant::now() });
+        if saving.is_some() {
+            self.status = format!("Saving {}...", path.display());
+        }
+        self.extra.export_job = Some(ExportJob { path, to_editor, saving, progress, stage, cancel, done: rx, started: std::time::Instant::now() });
     }
 
     /// Each frame: the export's progress window, and its end (the file noted, or the error).
@@ -523,6 +548,7 @@ impl App {
         match job.done.try_recv() {
             Ok((result, back)) => {
                 let path = job.path.clone();
+                let saving = job.saving;
                 self.extra.export_job = None;
                 // the render's effects close here, where they were made
                 drop(back);
@@ -533,12 +559,16 @@ impl App {
                         self.switch_mode(crate::app::Mode::Waveform);
                         self.status = "Mixdown done".into();
                     }
-                    Ok(None) => {
-                        self.note_saved(&path);
-                        self.add_recent(&path);
-                        self.status = format!("Exported {}", path.display());
-                    }
+                    Ok(None) => match saving {
+                        Some((id, at)) => self.mark_saved(id, &path, at),
+                        None => {
+                            self.note_saved(&path);
+                            self.add_recent(&path);
+                            self.status = format!("Exported {}", path.display());
+                        }
+                    },
                     Err(e) if e == CANCELLED => self.status = "Export cancelled".into(),
+                    Err(e) if saving.is_some() => self.message("Could not save", &e),
                     Err(e) => self.message("Export failed", &e),
                 }
                 return;
@@ -551,7 +581,15 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
         let (fraction, stage, name, secs) = job.view();
-        let title = if job.to_editor { "Mixing down" } else { "Exporting" };
+        let title = if job.to_editor {
+            "Mixing down"
+        } else if job.saving.is_some() {
+            "Saving"
+        } else {
+            "Exporting"
+        };
+        // writing has no measure of how far it got: the bar moves without one
+        let writing = stage == "Writing the file" || stage == "Saving";
         let mut cancel = false;
         egui::Window::new("Exporting")
             .id(egui::Id::unique("export_progress"))
@@ -569,7 +607,11 @@ impl App {
                     use craft_ui::contract::Show as _;
                     ui.allocate_ui_with_layout(egui::vec2(360.0, 14.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.set_min_width(360.0);
-                        craft_ui::display::Progress::new(fraction).show(ui);
+                        if writing {
+                            craft_ui::display::Progress::indeterminate().show(ui);
+                        } else {
+                            craft_ui::display::Progress::new(fraction).show(ui);
+                        }
                     });
                 }
                 ui.add_space(4.0);

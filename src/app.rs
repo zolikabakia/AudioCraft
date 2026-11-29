@@ -10,6 +10,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+/// A recording longer than this many samples (all channels: a minute of stereo at 48 kHz) is
+/// saved from the File menu in the background.
+const SAVE_IN_BACKGROUND_SAMPLES: f64 = 48_000.0 * 60.0 * 2.0;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Waveform,
@@ -2011,27 +2015,41 @@ impl App {
                 }
             }
         };
-        let (bits, float, bwf) = (f.bits, f.float, f.bwf);
-        let meta = f.meta.clone();
-        let data = f.data.clone();
         // like Audition: writing over a path that already exists asks first
         if (save_as || f.path.as_deref() != Some(path.as_path())) && path.exists() {
             self.dialog = Some(Dialog::ConfirmReplace { id, path });
             return false;
         }
+        self.write_saved(id, path, false)
+    }
+
+    /// Save, as the File menu's Save and Save As do: like [`App::save_file`], and a long
+    /// recording (over a minute) is written in the background with a progress window, so the
+    /// window never freezes on it. True when the file was written or is being written.
+    pub fn save_file_menu(&mut self, id: u64, save_as: bool) -> bool {
+        self.extra.save_background = true;
+        let r = self.save_file(id, save_as);
+        self.extra.save_background = false;
+        r
+    }
+
+    /// Write file `id` to `path` in its own sample type, with its metadata, and note it saved.
+    /// `background` (or a Save from the File menu): a long recording is written on a worker
+    /// (the file counts as saved at the edit it had when the save began). True when written or
+    /// writing.
+    pub fn write_saved(&mut self, id: u64, path: PathBuf, background: bool) -> bool {
+        let Some(f) = self.file(id) else { return false };
+        let (bits, float, bwf, meta, data, at) = (f.bits, f.float, f.bwf, f.meta.clone(), f.data.clone(), f.hist_pos);
+        let long = data.frames() as f64 * data.channels().max(1) as f64 > SAVE_IN_BACKGROUND_SAMPLES;
+        if (background || self.extra.save_background) && long && self.extra.export_job.is_none() {
+            let target = crate::export::JobTarget::Save { id, path, bits, float, bwf, meta, at };
+            self.start_render_job(crate::export::JobSource::Audio(data), target);
+            return true;
+        }
         self.status = format!("Saving {}...", path.display());
         match audio::save_with_meta(&path, &data, bits, float, bwf, &meta) {
             Ok(()) => {
-                let f = self.file_mut(id).unwrap();
-                f.path = Some(path.clone());
-                f.name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                f.saved_pos = Some(f.hist_pos);
-                self.note_saved(&path);
-                self.status = format!("Saved {}", path.display());
-                self.add_recent(&path);
+                self.mark_saved(id, &path, at);
                 true
             }
             Err(e) => {
@@ -2039,6 +2057,22 @@ impl App {
                 false
             }
         }
+    }
+
+    /// File `id` was written to `path` holding history position `at`: it takes that path and
+    /// name, and counts as saved there.
+    pub fn mark_saved(&mut self, id: u64, path: &std::path::Path, at: usize) {
+        if let Some(f) = self.file_mut(id) {
+            f.path = Some(path.to_path_buf());
+            f.name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            f.saved_pos = Some(at);
+        }
+        self.note_saved(path);
+        self.status = format!("Saved {}", path.display());
+        self.add_recent(path);
     }
 
     /// Play a file from the Files panel (from its start; loops when Loop is on). This is a

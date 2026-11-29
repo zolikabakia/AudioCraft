@@ -1,0 +1,48 @@
+# name: AudioCraft-CraftLibs
+# repo: AudioCraft-CraftLibs
+# Everything needed to build AudioCraft (rebuilt on the CraftLibs library) on Windows, macOS and Linux.
+# Packaged into F:\Claude_Stuff\Main\AudioCraft-CraftLibs.
+# scripts/check-build-files.py checks that every entry exists and that the build reads nothing
+# from outside this folder.
+Cargo.toml
+Cargo.lock
+build.rs
+build-files.txt
+.gitignore
+LICENSE
+README.md
+CHANGELOG.md
+AGENTS.md
+.gitattributes
+# Points Cargo at the vendored crates in vendor/crates (offline build)
+.cargo/config.toml
+src/
+docs/
+scripts/
+.github/
+# The Linux installer and uninstaller (scripts/build-linux.sh copies them into dist/, and a
+# test checks them)
+packaging/
+# Test fixtures and golden files
+tests/fixtures/
+tests/golden/*.json
+# Vendored dependencies: crates.io sources (vendor/crates), the whole craft-libs workspace
+# (vendor/craft-libs: Cargo.toml reads it from there), craft-audio-dsp, egui, winit, vectorcraft,
+# soundcraft, ffmpeg glue.
+vendor/
+# The 89 MB ffmpeg.exe is not part of the repo
+!vendor/ffmpeg/bin/
+# Never package build output (named folders only: vendor/crates/cc/src/target is source code)
+!target/
+!target-alt/
+!target-linux/
+!target-legacy/
+!dist/
+!src/target-alt/
+!**/target-alt/**
+!vendor/soundcraft-clap-host/target/
+!vendor/soundcraft-vst3-host/target/
+!vendor/soundcraft-dsp/target/
+!vendor/craft-audio-dsp/target/
+!vendor/craft-libs/target/
+!vendor/craft-libs/crates/*/target/

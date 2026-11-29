@@ -58,13 +58,46 @@ if not ws.is_file():
 
 # what a packaged copy gets
 listing = ROOT / "build-files.txt"
+listed = []
 if listing.is_file():
     for line in listing.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
-        if not entry or entry.startswith("#") or entry.startswith("!") or "*" in entry:
+        if not entry or entry.startswith("#") or entry.startswith("!"):
+            continue
+        listed.append(entry)
+        if "*" in entry:
             continue
         if not (ROOT / entry.rstrip("/")).exists():
             problems.append(f"build-files.txt: {entry} does not exist")
+else:
+    problems.append("build-files.txt is missing")
+
+
+def is_listed(rel: str) -> bool:
+    """Whether the packaged copy gets `rel` (a file or folder, relative to the root)."""
+    rel = rel.strip("/")
+    for entry in listed:
+        e = entry.rstrip("/").split("*")[0].rstrip("/")
+        if rel == e or rel.startswith(e + "/") or (e and e.startswith(rel + "/")):
+            return True
+    return False
+
+
+# and the other way: what the build, the tests and the scripts read must be in the list
+needed = {"Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", "src", "vendor"}
+for f in [ROOT / "build.rs"] + list((ROOT / "src").rglob("*.rs")):
+    text = f.read_text(encoding="utf-8", errors="replace")
+    # paths from the manifest folder: join("tests").join("golden"), join("packaging/linux")
+    for m in re.finditer(r'env!\("CARGO_MANIFEST_DIR"\)\)?\s*\.join\("([^"]+)"\)', text):
+        needed.add(m.group(1).split("/")[0])
+    for m in re.finditer(r'"(vendor/[^"]+)"', text):
+        needed.add(m.group(1).split("/")[0])
+for sh in (ROOT / "scripts").glob("*.sh"):
+    for m in re.finditer(r'\b(packaging|docs|vendor|tests)/[\w./-]+', sh.read_text(encoding="utf-8", errors="replace")):
+        needed.add(m.group(1))
+for rel in sorted(needed):
+    if (ROOT / rel).exists() and not is_listed(rel):
+        problems.append(f"build-files.txt does not list {rel}, which the build, a test or a script reads")
 
 if problems:
     print("The folder does not hold everything its build reads:")

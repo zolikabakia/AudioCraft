@@ -71,10 +71,19 @@ mod workspace;
 
 use std::path::PathBuf;
 
+/// A line to standard output that a closed pipe (`| head`) ends quietly: println! panics there.
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
 const HELP: &str = "AudioCraft - audio editor and multitrack mixer
 
 Usage:
   audiocraft [files...]                      open files in the editor
+  audiocraft --version                       print the version (0.MINOR.PATCH, see CHANGELOG.md)
   audiocraft --list-commands                 print every command (id, title, shortcut, doc) as JSON
   audiocraft --craft-theme-json              print the craft-ui theme made from the saved Appearance
 
@@ -88,6 +97,49 @@ Usage:
                                              --autoshot opens volume automation lanes for the shot
 
 Batch steps:";
+
+/// The `--help` text (with the version and the batch steps) into `out`; an output that closes
+/// early (`audiocraft --help | head`) ends it with an error instead of a panic.
+fn write_help(out: &mut impl std::io::Write) -> std::io::Result<()> {
+    writeln!(out, "AudioCraft {}", env!("CARGO_PKG_VERSION"))?;
+    writeln!(out, "{HELP}")?;
+    for (s, d) in commands::BATCH_STEPS {
+        writeln!(out, "  {s:32} {d}")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod help_tests {
+    /// A writer that takes `room` bytes, then fails as a closed pipe does.
+    struct ClosesAfter {
+        room: usize,
+    }
+    impl std::io::Write for ClosesAfter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.room == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"));
+            }
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `audiocraft --help | head` closed the pipe and the help panicked (seen on Fedora).
+    #[test]
+    fn help_into_a_closed_pipe_ends_without_a_panic() {
+        let mut out = ClosesAfter { room: 40 };
+        assert!(super::write_help(&mut out).is_err(), "it stops at the closed pipe");
+        let mut all = Vec::new();
+        assert!(super::write_help(&mut all).is_ok());
+        let text = String::from_utf8_lossy(&all);
+        assert!(text.starts_with(&format!("AudioCraft {}", env!("CARGO_PKG_VERSION"))), "the help starts with the version");
+    }
+}
 
 /// When the process started (for `AUDIOCRAFT_STARTUP_TIME=1`, which prints the time to the first frame).
 pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -148,11 +200,14 @@ fn main() -> eframe::Result<()> {
                 let _ = writeln!(std::io::stdout(), "{}", commands::list_json());
                 return Ok(());
             }
+            // a closed pipe (`| head`) ends these quietly too (println! panicked on it)
+            "--version" | "-V" => {
+                use std::io::Write;
+                let _ = writeln!(std::io::stdout(), "AudioCraft {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "--help" | "-h" => {
-                println!("{HELP}");
-                for (s, d) in commands::BATCH_STEPS {
-                    println!("  {s:32} {d}");
-                }
+                let _ = write_help(&mut std::io::stdout());
                 return Ok(());
             }
             "--inspect-session" => {
@@ -162,7 +217,7 @@ fn main() -> eframe::Result<()> {
                 };
                 match sesx::import(std::path::Path::new(&p)) {
                     Ok((s, files)) => {
-                        println!(
+                        out!(
                             "{}  ({} Hz, {} tracks, {} files)",
                             s.name,
                             s.rate,
@@ -170,7 +225,7 @@ fn main() -> eframe::Result<()> {
                             files.len()
                         );
                         for f in &files {
-                            println!(
+                            out!(
                                 "  file {} {}",
                                 if f.exists() { "ok     " } else { "MISSING" },
                                 f.display()
@@ -188,7 +243,7 @@ fn main() -> eframe::Result<()> {
                                     )
                                 })
                                 .collect();
-                            println!(
+                            out!(
                                 "  {}: vol {:+.1} dB, pan {:+.0}, mute {}, {} clips, rack [{}] {} mix {:.0}%",
                                 t.name,
                                 t.volume_db,
@@ -207,7 +262,7 @@ fn main() -> eframe::Result<()> {
                             for (c, e) in t.clips.iter().zip(eff) {
                                 let cfx: Vec<&str> =
                                     c.rack.iter().map(|e| e.effect.name()).collect();
-                                println!(
+                                out!(
                                     "    clip '{}' {:.3}-{:.3} s, src +{:.3}, speed {:.3}, gain {:+.1}, fades {:.3}/{:.3}{}{}, env {} pts{}",
                                     c.name,
                                     c.start,
@@ -255,7 +310,7 @@ fn main() -> eframe::Result<()> {
         let output = out.unwrap_or_else(|| input.with_file_name(format!("{stem}_processed.wav")));
         match commands::run_batch(&input, &steps, &output) {
             Ok(msg) => {
-                println!("{msg}");
+                out!("{msg}");
                 return Ok(());
             }
             Err(e) => {

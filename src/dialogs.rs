@@ -1890,7 +1890,8 @@ impl App {
                     craft_form(ui, &title, Footer::only("Close"), &mut done, &mut close, |ui| {
                         craft_ui::display::Text::new("AudioCraft").role(craft_ui::style::TypeRole::Title).tone(craft_theme::variant::Tone::Accent).show(ui);
                         craft_ui::display::Text::new("Audio editor and multitrack mixer").show(ui);
-                        craft_note(ui, "Version 1.0 \u{2022} Built with Rust, egui and craft-ui");
+                        // the one version number: Cargo.toml's (see CHANGELOG.md)
+                        craft_note(ui, format!("Version {} \u{2022} Built with Rust, egui and craft-ui", env!("CARGO_PKG_VERSION")));
                         craft_note(ui, "Waveform editing \u{2022} Multitrack \u{2022} Mixer \u{2022} Effects \u{2022} Spectral display \u{2022} Recording");
                     });
                     close |= done;
@@ -2279,26 +2280,8 @@ impl App {
                 }
             }
             Dialog::ConfirmReplace { id, path } => {
-                let Some(f) = self.file(*id) else { return };
-                let (bits, float, bwf, meta, data) =
-                    (f.bits, f.float, f.bwf, f.meta.clone(), f.data.clone());
-                self.status = format!("Saving {}...", path.display());
-                match crate::audio::save_with_meta(path, &data, bits, float, bwf, &meta) {
-                    Ok(()) => {
-                        if let Some(f) = self.file_mut(*id) {
-                            f.path = Some(path.clone());
-                            f.name = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            f.saved_pos = Some(f.hist_pos);
-                        }
-                        self.note_saved(path);
-                        self.status = format!("Saved {}", path.display());
-                        self.add_recent(path);
-                    }
-                    Err(e) => self.message("Could not save", &e),
-                }
+                // a long recording is written in the background (a progress window shows)
+                let _ = self.write_saved(*id, path.clone(), true);
             }
             Dialog::NewSession {
                 name,
