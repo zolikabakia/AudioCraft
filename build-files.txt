@@ -1,7 +1,7 @@
-# name: AudioCraft-CraftLibs
-# repo: AudioCraft-CraftLibs
+# name: AudioCraft
+# repo: AudioCraft
 # Everything needed to build AudioCraft (rebuilt on the CraftLibs library) on Windows, macOS and Linux.
-# Packaged into F:\Claude_Stuff\Main\AudioCraft-CraftLibs.
+# Packaged into F:\Claude_Stuff\Main\AudioCraft.
 # scripts/check-build-files.py checks that every entry exists and that the build reads nothing
 # from outside this folder.
 Cargo.toml
