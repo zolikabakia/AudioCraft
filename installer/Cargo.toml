@@ -1,0 +1,25 @@
+[package]
+name = "audiocraft-setup"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The AudioCraft installer for Windows: one .exe that installs AudioCraft for the current user."
+publish = false
+
+# Built by scripts/build-windows-installer.py, which gathers the files to install in a payload
+# folder and passes it in AC_PAYLOAD. The crates come from ../vendor/crates (../.cargo/config.toml).
+
+[dependencies]
+miniz_oxide = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+miniz_oxide = "0.8"
+
+[profile.release]
+opt-level = 3
+# the payload is compressed while the installer builds: fast build scripts
+[profile.release.build-override]
+opt-level = 3

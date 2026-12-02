@@ -61,6 +61,32 @@ impl ImportQueue {
         });
     }
 
+    /// A relink: `path` read for file `id` on a worker, refused when shorter than `need`
+    /// seconds (the longest its clips reach), with its peaks built there too.
+    pub fn start_relink(&mut self, id: u64, path: PathBuf, need: Option<f64>, ctx: Option<egui::Context>) {
+        self.start_with(id, path.clone(), ctx, move || {
+            let loaded = audio::load(&path)
+                .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+            if let Some(need) = need {
+                if loaded.data.duration() + 0.01 < need {
+                    return Err(format!(
+                        "{} is {:.2} s long; its clips need {:.2} s",
+                        path.display(),
+                        loaded.data.duration(),
+                        need
+                    ));
+                }
+            }
+            let peaks = crate::peakcache::peaks_for(&path, &loaded.data);
+            Ok(PreparedImport {
+                data: loaded.data,
+                bits: loaded.bits,
+                float: loaded.float,
+                peaks,
+            })
+        });
+    }
+
     fn start_with(
         &mut self,
         id: u64,

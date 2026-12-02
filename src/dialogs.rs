@@ -182,6 +182,31 @@ pub(crate) fn craft_form(
         });
 }
 
+/// What the Export Video with Mix window says about its ranges: (a warning?, the line).
+pub(crate) fn video_export_notes(a0: f64, a1: f64, v0: f64, v1: f64) -> Vec<(bool, String)> {
+    let (sound, picture) = (a1 - a0, v1 - v0);
+    let mut out = vec![];
+    if sound <= 0.001 {
+        out.push((true, "The sound's To must come after its From.".to_string()));
+    }
+    if picture <= 0.001 {
+        out.push((true, "The picture's To must come after its From.".to_string()));
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    out.push((false, format!("The video will be {} long.", crate::audio::fmt_time(picture))));
+    if sound < picture - 0.01 {
+        out.push((true, format!("The sound is {} shorter than the picture: the end is silent.", crate::audio::fmt_time(picture - sound))));
+    } else if sound > picture + 0.01 {
+        out.push((true, format!("The sound is {} longer than the picture: its end is cut.", crate::audio::fmt_time(sound - picture))));
+    }
+    if v0 > 0.0005 {
+        out.push((false, "The picture is encoded again so it starts on the exact frame (slower than copying it).".to_string()));
+    }
+    out
+}
+
 /// A line in a tone's colour (a warning, a done state) in a craft form.
 pub(crate) fn craft_status(ui: &mut egui::Ui, tone: craft_theme::variant::Tone, text: impl Into<String>) {
     craft_ui::display::Text::new(text.into()).tone(tone).show(ui);
@@ -267,12 +292,17 @@ fn is_craft_dialog(d: &Dialog) -> bool {
             | Dialog::PitchBender { .. }
             | Dialog::ClickPop { .. }
             | Dialog::ConfirmReplace { .. }
+            | Dialog::ConfirmReplaceSession { .. }
+            | Dialog::RecentUnopened { .. }
+            | Dialog::ClearMissing { .. }
             | Dialog::Message(..)
             | Dialog::Fade { .. }
             | Dialog::Tone { .. }
             | Dialog::Noise { .. }
             | Dialog::Dtmf { .. }
             | Dialog::Speed { .. }
+            | Dialog::ExportVideo { .. }
+            | Dialog::VideoExported(_)
             | Dialog::NoiseReduction { .. }
             | Dialog::SoundRemover { .. }
             | Dialog::FrequencySplit { .. }
@@ -968,7 +998,7 @@ impl App {
             Dialog::TrackColor { .. } => "Track Color".to_string(),
             Dialog::RateMismatch { .. } => "Sample Rate Mismatch".to_string(),
             Dialog::NewFile { .. } => "New Audio File".to_string(),
-            Dialog::ConfirmReplace { .. } => "File Already Exists".to_string(),
+            Dialog::ConfirmReplace { .. } | Dialog::ConfirmReplaceSession { .. } => "File Already Exists".to_string(),
             Dialog::NewSession { .. } => "New Multitrack Session".to_string(),
             Dialog::Effect { effect, .. } => format!("Effect - {}", effect.name()),
             Dialog::Normalize { .. } => "Normalize".into(),
@@ -980,6 +1010,8 @@ impl App {
                 }
             }
             Dialog::Speed { .. } => "Stretch and Pitch".into(),
+            Dialog::ExportVideo { .. } => "Export Video with Mix".into(),
+            Dialog::VideoExported(_) => "Video Exported".into(),
             Dialog::Loudness { .. } => "Match Loudness".into(),
             Dialog::NoiseReduction { .. } => "Noise Reduction".into(),
             Dialog::Tone { .. } => "Generate Tones".into(),
@@ -1007,6 +1039,8 @@ impl App {
             Dialog::About => "About AudioCraft".into(),
             Dialog::Shortcuts => "Keyboard Shortcuts".into(),
             Dialog::Message(t, _) => t.clone(),
+            Dialog::RecentUnopened { .. } => "Could not open session".into(),
+            Dialog::ClearMissing { .. } => "Clear Missing".into(),
             Dialog::Export(o) => {
                 if matches!(o.src, crate::export::ExportSource::File(_)) {
                     "Export Audio File".into()
@@ -1323,7 +1357,7 @@ impl App {
                 Dialog::NewFile { name, rate, channels, bits, make_default } => {
                     new_file_craft_body(ui, &title, self.editor_canvas, &mut ok, &mut close, name, rate, channels, bits, make_default);
                 }
-                Dialog::ConfirmReplace { path, .. } => {
+                Dialog::ConfirmReplace { path, .. } | Dialog::ConfirmReplaceSession { path, .. } => {
                     let what = format!("The file {} already exists.", path.display());
                     let footer = Footer::pair("Don't Replace", "Replace");
                     craft_form(ui, &title, footer, &mut ok, &mut close, |ui| {
@@ -1561,6 +1595,77 @@ impl App {
                     self.gen_preview_after(ctx, pressed, before != (c, d, s), move || {
                         dsp::gen_noise(rate, chs, s.min(10.0), c, d)
                     });
+                }
+                Dialog::ExportVideo { a0, a1, v0, v1, follow, sound_len, video_len } => {
+                    let time_fmt = self.time_format;
+                    let (rate, sel) = match self.mode {
+                        Mode::Multitrack => (
+                            self.session.as_ref().map(|s| s.rate).unwrap_or(48000),
+                            self.session.as_ref().and_then(|s| s.selection),
+                        ),
+                        Mode::Waveform => (
+                            self.cur().map(|f| f.data.rate).unwrap_or(48000),
+                            self.cur().and_then(|f| f.selection),
+                        ),
+                    };
+                    let sel = sel.filter(|(a, b)| b - a > 0.001);
+                    let (slen, vlen) = (*sound_len, *video_len);
+                    let lines = video_export_notes(*a0, *a1, *v0, *v1);
+                    let valid = *a1 - *a0 > 0.001 && *v1 - *v0 > 0.001;
+                    let (mut use_sel, mut whole, mut whole_video) = (false, false, false);
+                    craft_form(ui, &title, Footer::ok_cancel("Export...").enabled(valid), &mut ok, &mut close, |ui| {
+                        craft_note(ui, "The sound plays under the picture from its first frame. The video is as long as its picture.");
+                        Field::new("Sound From").show(ui, |ui, _| {
+                            crate::panels::time_field(ui, "Sound From", a0, time_fmt, rate, true);
+                        });
+                        Field::new("Sound To").show(ui, |ui, _| {
+                            crate::panels::time_field(ui, "Sound To", a1, time_fmt, rate, true);
+                        });
+                        Field::new("Sound").show(ui, |ui, _| {
+                            ui.horizontal(|ui| {
+                                use_sel |= Button::new("Use Selection").enabled(sel.is_some()).tooltip("The sound from the selection's start to its end").show(ui).clicked();
+                                whole |= Button::new("Whole Sound").tooltip("From the start to the end of the session or file").show(ui).clicked();
+                            });
+                        });
+                        let _ = Checkbox::new(Bind::bound(&mut *follow))
+                            .label("Picture follows the sound (the same times)")
+                            .show(ui);
+                        Field::new("Picture From").show(ui, |ui, _| {
+                            crate::panels::time_field(ui, "Picture From", v0, time_fmt, rate, !*follow);
+                        });
+                        Field::new("Picture To").show(ui, |ui, _| {
+                            crate::panels::time_field(ui, "Picture To", v1, time_fmt, rate, !*follow);
+                        });
+                        Field::new("Picture").show(ui, |ui, _| {
+                            whole_video |= Button::new("Whole Video").enabled(!*follow).tooltip("From the video's first frame to its last").show(ui).clicked();
+                        });
+                        for (warn, l) in &lines {
+                            if *warn {
+                                craft_status(ui, craft_theme::variant::Tone::Warn, l.as_str());
+                            } else {
+                                craft_note(ui, l.as_str());
+                            }
+                        }
+                    });
+                    if use_sel {
+                        if let Some((a, b)) = sel {
+                            (*a0, *a1) = (a, b);
+                        }
+                    }
+                    if whole {
+                        (*a0, *a1) = (0.0, slen);
+                    }
+                    if whole_video {
+                        (*v0, *v1) = (0.0, vlen);
+                    }
+                    *a0 = a0.max(0.0).min(slen);
+                    *a1 = a1.max(0.0).min(slen);
+                    if *follow {
+                        (*v0, *v1) = crate::extras::video_follow(*a0, *a1, vlen);
+                    }
+                    *v0 = v0.max(0.0).min(vlen);
+                    *v1 = v1.max(0.0).min(vlen);
+                    ok &= valid;
                 }
                 Dialog::InsertSilence { secs } => {
                     craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
@@ -2030,6 +2135,38 @@ impl App {
                         }
                     }
                 }
+                Dialog::ClearMissing { paths, .. } => {
+                    let n = paths.len();
+                    let action = format!("Remove {n}");
+                    let lines: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                    craft_form(ui, &title, Footer::pair("Cancel", &action), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new(format!(
+                            "{n} session(s) in Open Recent are no longer in their folders:"
+                        ))
+                        .show(ui);
+                        for l in &lines {
+                            craft_note(ui, l.clone());
+                        }
+                        craft_note(ui, "Sessions on a drive or share that isn't there now are not listed: they stay.");
+                    });
+                }
+                Dialog::RecentUnopened { path, why } => {
+                    let what = format!("{} could not be opened.", path.display());
+                    let why = why.clone();
+                    craft_form(ui, &title, Footer::pair("OK", "Remove from List"), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new(what.clone()).show(ui);
+                        craft_note(ui, why.clone());
+                        craft_note(ui, "It stays in Open Recent in case its drive or network share is back later.");
+                    });
+                }
+                Dialog::VideoExported(path) => {
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let folder = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                    craft_form(ui, &title, Footer::pair("OK", "Show in Folder"), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new(format!("The video was saved as {name}")).show(ui);
+                        craft_note(ui, format!("in {folder}"));
+                    });
+                }
                 Dialog::Message(_, body) => {
                     // a message only informs: OK closes it
                     let mut seen = false;
@@ -2128,6 +2265,21 @@ impl App {
 
     pub(crate) fn dialog_commit(&mut self, dlg: &Dialog) {
         match dlg {
+            Dialog::ClearMissing { paths, list_version } => self.clear_missing_confirmed(paths, *list_version),
+            Dialog::RecentUnopened { path, .. } => {
+                self.remove_recent(path);
+                self.status = format!("Took {} out of Open Recent", path.display());
+            }
+            Dialog::VideoExported(path) => {
+                if let Err(e) = crate::sysui::reveal(path) {
+                    self.status = format!("Could not show the folder: {e}");
+                }
+            }
+            Dialog::ExportVideo { a0, a1, v0, v1, .. } => {
+                if let Err(e) = self.export_video_range(*a0, *a1, *v0, *v1) {
+                    self.message("Video export failed", &e);
+                }
+            }
             Dialog::NewWorkspace { name } => self.ws.save_as(name),
             Dialog::EditWorkspaces => {}
             Dialog::RenameMarker { index, name } => {
@@ -2279,6 +2431,12 @@ impl App {
                     crate::prefs::save(&self.prefs);
                 }
             }
+            Dialog::ConfirmReplaceSession { path, uid } => {
+                // only for the session it was asked about
+                if self.session.as_ref().map(|s| s.uid) == Some(*uid) {
+                    self.save_session_to(path.clone());
+                }
+            }
             Dialog::ConfirmReplace { id, path } => {
                 // a long recording is written in the background (a progress window shows)
                 let _ = self.write_saved(*id, path.clone(), true);
@@ -2312,6 +2470,7 @@ impl App {
                 match std::fs::create_dir_all(&dir) {
                     Ok(()) => {
                         s.path = Some(path.clone());
+                        self.forget_session_work();
                         self.session_hist = vec![("New Session".into(), s.hist_state())];
                         self.session_hist_pos = 0;
                         self.session = Some(s);
@@ -2322,6 +2481,7 @@ impl App {
                     }
                     Err(e) => {
                         // keep the session in memory, but tell the person why it was not saved
+                        self.forget_session_work();
                         self.session_hist = vec![("New Session".into(), s.hist_state())];
                         self.session_hist_pos = 0;
                         self.session = Some(s);

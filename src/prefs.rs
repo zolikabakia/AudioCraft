@@ -136,6 +136,8 @@ pub struct Prefs {
     pub prerender_max_tail_s: f32,
     /// Height of a track's Input and Output buttons (Preferences > Multitrack).
     pub track_io_button_height: f32,
+    /// Width of the Multitrack editor's track headers (dragged at their right edge).
+    pub track_header_w: f32,
     /// Distance in screen pixels within which a drag with Snapping on lands on a snap target
     /// (Preferences > Multitrack > Snapping distance).
     pub snapping_distance_px: f32,
@@ -262,6 +264,7 @@ impl Default for Prefs {
             prerender_behind_s: 10.0,
             prerender_max_tail_s: 30.0,
             track_io_button_height: 22.0,
+            track_header_w: 222.0,
             snapping_distance_px: 7.0,
             snap_time_display: true,
             snap_clip_starts: true,
@@ -455,6 +458,16 @@ pub fn pre_render_default() -> bool {
 /// Overlapping clips get an automatic crossfade (Preferences > Multitrack Clips).
 pub fn auto_crossfade() -> bool {
     AUTO_CROSSFADE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The preferences that change how clips sound together (automatic crossfades, their curve,
+/// overlapped portions, smooth fade points), as one number: a pre-render made under other
+/// settings is stale.
+pub fn mix_prefs_stamp() -> u64 {
+    (auto_crossfade() as u64)
+        | (play_overlap() as u64) << 1
+        | (smooth_fade_points() as u64) << 2
+        | (crossfade_curve() as u64) << 3
 }
 
 /// How the view follows playback (Preferences > General): 0 page by page, 1 centred, 2 off.

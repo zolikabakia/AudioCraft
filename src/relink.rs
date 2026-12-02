@@ -6,9 +6,10 @@
 //! Relink Media searches a folder (only that folder, or it and every folder inside it) by file
 //! name with detector options, or lets the person locate each file by hand.
 
-use crate::app::{App, AudioFile};
+use crate::app::App;
 use crate::library::{self, Detect};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A media file the session uses but that could not be found.
 #[derive(Clone, Debug, Default)]
@@ -27,6 +28,8 @@ pub struct RelinkRow {
     /// The candidate to relink to (index into `found`).
     pub pick: usize,
     pub note: String,
+    /// Relinked: a later search leaves this row (and the file picked for it) alone.
+    pub done: bool,
 }
 
 /// The Relink Media window's state.
@@ -38,8 +41,15 @@ pub struct RelinkState {
     /// List every file the session uses, not only the offline ones.
     pub all_files: bool,
     pub rows: Vec<RelinkRow>,
-    pub searching: Option<std::sync::mpsc::Receiver<Vec<Vec<PathBuf>>>>,
+    /// A search running on a worker: its results, each tagged with the file it is for (the
+    /// rows may be rebuilt meanwhile, so results are never matched by position).
+    pub searching: Option<std::sync::mpsc::Receiver<(Vec<(u64, Vec<PathBuf>)>, bool)>>,
+    /// The session this window was opened for (`Session::uid`): it closes when another
+    /// session is open.
+    pub session_uid: u64,
     pub message: String,
+    /// How many files were offline when the window opened (to say when all are found).
+    pub start_offline: usize,
 }
 
 /// Directory entries one search may look at (a whole drive never hangs the window).
@@ -100,23 +110,41 @@ impl App {
             .filter_map(|id| self.file(*id).and_then(|f| f.path.clone()))
             .collect();
         let folder = match &session_dir {
-            Some(d) => library::library_root(d, &media),
+            // never a whole drive: the library root, the session's folder or a media folder
+            // (an offline file's first)
+            Some(d) => {
+                let mut ordered: Vec<PathBuf> = self
+                    .session_file_ids()
+                    .iter()
+                    .filter(|id| self.offline.contains_key(id))
+                    .filter_map(|id| self.offline.get(id).map(|o| o.expected.clone()))
+                    .collect();
+                ordered.extend(media.iter().cloned());
+                library::relink_start(d, &ordered).0
+            }
             None => media
                 .first()
                 .and_then(|p| p.parent())
                 .map(Path::to_path_buf)
                 .unwrap_or_default(),
         };
+        // a bare drive or share root to start from: that folder only, not all inside it
+        let mut detect = Detect::default();
+        if library::is_bare_root(&folder) {
+            detect.recursive = false;
+        }
         let mut st = RelinkState {
             folder: folder.display().to_string(),
-            detect: Detect::default(),
+            detect,
             check_length: true,
             all_files: false,
             rows: vec![],
             searching: None,
             message: message.to_string(),
+            start_offline: self.session_offline_count(),
+            session_uid: self.session.as_ref().map(|s| s.uid).unwrap_or(0),
         };
-        st.all_files = self.offline.is_empty();
+        st.all_files = self.session_offline_count() == 0;
         self.relink = Some(st);
         self.relink_fill_rows();
     }
@@ -148,6 +176,7 @@ impl App {
                     found: vec![],
                     pick: 0,
                     note: String::new(),
+                    done: false,
                 })
             })
             .collect();
@@ -167,10 +196,12 @@ impl App {
             return;
         }
         let names: Vec<String> = st.rows.iter().map(|r| r.name.clone()).collect();
+        let ids: Vec<u64> = st.rows.iter().map(|r| r.file_id).collect();
         let d = st.detect;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(library::find(&root, &names, d, SEARCH_LIMIT));
+            let (found, stopped) = library::find_limited(&root, &names, d, SEARCH_LIMIT);
+            let _ = tx.send((ids.into_iter().zip(found).collect(), stopped));
         });
         st.searching = Some(rx);
         st.message = "Searching...".into();
@@ -184,12 +215,25 @@ impl App {
         let Some(rx) = st.searching.as_ref() else {
             return;
         };
-        let Ok(found) = rx.try_recv() else {
-            return;
+        let (found, stopped) = match rx.try_recv() {
+            Ok(f) => f,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            // the worker stopped without an answer: the search ends (never a spinner forever)
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                st.searching = None;
+                st.message = "The search stopped before it finished. Try again.".into();
+                return;
+            }
         };
         st.searching = None;
         let mut n = 0;
-        for (row, f) in st.rows.iter_mut().zip(found) {
+        for row in st.rows.iter_mut() {
+            // a row already relinked keeps its file (pressing Relink again never replaces it)
+            if row.done {
+                continue;
+            }
+            // each result goes to the file it was searched for, wherever its row is now
+            let f = found.iter().find(|(id, _)| *id == row.file_id).map(|(_, f)| f.clone()).unwrap_or_default();
             if !f.is_empty() {
                 n += 1;
             }
@@ -197,48 +241,121 @@ impl App {
             row.pick = 0;
             row.note.clear();
         }
-        st.message = format!("Found {n} of {} file(s).", st.rows.len());
+        let rows = st.rows.iter().filter(|r| !r.done).count();
+        st.message = match (n, stopped) {
+            (0, false) => format!("None of the {rows} file(s) was found in that folder."),
+            (0, true) => format!(
+                "The search stopped early after {SEARCH_LIMIT} entries without finding the {rows} file(s). Pick a folder closer to the media."
+            ),
+            (n, false) => format!("Found {n} of {rows} file(s). Press Relink to link them."),
+            (n, true) => format!(
+                "Found {n} of {rows} file(s) before the search stopped early ({SEARCH_LIMIT} entries). Press Relink to link them, or pick a folder closer to the rest."
+            ),
+        };
     }
 
-    /// Point file `id` at `path`: load it, keep the id (so every clip follows), and clear its
-    /// offline mark. With `check_length`, a file shorter than its clips need is refused.
+    /// How many of the open session's files are offline (other sessions' placeholders never
+    /// count).
+    pub fn session_offline_count(&self) -> usize {
+        self.session_file_ids().iter().filter(|id| self.offline.contains_key(id)).count()
+    }
+
+    /// Ask for file `id` to be pointed at `path`: its audio is read on a worker through the
+    /// import queue (never decoded on the main thread), and `finish_relink` swaps it in when it
+    /// arrives, if it is still what was asked for. Only an offline file, or one with no unsaved
+    /// changes, can be relinked: an edited file is refused, so no work is ever lost. With
+    /// `check_length`, a file shorter than its clips need is refused when it is read.
     pub fn relink_file(&mut self, id: u64, path: &Path, check_length: bool) -> Result<(), String> {
-        let lf = crate::audio::load(path)?;
-        let need = self.needed_secs(id);
-        if check_length && lf.data.duration() + 0.01 < need {
+        let f = self.file(id).ok_or("that file is no longer open")?;
+        if !self.offline.contains_key(&id) && f.dirty() {
             return Err(format!(
-                "{} is {:.2} s long; its clips need {:.2} s",
-                path.display(),
-                lf.data.duration(),
-                need
+                "{} has unsaved changes: save or close it first, then relink",
+                f.name
             ));
         }
-        let idx = self
-            .files
-            .iter()
-            .position(|f| f.id == id)
-            .ok_or("that file is no longer open")?;
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let f = AudioFile::new(
-            id,
-            name,
-            Some(path.to_path_buf()),
-            lf.data,
-            lf.bits,
-            lf.float,
-            "Relink",
-        );
-        self.files[idx] = f;
-        self.offline.remove(&id);
-        if let Some(s) = self.session.as_mut() {
-            s.touch();
-        }
-        self.mix_key.0 = u64::MAX;
-        self.refresh_mix(true);
+        let need = check_length.then(|| self.needed_secs(id));
+        let uid = self.session.as_ref().map(|s| s.uid).unwrap_or(0);
+        self.extra.relinks.insert(id, (path.to_path_buf(), uid));
+        self.imports.start_relink(id, path.to_path_buf(), need, self.engine.ctx.clone());
         Ok(())
+    }
+
+    /// A relink's audio arrived (from `tick_imports`). It is swapped in only when it is the
+    /// path asked for last, for the session still open; the file keeps its id (every clip
+    /// follows), its effects rack and its markers. A result for an older request is dropped.
+    pub(crate) fn finish_relink(&mut self, event: crate::imports::ImportEvent) {
+        let Some((want, uid)) = self.extra.relinks.get(&event.id).cloned() else { return };
+        if !crate::library::same_path(&want, &event.path) {
+            return; // an older request (a newer one is on its way)
+        }
+        self.extra.relinks.remove(&event.id);
+        if self.session.as_ref().map(|s| s.uid) != Some(uid) {
+            return; // asked for a session no longer open
+        }
+        let note = match event.result {
+            Ok(prepared) => match self.file_mut(event.id) {
+                Some(f) => {
+                    let data = Arc::new(prepared.data);
+                    f.peaks_ptr = Arc::as_ptr(&data) as usize;
+                    f.view = (0.0, data.duration().max(0.001));
+                    f.enabled_ch = vec![true; data.channels()];
+                    f.data = data.clone();
+                    f.peaks = prepared.peaks;
+                    f.version += 1;
+                    f.bits = prepared.bits;
+                    f.float = prepared.float;
+                    f.cursor = 0.0;
+                    f.selection = None;
+                    f.history = vec![("Relink".to_string(), data)];
+                    f.hist_pos = 0;
+                    f.saved_pos = Some(0);
+                    f.path = Some(event.path.clone());
+                    f.name = event
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    self.offline.remove(&event.id);
+                    if let Some(s) = self.session.as_mut() {
+                        s.touch();
+                    }
+                    self.mix_key.0 = u64::MAX;
+                    self.refresh_mix(true);
+                    "Relinked".to_string()
+                }
+                None => "that file is no longer open".to_string(),
+            },
+            Err(e) => e,
+        };
+        let relinked = note == "Relinked";
+        if let Some(r) = self.relink.as_mut().and_then(|st| st.rows.iter_mut().find(|r| r.file_id == event.id)) {
+            r.note = note;
+            r.done = relinked;
+        }
+        self.relink_report();
+    }
+
+    /// The window's line and the status bar after relinks finished.
+    fn relink_report(&mut self) {
+        let left = self.session_offline_count();
+        let waiting = self.extra.relinks.len();
+        let done = self.relink.as_ref().map(|st| st.rows.iter().filter(|r| r.done).count()).unwrap_or(0);
+        if let Some(st) = self.relink.as_mut() {
+            st.message = if waiting > 0 {
+                format!("Relinking {waiting} file(s)...")
+            } else if left == 0 {
+                String::new()
+            } else {
+                format!("Relinked {done} file(s); {left} still offline.")
+            };
+        }
+        if waiting == 0 {
+            if left == 0 && done > 0 {
+                self.status = "All media found: the session is complete".into();
+            } else if done > 0 {
+                self.status = format!("Relinked {done} file(s)");
+            }
+        }
     }
 
     /// Relink every row that has a candidate picked.
@@ -251,36 +368,34 @@ impl App {
             .rows
             .iter()
             .enumerate()
+            .filter(|(_, r)| !r.done)
             .filter_map(|(i, r)| r.found.get(r.pick).map(|p| (i, r.file_id, p.clone())))
             .collect();
-        let mut done = 0;
         let mut notes: Vec<(usize, String)> = vec![];
         for (i, id, p) in todo {
             match self.relink_file(id, &p, check) {
-                Ok(()) => {
-                    done += 1;
-                    notes.push((i, "Relinked".into()));
-                }
+                Ok(()) => notes.push((i, "Relinking...".into())),
                 Err(e) => notes.push((i, e)),
             }
         }
-        let left = self.offline.len();
         if let Some(st) = self.relink.as_mut() {
             for (i, n) in notes {
                 if let Some(r) = st.rows.get_mut(i) {
                     r.note = n;
                 }
             }
-            st.message = format!("Relinked {done} file(s); {left} still offline.");
         }
-        if done > 0 {
-            self.status = format!("Relinked {done} file(s)");
-        }
+        self.relink_report();
     }
 
     /// The Relink Media window.
     pub fn relink_window(&mut self, ctx: &egui::Context) {
-        if self.relink.is_none() {
+        let Some(uid) = self.relink.as_ref().map(|st| st.session_uid) else {
+            return;
+        };
+        // the window belongs to the session it was opened for
+        if self.session.as_ref().map(|s| s.uid) != Some(uid) {
+            self.relink = None;
             return;
         }
         self.relink_poll();
@@ -290,7 +405,15 @@ impl App {
         let mut refill = false;
         let mut locate: Option<usize> = None;
         let mut browse = false;
-        let offline_n = self.offline.len();
+        let offline_n = self.session_offline_count();
+        let offline_ids: Vec<u64> = self
+            .session_file_ids()
+            .into_iter()
+            .filter(|id| self.offline.contains_key(id))
+            .collect();
+        let started = self.relink.as_ref().map(|s| s.start_offline).unwrap_or(0);
+        // every file that was missing is linked again: say so plainly
+        let all_found = started > 0 && offline_n == 0;
         let mut __shut = false;
         egui::Window::new("Relink Media")
             .id(egui::Id::unique("relink_media"))
@@ -303,11 +426,30 @@ impl App {
                 let Some(st) = self.relink.as_mut() else {
                     return;
                 };
-                if !st.message.is_empty() {
+                if all_found {
+                    use craft_ui::contract::Show as _;
+                    let msg = if started == 1 {
+                        "The missing file is found and linked. The session is complete: you can close this window.".to_string()
+                    } else {
+                        format!("All {started} missing files are found and linked. The session is complete: you can close this window.")
+                    };
+                    let out = craft_ui::notices::Notice::new(craft_theme::variant::Tone::Good, msg)
+                        .action(craft_ui::notices::NoticeAction::new("Done"))
+                        .show(ui);
+                    if out.action.is_some() {
+                        __shut = true;
+                    }
+                    ui.add_space(4.0);
+                } else if !st.message.is_empty() {
                     crate::cw::label(ui, &st.message);
                 }
+                let offline_text = if offline_n == 0 {
+                    "No file is offline.".to_string()
+                } else {
+                    format!("{offline_n} file(s) still offline.")
+                };
                 crate::cw::text_as(ui, format!(
-                        "{offline_n} file(s) offline. A session finds its media relative to its own folder, so moving the whole library folder (the one holding the session and all its media) keeps every link."
+                        "{offline_text} A session finds its media relative to its own folder, so moving the whole library folder (the one holding the session and all its media) keeps every link."
                     ), crate::cw::Look::new().caption().muted());
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -326,11 +468,15 @@ impl App {
                     crate::cw::checkbox(ui, &mut st.detect.ignore_case, "Ignore upper/lower case");
                     crate::cw::checkbox(ui, &mut st.detect.any_extension, "Same name with any audio extension");
                     crate::cw::checkbox(ui, &mut st.check_length, "Must be long enough for its clips");
-                    if crate::cw::checkbox(ui, &mut st.all_files, "List all session files")
-                        .changed()
-                    {
-                        refill = true;
-                    }
+                    // the rows stay as they are while a search runs
+                    let searching = st.searching.is_some();
+                    ui.add_enabled_ui(!searching, |ui| {
+                        if crate::cw::checkbox(ui, &mut st.all_files, "List all session files")
+                            .changed()
+                        {
+                            refill = true;
+                        }
+                    });
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
@@ -356,7 +502,13 @@ impl App {
                                                 .unwrap_or_default()
                                         , crate::cw::Look::new().caption().muted())
                                     .on_hover_text(r.expected.display().to_string());
-                                    if r.found.is_empty() {
+                                    let linked = !offline_ids.contains(&r.file_id) && (r.note == "Relinked" || all_found);
+                                    if linked {
+                                        use craft_ui::contract::Show as _;
+                                        craft_ui::display::Text::new("Linked")
+                                            .tone(craft_theme::variant::Tone::Good)
+                                            .show(ui);
+                                    } else if r.found.is_empty() {
                                         crate::cw::text_as(ui, if r.note.is_empty() {
                                                 "-"
                                             } else {
@@ -391,6 +543,12 @@ impl App {
                     });
                 ui.separator();
                 ui.horizontal(|ui| {
+                    if all_found {
+                        if crate::cw::button(ui, "Done").clicked() {
+                            __shut = true;
+                        }
+                        return;
+                    }
                     let busy = st.searching.is_some();
                     if crate::cw::button_if(ui, !busy && !st.rows.is_empty(), "Search")
                         .clicked()
@@ -442,7 +600,7 @@ impl App {
                 if let Some(p) = dlg.pick_file() {
                     let check = self.relink.as_ref().map(|s| s.check_length).unwrap_or(true);
                     let note = match self.relink_file(row.file_id, &p, check) {
-                        Ok(()) => "Relinked".to_string(),
+                        Ok(()) => "Relinking...".to_string(),
                         Err(e) => e,
                     };
                     if let Some(r) = self.relink.as_mut().and_then(|s| s.rows.get_mut(i)) {

@@ -36,21 +36,27 @@ impl AudioData {
         }
     }
     /// The audio without frames `a..b`, the two sides joined with an equal-power crossfade of
-    /// `fade` frames (the last `fade` frames before the cut fade out while the first `fade`
-    /// frames after it fade in), so a delete never clicks. `fade` 0 is a plain cut.
+    /// `fade` frames so a delete never clicks: right after the cut, the deleted audio fades out
+    /// while what follows the selection fades in. Exactly `b - a` frames go, so everything
+    /// before the cut and after the seam keeps its timing. `fade` 0 is a plain cut.
+    ///
+    /// The fade is never longer than what is deleted: the sound fading out is only ever the
+    /// deleted audio, never what follows the cut (that would mix the audio after the cut with
+    /// a slightly shifted copy of itself: a comb filter).
     pub fn without_smooth(&self, a: usize, b: usize, fade: usize) -> AudioData {
         let (a, b) = self.span(a, b);
-        let n = fade.min(a).min(self.frames().saturating_sub(b));
-        if n == 0 {
+        let n = fade.min(b - a).min(self.frames().saturating_sub(b));
+        if n == 0 || b == a {
             return self.without(a, b);
         }
         let mut out = AudioData::new(self.rate, self.channels(), 0);
         for (c, ch) in self.ch.iter().enumerate() {
-            let mut v = Vec::with_capacity(ch.len() - (b - a) - n);
-            v.extend_from_slice(&ch[..a - n]);
+            let mut v = Vec::with_capacity(ch.len() - (b - a));
+            v.extend_from_slice(&ch[..a]);
             for i in 0..n {
                 let t = (i as f32 + 0.5) / n as f32;
-                v.push(ch[a - n + i] * (1.0 - t).sqrt() + ch[b + i] * t.sqrt());
+                // a + i < b: only the deleted audio fades out
+                v.push(ch[a + i] * (1.0 - t).sqrt() + ch[b + i] * t.sqrt());
             }
             v.extend_from_slice(&ch[b + n..]);
             out.ch[c] = v;
@@ -465,6 +471,14 @@ pub fn db(v: f32) -> f32 {
 }
 pub fn undb(d: f32) -> f32 {
     10f32.powf(d / 20.0)
+}
+
+/// `v` kept between `lo` and `hi`, like `clamp`, but it never panics: when the bounds cross
+/// (a low sample rate pushes a frequency's top below its bottom, a panel too small for a
+/// widget's margins) the upper bound wins, and a NaN `v` becomes `lo` (or `hi`).
+pub fn fit<T: PartialOrd + Copy>(v: T, lo: T, hi: T) -> T {
+    let v = if v >= lo { v } else { lo };
+    if v <= hi { v } else { hi }
 }
 
 pub fn fmt_time(t: f64) -> String {

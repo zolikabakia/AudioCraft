@@ -449,12 +449,10 @@ mod tests {
 
     #[test]
     fn batch_output_names_stay_in_the_chosen_folder() {
-        let out = batch_output(
-            std::path::Path::new("C:\\audio\\take 1.wav"),
-            std::path::Path::new("C:\\out"),
-            "_fixed",
-        );
-        assert_eq!(out, std::path::Path::new("C:\\out\\take 1_fixed.wav"));
+        // paths of this system (a "C:\\audio" path is one odd file name on Linux)
+        let root = std::env::temp_dir();
+        let out = batch_output(&root.join("audio").join("take 1.wav"), &root.join("out"), "_fixed");
+        assert_eq!(out, root.join("out").join("take 1_fixed.wav"));
     }
 
     #[test]

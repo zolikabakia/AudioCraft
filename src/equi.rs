@@ -345,7 +345,7 @@ pub fn phase_curve_editor(
                 } else if i == last {
                     hi
                 } else {
-                    f_of(q.x).clamp(points[i - 1].0 + 0.1, points[i + 1].0 - 0.1)
+                    crate::audio::fit(f_of(q.x), points[i - 1].0 + 0.1, points[i + 1].0 - 0.1)
                 };
                 points[i] = (f, (d_of(q.y)).round());
                 changed = true;

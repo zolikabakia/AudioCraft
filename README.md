@@ -16,7 +16,10 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   print, normalize, fades, match loudness, time-stretch (keeps pitch), pitch shift (keeps length),
   varispeed, tone and noise generators, and favorites.
 - **Multitrack:** tracks with volume, pan, mute, solo, record arm, a live effects rack and a level
-  meter; clips that can be moved, trimmed, slipped, split (razor), faded and given volume envelopes;
+  meter; clips that can be moved, trimmed, slipped, split (razor), faded and given volume envelopes
+  (a trimmable clip edge shows a bracket enclosing the clip, "[" left and "]" right; at a seam
+  between touching clips the clip the pointer is in takes the edge; the track headers' width is
+  dragged at their right end, over the meters, so a clip at zero keeps its left edge);
   with the **Move tool** (the black mouse) Shift+click on a clip selects every clip in its row and
   Ctrl+click toggles the one clip; on empty lane space Shift+click selects every empty span of the
   row and Ctrl+click toggles the span clicked; over a clip's top bar these clicks work with every
@@ -70,14 +73,19 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   away. Each Preferences page says at the top which of its settings are not connected yet
   (now only the control-surface device and parallel effects).
 - **Bus tracks:** Multitrack > Track > Add Stereo Bus Track. A track's send (Sends header
-  view: on, level, pre/post fader) or its whole output (output menu > Bus) can feed a bus; busses
-  are mixed after the tracks that feed them, through their own effects and fader, into the
-  Master, and stay audible while a feeding track is soloed. Routes are kept by the bus's id, so
-  renaming a bus keeps them. Busses are kept in `.acsession` files (a `.sesx` save writes them
-  as plain tracks).
+  view: on, level, pre/post fader) or its whole output (output menu > Bus) can feed a bus, and a
+  bus can feed another bus (Drums → Drum Group → Mix Bus; never in a loop). Busses are mixed
+  after the tracks that feed them, through their own effects and fader, into the Master; they
+  stay audible while a feeding track is soloed, and a soloed bus keeps every track that feeds
+  it (through other busses too) playing. Routes are kept by the bus's id, so
+  renaming a bus keeps them. Busses, track outputs (a bus, the Master, a hardware output or
+  None) and sends (bus, level, pre/post fader, on or off) are kept in `.acsession` files and in
+  `.sesx` saves, as is the volume and pan automation of the tracks and the Master.
 - **Start-up:** AudioCraft no longer loads every VST3/CLAP plug-in when it opens: the list from
   the last scan is shown and each plug-in loads when first used, so opening and closing stay
-  fast; the input device's channel count is asked on a background thread.
+  fast; the input device's channel count is asked on a background thread. A file opened from
+  outside (double-click, "Open with") while AudioCraft runs goes to the open window, which
+  comes to the front, instead of starting a second AudioCraft.
 - **Inputs and outputs:** each track records from any input of the interface, a stereo pair
   ("Stereo In 3/4") or one input ("Mono In 5"), and each armed track gets a take of its own
   input; monitoring uses the same input. Tracks play through the Master, or straight to an
@@ -88,8 +96,16 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   Model Context Protocol work in AudioCraft. Off by default. The running app serves
   `http://127.0.0.1:PORT/mcp` (this computer only, with a secret access token; requests from a web
   page's origin are refused); assistants that start a program use `audiocraft --mcp-stdio`
-  ("Copy assistant setup" gives the settings). Tools: get_state, list_tracks, list_commands,
-  run_command, set_playhead, set_selection, set_track. Guardrails: four permission levels (Read
+  ("Copy assistant setup" gives the settings).
+  - Tools to look: get_state, list_tracks (with each track's output, send and automation), list_commands, list_effects, get_effects (every knob of a rack's effects), get_automation (a track's, the Master's or a clip's envelopes, and every parameter that can get one), get_changes.
+  - Tools to act: run_command, set_playhead, set_selection, set_track, add_track, add_bus, remove_track, set_routing (output and send), add_clip, move_clip, set_clip (also its stretch), remove_clip, add_marker, add_effect, set_effect (turn a knob, switch an effect on or off, set its mix), move_effect (its automation moves with it), remove_effect, set_automation (draw volume, pan, mute, rack, Track EQ or effect-knob envelopes, a clip's volume and pan, and the points that shape its fades, with linear, hold or Bezier curves and their handles), set_curve (one keyframe's curve and handles).
+
+  **Working beside you, live:** an assistant works in the same project while you do.
+  - `get_changes` lists every change, numbered, and says whose it was ("you" or "assistant"), so the assistant sees what you did since it last looked.
+  - Its edits appear at once, named "Assistant: …" in History and in the status bar. "AI working" shows there while it is active. Ctrl+Z takes its steps back like yours.
+  - An edit that arrives while you drag something waits until you let go (at most 5 s).
+
+  Guardrails: four permission levels (Read
   only, Navigate & play, Edit, Full), "Ask me before each change" (Allow / Deny in the app,
   declined after a minute), a requests-per-minute limit, an activity log, every edit undoable;
   quitting, anything that opens a dialog or another program, plug-in scans and choosing where
@@ -200,7 +216,6 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   fit the names); the list scrolls sideways when wider than the panel; hover a file for its path.
 - **Waveform fade handles** stay where they are let go and can be dragged again (one undo step
   holds both fades); dragged far they stay at the edge instead of vanishing.
-
 - **Effects Rack** holds up to 64 effects: it always shows ten slots and grows past them, keeping
   one empty slot ready for the next effect.
 - **Time Display** (View > Time Display, or click the big time): Decimal, Samples, Seconds, SMPTE
@@ -225,8 +240,7 @@ the **Mixer** (tab, panel or command) with no session instantly creates a ready 
 
 Every action has an ID (see [docs/COMMANDS.md](docs/COMMANDS.md)). You can run it from:
 
-- the menus (spectral displays in **View**, analysis panels in **Window** or **Effects**)
-  and the keyboard shortcuts,
+- the menus (spectral displays in **View**, analysis panels in **Window** or **Effects**) and the keyboard shortcuts,
 - the **Command Palette** (`Ctrl+Shift+P`),
 - the command line:
 
@@ -304,11 +318,9 @@ bash scripts/build-linux.sh
 
 What the build needs:
 
-- Rust 1.95 or newer. Fedora's own `rust` package (1.100 on Fedora 44) is new enough; elsewhere
-  use rustup.
+- Rust 1.95 or newer. Fedora's own `rust` package (1.100 on Fedora 44) is new enough; elsewhere use rustup.
 - A C compiler, pkg-config and the ALSA development package (`alsa-lib-devel` on Fedora).
-- Everything else comes from this folder (`vendor/`), so the build needs no network. Copy the
-  whole folder, `vendor/` and `.cargo/` included.
+- Everything else comes from this folder (`vendor/`), so the build needs no network. Copy the whole folder, `vendor/` and `.cargo/` included.
 
 The script checks these first and says what is missing. It installs the packages (the window
 system, OpenGL and keyboard libraries are loaded when AudioCraft starts, so their runtime
@@ -318,12 +330,7 @@ archive.
 
 - Pass `--no-deps` when the packages are already installed.
 - Set `CARGO_TARGET_DIR` to keep a Linux build apart from a Windows one in the same folder.
-- `python scripts/check-case.py` finds file names the code writes in another letter case.
-  Windows does not mind; Linux does.
-On Linux the status bar reads free disk space, RAM and CPU time from the system and `/proc`.
-Files dragged in from a file manager need X11: under a Wayland desktop AudioCraft opens through
-XWayland so drag and drop works (`AUDIOCRAFT_WAYLAND=1` runs it as a native Wayland window, which
-cannot receive files dragged in).
+- `python scripts/check-case.py` finds file names the code writes in another letter case. Windows does not mind; Linux does. On Linux the status bar reads free disk space, RAM and CPU time from the system and `/proc`. Files dragged in from a file manager need X11: under a Wayland desktop AudioCraft opens through XWayland so drag and drop works (`AUDIOCRAFT_WAYLAND=1` runs it as a native Wayland window, which cannot receive files dragged in).
 
 ### From Windows (no Linux machine needed)
 
@@ -362,10 +369,8 @@ on Linux as well; its window opens unfocused and is not lowered there.
 Tests never touch the plug-ins installed on your machine. Environment switches:
 
 - `AUDIOCRAFT_NO_PLUGIN_SCAN=1`: don't scan or load CLAP/VST3 plug-ins.
-- `AUDIOCRAFT_PLUGIN_PATH`: scan only these folders (separated like `PATH`) instead of the
-  standard CLAP and VST3 folders.
-- `AUDIOCRAFT_NO_BUNDLED_FFMPEG=1`: ignore the bundled decoder (diagnostics/tests only; PATH
-  still works).
+- `AUDIOCRAFT_PLUGIN_PATH`: scan only these folders (separated like `PATH`) instead of the standard CLAP and VST3 folders.
+- `AUDIOCRAFT_NO_BUNDLED_FFMPEG=1`: ignore the bundled decoder (diagnostics/tests only; PATH still works).
 
 ## Reused open-source code
 
@@ -387,9 +392,39 @@ branch. Credit for the model and its parameter choices goes to that work; no cod
 Decoders downloaded from Preferences > Video come from their maintainers (BtbN FFmpeg-Builds,
 gyan.dev) under their own LGPL/GPL licences and are installed beside, not into, AudioCraft.
 
+## Installers
+
+| System  | File                                          | How to make it                                           |
+|---------|-----------------------------------------------|----------------------------------------------------------|
+| Windows | `dist/windows/AudioCraft-<version>-setup.exe` | `python scripts/build-windows-installer.py` (on Windows) |
+| Linux   | `dist/AudioCraft-<version>-x86_64.AppImage`   | `bash scripts/build-appimage.sh` (on Linux)              |
+
+**Windows.** The setup program (its source is in `installer/`) carries AudioCraft, its FFmpeg
+and the licences, compressed.
+
+- It installs for your user only, so no administrator rights are needed, into `%LOCALAPPDATA%\Programs\AudioCraft`.
+- It adds a Start menu entry and a desktop shortcut.
+- It lists AudioCraft under Settings > Apps, where Uninstall removes it again.
+- Your settings and audio files stay when you uninstall.
+- `--quiet` installs without questions, and `--dir PATH` installs elsewhere.
+
+**Linux.** The AppImage is one file: make it runnable (`chmod +x`), then start it.
+
+- It needs a desktop's usual window, OpenGL and sound libraries. If one is missing, AudioCraft names it and prints the install command.
+- On a system without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- `bash scripts/build-linux.sh` also makes a plain program and a `.tar.gz`.
+
+A Mac `.dmg` needs a Mac with Apple's tools and is not made here.
+
+**Speed on each system.** `audiocraft --bench OUT` times every effect and the offline work.
+`python scripts/compare-bench.py` puts two such runs side by side; see
+`docs/PERFORMANCE-WINDOWS-LINUX.md` for Windows against Linux on one computer.
+
 ## Licence and third-party material
 
-AudioCraft is MIT licensed (see `LICENSE`). All icons are drawn in code; no image assets are bundled.
+AudioCraft is MIT licensed (see `LICENSE`). The AppImage is made with the **AppImage** project's
+`appimagetool` and type-2 runtime (MIT licence, © Simon Peter and the AppImage contributors),
+kept unchanged in `tools/appimage/`; the runtime becomes the start of every AudioCraft AppImage. All icons are drawn in code; no image assets are bundled.
 The extra colour themes take their colour values from **PhotoCraft** (© 2026 ArtCraft Team and the
 PhotoCraft contributors) and **VectorCraft** 0.24.1 (© 2026 ArtCraft Team and the VectorCraft
 contributors), both licensed MIT OR Apache-2.0; PhotoCraft's Solarized Dark uses Ethan Schoonover's

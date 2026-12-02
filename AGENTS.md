@@ -15,6 +15,9 @@
   `AUDIOCRAFT_PLUGIN_PATH` (a PATH-style list) replaces the standard plug-in folders. On exit the
   app stops audio, drops every instance (each terminates its component/controller), runs the VST3
   module exits (`ExitDll`) on the main thread, and never unloads a plug-in DLL.
+- **Paths and Open Recent:** follow the rules in `docs/PATHS-AND-RECENT.md` (text compare for
+  lists, disk identity for anything that writes, deletes or plays; which open failures remove a
+  recent entry). A change there starts with the rule and its test in `src/tests_rules.rs`.
 - **Definition of done:** registered command, tests (including undo/redo where it edits audio), menu
   or shortcut, checked by screenshot (`audiocraft --screenshot out.png [--demo] [--multitrack|--mixer]`),
   `cargo build` and `cargo test` passing, docs updated.

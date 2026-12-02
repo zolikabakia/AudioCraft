@@ -877,23 +877,82 @@ pub fn import_file(
     }
 }
 
-/// The decoder's arguments for a video with a new soundtrack: the picture of `video` copied as
-/// it is (no quality lost, no time spent re-encoding), the sound from `wav` encoded as AAC, the
-/// whole as long as the video (`duration` seconds; a shorter mix ends in silence).
-pub fn mux_args(video: &Path, wav: &Path, out: &Path, duration: f64) -> Vec<String> {
-    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
+/// The part of a video an export takes: from `start` seconds into it, `len` seconds long (0:
+/// to its end). The picture is copied as it is unless `encode` names an encoder: a cut that does
+/// not start at the video's beginning is encoded again so it starts on the exact frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VideoCut {
+    pub start: f64,
+    pub len: f64,
+    pub encode: Option<Vec<String>>,
+}
+
+/// The encoder arguments for a re-encoded picture in a file of type `ext`, from the decoder's
+/// `-encoders` list: H.264 (x264, then OpenH264, then MPEG-4 part 2) for MP4, MOV, MKV and the
+/// rest, VP9 or VP8 for WebM. `None` when the decoder has none of them.
+pub fn encoder_args(encoders: &str, ext: &str) -> Option<Vec<String>> {
+    let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    let args = |a: &[&str]| Some(a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    if ext == "webm" {
+        if has("libvpx-vp9") {
+            return args(&["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p"]);
+        }
+        if has("libvpx") {
+            return args(&["-c:v", "libvpx", "-crf", "10", "-b:v", "8M", "-pix_fmt", "yuv420p"]);
+        }
+        return None;
+    }
+    if has("libx264") {
+        return args(&["-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p"]);
+    }
+    if has("libopenh264") {
+        return args(&["-c:v", "libopenh264", "-b:v", "16M", "-pix_fmt", "yuv420p"]);
+    }
+    if has("mpeg4") {
+        return args(&["-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p"]);
+    }
+    None
+}
+
+/// The encoder for an exact cut with the decoder `exe` (see [`encoder_args`]).
+pub fn pick_encoder(exe: &Path, ext: &str) -> Option<Vec<String>> {
+    let o = crate::ffmpeg::command(exe).args(["-hide_banner", "-encoders"]).output().ok()?;
+    encoder_args(&String::from_utf8_lossy(&o.stdout), ext)
+}
+
+/// The decoder's arguments for a video with a new soundtrack: the picture of `video` from
+/// `cut.start`, copied as it is (no quality lost, no time spent) or encoded again for an exact
+/// cut, the sound from `wav` (AAC; Opus in WebM), the whole `cut.len` seconds long (a shorter
+/// sound ends in silence, a longer one is cut).
+pub fn mux_args(video: &Path, wav: &Path, out: &Path, cut: &VideoCut) -> Vec<String> {
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].iter().map(|s| s.to_string()).collect();
+    if cut.start.is_finite() && cut.start > 0.0005 {
+        // before the input: a fast seek (frame-exact when the picture is encoded again)
+        a.push("-ss".into());
+        a.push(format!("{:.3}", cut.start));
+    }
+    a.push("-i".into());
     a.push(video.to_string_lossy().to_string());
     a.push("-i".into());
     a.push(wav.to_string_lossy().to_string());
-    for x in ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k"] {
+    for x in ["-map", "0:v:0", "-map", "1:a:0"] {
         a.push(x.into());
     }
-    if duration.is_finite() && duration > 0.0 {
+    match &cut.encode {
+        Some(enc) => a.extend(enc.iter().cloned()),
+        None => {
+            a.push("-c:v".into());
+            a.push("copy".into());
+        }
+    }
+    let ext = out.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let audio: &[&str] = if ext == "webm" { &["-c:a", "libopus", "-b:a", "256k"] } else { &["-c:a", "aac", "-b:a", "320k"] };
+    a.extend(audio.iter().map(|s| s.to_string()));
+    if cut.len.is_finite() && cut.len > 0.0 {
         a.push("-t".into());
-        a.push(format!("{duration:.3}"));
+        a.push(format!("{:.3}", cut.len));
     }
     // MP4 and MOV: the index first, so the file starts playing before it has fully loaded
-    let ext = out.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext == "mp4" || ext == "mov" || ext == "m4v" {
         a.push("-movflags".into());
         a.push("+faststart".into());
@@ -902,27 +961,95 @@ pub fn mux_args(video: &Path, wav: &Path, out: &Path, duration: f64) -> Vec<Stri
     a
 }
 
-/// Writes `out`: the picture of `video` with `audio` as its soundtrack (see [`mux_args`]). The
-/// mix goes through a 24-bit WAV beside the system's temporary files, removed afterwards.
-pub fn mux_audio(exe: &Path, video: &Path, audio: &AudioData, out: &Path, duration: f64) -> Result<(), String> {
+/// Writes `out`: the part `cut` of `video` with `audio` as its soundtrack (see [`mux_args`]).
+/// A cut that starts after the video's beginning is encoded again when the decoder can (so it
+/// starts on the exact frame). The mix goes through a 24-bit WAV beside the system's temporary
+/// files, removed afterwards.
+#[cfg(test)]
+pub fn mux_audio(exe: &Path, video: &Path, audio: &AudioData, out: &Path, start: f64, len: f64) -> Result<(), String> {
+    mux_audio_with(exe, video, audio, out, start, len, &|_| {}, &AtomicBool::new(false))
+}
+
+/// What a cancelled video export answers.
+pub const MUX_CANCELLED: &str = "cancelled";
+
+/// [`mux_audio`], telling `progress` how far it got (0..1, from the decoder's own progress
+/// report) and stopping, with the half-written file removed, when `cancel` is set.
+#[allow(clippy::too_many_arguments)]
+pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, start: f64, len: f64, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
     if audio.frames() == 0 {
         return Err("There is no sound to put under the video.".into());
     }
+    let ext = out.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let encode = if start > 0.0005 { pick_encoder(exe, &ext) } else { None };
+    let cut = VideoCut { start: start.max(0.0), len, encode };
     let wav = std::env::temp_dir().join(format!("audiocraft-mux-{}-{}.wav", std::process::id(), crate::video::mux_serial()));
     crate::audio::save_wav(&wav, audio, 24, false)?;
-    let result = crate::ffmpeg::command(exe)
-        .args(mux_args(video, &wav, out, duration))
-        .output()
-        .map_err(|e| format!("The decoder could not start: {e}"));
+    progress(0.02);
+    let mut args = mux_args(video, &wav, out, &cut);
+    // the decoder's progress report on its output, between its options and the file name
+    let at = args.len().saturating_sub(1);
+    args.splice(at..at, ["-progress", "pipe:1", "-nostats"].iter().map(|s| s.to_string()));
+    let child = crate::ffmpeg::command(exe)
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&wav);
+            return Err(format!("The decoder could not start: {e}"));
+        }
+    };
+    // its errors are read on the side, so a long report never stalls it
+    let errs = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = e.read_to_string(&mut s);
+            s
+        })
+    });
+    let mut cancelled = false;
+    if let Some(stdout) = child.stdout.take() {
+        use std::io::BufRead as _;
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                let _ = child.kill();
+                break;
+            }
+            // out_time_us (and the older out_time_ms, also in microseconds)
+            if let Some(v) = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms=")) {
+                if let Ok(us) = v.trim().parse::<f64>() {
+                    if len > 0.0 {
+                        progress((0.02 + 0.98 * us / 1e6 / len).clamp(0.02, 0.99));
+                    }
+                }
+            }
+        }
+    }
+    if cancel.load(Ordering::Relaxed) && !cancelled {
+        cancelled = true;
+        let _ = child.kill();
+    }
+    let status = child.wait();
+    let err = errs.and_then(|h| h.join().ok()).unwrap_or_default();
     let _ = std::fs::remove_file(&wav);
-    let o = result?;
-    if !o.status.success() {
-        let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+    if cancelled {
+        let _ = std::fs::remove_file(out);
+        return Err(MUX_CANCELLED.into());
+    }
+    let ok = status.map(|s| s.success()).unwrap_or(false);
+    if !ok {
+        let err = err.trim().to_string();
         return Err(if err.is_empty() { "The decoder could not write the video.".into() } else { err });
     }
-    if !out.is_file() {
+    if std::fs::metadata(out).map(|m| m.len() == 0).unwrap_or(true) {
         return Err("The decoder finished without writing the video.".into());
     }
+    progress(1.0);
     Ok(())
 }
 
@@ -1500,7 +1627,7 @@ mod tests {
             let tone: Vec<f32> = (0..rate as usize * 2).map(|i| 0.5 * (i as f32 * 1000.0 * std::f32::consts::TAU / rate as f32).sin()).collect();
             let mix = AudioData { rate, ch: vec![tone.clone(), tone] };
             let out = dir.join(format!("out.{ext}"));
-            mux_audio(&exe, &clip, &mix, &out, 3.0).expect("the video exports");
+            mux_audio(&exe, &clip, &mix, &out, 0.0, 3.0).expect("the video exports");
             let mut prefs = Prefs::default();
             prefs.video_decoder_exe = exe.to_string_lossy().to_string();
             let (media, audio) = import_file(&out, &prefs).expect("the exported video opens again");
@@ -1521,15 +1648,75 @@ mod tests {
     /// video's end.
     #[test]
     fn mux_arguments_copy_the_picture_and_take_the_mix() {
-        let a = mux_args(Path::new("in.mp4"), Path::new("mix.wav"), Path::new("out.mp4"), 12.5);
+        let whole = |len| VideoCut { start: 0.0, len, encode: None };
+        let a = mux_args(Path::new("in.mp4"), Path::new("mix.wav"), Path::new("out.mp4"), &whole(12.5));
         let s = a.join(" ");
         assert!(s.contains("-map 0:v:0 -map 1:a:0"), "{s}");
         assert!(s.contains("-c:v copy"), "{s}");
         assert!(s.contains("-t 12.500"), "{s}");
         assert!(s.contains("+faststart"), "{s}");
         assert_eq!(a.last().map(|x| x.as_str()), Some("out.mp4"));
-        let mkv = mux_args(Path::new("in.mkv"), Path::new("mix.wav"), Path::new("out.mkv"), 0.0).join(" ");
+        let mkv = mux_args(Path::new("in.mkv"), Path::new("mix.wav"), Path::new("out.mkv"), &whole(0.0)).join(" ");
         assert!(!mkv.contains("-t ") && !mkv.contains("faststart"), "{mkv}");
+    }
+
+    /// A cut: the seek comes before the video's input, the picture is encoded with the chosen
+    /// encoder, the length is the picture's; WebM takes Opus sound.
+    #[test]
+    fn mux_arguments_cut_the_picture_where_asked() {
+        let enc = encoder_args(" V....D libopenh264          OpenH264\n V.S..D mpeg4   MPEG-4 part 2\n", "mp4").expect("an encoder");
+        assert_eq!(enc[1], "libopenh264", "{enc:?}");
+        assert_eq!(encoder_args(" V..... libx264  x264\n V....D libopenh264 x\n", "mov").unwrap()[1], "libx264");
+        assert_eq!(encoder_args(" V....D libvpx-vp9  VP9\n", "webm").unwrap()[1], "libvpx-vp9");
+        assert!(encoder_args(" V....D libopenh264 x\n", "webm").is_none());
+        assert!(encoder_args("", "mp4").is_none());
+        let cut = VideoCut { start: 4.25, len: 2.5, encode: Some(enc) };
+        let a = mux_args(Path::new("in.mp4"), Path::new("mix.wav"), Path::new("out.mp4"), &cut);
+        let s = a.join(" ");
+        assert!(s.contains("-ss 4.250 -i in.mp4"), "the seek is on the video's input: {s}");
+        assert!(s.contains("-c:v libopenh264") && !s.contains("copy"), "{s}");
+        assert!(s.contains("-t 2.500"), "{s}");
+        let webm = mux_args(Path::new("in.webm"), Path::new("mix.wav"), Path::new("out.webm"), &VideoCut { start: 0.0, len: 1.0, encode: None }).join(" ");
+        assert!(webm.contains("-c:a libopus") && !webm.contains("-ss"), "{webm}");
+    }
+
+    /// With the bundled decoder: from 1 s to 3 s of a 4 s video, with 2 s of the mix under it,
+    /// comes out 2 s long with the mix as its sound.
+    #[test]
+    fn a_video_exports_a_cut_with_the_mix() {
+        if !cfg!(windows) {
+            return; // the Linux build uses a system decoder instead
+        }
+        let Some(exe) = crate::ffmpeg::bundled() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("audiocraft-mux-cut-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let clip = dir.join("clip.mp4");
+        let made = crate::ffmpeg::command(&exe)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "libopenh264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+            .arg(&clip)
+            .output()
+            .expect("run bundled ffmpeg");
+        assert!(made.status.success(), "a test clip: {}", String::from_utf8_lossy(&made.stderr));
+        let rate = 48000u32;
+        let tone: Vec<f32> = (0..rate as usize * 2).map(|i| 0.5 * (i as f32 * 1000.0 * std::f32::consts::TAU / rate as f32).sin()).collect();
+        let mix = AudioData { rate, ch: vec![tone.clone(), tone] };
+        let out = dir.join("cut.mp4");
+        mux_audio(&exe, &clip, &mix, &out, 1.0, 2.0).expect("the cut exports");
+        let mut prefs = Prefs::default();
+        prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+        let (media, audio) = import_file(&out, &prefs).expect("the cut opens again");
+        assert!((media.info.duration - 2.0).abs() < 0.15, "2 s long: {:?}", media.info);
+        assert_eq!((media.info.width, media.info.height), (320, 180));
+        let (prep, has) = audio.expect("an audio message");
+        assert!(has, "the cut has sound");
+        let c = &prep.data.ch[0];
+        let n = c.len().min(prep.data.rate as usize);
+        let crossings = c[..n].windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        let f = crossings as f64 / 2.0 / (n as f64 / prep.data.rate as f64);
+        assert!((f - 1000.0).abs() < 30.0, "the mix's 1 kHz: {f:.0} Hz");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -281,9 +281,26 @@ fn shift_keys(v: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, d: f64) {
     hs.resize(v.len(), Handles::default());
 }
 
+/// A clip's fade-in and fade-out fitted into its length `len`, the rule the fade drags keep:
+/// together no longer than the clip (one fade may be longer than half of it). Fades that fit
+/// are kept as they are; fades that don't both shrink in proportion.
+pub fn fit_fades(fade_in: f64, fade_out: f64, len: f64) -> (f64, f64) {
+    let (a, b, len) = (fade_in.max(0.0), fade_out.max(0.0), len.max(0.0));
+    if a + b <= len {
+        (a, b)
+    } else {
+        let k = len / (a + b);
+        (a * k, b * k)
+    }
+}
+
 impl Clip {
     pub fn end(&self) -> f64 {
         self.start + self.len
+    }
+    /// After the clip's length changed: the fades fitted into it with `fit_fades`.
+    pub fn keep_fades_apart(&mut self) {
+        (self.fade_in, self.fade_out) = fit_fades(self.fade_in, self.fade_out, self.len);
     }
     /// Shift the envelope after the clip's left edge moved by `d` seconds (positive = later).
     pub fn shift_env(&mut self, d: f64) {
@@ -388,6 +405,71 @@ impl Session {
             .collect()
     }
 
+    /// The bus (its index) track `ti`'s output goes into, if any. A bus may feed another bus,
+    /// never itself nor a bus that already leads back to it (such a route plays to the Master).
+    pub fn out_bus(&self, ti: usize) -> Option<usize> {
+        let t = self.tracks.get(ti)?;
+        let id = bus_ref(&t.io.output)?;
+        let target = self.tracks.iter().position(|b| b.id == id && b.bus)?;
+        if target == ti {
+            return None;
+        }
+        if t.bus && self.raw_bus_path(target).contains(&ti) {
+            return None;
+        }
+        Some(target)
+    }
+
+    /// Busses from bus `b` on, following each bus's output as written (stops at a repeat).
+    fn raw_bus_path(&self, b: usize) -> Vec<usize> {
+        let mut path = vec![b];
+        let mut cur = b;
+        while let Some(next) = self
+            .tracks
+            .get(cur)
+            .and_then(|t| bus_ref(&t.io.output))
+            .and_then(|id| self.tracks.iter().position(|x| x.id == id && x.bus))
+        {
+            if path.contains(&next) {
+                break;
+            }
+            path.push(next);
+            cur = next;
+        }
+        path
+    }
+
+    /// The busses a signal passes through from bus `b` to the Master, `b` first (loop-free).
+    pub fn bus_path(&self, b: usize) -> Vec<usize> {
+        let mut path = vec![b];
+        let mut cur = b;
+        while let Some(next) = self.out_bus(cur) {
+            if path.contains(&next) {
+                break;
+            }
+            path.push(next);
+            cur = next;
+        }
+        path
+    }
+
+    /// Busses routed into each other in a loop (a file can hold that): the first bus of each
+    /// loop goes to the Master instead, so what the routing shows is what plays. Returns how
+    /// many routes changed.
+    pub fn break_bus_loops(&mut self) -> usize {
+        let mut fixed = 0;
+        for i in 0..self.tracks.len() {
+            let names_bus = self.tracks[i].bus
+                && bus_ref(&self.tracks[i].io.output)
+                    .is_some_and(|id| self.tracks.iter().any(|b| b.id == id && b.bus));
+            if names_bus && self.out_bus(i).is_none() {
+                self.tracks[i].io.output = "Master".into();
+                fixed += 1;
+            }
+        }
+        fixed
+    }
+
     /// Add a stereo bus track (after the other tracks).
     pub fn add_bus(&mut self) -> usize {
         let n = self.tracks.iter().filter(|t| t.bus).count();
@@ -488,6 +570,40 @@ pub const MASTER_INDEX: usize = usize::MAX;
 pub const MIN_TRACK_H: f32 = 30.0;
 
 impl Track {
+    /// Effect automation follows its effect when the rack's order changes: `map(old slot)` is
+    /// the effect's new slot, or `None` when it is gone (its automation goes with it).
+    pub fn remap_fx_automation(&mut self, map: impl Fn(usize) -> Option<usize>) {
+        let rekey = |key: &str| -> Option<Option<String>> {
+            let rest = key.strip_prefix("fx.")?;
+            let (slot, path) = rest.split_once('.')?;
+            let slot: usize = slot.parse().ok()?;
+            Some(map(slot).map(|n| format!("fx.{n}.{path}")))
+        };
+        let sel = self.auto.sel.clone();
+        let mut sel_new = None;
+        self.auto.params.retain_mut(|p| match rekey(&p.key) {
+            None => true,
+            Some(None) => false,
+            Some(Some(k)) => {
+                if p.key == sel {
+                    sel_new = Some(k.clone());
+                }
+                p.key = k;
+                true
+            }
+        });
+        match (rekey(&sel), sel_new) {
+            (Some(_), Some(k)) => self.auto.sel = k,
+            (Some(None), _) => {
+                self.auto.sel.clear();
+                if self.auto.param == 2 {
+                    self.auto.param = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// The height the track takes on screen.
     pub fn shown_height(&self) -> f32 {
         if self.hidden {
@@ -532,7 +648,8 @@ pub const AUTOMATION_MODES: [&str; 5] = ["Off", "Read", "Latch", "Touch", "Write
 pub struct TrackIo {
     /// Recording input ("None", "Default Stereo Input", "Mono: 1"...).
     pub input: String,
-    /// Where the track goes (only the Master bus exists).
+    /// Where the track goes: "Master", "None", a bus ("bus:<id>"; a bus may feed another bus)
+    /// or a hardware output pair ("Out 3/4").
     pub output: String,
     /// Invert the polarity of the track's output.
     pub invert: bool,
@@ -619,6 +736,11 @@ pub struct Session {
     /// the clicked clip in the set (Shift+click takes the whole row: `select_row_clips`).
     #[serde(skip)]
     pub selected_clips: Vec<u64>,
+    /// Tracks picked by clicking their headers (by id): a plain click picks one, Ctrl+click
+    /// adds or takes away one, Shift+click picks every track from the current one; Delete
+    /// removes them. A click in the clips' area lets them go.
+    #[serde(skip)]
+    pub picked_tracks: Vec<u64>,
     /// Empty spans selected in the Multitrack area with Shift+click or Ctrl+click on
     /// empty lane space: Shift takes every span of the clicked row, Ctrl toggles the one
     /// clicked. Cleared together with the clips (a plain click resets both).
@@ -634,6 +756,17 @@ pub struct Session {
     pub revision: u64,
     #[serde(skip)]
     pub next_id: u64,
+    /// This open session's identity for the running app (a new one for every session made or
+    /// opened, kept by its clones): work that waits, such as a .sesx save at the compatibility
+    /// question, checks it still has the same session.
+    #[serde(skip, default = "next_session_uid")]
+    pub uid: u64,
+}
+
+/// A fresh `Session::uid`.
+pub fn next_session_uid() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What one undo step of a session holds: the tracks (clips, envelopes, effects, automation
@@ -686,11 +819,13 @@ impl Session {
             selected_track: 0,
             selected_clip: None,
             selected_clips: vec![],
+            picked_tracks: vec![],
             selected_gaps: vec![],
             dirty: false,
             saved_fp: None,
             revision: 1,
             next_id: 1,
+            uid: next_session_uid(),
         };
         for _ in 0..n_tracks {
             s.add_track(true);
@@ -904,9 +1039,17 @@ impl Session {
         } else {
             vec![]
         };
-        for g in self.group_of(id) {
-            if !ids.contains(&g) {
-                ids.push(g);
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+        // every picked clip's group comes along, not only the dragged one's: a group never
+        // splits because one of its clips was picked with another group's
+        let picked = ids.clone();
+        for c in picked {
+            for g in self.group_of(c) {
+                if !ids.contains(&g) {
+                    ids.push(g);
+                }
             }
         }
         ids.sort_unstable();
@@ -1059,13 +1202,22 @@ impl Session {
                 .then(|| self.tracks.iter().position(|b| b.id == id && b.bus))
                 .flatten()
         };
+        // a soloed bus keeps the tracks that feed it playing (into it): soloing a bus never
+        // leaves it with nothing to play
+        // (through busses feeding busses: Drums -> Drum Group -> Mix Bus)
+        let soloed_downstream = |b: usize| self.bus_path(b).iter().any(|i| self.tracks[*i].solo);
         let tracks = self
             .tracks
             .iter()
-            .map(|t| {
+            .enumerate()
+            .map(|(ti, t)| {
                 let vol = undb(t.volume_db);
                 let pan = t.pan.clamp(-1.0, 1.0);
                 let pre_range = if t.prerender { pre(t.id) } else { None };
+                let out_bus = self.out_bus(ti);
+                let send_bus = if t.bus || !t.send.on { None } else { bus_at(&t.send.target, t.id) };
+                let feeds_out = !t.bus && out_bus.is_some_and(soloed_downstream);
+                let feeds_send = send_bus.is_some_and(soloed_downstream);
                 let (clips, rack, fx): (Vec<MixClip>, Vec<EffectSlot>, RackOpts) = {
                     {
                         let fades = effective_fades(t);
@@ -1126,12 +1278,19 @@ impl Session {
                     }));
                 }
                 MixTrack {
+                    id: t.id,
                     clips,
                     gain_l: polarity * vol * (1.0 - pan).min(1.0),
                     gain_r: polarity * vol * (1.0 + pan).min(1.0),
                     // a track sent nowhere ("None") is silent; busses stay audible while
-                    // other tracks are soloed (they carry the soloed tracks' sends)
-                    audible: !t.mute && (t.bus || !any_solo || t.solo) && t.io.output != "None",
+                    // other tracks are soloed (they carry the soloed tracks' sends), and a
+                    // track feeding a soloed bus plays into it
+                    audible: !t.mute
+                        && (t.bus || !any_solo || t.solo || feeds_out || feeds_send)
+                        && t.io.output != "None",
+                    // only its send is heard: it feeds a soloed bus that way, and is not
+                    // soloed itself
+                    send_only: any_solo && !t.bus && !t.solo && !feeds_out && feeds_send,
                     rack,
                     fx,
                     mono: !t.stereo,
@@ -1144,14 +1303,9 @@ impl Session {
                     pre: pre_range,
                     direct: output_pair(&t.io.output),
                     bus: t.bus,
-                    // busses go to the Master (one level of busses: no loops)
-                    to_bus: if t.bus { None } else { bus_at(&t.io.output, t.id) },
-                    send: if t.bus || !t.send.on {
-                        None
-                    } else {
-                        bus_at(&t.send.target, t.id)
-                            .map(|b| (b, undb(t.send.level_db), t.send.pre_fader))
-                    },
+                    // a bus may go on into another bus (never in a loop)
+                    to_bus: out_bus,
+                    send: send_bus.map(|b| (b, undb(t.send.level_db), t.send.pre_fader)),
                 }
             })
             .collect();
@@ -1423,6 +1577,8 @@ pub fn hidden_ranges(t: &Track, fades: &[(f64, f64, bool, bool)]) -> Vec<Vec<(f6
 }
 
 pub struct MixTrack {
+    /// The session track's id (what keeps per-track state with its track when tracks move).
+    pub id: u64,
     pub clips: Vec<MixClip>,
     pub gain_l: f32,
     pub gain_r: f32,
@@ -1452,6 +1608,8 @@ pub struct MixTrack {
     pub to_bus: Option<usize>,
     /// The send: (bus index, gain, before the fader).
     pub send: Option<(usize, f32, bool)>,
+    /// Only the send is heard (the track feeds a soloed bus through it, and is not soloed).
+    pub send_only: bool,
 }
 
 /// The hardware output pair a track output name picks ("Out 3/4" -> channel 2), if any.
@@ -1600,8 +1758,16 @@ pub struct ChainCache {
     /// an export always holds every track.
     pub route_direct: bool,
     pub direct: Vec<Vec<f32>>,
+    /// The output channels the device has (live playback sets it); a track sent to a pair
+    /// past them plays through the Master.
+    pub out_channels: usize,
     /// What each bus receives this block (by its index in the mix).
     pub bus_in: Vec<[Vec<f32>; 2]>,
+    /// Per track: the delay that keeps its output and its send in step when the busses on one
+    /// way to the Master delay the sound more than those on the other (see `path_offsets`).
+    /// Each slot remembers whose track it holds (by id): a track deleted or moved never leaves
+    /// its held-back sound to another.
+    pub path_delays: Vec<(u64, Delay, Delay)>,
     /// The effects have been fed the audio before the play position (see `preroll`); false
     /// after a flush, so playing from a new place first runs the delayed effects up to it.
     pub primed: bool,
@@ -1617,6 +1783,7 @@ impl ChainCache {
     pub fn live() -> Self {
         ChainCache {
             route_direct: true,
+            out_channels: 2,
             ..ChainCache::default()
         }
     }
@@ -1630,12 +1797,54 @@ impl ChainCache {
             .map(|i| self.chains.get(i).map(|(_, c)| c.latency()).unwrap_or(0))
             .collect();
         let master = self.master.1.latency();
+        // every bus on the way to the Master delays the sound (busses can feed busses); a
+        // track with a send is read ahead by the slower of its two ways, and the faster one is
+        // held back to match (`path_offsets`)
         let after = mix
             .tracks
             .iter()
-            .map(|t| master + t.to_bus.and_then(|b| own.get(b).copied()).unwrap_or(0))
+            .map(|t| master + Self::chain_lat(mix, &own, t.to_bus).max(t.send.map(|(b, _, _)| Self::chain_lat(mix, &own, Some(b))).unwrap_or(0)))
             .collect();
         (own, after)
+    }
+
+    /// The delay of the busses from `start` on to the Master (each bus's own effects).
+    fn chain_lat(mix: &Mix, own: &[usize], start: Option<usize>) -> usize {
+        let mut sum = 0;
+        let mut next = start;
+        let mut hops = 0;
+        while let Some(b) = next.filter(|_| hops < mix.tracks.len()) {
+            sum += own.get(b).copied().unwrap_or(0);
+            next = mix.tracks.get(b).and_then(|x| x.to_bus);
+            hops += 1;
+        }
+        sum
+    }
+
+    /// Per track, frames to hold back (its output, its send) so both arrive at the Master in
+    /// step: the way with fewer delaying busses waits for the other.
+    /// The track's own rack counts on both ways, except for a pre-fader send taken before a
+    /// post-fader rack (it skips the rack, so it waits for the rack's latency too).
+    pub fn path_offsets(mix: &Mix, own: &[usize]) -> Vec<(usize, usize)> {
+        mix.tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let o = own.get(i).copied().unwrap_or(0);
+                let co = Self::chain_lat(mix, own, t.to_bus);
+                match t.send {
+                    Some((b, _, pre_send)) => {
+                        let cs = Self::chain_lat(mix, own, Some(b));
+                        let tap = pre_send && !t.fx.pre_fader;
+                        let most = o + co.max(cs);
+                        let out_total = o + co;
+                        let send_total = if tap { cs } else { o + cs };
+                        (most - out_total, most - send_total)
+                    }
+                    None => (0, 0),
+                }
+            })
+            .collect()
     }
 
     /// The longest read-ahead of any track.
@@ -1664,6 +1873,10 @@ impl ChainCache {
 
     pub fn flush(&mut self) {
         self.primed = false;
+        for (_, a, b) in self.path_delays.iter_mut() {
+            a.clear();
+            b.clear();
+        }
         for (_, c) in self.chains.iter_mut() {
             c.flush();
         }
@@ -1711,6 +1924,22 @@ impl ChainCache {
             }
         }
         self.clips.retain(|id, _| live.contains(id));
+        // the delay lines a send needs, made here (never in the audio thread): room for the
+        // delay now and half a second more, so a latency that grows while playing still fits
+        let (own, _) = self.leads(mix);
+        let offs = Self::path_offsets(mix, &own);
+        if self.path_delays.len() < mix.tracks.len() {
+            self.path_delays.resize_with(mix.tracks.len(), Default::default);
+        }
+        let spare = (rate as usize / 2).max(1);
+        for (i, t) in mix.tracks.iter().enumerate() {
+            if t.send.is_some() {
+                let (a, b) = offs.get(i).copied().unwrap_or((0, 0));
+                let slot = &mut self.path_delays[i];
+                slot.1.reserve(a + spare);
+                slot.2.reserve(b + spare);
+            }
+        }
     }
 }
 
@@ -1749,6 +1978,10 @@ pub fn render_mix(
     let dt = 1.0 / rate as f64;
     let _t1 = t0 + n as f64 * dt;
     let (lead_own, lead_after) = cache.leads(mix);
+    let offsets = ChainCache::path_offsets(mix, &lead_own);
+    if cache.path_delays.len() < mix.tracks.len() {
+        cache.path_delays.resize_with(mix.tracks.len(), Default::default);
+    }
     // busses last, so everything sent to them this block is in
     let any_bus = mix.tracks.iter().any(|t| t.bus);
     if any_bus {
@@ -1761,9 +1994,22 @@ pub fn render_mix(
         }
     }
     let order: Vec<usize> = if any_bus {
+        // a bus feeding another renders before it: the more busses still ahead of it on the
+        // way to the Master, the earlier
+        let depth = |i: usize| {
+            let mut d = 0;
+            let mut next = mix.tracks[i].to_bus;
+            while let Some(b) = next.filter(|_| d < mix.tracks.len()) {
+                d += 1;
+                next = mix.tracks.get(b).and_then(|x| x.to_bus);
+            }
+            d
+        };
+        let mut busses: Vec<usize> = (0..mix.tracks.len()).filter(|i| mix.tracks[*i].bus).collect();
+        busses.sort_by_key(|i| std::cmp::Reverse(depth(*i)));
         (0..mix.tracks.len())
             .filter(|i| !mix.tracks[*i].bus)
-            .chain((0..mix.tracks.len()).filter(|i| mix.tracks[*i].bus))
+            .chain(busses)
             .collect()
     } else {
         (0..mix.tracks.len()).collect()
@@ -1850,9 +2096,37 @@ pub fn render_mix(
                 continue;
             }
         };
-        let TrackSignal { any, pre, t0 } = sig;
+        let TrackSignal { any, pre, t0, tap } = sig;
         let tmp = &bufs[slot];
-        if !any || !t.audible {
+        // the held-back sound belongs to this track (a slot that held another track's is
+        // emptied first)
+        {
+            let d = &mut cache.path_delays[ti];
+            if d.0 != t.id {
+                d.0 = t.id;
+                d.1.clear();
+                d.2.clear();
+            }
+        }
+        if !t.audible {
+            // muted: nothing held back is left to come out after unmuting
+            cache.path_delays[ti].1.clear();
+            cache.path_delays[ti].2.clear();
+            track_peaks[ti] = [0.0; 2];
+            continue;
+        }
+        // the clip ended: what is still held back comes out (the end of the clip), so the
+        // track keeps running with silence until it has
+        // a way not used this block holds nothing (it would come back as a burst): the send
+        // switched off, or the output of a track heard only through its send
+        if t.send.is_none() {
+            cache.path_delays[ti].2.clear();
+        }
+        if t.send_only {
+            cache.path_delays[ti].1.clear();
+        }
+        let holding = cache.path_delays[ti].1.holds_sound(offsets[ti].0) || cache.path_delays[ti].2.holds_sound(offsets[ti].1);
+        if !any && !holding {
             track_peaks[ti] = [0.0; 2];
             continue;
         }
@@ -1865,18 +2139,24 @@ pub fn render_mix(
             } else {
                 1.0
             };
-            // automated Mute
-            let ag = if !t.extra.mute.is_empty() && env_db(&t.extra.mute, tt) >= 0.5 {
-                0.0
-            } else {
-                ag
-            };
+            // automated Mute (it silences the sends too)
+            let muted = !t.extra.mute.is_empty() && env_db(&t.extra.mute, tt) >= 0.5;
+            let ag = if muted { 0.0 } else { ag };
             let l = tmp[0][i] * gl * ag;
             let r = tmp[1][i] * gr * ag;
             // the send: before the fader (the track's sound as its effects leave it) or after
+            // (muted, it carries silence on, so what it held from before the mute still comes
+            // out on time and nothing is left behind)
             if let Some((b, g, pre_send)) = t.send {
                 if let Some(bus) = cache.bus_in.get_mut(b) {
-                    let (sl, sr) = if pre_send { (tmp[0][i], tmp[1][i]) } else { (l, r) };
+                    let (sl, sr) = match (tap, pre_send) {
+                        _ if muted => (0.0, 0.0),
+                        // before the fader: what the track sounds before its volume and pan
+                        (true, true) => (tmp[2][i], tmp[3][i]),
+                        (false, true) => (tmp[0][i], tmp[1][i]),
+                        _ => (l, r),
+                    };
+                    let (sl, sr) = cache.path_delays[ti].2.step(sl, sr, offsets[ti].1);
                     bus[0][i] += sl * g;
                     bus[1][i] += sr * g;
                 }
@@ -1884,6 +2164,11 @@ pub fn render_mix(
 
             pk[0] = pk[0].max(l.abs());
             pk[1] = pk[1].max(r.abs());
+            if t.send_only {
+                continue;
+            }
+            // held back to arrive with its send (a send through slower busses)
+            let (l, r) = cache.path_delays[ti].1.step(l, r, offsets[ti].0);
             // a track sent straight to a hardware pair skips the Master (live playback only)
             if let Some(bus) = t.to_bus.and_then(|b| cache.bus_in.get_mut(b)) {
                 // the whole track goes into a bus
@@ -1891,7 +2176,9 @@ pub fn render_mix(
                 bus[1][i] += r;
                 continue;
             }
-            match t.direct.filter(|c| cache.route_direct && c + 1 < cache.direct.len()) {
+            // an output pair the device does not have plays through the Master instead of
+            // into nothing
+            match t.direct.filter(|c| cache.route_direct && c + 1 < cache.direct.len() && c + 1 < cache.out_channels) {
                 Some(c0) => {
                     cache.direct[c0][i] += l;
                     cache.direct[c0 + 1][i] += r;
@@ -1935,6 +2222,99 @@ pub fn render_mix(
     }
 }
 
+/// A short stereo delay line (delay compensation between a track's output and its send). Its
+/// ring is made beforehand (`reserve`) and only grows, keeping what it holds.
+pub struct Delay {
+    /// A ring of the last frames written; the delay reads `d` frames back in it, so a delay
+    /// that changes only moves where it reads (no gap, nothing thrown away).
+    buf: Vec<(f32, f32)>,
+    w: usize,
+    /// Nothing but silence written since the last clear.
+    quiet: bool,
+    /// The delay the last frame was read with.
+    d_now: usize,
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        Delay { buf: vec![], w: 0, quiet: true, d_now: 0 }
+    }
+}
+
+impl Delay {
+    /// The frame `d` frames ago (`d` 0: this one). Within the room made by [`Delay::reserve`]
+    /// nothing is allocated; a longer delay makes the ring bigger, keeping what it holds.
+    pub fn step(&mut self, l: f32, r: f32, d: usize) -> (f32, f32) {
+        if d == 0 && self.buf.is_empty() {
+            return (l, r);
+        }
+        if self.buf.len() <= d {
+            self.grow(d + 1);
+        }
+        let n = self.buf.len();
+        if d > self.d_now {
+            // a longer delay reads further back, over frames that have already played: they
+            // are silenced, so the change leaves a gap and never plays audio twice
+            for k in self.d_now + 1..=d {
+                self.buf[(self.w + n - k) % n] = (0.0, 0.0);
+            }
+        }
+        self.d_now = d;
+        self.buf[self.w] = (l, r);
+        let out = self.buf[(self.w + n - d) % n];
+        self.w = (self.w + 1) % n;
+        if l != 0.0 || r != 0.0 {
+            self.quiet = false;
+        }
+        out
+    }
+
+    /// A ring of `m` frames, the frames held so far kept in order (oldest first).
+    fn grow(&mut self, m: usize) {
+        let n = self.buf.len();
+        let mut v: Vec<(f32, f32)> = Vec::with_capacity(m);
+        v.extend_from_slice(&self.buf[self.w.min(n)..]);
+        v.extend_from_slice(&self.buf[..self.w.min(n)]);
+        v.resize(m, (0.0, 0.0));
+        // the oldest frames sit at the start, the newest at n - 1: writing goes on after it,
+        // and reading `d` back finds the same frames as before
+        v.rotate_right(m - n);
+        self.buf = v;
+        self.w = 0;
+    }
+
+    pub fn clear(&mut self) {
+        self.d_now = 0;
+        if self.quiet {
+            return;
+        }
+        for v in self.buf.iter_mut() {
+            *v = (0.0, 0.0);
+        }
+        self.quiet = true;
+    }
+
+    /// Make room for a delay of up to `n` frames (off the audio thread).
+    pub fn reserve(&mut self, n: usize) {
+        if self.buf.len() <= n {
+            self.grow(n + 1);
+        }
+    }
+
+    /// Whether sound is still held back for a delay of `d` frames (what is still to come out).
+    pub fn holds_sound(&self, d: usize) -> bool {
+        if self.quiet || d == 0 || self.buf.is_empty() {
+            return false;
+        }
+        let n = self.buf.len();
+        // the last `d` frames written are still to come out (the oldest of them next)
+        (1..=d.min(n - 1)).any(|k| {
+            let v = self.buf[(self.w + n - k) % n];
+            v.0 != 0.0 || v.1 != 0.0
+        })
+    }
+}
+
 /// Scratch buffers of one track's render (one set per worker when tracks render side by side).
 #[derive(Default)]
 pub struct Scratch {
@@ -1948,6 +2328,10 @@ struct TrackSignal {
     any: bool,
     pre: bool,
     t0: f64,
+    /// A post-fader rack with a pre-fader send: the track's sound before its fader is in the
+    /// block buffer's channels 2 and 3 (the rack comes after the fader there, so the send takes
+    /// it from before both). Kept in the track's own buffer: nothing is allocated per block.
+    tap: bool,
 }
 
 /// The chains one track's render runs: its rack's, and its clips' by clip id.
@@ -1974,7 +2358,9 @@ fn track_signal(
     let t = &mix.tracks[ti];
     let dt = 1.0 / rate as f64;
     let t1 = t0 + n as f64 * dt;
-    tmp.resize(2, vec![]);
+    // channels 2 and 3 hold the pre-fader send's tap when there is one (see `TrackSignal`)
+    let want_tap = !t.fx.pre_fader && matches!(t.send, Some((_, _, true)));
+    tmp.resize(if want_tap { 4 } else { 2 }, vec![]);
         for c in tmp.iter_mut() {
             c.clear();
             c.resize(n, 0.0);
@@ -1995,14 +2381,16 @@ fn track_signal(
         // after it (its own rack unless pre-rendered, the bus it plays into, the Master), so
         // its sound comes out on time
         let after = lead_after.get(ti).copied().unwrap_or(0) as f64 * dt;
-        // a pre-rendered stretch covering this block replaces the live clips and rack
-        let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + after, t1 + after));
-        let lead = after
-            + if use_pre.is_none() {
-                lead_own.get(ti).copied().unwrap_or(0) as f64 * dt
-            } else {
-                0.0
-            };
+        // a pre-rendered stretch covering this block replaces the live clips (and the rack, when
+        // it comes before the fader: a post-fader rack runs live after the fader, as without
+        // the pre-render, so the mix is the same either way)
+        // the pre-render is checked at the very times it would be read: with a post-fader
+        // rack (which runs live, latency and all) that is ahead by the rack's latency too
+        let own = lead_own.get(ti).copied().unwrap_or(0) as f64 * dt;
+        let read_at = if t.fx.pre_fader { after } else { after + own };
+        let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + read_at, t1 + read_at));
+        let rack_live = use_pre.is_none() || !t.fx.pre_fader;
+        let lead = after + if rack_live { own } else { 0.0 };
         let (t0, t1) = (t0 + lead, t1 + lead);
         if let Some(pr) = use_pre {
             for i in 0..n {
@@ -2093,9 +2481,15 @@ fn track_signal(
                 scratch.cbuf = buf;
             }
         }
-        // post-fader racks see the track's volume, pan and automation first (a pre-render
-        // holds the rack's output already: its fader comes after, once)
-        let pre = t.fx.pre_fader || use_pre.is_some();
+        // post-fader racks see the track's volume, pan and automation first (a pre-render of a
+        // pre-fader rack holds the rack's output already: its fader comes after, once)
+        let pre = t.fx.pre_fader;
+        let tap = !pre && want_tap && tmp.len() >= 4;
+        if tap {
+            let (head, tail) = tmp.split_at_mut(2);
+            tail[0][..n].copy_from_slice(&head[0][..n]);
+            tail[1][..n].copy_from_slice(&head[1][..n]);
+        }
         if !pre {
             for i in 0..n {
                 let tt = t0 + i as f64 * dt;
@@ -2106,7 +2500,7 @@ fn track_signal(
             }
         }
         // automated effect settings: the rack's chain follows them, block by block
-        if !t.extra.fx.is_empty() && use_pre.is_none() {
+        if !t.extra.fx.is_empty() && rack_live {
             let mut rack = t.rack.clone();
             for (slot, name, path, env) in &t.extra.fx {
                 if let Some(s) = rack.get_mut(*slot) {
@@ -2125,13 +2519,26 @@ fn track_signal(
         let fx_now = t.extra.rack_opts(&t.fx, t0);
         let fxo = fx_now.as_ref().unwrap_or(&t.fx);
         // run the track rack even without clips so tails ring out
-        if let Some((_, chain)) = chain.filter(|_| use_pre.is_none()) {
+        if let Some((_, chain)) = chain.filter(|_| rack_live) {
             if !fxo.is_neutral(chain.is_empty()) {
+                // the rack gets the track's two channels only: the pre-fader send's dry sound
+                // waiting in channels 2 and 3 stays as it is (moved aside, nothing allocated)
+                let held = if tmp.len() > 2 {
+                    let h = (std::mem::take(&mut tmp[2]), std::mem::take(&mut tmp[3]));
+                    tmp.truncate(2);
+                    Some(h)
+                } else {
+                    None
+                };
                 crate::dsp::run_rack(chain, fxo, tmp, &mut scratch.dry);
+                if let Some((a, b)) = held {
+                    tmp.push(a);
+                    tmp.push(b);
+                }
                 any = true;
             }
         }
-    TrackSignal { any, pre, t0 }
+    TrackSignal { any, pre, t0, tap }
 }
 
 /// Offline mixdown of [a,b) seconds.

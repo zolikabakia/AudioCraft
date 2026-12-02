@@ -32,6 +32,10 @@ pub fn normalize(p: &Path) -> PathBuf {
 }
 
 fn same_part(a: &Component, b: &Component) -> bool {
+    // a verbatim prefix is the plain one (`\\?\C:` is `C:`)
+    if let (Component::Prefix(x), Component::Prefix(y)) = (a, b) {
+        return prefix_key(x) == prefix_key(y);
+    }
     let (a, b) = (a.as_os_str().to_string_lossy(), b.as_os_str().to_string_lossy());
     if cfg!(windows) {
         a.to_lowercase() == b.to_lowercase()
@@ -94,7 +98,17 @@ pub fn resolve(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> (Pa
         .and_then(|a| a.file_name())
         .or_else(|| rel.and_then(|r| Path::new(r).file_name()))
         .map(|n| session_dir.join(n));
-    for p in [rel_p.clone(), abs.map(Path::to_path_buf), by_name]
+    // an older save wrote the bare name where no relative path reaches the media (another
+    // drive or share): only then is that name a stand-in, and the saved absolute path comes
+    // first (an unrelated "kick.wav" beside the session never wins over D:\samples\kick.wav).
+    // A copied project (C:/proj-copy) or an Audition file's bare name keeps its own media.
+    let stand_in = bare_name_is_stand_in(session_dir, rel, abs);
+    let order = if stand_in {
+        [abs.map(Path::to_path_buf), rel_p.clone(), by_name]
+    } else {
+        [rel_p.clone(), abs.map(Path::to_path_buf), by_name]
+    };
+    for p in order
         .into_iter()
         .flatten()
     {
@@ -106,6 +120,17 @@ pub fn resolve(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> (Pa
         .or_else(|| abs.map(Path::to_path_buf))
         .unwrap_or_default();
     (expected, false)
+}
+
+/// Rule P3: a saved bare file name (`rel`) is a stand-in from an older save only when no
+/// relative path reaches the saved absolute path `abs` from the session's folder (another
+/// drive or share). A copied project, or an Audition file's bare name, is a real relative
+/// path, and its own media comes first.
+pub fn bare_name_is_stand_in(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> bool {
+    rel.is_some_and(|r| {
+        let r = r.trim();
+        !r.is_empty() && !r.contains('/') && !r.contains('\\')
+    }) && abs.is_some_and(|a| relative(session_dir, a).is_none())
 }
 
 /// The Relink Media detector settings.
@@ -153,7 +178,8 @@ fn key(name: &str, d: Detect) -> String {
 
 /// Look for each of `names` (file names) under `root`: one list of candidate paths per name,
 /// nearest folders first. Stops after `limit` directory entries so a huge drive never hangs it.
-pub fn find(root: &Path, names: &[String], d: Detect, limit: usize) -> Vec<Vec<PathBuf>> {
+/// It also says whether it stopped early at `limit` entries (then "none found" isn't sure).
+pub fn find_limited(root: &Path, names: &[String], d: Detect, limit: usize) -> (Vec<Vec<PathBuf>>, bool) {
     let wanted: Vec<String> = names.iter().map(|n| key(n, d)).collect();
     let mut out: Vec<Vec<PathBuf>> = vec![vec![]; names.len()];
     let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
@@ -166,7 +192,7 @@ pub fn find(root: &Path, names: &[String], d: Detect, limit: usize) -> Vec<Vec<P
         for e in rd.flatten() {
             seen += 1;
             if seen > limit {
-                return out;
+                return (out, true);
             }
             let Ok(ft) = e.file_type() else { continue };
             let p = e.path();
@@ -198,7 +224,7 @@ pub fn find(root: &Path, names: &[String], d: Detect, limit: usize) -> Vec<Vec<P
             queue.push_back((s, depth + 1));
         }
     }
-    out
+    (out, false)
 }
 
 /// Extensions AudioCraft saves or opens as sessions: a name never keeps one of these (or an
@@ -224,6 +250,301 @@ pub fn bare_name(name: &str) -> String {
     }
 }
 
+/// Whether `p` is a session: `.sesx`, `.acsession` and the older `.audiocraft` by name; an
+/// `.xml` only when it holds a session (it names `<sesx`), so markers and presets saved as XML
+/// never count as one. The XML may be UTF-8 or UTF-16 and may start with a long header
+/// (comments, a document type): up to 256 KB is looked at.
+pub fn is_session_file(p: &Path) -> bool {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    // a folder named "Mix.sesx" is a folder (what is inside it opens through the same checks).
+    // (Open Recent opens its entries without this: an entry on an offline share would hold the
+    // window, see `App::open_recent`.)
+    if p.is_dir() {
+        return false;
+    }
+    match ext.as_str() {
+        "sesx" | "acsession" | "audiocraft" => true,
+        // one that can't be read now (locked for a moment by a virus scanner, a network
+        // error) counts as a session: it is kept in lists and opened as one (a load that
+        // then fails says so), never dropped for good
+        "xml" => xml_is_session(p) != Some(false),
+        _ => false,
+    }
+}
+
+/// Whether the `.xml` file `p` holds a session (it names `<sesx` in its first 256 KB): false
+/// when it is not there, None when it is there but can't be read now (locked, access denied,
+/// a network error), so a caller keeping a list keeps the entry then.
+pub fn xml_is_session(p: &Path) -> Option<bool> {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    match std::fs::File::open(p).and_then(|f| f.take(256 * 1024).read_to_end(&mut head)) {
+        Ok(_) => {}
+        // a file that is not there is no session (a deleted one never opens as one)
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+        Err(_) => return None,
+    }
+    // the XML reader's own reading of the bytes (UTF-8, or UTF-16 by its marks)
+    Some(String::from_utf8_lossy(&craft_xml::to_utf8(&head)).to_ascii_lowercase().contains("<sesx"))
+}
+
+/// Rule P1 (docs/PATHS-AND-RECENT.md): whether two paths are one list entry, compared as text
+/// the way the file system does: on Windows (and macOS) letter case doesn't matter, on Windows
+/// neither does the slash direction ("F:\Music\Song.sesx" is "f:/music/song.sesx"), and "."
+/// steps, ".." and a verbatim prefix are read through. It never touches the disk, so a path on
+/// an offline network share never holds the window. For lists and the "already open?" check
+/// only: what acts on a file (plays, writes over, deletes) asks `same_file` (rule P2).
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    normal_parts(a) == normal_parts(b)
+}
+
+/// A path prefix as text with a verbatim prefix read as the plain one, case folded.
+fn prefix_key(px: &std::path::PrefixComponent) -> String {
+    use std::path::Prefix;
+    let s = match px.kind() {
+        Prefix::VerbatimDisk(d) | Prefix::Disk(d) => format!("{}:", d as char),
+        Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => {
+            format!("UNCSEP{}SEP{}", server.to_string_lossy(), share.to_string_lossy())
+        }
+        Prefix::Verbatim(s) => s.to_string_lossy().into_owned(),
+        Prefix::DeviceNS(s) => format!("DEVICE{}", s.to_string_lossy()),
+    };
+    s.to_lowercase()
+}
+
+/// A path's parts as `same_path` compares them: a Windows verbatim prefix (`\\?\C:\`,
+/// `\\?\UNC\server\share`) read as the plain one, "." dropped, ".." taking back the part
+/// before it, and letter case folded where the file system ignores it.
+fn normal_parts(p: &Path) -> Vec<String> {
+    use std::path::Prefix;
+    let fold = cfg!(windows) || cfg!(target_os = "macos");
+    let mut out: Vec<String> = vec![];
+    // how many parts at the front are the root (a prefix, the root separator): ".." never
+    // takes those back
+    let mut fixed = 0;
+    for c in p.components() {
+        match c {
+            Component::Prefix(px) => {
+                let s = match px.kind() {
+                    Prefix::VerbatimDisk(d) | Prefix::Disk(d) => format!("{}:", d as char),
+                    Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => format!(
+                        "\\\\{}\\{}",
+                        server.to_string_lossy(),
+                        share.to_string_lossy()
+                    ),
+                    Prefix::Verbatim(s) => s.to_string_lossy().into_owned(),
+                    Prefix::DeviceNS(s) => format!("\\\\.\\{}", s.to_string_lossy()),
+                };
+                out.push(s);
+                fixed = out.len();
+            }
+            Component::RootDir => {
+                out.push(std::path::MAIN_SEPARATOR.to_string());
+                fixed = out.len();
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if out.len() > fixed && out.last().is_some_and(|l| l != "..") {
+                    out.pop();
+                } else if fixed == 0 {
+                    out.push("..".into());
+                }
+            }
+            Component::Normal(s) => out.push(s.to_string_lossy().into_owned()),
+        }
+    }
+    if fold {
+        for s in out.iter_mut() {
+            *s = s.to_lowercase();
+        }
+    }
+    out
+}
+
+/// Rule P2 (docs/PATHS-AND-RECENT.md): whether `a` and `b` are the same file, for everything
+/// that acts on a file (the open file for a path, what a save may write over, the session
+/// asked for). Spelled the same: yes. Different even as normalized, case-folded text: no.
+/// Otherwise the disk decides: canonical paths, else the files' real identity (`file_id`);
+/// when neither answers, different (a wrong "same" plays, overwrites or deletes the wrong
+/// file; a wrong "different" only loads twice or picks a free name).
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    same_file_with(a, b, &|p| std::fs::canonicalize(p), &file_id)
+}
+
+/// A file's real identity: (volume serial number, 128-bit file id) on Windows (ReFS needs all
+/// 128 bits; the 64-bit file index where the 128-bit one isn't offered), (device, inode) on
+/// Unix. None when it can't be looked up, or on a system without one.
+pub type FileId = (u64, u128);
+
+#[cfg(windows)]
+pub fn file_id(p: &Path) -> Option<FileId> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO, FileIdInfo, GetFileInformationByHandle,
+        GetFileInformationByHandleEx,
+    };
+    // asks for no access (attributes only), shares everything, and opens folders too
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let f = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(0x7)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(p)
+        .ok()?;
+    let h = f.as_raw_handle() as _;
+    // SAFETY: the handle is the open file's for this whole call; each struct is a plain one
+    // the call fills in, zeroed first, with its own size given.
+    let mut id: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            h,
+            FileIdInfo,
+            &mut id as *mut FILE_ID_INFO as *mut core::ffi::c_void,
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if ok != 0 {
+        return Some((id.VolumeSerialNumber, u128::from_le_bytes(id.FileId.Identifier)));
+    }
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(h, &mut info) };
+    if ok == 0 {
+        return None;
+    }
+    let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
+    Some((info.dwVolumeSerialNumber as u64, index as u128))
+}
+
+#[cfg(unix)]
+pub fn file_id(p: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt as _;
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.dev(), m.ino() as u128))
+}
+
+#[cfg(not(any(windows, unix)))]
+pub fn file_id(_: &Path) -> Option<FileId> {
+    None
+}
+
+/// Rule P2 with the disk lookups given (the tests give failing ones).
+pub fn same_file_with(
+    a: &Path,
+    b: &Path,
+    canon: &dyn Fn(&Path) -> std::io::Result<PathBuf>,
+    id: &dyn Fn(&Path) -> Option<FileId>,
+) -> bool {
+    // 1. spelled the same (on Windows '/' and '\' are one: a .sesx stores '/')
+    if a.as_os_str() == b.as_os_str() || (cfg!(windows) && slashes(a) == slashes(b)) {
+        return true;
+    }
+    // 2. different even as normalized, case-folded text: no disk
+    if !same_path(a, b) {
+        return false;
+    }
+    // 3. they differ by case, ".", "..", a prefix or slashes only: the disk decides
+    if let (Ok(x), Ok(y)) = (canon(a), canon(b)) {
+        return x == y;
+    }
+    match (id(a), id(b)) {
+        (Some(x), Some(y)) => x == y,
+        // can't tell: different (never write over, delete or play on a guess)
+        _ => false,
+    }
+}
+
+/// Why a session could not be opened, for rule R2 (docs/PATHS-AND-RECENT.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unopened {
+    /// The load read the file, and it is no session: its Open Recent entry goes.
+    NotSession,
+    /// Any other failure (not found, a drive or share not there, locked, access denied, a
+    /// network error): the entry stays, and its message offers Remove from List.
+    NotOpened,
+}
+
+impl Unopened {
+    /// Rule R2: only a file read and found to be no session leaves Open Recent by itself.
+    pub fn leaves_recent(self) -> bool {
+        self == Unopened::NotSession
+    }
+}
+
+/// Rule R2: from the error the load itself got (`err`; None when it read the file and it did
+/// not parse as a session). Never the disk: no guess whether a file is gone for good or its
+/// drive is just unplugged.
+pub fn unopened_from(err: Option<&std::io::Error>) -> Unopened {
+    match err {
+        None => Unopened::NotSession,
+        Some(e) if e.kind() == std::io::ErrorKind::InvalidData => Unopened::NotSession,
+        Some(_) => Unopened::NotOpened,
+    }
+}
+
+/// `p` with Windows' '/' read as '\' (the same path spelled with other slashes).
+fn slashes(p: &Path) -> String {
+    p.to_string_lossy().replace('/', "\\")
+}
+
+/// Rule R2's Clear Missing: whether the session at `p` is confirmed missing. Its own folder must
+/// answer that it is there, and the file must not be in it. A drive letter not there, an
+/// unmounted volume or an offline share leave the folder unanswered, and the entry stays (in
+/// case it comes back). Anything that can't be told keeps the entry.
+pub fn confirmed_missing(p: &Path) -> bool {
+    let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) else { return false };
+    if !(matches!(dir.try_exists(), Ok(true)) && dir.is_dir()) {
+        return false;
+    }
+    // an empty folder may be a mount point whose drive is unmounted (an fstab /mnt/usb stays
+    // behind empty): its entries stay
+    let has_something = std::fs::read_dir(dir).map(|mut r| r.next().is_some()).unwrap_or(false);
+    has_something && matches!(p.try_exists(), Ok(false))
+}
+
+/// Where Relink Media starts searching: the library root (the deepest folder holding the
+/// session's folder and every media file), unless that is only a drive or share root. Then
+/// the session's own folder, or else the first media file's folder. The search never starts
+/// at a bare root with its folders searched too: `relink_start` says when the start is one
+/// (a session saved at E:\ with its media elsewhere), and Relink then searches that folder
+/// only.
+pub fn relink_start(session_dir: &Path, media: &[PathBuf]) -> (PathBuf, bool) {
+    let root = library_root(session_dir, media);
+    // the library root, the session's folder, then each media file's folder in order (the
+    // caller lists offline files first): the first that is no bare root
+    let folders = media.iter().filter_map(|m| m.parent().map(Path::to_path_buf));
+    let candidates = [root, session_dir.to_path_buf()].into_iter().chain(folders);
+    for c in candidates {
+        if !is_bare_root(&c) {
+            return (c, false);
+        }
+    }
+    (session_dir.to_path_buf(), true)
+}
+
+/// Whether `p` is only a drive or share root (`C:\`, `\\server\share`, `/`), or empty: no
+/// folder in it.
+pub fn is_bare_root(p: &Path) -> bool {
+    !p.components().any(|c| matches!(c, Component::Normal(_)))
+}
+
+/// A free name beside `p` when `p` is taken: "Song (2).sesx", "Song (3).sesx"...
+pub fn free_name(p: &Path) -> PathBuf {
+    if !p.exists() {
+        return p.to_path_buf();
+    }
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut n = 2;
+    loop {
+        let q = p.with_file_name(format!("{stem} ({n}){ext}"));
+        if !q.exists() {
+            return q;
+        }
+        n += 1;
+    }
+}
+
 /// The path a Save / Save As really writes: the chosen extension stays (or `default_ext` when
 /// there is none or it is not one of `allowed`), and every known extension doubled in front of
 /// it is dropped, so saving "xyz.sesx" as an AudioCraft session gives "xyz.acsession", never
@@ -233,6 +554,15 @@ pub fn clean_save_path(p: &Path, allowed: &[&str], default_ext: &str) -> PathBuf
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
+    // trailing dots never stay ("xyz." is "xyz"), and a name that is only an extension
+    // (".sesx") is that extension with no name yet
+    let name = name.trim_end_matches('.').to_string();
+    let only_ext = name.strip_prefix('.').filter(|e| !e.is_empty() && !e.contains('.'));
+    if let Some(e) = only_ext {
+        // ".sesx" keeps its kind; ".wav" (no session kind) gets the default one
+        let ext = if allowed.iter().any(|a| a.eq_ignore_ascii_case(e)) { e } else { default_ext };
+        return p.with_file_name(format!("Untitled.{}", ext.to_ascii_lowercase()));
+    }
     let ext = Path::new(&name)
         .extension()
         .map(|e| e.to_string_lossy().to_string())
@@ -259,6 +589,10 @@ mod tests {
         assert_eq!(c("/a/xyz"), PathBuf::from("/a/xyz.sesx"));
         assert_eq!(c("/a/my.song.sesx"), PathBuf::from("/a/my.song.sesx"));
         assert_eq!(c("/a/xyz.SESX"), PathBuf::from("/a/xyz.sesx"));
+        assert_eq!(c("/a/.sesx"), PathBuf::from("/a/Untitled.sesx"), "a name that is only the extension");
+        assert_eq!(c("/a/xyz."), PathBuf::from("/a/xyz.sesx"), "a trailing dot");
+        assert_eq!(c("/a/xyz.sesx."), PathBuf::from("/a/xyz.sesx"));
+        assert_eq!(c("/a/.wav"), PathBuf::from("/a/Untitled.sesx"), "only another kind's extension");
         let a = ["wav", "mp3", "flac"];
         assert_eq!(
             clean_save_path(Path::new("/a/rain.wav.mp3"), &a, "wav"),
@@ -336,7 +670,7 @@ mod tests {
         std::fs::write(base.join("a/b/rain.flac"), b"x").unwrap();
         std::fs::write(base.join("a/notes.txt"), b"x").unwrap();
         let names = vec!["rain.wav".to_string()];
-        let only = find(
+        let (only, _) = find_limited(
             &base,
             &names,
             Detect {
@@ -347,7 +681,7 @@ mod tests {
             10_000,
         );
         assert_eq!(only[0].len(), 1, "{:?}", only);
-        let strict = find(
+        let (strict, _) = find_limited(
             &base,
             &names,
             Detect {
@@ -358,7 +692,7 @@ mod tests {
             10_000,
         );
         assert!(strict[0].is_empty(), "case matters: {:?}", strict);
-        let all = find(
+        let (all, _) = find_limited(
             &base,
             &names,
             Detect {

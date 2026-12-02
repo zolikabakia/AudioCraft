@@ -21,6 +21,13 @@
 //! - "Ask me before each change": an edit waits for the person's Allow / Deny in the app
 //!   (declined after a minute without an answer);
 //! - a requests-per-minute limit, size limits on requests, and an activity log of every call.
+//!
+//! Working beside the person, live: every change (the person's and the assistant's) goes into
+//! a numbered list the assistant reads with `get_changes`, so it sees what the person did since
+//! it last looked; its own edits are named "Assistant: ..." in History (Ctrl+Z takes them back)
+//! and in the status bar as they happen; and an edit that arrives while the person is dragging
+//! something waits until the mouse is let go (at most a few seconds), so the two never pull the
+//! same clip at once.
 
 use crate::app::App;
 use serde_json::{Value, json};
@@ -49,7 +56,7 @@ const NO_BATCHES_FROM: &str = "2025-06-18";
 /// Sessions remembered at the same time (the oldest is forgotten first).
 const MAX_SESSIONS: usize = 64;
 /// The tools AudioCraft offers.
-const TOOL_NAMES: [&str; 7] = [
+const TOOL_NAMES: [&str; 26] = [
     "get_state",
     "list_tracks",
     "list_commands",
@@ -57,7 +64,30 @@ const TOOL_NAMES: [&str; 7] = [
     "set_playhead",
     "set_selection",
     "set_track",
+    "get_changes",
+    "list_effects",
+    "add_track",
+    "add_clip",
+    "move_clip",
+    "set_clip",
+    "remove_clip",
+    "add_marker",
+    "add_effect",
+    "get_effects",
+    "set_effect",
+    "remove_effect",
+    "move_effect",
+    "remove_track",
+    "add_bus",
+    "set_routing",
+    "get_automation",
+    "set_automation",
+    "set_curve",
 ];
+/// Changes kept for `get_changes` (the oldest go first).
+const MAX_ACTIVITY: usize = 500;
+/// How long an assistant's edit may wait while the person drags something in the window.
+pub const HOLD_WHILE_DRAGGING: Duration = Duration::from_secs(5);
 
 /// The sessions given out at `initialize`: (session id, protocol version), oldest first.
 type Sessions = Arc<Mutex<VecDeque<(String, String)>>>;
@@ -187,7 +217,7 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
 }
 
 /// Compare without leaking how much matched through timing.
-fn same_secret(a: &str, b: &str) -> bool {
+pub(crate) fn same_secret(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;
@@ -545,6 +575,31 @@ pub struct McpState {
     pub pending: VecDeque<McpPending>,
     /// The person allowed every change until the app closes (or MCP settings change).
     pub allow_all: bool,
+    /// Every change, numbered, newest last (`get_changes`).
+    pub activity: VecDeque<Activity>,
+    /// The number the next change gets.
+    pub next_seq: u64,
+    /// What the project looked like when the list was last brought up to date.
+    pub seen: Option<Snapshot>,
+    /// Edits that wait while the person drags something: (request, when it arrived).
+    pub held: VecDeque<(McpRequest, Instant)>,
+}
+
+/// One change in the project: its number, who made it and what it was.
+#[derive(Clone, Debug)]
+pub struct Activity {
+    pub seq: u64,
+    pub who: &'static str,
+    pub what: String,
+    pub at: Instant,
+}
+
+/// The parts of the project whose change is a change worth telling: each editor's history
+/// (position, length, the step's name) and the markers.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Snapshot {
+    session: Option<(usize, usize, String, usize)>,
+    file: Option<(u64, usize, usize, String, usize)>,
 }
 
 /// The permission level a command needs, or `None` when assistants may never run it.
@@ -636,6 +691,17 @@ fn tool_list() -> Value {
         }}}},
         "required": ["commands"]
     });
+    // a keyframe: [seconds, value], or an object with its curve and Bezier handles
+    let pair = json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2});
+    let curves = json!({"type": "string", "enum": ["linear", "hold", "bezier", "broken"]});
+    let key_obj = json!({"type": "object", "properties": {
+        "seconds": {"type": "number", "minimum": 0},
+        "value": {"type": "number"},
+        "curve": curves,
+        "in": pair,
+        "out": pair
+    }, "required": ["seconds", "value"]});
+    let keyframes_schema = json!({"type": "array", "maxItems": 2000, "items": {"oneOf": [pair, key_obj]}});
     json!([
         {"name": "get_state", "title": "Get AudioCraft's state",
          "description": "What AudioCraft shows now: the editor (Waveform or Multitrack), playback, playhead and selection in seconds, the session's name, length and track count, and the open files.",
@@ -668,16 +734,93 @@ fn tool_list() -> Value {
             "pan": {"type": "number", "minimum": -100, "maximum": 100},
             "mute": {"type": "boolean"},
             "solo": {"type": "boolean"}
-         }), &["track"])}
+         }), &["track"])},
+        {"name": "get_changes", "title": "What changed since you last looked",
+         "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time.",
+         "inputSchema": obj(json!({"since": {"type": "integer", "minimum": 0}}), &[]), "annotations": looks},
+        {"name": "list_effects", "title": "List the effects",
+         "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's).",
+         "inputSchema": obj(json!({}), &[]), "annotations": looks},
+        {"name": "add_track", "title": "Add a track",
+         "description": "Add a track at the end of the multitrack session. One undoable step.",
+         "inputSchema": obj(json!({"name": {"type": "string", "maxLength": 64}, "stereo": {"type": "boolean"}}), &[]),
+         "annotations": runs},
+        {"name": "add_clip", "title": "Place a file on a track",
+         "description": "Place an open file (by its name in get_state's files) on a track at `start` seconds. The track may be the next one after the last (it is made). One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}, "file": {"type": "string"}, "start": {"type": "number", "minimum": 0}}), &["track", "file", "start"]),
+         "annotations": runs},
+        {"name": "move_clip", "title": "Move a clip",
+         "description": "Move clip `clip` (its index in list_tracks) of track `track` to `start` seconds, and to track `to_track` when given. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}, "clip": {"type": "integer", "minimum": 0}, "start": {"type": "number", "minimum": 0}, "to_track": {"type": "integer", "minimum": 0}}), &["track", "clip", "start"]),
+         "annotations": moves},
+        {"name": "set_clip", "title": "Change a clip",
+         "description": "Change a clip: its name, gain (dB, -60..+24), mute, fade-in / fade-out lengths (seconds), the fades' shapes (`fade_in_shape`, `fade_out_shape`: 0 the plain curve, up to 1 bulging up (fast), down to -1 sagging (slow); set_automation fade_in / fade_out draws a fade point by point), and its stretch: `stretch_percent` is its length against its audio's own (100 plays as recorded, 200 twice as long and slower, 50 half as long; 10..1000), as dragging a clip's stretch handle. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}, "clip": {"type": "integer", "minimum": 0}, "name": {"type": "string", "maxLength": 64}, "gain_db": {"type": "number", "minimum": -60, "maximum": 24}, "mute": {"type": "boolean"}, "fade_in": {"type": "number", "minimum": 0}, "fade_out": {"type": "number", "minimum": 0}, "fade_in_shape": {"type": "number", "minimum": -1, "maximum": 1}, "fade_out_shape": {"type": "number", "minimum": -1, "maximum": 1}, "stretch_percent": {"type": "number", "minimum": 10, "maximum": 1000}}), &["track", "clip"]),
+         "annotations": moves},
+        {"name": "remove_clip", "title": "Remove a clip",
+         "description": "Take a clip off its track (the file stays open). One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}, "clip": {"type": "integer", "minimum": 0}}), &["track", "clip"]),
+         "annotations": runs},
+        {"name": "add_marker", "title": "Add a marker",
+         "description": "Add a marker at `seconds` in the current editor, with a name when given.",
+         "inputSchema": obj(json!({"seconds": {"type": "number", "minimum": 0}, "name": {"type": "string", "maxLength": 64}}), &["seconds"]),
+         "annotations": runs},
+        {"name": "add_effect", "title": "Put an effect on a track",
+         "description": "Add an effect (a name or a plug-in id from list_effects) to the end of a track's effects, or of the Master's with track \"master\". One undoable step; get_effects then shows its knobs.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"], "description": "a track index, or \"master\""}, "effect": {"type": "string"}}), &["track", "effect"]),
+         "annotations": runs},
+        {"name": "get_effects", "title": "See a rack's effects and their knobs",
+         "description": "The effects in a rack, in order: each one's slot, name, whether it is on, its mix (0..1) and every knob and slider: `param` (the name set_effect takes), its label, value, lowest and highest value, and for a choice its options (the value is the option's index). The rack is a track's (`track` index), the Master's (\"master\"), the open file's in the Waveform editor (\"file\"), or a clip's (`track` and `clip`).",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"], "description": "a track index, \"master\" or \"file\""}, "clip": {"type": "integer", "minimum": 0}}), &["track"]),
+         "annotations": looks},
+        {"name": "set_effect", "title": "Turn an effect's knob",
+         "description": "Set one knob or slider of the effect in slot `slot` (from get_effects): `param` is its param or label (any letter case), `value` the new value (kept within its range; for a choice, the option's index). `enabled` switches the effect on or off and `mix` sets its wet amount (0..1); any of the three may be given. Heard at once while playing; one undoable step.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}, "slot": {"type": "integer", "minimum": 0}, "param": {"type": "string"}, "value": {"type": "number"}, "enabled": {"type": "boolean"}, "mix": {"type": "number", "minimum": 0, "maximum": 1}}), &["track", "slot"]),
+         "annotations": moves},
+        {"name": "remove_effect", "title": "Take an effect off",
+         "description": "Remove the effect in slot `slot` of a rack (as for get_effects). One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}, "slot": {"type": "integer", "minimum": 0}}), &["track", "slot"]),
+         "annotations": runs},
+        {"name": "move_effect", "title": "Reorder a rack's effects",
+         "description": "Move the effect in slot `slot` of a rack (as for get_effects) to slot `to`; the effects between move up or down. A track's effect automation moves with its effect. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}, "slot": {"type": "integer", "minimum": 0}, "to": {"type": "integer", "minimum": 0}}), &["track", "slot", "to"]),
+         "annotations": moves},
+        {"name": "remove_track", "title": "Delete a track",
+         "description": "Delete a track with its clips and effects; the tracks after it move up one. Removing a bus sends the tracks that went into it to the Master and switches off sends to it. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}}), &["track"]),
+         "annotations": runs},
+        {"name": "add_bus", "title": "Add a bus track",
+         "description": "Add a stereo bus track at the end. Other tracks reach it through set_routing (their output, or a send); a bus goes on to the Master (or, by set_routing, to another bus or a hardware output). One undoable step.",
+         "inputSchema": obj(json!({"name": {"type": "string", "maxLength": 64}}), &[]),
+         "annotations": runs},
+        {"name": "set_routing", "title": "Route a track: output and send",
+         "description": "Where a track goes and what it sends. `output`: \"master\", \"none\" (silent), a bus (its track index, or its name), or a hardware output such as \"Out 3/4\". The send: `send_to` a bus (index or name) or \"none\", `send_on`, `send_db` (-96..+15) and `send_pre_fader` (taken before the track's volume and pan). A bus's own output is the Master, none, a hardware output or another bus (never one leading back to it), and a bus has no send. One undoable step; list_tracks shows the routing.",
+         "inputSchema": obj(json!({"track": {"type": "integer", "minimum": 0}, "output": {"type": ["integer", "string"]}, "send_to": {"type": ["integer", "string"]}, "send_on": {"type": "boolean"}, "send_db": {"type": "number", "minimum": -96, "maximum": 15}, "send_pre_fader": {"type": "boolean"}}), &["track"]),
+         "annotations": moves},
+        {"name": "get_automation", "title": "See automation envelopes",
+         "description": "A track's automation envelopes (`track` index, or \"master\": volume only), or a clip's envelopes (`track` and `clip`): volume, pan, and the points that shape its fade-in and fade-out, with the fades' lengths and shapes. Each envelope: `param` (the name set_automation and set_curve take), its label, range and keyframes: a straight-line keyframe is [seconds, value]; a curved one is {seconds, value, curve (\"hold\", \"bezier\" or \"broken\"), in, out}, where `in` and `out` are its Bezier handles as [seconds, value] offsets from the keyframe. Volume is in dB, pan -100..100, others in their own range. `automatable` lists every parameter of the track that can get an envelope (mute, the rack's input/output/mix/power, the Track EQ, every effect knob). Track keyframes are in session seconds, a clip's from the clip's start. `mode` is the track's automation mode; \"Off\" ignores the envelopes.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}}), &["track"]),
+         "annotations": looks},
+        {"name": "set_automation", "title": "Draw an automation envelope",
+         "description": "Replace one envelope's keyframes. `param` is \"volume\", \"pan\" or a param from get_automation's automatable list (e.g. \"fx.0.gain_db\", \"mute\", \"rack.mix\"). `keyframes` is a list (an empty list removes the envelope) of [seconds, value], or of {seconds, value, curve, in, out} for curves: `curve` is \"linear\", \"hold\" (stays until the next keyframe, then jumps), \"bezier\" (a smooth curve; its handles stay in line) or \"broken\" (handles that move independently); `in` and `out` are the Bezier handles as [seconds, value] offsets from the keyframe (in points back, out forward). Left out, a Bezier keyframe gets handles that follow its neighbours; for a smooth one, giving one handle mirrors the other. `curve` beside `keyframes` is the curve of every keyframe without its own. Values are kept in the parameter's range: volume in dB, pan -100..100, mute 0 or 1 (on/off envelopes always hold). For a clip (`clip` given): volume (dB, added to the clip's gain) and pan, in seconds from the clip's start, and fade_in / fade_out: points that shape the fade, as [fraction through the fade from its silent end (0..1), gain (0..1)], used while the clip has a fade of that side (set_clip fade_in / fade_out). The envelope's lane opens in the timeline, and a track whose automation is Off is set to Read so it plays. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}, "param": {"type": "string"}, "curve": {"type": "string", "enum": ["linear", "hold", "bezier", "broken"]}, "keyframes": keyframes_schema}), &["track", "param", "keyframes"]),
+         "annotations": moves},
+        {"name": "set_curve", "title": "Curve one keyframe",
+         "description": "Change one keyframe's curve and handles without redrawing the envelope: `param` and `track` (and `clip`) as for set_automation, `keyframe` its index in get_automation's list (0 is the first), `curve` \"linear\", \"hold\", \"bezier\" (the default) or \"broken\", and `in` / `out` the Bezier handles as [seconds, value] offsets from the keyframe. A Bezier keyframe without handles given gets ones that follow its neighbours; for a smooth one, one handle given mirrors the other. One undoable step.",
+         "inputSchema": obj(json!({"track": {"type": ["integer", "string"]}, "clip": {"type": "integer", "minimum": 0}, "param": {"type": "string"}, "keyframe": {"type": "integer", "minimum": 0}, "curve": {"type": "string", "enum": ["linear", "hold", "bezier", "broken"]}, "in": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "out": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}), &["track", "param", "keyframe"]),
+         "annotations": moves}
     ])
 }
 
 /// The permission level a tool call needs (`None`: never allowed).
 pub fn call_level(name: &str, args: &Value) -> Option<u8> {
     match name {
-        "get_state" | "list_tracks" | "list_commands" => Some(0),
+        "get_state" | "list_tracks" | "list_commands" | "get_changes" | "list_effects" | "get_effects" => Some(0),
         "set_playhead" | "set_selection" => Some(1),
-        "set_track" => Some(2),
+        "get_automation" => Some(0),
+        "set_track" | "add_track" | "add_clip" | "move_clip" | "set_clip" | "remove_clip" | "add_marker"
+        | "add_effect" | "set_effect" | "remove_effect" | "move_effect" | "remove_track" | "add_bus"
+        | "set_routing" | "set_automation" | "set_curve" => Some(2),
         "run_command" => args.get("id").and_then(|v| v.as_str()).and_then(command_level),
         _ => None,
     }
@@ -720,11 +863,32 @@ impl App {
             };
             self.mcp.running_with = want;
         }
-        let incoming: Vec<McpRequest> = match &self.mcp.server {
+        // what the person changed since the last frame goes into the list as theirs
+        self.note_changes("you");
+        let mut incoming: Vec<McpRequest> = match &self.mcp.server {
             Some(s) => s.rx.try_iter().collect(),
             None => vec![],
         };
+        // an edit that arrives while the person drags something waits until the mouse is let go
+        // (or a few seconds), so the assistant never moves what the person holds
+        let dragging = ctx.input(|i| i.pointer.primary_down());
+        if !dragging || self.mcp.held.front().is_some_and(|(_, at)| at.elapsed() > HOLD_WHILE_DRAGGING) {
+            let mut released: Vec<McpRequest> = self.mcp.held.drain(..).map(|(r, _)| r).collect();
+            released.append(&mut incoming);
+            incoming = released;
+        }
+        let mut ready = Vec::new();
         for req in incoming {
+            if dragging && self.mcp.held.len() < 64 && is_edit(&req.msg) && self.mcp.held.iter().all(|(_, at)| at.elapsed() <= HOLD_WHILE_DRAGGING) {
+                self.mcp.held.push_back((req, Instant::now()));
+            } else {
+                ready.push(req);
+            }
+        }
+        if !self.mcp.held.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        for req in ready {
             match self.mcp_waits_for_person(&req.msg) {
                 Some(what) => {
                     self.mcp_log(format!("waiting for you: {what}"));
@@ -848,12 +1012,19 @@ impl App {
             let _ = p.reply.send(refuse(&p.msg, "the person declined this change"));
             return;
         }
-        if c == 2 {
-            self.mcp.allow_all = true;
-        }
         self.mcp_log(format!("allowed: {}", p.what));
         let a = self.mcp_handle(&p.msg, ctx);
         let _ = p.reply.send(a);
+        if c == 2 {
+            // "Allow all": the changes already waiting are allowed too (the window asked about
+            // each of them again)
+            self.mcp.allow_all = true;
+            while let Some(p) = self.mcp.pending.pop_front() {
+                self.mcp_log(format!("allowed: {}", p.what));
+                let a = self.mcp_handle(&p.msg, ctx);
+                let _ = p.reply.send(a);
+            }
+        }
     }
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
@@ -917,7 +1088,7 @@ impl App {
                         "version": env!("CARGO_PKG_VERSION")
                     },
                     "instructions": format!(
-                        "AudioCraft is an audio editor (Waveform and Multitrack editors). Permission level: {}. Use get_state and list_tracks first; list_commands shows what you may run. Times are in seconds. Edits are undoable (run_command edit.undo). Some changes wait for the person to allow them.",
+                        "AudioCraft is an audio editor (Waveform and Multitrack editors). Permission level: {}. You work beside the person, live, in the same project. The tools cover tracks and busses (routing, sends), clips (stretch too), effects and their knobs, and automation envelopes. Call get_state, list_tracks and get_changes first, and get_changes again before each piece of work to see what the person changed meanwhile. list_commands shows what you may run. Times are in seconds. Edits are undoable (run_command edit.undo) and show in the person's History as \"Assistant: ...\". An edit waits while the person is dragging something; some changes wait for the person to allow them.",
                         LEVELS[self.prefs.mcp_level.min(3) as usize].0
                     )
                 }))
@@ -941,6 +1112,10 @@ impl App {
                     Some(_) => return Some(rpc_error(&id, -32602, "arguments must be an object")),
                 };
                 let r = self.mcp_call(&name, &args, ctx);
+                if r.is_ok() && call_level(&name, &args).is_some_and(|l| l >= 2) {
+                    self.note_changes("assistant");
+                    self.status = format!("Assistant: {}", describe_call(&name, &args));
+                }
                 let line = match &r {
                     Ok(_) => format!("{}  ok", describe_call(&name, &args)),
                     Err(e) => format!("{}  refused: {e}", describe_call(&name, &args)),
@@ -955,6 +1130,10 @@ impl App {
     /// Run one tool, with every guardrail.
     /// A text answer is a JSON string; any other value is data (sent as structured content).
     pub fn mcp_call(&mut self, name: &str, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
+        // the person is answering a Save Changes question: only looking is allowed meanwhile
+        if self.question_up() && call_level(name, args).is_some_and(|l| l >= 1) {
+            return Err("the person is answering a Save Changes question in AudioCraft; try again in a moment".into());
+        }
         // the rate limit
         let limit = self.prefs.mcp_rate_per_min.max(1) as usize;
         let now = Instant::now();
@@ -1074,7 +1253,629 @@ impl App {
                 self.session_push("Assistant: Track");
                 Ok(msg.into())
             }
+            "get_changes" => {
+                self.note_changes("you");
+                let since = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
+                let list: Vec<&Activity> = self.mcp.activity.iter().filter(|a| a.seq > since).collect();
+                let skip = list.len().saturating_sub(100);
+                let changes: Vec<Value> = list[skip..]
+                    .iter()
+                    .map(|a| json!({"change": a.seq, "who": a.who, "what": a.what, "seconds_ago": r1(a.at.elapsed().as_secs_f64())}))
+                    .collect();
+                Ok(json!({"latest": self.mcp.next_seq.saturating_sub(1), "changes": changes}))
+            }
+            "list_effects" => Ok(json!({"effects": effect_names()})),
+            "add_track" => {
+                let stereo = args.get("stereo").and_then(|v| v.as_bool()).unwrap_or(true);
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                if s.tracks.len() >= 256 {
+                    return Err("the session has 256 tracks already".into());
+                }
+                let i = s.add_track(stereo);
+                if let Some(n) = clean_name(args.get("name")) {
+                    s.tracks[i].name = n;
+                }
+                self.session_push("Assistant: Add Track");
+                Ok(json!({"track": i}))
+            }
+            "add_clip" => {
+                let want = args.get("file").and_then(|v| v.as_str()).ok_or("file must be the name of an open file")?;
+                let start = seconds(args.get("start")).ok_or("start must be seconds, 0 or more")?;
+                let track = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let tracks = self.session.as_ref().ok_or("no session is open")?.tracks.len();
+                if track > tracks {
+                    return Err(format!("track {track} is not there (the session has {tracks}; use {tracks} for a new one)"));
+                }
+                let stem = |n: &str| std::path::Path::new(n).file_stem().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                let id = self
+                    .files
+                    .iter()
+                    .find(|f| f.name == want)
+                    .or_else(|| self.files.iter().find(|f| stem(&f.name) == stem(want)))
+                    .map(|f| f.id)
+                    .ok_or_else(|| format!("no open file is called {want} (see get_state's files)"))?;
+                self.add_clip_at(id, track, start);
+                self.name_last_step("Assistant: Insert Clip");
+                let clip = self.session.as_ref().and_then(|s| s.tracks.get(track)).map(|t| t.clips.len().saturating_sub(1)).unwrap_or(0);
+                Ok(json!({"track": track, "clip": clip}))
+            }
+            "move_clip" => {
+                let (ti, ci) = clip_ref(args)?;
+                let start = seconds(args.get("start")).ok_or("start must be seconds, 0 or more")?;
+                let to = args.get("to_track").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(ti);
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                if to >= s.tracks.len() {
+                    return Err(format!("there is no track {to}"));
+                }
+                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
+                if ci >= t.clips.len() {
+                    return Err(format!("track {ti} has no clip {ci}"));
+                }
+                let mut c = t.clips.remove(ci);
+                c.start = start;
+                s.tracks[to].clips.push(c);
+                let at = s.tracks[to].clips.len() - 1;
+                self.session_push("Assistant: Move Clip");
+                Ok(json!({"track": to, "clip": at}))
+            }
+            "set_clip" => {
+                let (ti, ci) = clip_ref(args)?;
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let c = s.tracks.get_mut(ti).and_then(|t| t.clips.get_mut(ci)).ok_or_else(|| format!("track {ti} has no clip {ci}"))?;
+                let mut changed = vec![];
+                if let Some(n) = clean_name(args.get("name")) {
+                    c.name = n;
+                    changed.push("name");
+                }
+                if let Some(g) = args.get("gain_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    c.gain_db = (g as f32).clamp(-60.0, 24.0);
+                    changed.push("gain");
+                }
+                if let Some(m) = args.get("mute").and_then(|v| v.as_bool()) {
+                    c.muted = m;
+                    changed.push("mute");
+                }
+                // the stretch first: the fades asked for are fitted into the new length
+                if let Some(p) = args.get("stretch_percent").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    // the same audio over a longer or shorter time, as the stretch handle does
+                    let source = c.len * c.speed;
+                    c.speed = (100.0 / p.clamp(10.0, 1000.0)).clamp(0.1, 10.0);
+                    c.len = source / c.speed;
+                    c.keep_fades_apart();
+                    changed.push("stretch");
+                }
+                // as the fade drags allow: together no longer than the clip; a fade asked for in
+                // this call wins over the other fade's old length
+                let (fin, fout) = (seconds(args.get("fade_in")), seconds(args.get("fade_out")));
+                if fin.is_some() || fout.is_some() {
+                    let len = c.len.max(0.0);
+                    let mut a = fin.unwrap_or(c.fade_in).clamp(0.0, len);
+                    let mut b = fout.unwrap_or(c.fade_out).clamp(0.0, len);
+                    if a + b > len {
+                        match (fin.is_some(), fout.is_some()) {
+                            (true, false) => b = len - a,
+                            (false, true) => a = len - b,
+                            _ => (a, b) = crate::session::fit_fades(a, b, len),
+                        }
+                    }
+                    (c.fade_in, c.fade_out) = (a, b);
+                }
+                if fin.is_some() {
+                    c.auto_in = false;
+                    changed.push("fade-in");
+                }
+                if fout.is_some() {
+                    c.auto_out = false;
+                    changed.push("fade-out");
+                }
+                if let Some(v) = args.get("fade_in_shape").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    c.curves.fin_shape = (v as f32).clamp(-1.0, 1.0);
+                    changed.push("fade-in shape");
+                }
+                if let Some(v) = args.get("fade_out_shape").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    c.curves.fout_shape = (v as f32).clamp(-1.0, 1.0);
+                    changed.push("fade-out shape");
+                }
+                if changed.is_empty() {
+                    return Err("nothing to change: give name, gain_db, mute, fade_in, fade_out, fade_in_shape, fade_out_shape or stretch_percent".into());
+                }
+                let msg = format!("clip {ci} of track {ti}: {}", changed.join(", "));
+                self.session_push("Assistant: Clip");
+                Ok(msg.into())
+            }
+            "remove_clip" => {
+                let (ti, ci) = clip_ref(args)?;
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
+                if ci >= t.clips.len() {
+                    return Err(format!("track {ti} has no clip {ci}"));
+                }
+                let c = t.clips.remove(ci);
+                if s.selected_clip == Some(c.id) {
+                    s.selected_clip = None;
+                }
+                self.session_push("Assistant: Remove Clip");
+                Ok(format!("removed clip {ci} ({}) from track {ti}", c.name).into())
+            }
+            "add_marker" => {
+                let t = seconds(args.get("seconds")).ok_or("seconds must be 0 or more")?;
+                let given = clean_name(args.get("name"));
+                match self.mode {
+                    crate::app::Mode::Multitrack => {
+                        let n = self.session.as_ref().ok_or("no session is open")?.markers.len();
+                        let name = given.unwrap_or_else(|| self.prefs.marker_name(n + 1));
+                        let s = self.session.as_mut().ok_or("no session is open")?;
+                        s.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
+                        s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                        // as the person's markers: part of the session, not an undo step
+                        s.dirty = true;
+                    }
+                    crate::app::Mode::Waveform => {
+                        let n = self.cur().ok_or("no file is open")?.markers.len();
+                        let name = given.unwrap_or_else(|| self.prefs.marker_name(n + 1));
+                        let f = self.cur_mut().ok_or("no file is open")?;
+                        let t = t.min(f.data.duration());
+                        f.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
+                        f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    }
+                }
+                Ok(format!("marker at {t:.3} s").into())
+            }
+            "add_effect" => {
+                let want = args.get("effect").and_then(|v| v.as_str()).ok_or("effect must be a name from list_effects")?;
+                let effect = effect_named(want).ok_or_else(|| format!("no effect is called {want} (see list_effects)"))?;
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let rack = match args.get("track") {
+                    Some(Value::String(m)) if m.eq_ignore_ascii_case("master") => &mut s.master.rack,
+                    Some(v) => {
+                        let i = v.as_u64().ok_or("track must be a track index or \"master\"")? as usize;
+                        &mut s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?.rack
+                    }
+                    None => return Err("track is needed".into()),
+                };
+                if rack.len() >= 16 {
+                    return Err("that rack is full (16 effects)".into());
+                }
+                let label = effect.name().to_string();
+                rack.push(crate::dsp::EffectSlot::new(effect));
+                self.session_push("Assistant: Add Effect");
+                Ok(format!("added {label}").into())
+            }
+            "get_effects" => {
+                let target = self.mcp_rack(args)?;
+                let (rack, slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
+                let list: Vec<Value> = slots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| {
+                        json!({
+                            "slot": i,
+                            "effect": e.effect.name(),
+                            "enabled": e.enabled,
+                            "mix": r1(e.mix as f64),
+                            "params": knobs(&e.effect).into_iter().map(|k| {
+                                let mut v = json!({"param": k.path, "name": k.name, "value": r1(k.value as f64), "min": r1(k.min as f64), "max": r1(k.max as f64)});
+                                if !k.choices.is_empty() {
+                                    v["choices"] = json!(k.choices);
+                                }
+                                v
+                            }).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect();
+                Ok(json!({"rack": rack, "effects": list}))
+            }
+            "set_effect" => {
+                let target = self.mcp_rack(args)?;
+                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
+                let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
+                let e = slots.get_mut(slot).ok_or_else(|| format!("there is no effect in slot {slot}"))?;
+                let mut changed = vec![];
+                if let Some(want) = args.get("param").and_then(|v| v.as_str()) {
+                    let v = args.get("value").and_then(|v| v.as_f64()).filter(|v| v.is_finite()).ok_or("value must be a number")?;
+                    let k = find_knob(&e.effect, want).ok_or_else(|| {
+                        let names: Vec<String> = knobs(&e.effect).into_iter().map(|k| k.path).collect();
+                        format!("{} has no knob {want}; its knobs: {}", e.effect.name(), names.join(", "))
+                    })?;
+                    let v = (v as f32).clamp(k.min.min(k.max), k.max.max(k.min));
+                    if !e.effect.set_auto_param(&k.path, v) {
+                        return Err(format!("{} could not take {} = {v}", e.effect.name(), k.path));
+                    }
+                    changed.push(format!("{} {v}", k.name));
+                } else if args.get("value").is_some() {
+                    return Err("give `param` with `value` (see get_effects)".into());
+                }
+                if let Some(on) = args.get("enabled").and_then(|v| v.as_bool()) {
+                    e.enabled = on;
+                    changed.push(if on { "on".into() } else { "off".into() });
+                }
+                if let Some(m) = args.get("mix").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    e.mix = (m as f32).clamp(0.0, 1.0);
+                    changed.push(format!("mix {:.2}", e.mix));
+                }
+                if changed.is_empty() {
+                    return Err("nothing to change: give param and value, enabled or mix".into());
+                }
+                let msg = format!("{} (slot {slot}): {}", e.effect.name(), changed.join(", "));
+                self.mcp_rack_set(target, slots, "Assistant: Effect Setting");
+                Ok(msg.into())
+            }
+            "remove_effect" => {
+                let target = self.mcp_rack(args)?;
+                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
+                let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
+                if slot >= slots.len() {
+                    return Err(format!("there is no effect in slot {slot}"));
+                }
+                let gone = slots.remove(slot);
+                self.mcp_remap_automation(target, |i| match i.cmp(&slot) {
+                    std::cmp::Ordering::Less => Some(i),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(i - 1),
+                });
+                self.mcp_rack_set(target, slots, "Assistant: Remove Effect");
+                Ok(format!("removed {}", gone.effect.name()).into())
+            }
+            "move_effect" => {
+                let target = self.mcp_rack(args)?;
+                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
+                let to = args.get("to").and_then(|v| v.as_u64()).ok_or("to must be a slot index")? as usize;
+                let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
+                if slot >= slots.len() {
+                    return Err(format!("there is no effect in slot {slot}"));
+                }
+                let to = to.min(slots.len() - 1);
+                if to == slot {
+                    return Ok(format!("{} stays in slot {slot}", slots[slot].effect.name()).into());
+                }
+                let e = slots.remove(slot);
+                let label = e.effect.name().to_string();
+                slots.insert(to, e);
+                // every effect keeps its automation
+                self.mcp_remap_automation(target, |i| {
+                    Some(if i == slot {
+                        to
+                    } else if slot < to && i > slot && i <= to {
+                        i - 1
+                    } else if to < slot && i >= to && i < slot {
+                        i + 1
+                    } else {
+                        i
+                    })
+                });
+                self.mcp_rack_set(target, slots, "Assistant: Move Effect");
+                Ok(format!("{label} moved from slot {slot} to slot {to}").into())
+            }
+            "remove_track" => {
+                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                if i >= s.tracks.len() {
+                    return Err(format!("there is no track {i}"));
+                }
+                let t = s.tracks.remove(i);
+                if t.bus {
+                    // nothing may point at a bus that is gone
+                    let key = crate::session::Session::bus_name_for(t.id);
+                    for o in s.tracks.iter_mut() {
+                        if o.io.output == key {
+                            o.io.output = "Master".into();
+                        }
+                        if o.send.target == key {
+                            o.send.target = "None".into();
+                            o.send.on = false;
+                        }
+                    }
+                }
+                s.picked_tracks.retain(|id| *id != t.id);
+                s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
+                if s.selected_clip.is_some_and(|c| t.clips.iter().any(|x| x.id == c)) {
+                    s.selected_clip = None;
+                }
+                self.session_push("Assistant: Delete Track");
+                Ok(format!("deleted track {i} ({}); the tracks after it moved up one", t.name).into())
+            }
+            "add_bus" => {
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                if s.tracks.len() >= 256 {
+                    return Err("the session has 256 tracks already".into());
+                }
+                let i = s.add_bus();
+                if let Some(n) = clean_name(args.get("name")) {
+                    s.tracks[i].name = n;
+                }
+                self.session_push("Assistant: Add Bus Track");
+                Ok(json!({"track": i}))
+            }
+            "set_routing" => {
+                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let hardware = self.output_pairs();
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let is_bus = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?.bus;
+                let send_args = ["send_to", "send_on", "send_db", "send_pre_fader"];
+                if is_bus && send_args.iter().any(|k| args.get(*k).is_some()) {
+                    return Err("a bus has no send".into());
+                }
+                let mut changed = vec![];
+                if let Some(v) = args.get("output") {
+                    let out = route_named(s, v, &hardware, true)?;
+                    if is_bus {
+                        // a bus may feed another bus, never one that leads back to it
+                        if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id)) {
+                            if target == i || s.bus_path(target).contains(&i) {
+                                return Err("that would route the bus back into itself".into());
+                            }
+                        }
+                    }
+                    s.tracks[i].io.output = out;
+                    changed.push(format!("output {}", s.route_label(&s.tracks[i].io.output)));
+                }
+                if let Some(v) = args.get("send_to") {
+                    let to = route_named(s, v, &[], false)?;
+                    let t = &mut s.tracks[i];
+                    // choosing a bus switches the send on, as in the send menu
+                    t.send.on = to != "None";
+                    t.send.target = to;
+                    changed.push(format!("send to {}", s.route_label(&s.tracks[i].send.target)));
+                }
+                let t = &mut s.tracks[i];
+                if let Some(on) = args.get("send_on").and_then(|v| v.as_bool()) {
+                    if on && t.send.target == "None" {
+                        return Err("the send has no bus yet: give send_to".into());
+                    }
+                    t.send.on = on;
+                    changed.push(format!("send {}", if on { "on" } else { "off" }));
+                }
+                if let Some(d) = args.get("send_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                    t.send.level_db = (d as f32).clamp(-96.0, 15.0);
+                    changed.push(format!("send level {:.1} dB", t.send.level_db));
+                }
+                if let Some(pre) = args.get("send_pre_fader").and_then(|v| v.as_bool()) {
+                    t.send.pre_fader = pre;
+                    changed.push(if pre { "send pre-fader".into() } else { "send post-fader".into() });
+                }
+                if changed.is_empty() {
+                    return Err("nothing to change: give output, send_to, send_on, send_db or send_pre_fader".into());
+                }
+                s.touch();
+                let msg = format!("track {i}: {}", changed.join(", "));
+                self.session_push("Assistant: Routing");
+                Ok(msg.into())
+            }
+            "get_automation" => {
+                let s = self.session.as_ref().ok_or("no session is open")?;
+                let env_json = |param: &str, name: &str, lo: f32, hi: f32, e: &[(f64, f32)], hs: &[crate::curves::Handles], scale: f32| {
+                    json!({"param": param, "name": name, "min": r1((lo * scale) as f64), "max": r1((hi * scale) as f64), "keyframes": keys_json(e, hs, scale)})
+                };
+                if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
+                    return Ok(json!({"track": "master", "envelopes": [
+                        env_json("volume", "Volume (dB)", -96.0, crate::session::TRACK_DB_MAX, &s.master.vol_env, &s.master.vol_h, 1.0)
+                    ]}));
+                }
+                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index or \"master\"")? as usize;
+                let t = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?;
+                if let Some(ci) = args.get("clip").and_then(|v| v.as_u64()) {
+                    let c = t.clips.get(ci as usize).ok_or_else(|| format!("track {i} has no clip {ci}"))?;
+                    let k = &c.curves;
+                    return Ok(json!({"track": i, "clip": ci, "length": r1(c.len), "envelopes": [
+                        env_json("volume", "Clip volume (dB, added to its gain)", -96.0, 24.0, &c.env, &k.env_h, 1.0),
+                        env_json("pan", "Clip pan", -1.0, 1.0, &c.pan_env, &k.pan_h, 100.0),
+                        env_json("fade_in", "Fade-in points (fraction through the fade, gain 0..1)", 0.0, 1.0, &k.fin_pts, &k.fin_h, 1.0),
+                        env_json("fade_out", "Fade-out points (fraction from the silent end, gain 0..1)", 0.0, 1.0, &k.fout_pts, &k.fout_h, 1.0)
+                    ], "fades": {
+                        "fade_in": r1(c.fade_in), "fade_in_shape": r1(k.fin_shape as f64),
+                        "fade_out": r1(c.fade_out), "fade_out_shape": r1(k.fout_shape as f64)
+                    }}));
+                }
+                let mut env = vec![
+                    env_json("volume", "Volume (dB)", -96.0, crate::session::TRACK_DB_MAX, &t.vol_env, &t.auto.vol_h, 1.0),
+                    env_json("pan", "Pan", -1.0, 1.0, &t.auto.pan_env, &t.auto.pan_h, 100.0),
+                ];
+                for p in t.auto.params.iter().filter(|p| !p.env.is_empty()) {
+                    env.push(env_json(&p.key, &p.label, p.min, p.max, &p.env, &p.hs, 1.0));
+                }
+                let automatable: Vec<Value> = automatable(t)
+                    .into_iter()
+                    .map(|(k, l, _, lo, hi)| json!({"param": k, "name": l, "min": r1(lo as f64), "max": r1(hi as f64)}))
+                    .collect();
+                let mode = crate::session::AUTOMATION_MODES.get(t.io.automation as usize).copied().unwrap_or("Read");
+                Ok(json!({"track": i, "mode": mode, "envelopes": env, "automatable": automatable}))
+            }
+            "set_automation" => {
+                let param = args
+                    .get("param")
+                    .and_then(|v| v.as_str())
+                    .ok_or("param must be \"volume\", \"pan\" or a param from get_automation")?
+                    .trim()
+                    .to_string();
+                let raw = args.get("keyframes").and_then(|v| v.as_array()).ok_or("keyframes must be a list of [seconds, value] or keyframe objects")?;
+                if raw.len() > 2000 {
+                    return Err("at most 2000 keyframes".into());
+                }
+                let default_curve = match args.get("curve") {
+                    Some(v) => Some(curve_named(v)?),
+                    None => None,
+                };
+                let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let (n, curved, what, key) = {
+                    let e = env_target(s, args, &param, true)?;
+                    let (env, hs) = build_env(specs, &e);
+                    let n = env.len();
+                    let curved = hs.iter().filter(|h| h.on || h.hold).count();
+                    *e.env = env;
+                    *e.hs = hs;
+                    (n, curved, e.what.clone(), e.key.clone())
+                };
+                show_lane(s, args, &param, key.as_deref(), n);
+                s.touch();
+                let msg = format!("{what}: {n} keyframes{}", if curved > 0 { format!(", {curved} curved or held") } else { String::new() });
+                self.session_push("Assistant: Automation");
+                Ok(msg.into())
+            }
+            "set_curve" => {
+                let param = args
+                    .get("param")
+                    .and_then(|v| v.as_str())
+                    .ok_or("param must be the envelope's param from get_automation")?
+                    .trim()
+                    .to_string();
+                let k = args.get("keyframe").and_then(|v| v.as_u64()).ok_or("keyframe must be a keyframe index (0 is the first)")? as usize;
+                let curve = curve_named(args.get("curve").unwrap_or(&json!("bezier")))?;
+                let spec = KeySpec {
+                    t: 0.0,
+                    v: 0.0,
+                    curve: Some(curve),
+                    h_in: handle_arg(args.get("in"))?,
+                    h_out: handle_arg(args.get("out"))?,
+                };
+                let s = self.session.as_mut().ok_or("no session is open")?;
+                let what = {
+                    let e = env_target(s, args, &param, false)?;
+                    let n = e.env.len();
+                    if k >= n {
+                        return Err(format!("{} has {n} keyframes; there is no keyframe {k}", e.what));
+                    }
+                    crate::curves::fit(e.hs, n);
+                    e.hs[k] = handles_for(e.env, k, &spec, &e);
+                    format!("{}: keyframe {k} {}", e.what, curve_name(e.hs[k].interp()))
+                };
+                s.touch();
+                self.session_push("Assistant: Keyframe Curve");
+                Ok(what.into())
+            }
             _ => Err(format!("unknown tool {name}")),
+        }
+    }
+
+    /// The rack a tool's `track` (and `clip`) names: a track's, the Master's ("master"), the open
+    /// file's ("file") or a clip's.
+    fn mcp_rack(&self, args: &Value) -> Result<crate::rack::RackTarget, String> {
+        use crate::rack::RackTarget;
+        let clip = args.get("clip").and_then(|v| v.as_u64()).map(|v| v as usize);
+        match args.get("track") {
+            Some(Value::String(t)) if t.eq_ignore_ascii_case("master") => {
+                self.session.as_ref().ok_or("no session is open")?;
+                Ok(RackTarget::Track(crate::session::MASTER_INDEX))
+            }
+            Some(Value::String(t)) if t.eq_ignore_ascii_case("file") => {
+                Ok(RackTarget::File(self.cur().ok_or("no file is open")?.id))
+            }
+            Some(v) => {
+                let i = v.as_u64().ok_or("track must be a track index, \"master\" or \"file\"")? as usize;
+                let s = self.session.as_ref().ok_or("no session is open")?;
+                let t = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?;
+                match clip {
+                    Some(c) => Ok(RackTarget::Clip(t.clips.get(c).ok_or_else(|| format!("track {i} has no clip {c}"))?.id)),
+                    None => Ok(RackTarget::Track(i)),
+                }
+            }
+            None => Err("track is needed (an index, \"master\" or \"file\")".into()),
+        }
+    }
+
+    /// Store a rack an assistant changed, as one undo step named for it.
+    fn mcp_rack_set(&mut self, t: crate::rack::RackTarget, slots: Vec<crate::dsp::EffectSlot>, label: &str) {
+        match t {
+            // a file's rack is not part of its audio's history (as when the person turns it)
+            crate::rack::RackTarget::File(_) => self.rack_set(t, slots, None),
+            _ => self.rack_set(t, slots, Some(label)),
+        }
+    }
+
+    /// A track rack's effect automation follows its effects (other racks have none).
+    fn mcp_remap_automation(&mut self, t: crate::rack::RackTarget, map: impl Fn(usize) -> Option<usize>) {
+        if let crate::rack::RackTarget::Track(i) = t {
+            if let Some(tr) = self.session.as_mut().and_then(|s| s.tracks.get_mut(i)) {
+                tr.remap_fx_automation(map);
+            }
+        }
+    }
+
+    /// Bring the list of changes up to date: whatever changed in the project since it was last
+    /// looked at is `who`'s (the person's at the start of a frame, the assistant's straight after
+    /// one of its tools ran).
+    pub fn note_changes(&mut self, who: &'static str) {
+        let now = self.snapshot();
+        let Some(was) = self.mcp.seen.replace(now.clone()) else {
+            return;
+        };
+        let mut what = vec![];
+        if now.session != was.session {
+            if let (Some((pos, len, label, marks)), Some((ppos, plen, _, pmarks))) = (&now.session, &was.session) {
+                if pos < ppos {
+                    what.push("Multitrack: Undo".to_string());
+                } else if pos > ppos && len == plen {
+                    what.push(format!("Multitrack: Redo {label}"));
+                } else if pos != ppos || len != plen || now.session.as_ref().map(|s| &s.2) != was.session.as_ref().map(|s| &s.2) {
+                    what.push(format!("Multitrack: {label}"));
+                }
+                if marks > pmarks && what.is_empty() {
+                    what.push("Multitrack: Add Marker".into());
+                }
+            } else if now.session.is_some() {
+                what.push("Multitrack: a session was opened".into());
+            }
+        }
+        if now.file != was.file {
+            match (&now.file, &was.file) {
+                (Some((id, pos, _, label, marks)), Some((pid, ppos, plen, _, pmarks))) if id == pid => {
+                    let len = now.file.as_ref().map(|f| f.2).unwrap_or(0);
+                    if pos < ppos {
+                        what.push("Waveform: Undo".into());
+                    } else if pos > ppos && len == *plen {
+                        what.push(format!("Waveform: Redo {label}"));
+                    } else if pos != ppos || len != *plen {
+                        what.push(format!("Waveform: {label}"));
+                    } else if marks > pmarks {
+                        what.push("Waveform: Add Marker".into());
+                    }
+                }
+                (Some(_), _) => what.push(format!("Waveform: switched to {}", self.cur().map(|f| f.name.clone()).unwrap_or_default())),
+                _ => {}
+            }
+        }
+        for w in what {
+            let seq = self.mcp.next_seq.max(1);
+            self.mcp.next_seq = seq + 1;
+            self.mcp.activity.push_back(Activity { seq, who, what: w, at: Instant::now() });
+            while self.mcp.activity.len() > MAX_ACTIVITY {
+                self.mcp.activity.pop_front();
+            }
+        }
+    }
+
+    /// The parts of the project `note_changes` compares.
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            session: self.session.as_ref().map(|s| {
+                let label = self.session_hist.get(self.session_hist_pos).map(|h| h.0.clone()).unwrap_or_default();
+                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len())
+            }),
+            file: self.cur().map(|f| {
+                let label = f.history.get(f.hist_pos).map(|h| h.0.clone()).unwrap_or_default();
+                (f.id, f.hist_pos, f.history.len(), label, f.markers.len())
+            }),
+        }
+    }
+
+    /// Whether an AI assistant is at work: it changed something in the last minute, or an edit
+    /// of its waits (for Allow, or for the person to let go of the mouse).
+    pub fn assistant_active(&self) -> bool {
+        !self.mcp.pending.is_empty()
+            || !self.mcp.held.is_empty()
+            || self
+                .mcp
+                .activity
+                .iter()
+                .rev()
+                .find(|a| a.who == "assistant")
+                .is_some_and(|a| a.at.elapsed() < Duration::from_secs(60))
+    }
+
+    /// Name the session's newest History step (an assistant's step made by a shared helper).
+    fn name_last_step(&mut self, label: &str) {
+        if let Some(step) = self.session_hist.get_mut(self.session_hist_pos) {
+            step.0 = label.to_string();
         }
     }
 
@@ -1128,10 +1929,27 @@ impl App {
                         "mute": t.mute,
                         "solo": t.solo,
                         "prerender": t.prerender,
-                        "clips": t.clips.iter().map(|c| json!({
+                        "bus": t.bus,
+                        "output": route_out(s, &t.io.output),
+                        "send": if t.bus { Value::Null } else { json!({
+                            "to": route_out(s, &t.send.target),
+                            "on": t.send.on,
+                            "send_db": r1(t.send.level_db as f64),
+                            "pre_fader": t.send.pre_fader,
+                        }) },
+                        "automated": automated(t),
+                        "effects": t.rack.iter().map(|e| e.effect.name()).collect::<Vec<_>>(),
+                        "clips": t.clips.iter().enumerate().map(|(ci, c)| json!({
+                            "clip": ci,
+                            "name": c.name,
                             "file": self.file(c.file_id).map(|f| f.name.clone()),
                             "start": r1(c.start),
                             "length": r1(c.len),
+                            "gain_db": r1(c.gain_db as f64),
+                            "mute": c.muted,
+                            "fade_in": r1(c.fade_in),
+                            "fade_out": r1(c.fade_out),
+                            "stretch_percent": r1(100.0 / c.speed.max(1e-6)),
                         })).collect::<Vec<_>>(),
                     })
                 })
@@ -1151,6 +1969,490 @@ impl App {
         })
         .to_string()
     }
+}
+
+/// One knob or slider of an effect: the path `set_auto_param` takes, its label, value, range
+/// and, for a choice, its options.
+struct Knob {
+    path: String,
+    name: String,
+    value: f32,
+    min: f32,
+    max: f32,
+    choices: Vec<String>,
+}
+
+/// An effect's knobs and sliders (a plug-in's with the names, ranges and options it reports).
+fn knobs(e: &crate::dsp::Effect) -> Vec<Knob> {
+    let info = match e {
+        crate::dsp::Effect::Plugin { id, .. } => crate::plugins::info(id),
+        _ => None,
+    };
+    let ids: Vec<String> = match e {
+        crate::dsp::Effect::Plugin { params, .. } | crate::dsp::Effect::Imported { params, .. } => {
+            params.iter().map(|p| p.0.clone()).collect()
+        }
+        _ => vec![],
+    };
+    e.auto_params()
+        .into_iter()
+        .enumerate()
+        .map(|(i, (path, name, value, min, max))| {
+            let spec = info.and_then(|inf| ids.get(i).and_then(|id| inf.params.iter().find(|p| p.id == id.as_str())));
+            match spec {
+                Some(p) => Knob {
+                    path,
+                    name: p.name.to_string(),
+                    value,
+                    min: p.min,
+                    max: p.max,
+                    choices: p.choices.iter().map(|c| c.to_string()).collect(),
+                },
+                None => Knob { path, name, value, min, max, choices: vec![] },
+            }
+        })
+        .collect()
+}
+
+/// The knob of `e` called `want`: its path, label or (a plug-in's) parameter id, any letter case.
+fn find_knob(e: &crate::dsp::Effect, want: &str) -> Option<Knob> {
+    let w = want.trim().to_lowercase();
+    let ids: Vec<String> = match e {
+        crate::dsp::Effect::Plugin { params, .. } | crate::dsp::Effect::Imported { params, .. } => {
+            params.iter().map(|p| p.0.to_lowercase()).collect()
+        }
+        _ => vec![],
+    };
+    knobs(e).into_iter().enumerate().find(|(i, k)| {
+        k.path.to_lowercase() == w || k.name.to_lowercase() == w || ids.get(*i).is_some_and(|id| *id == w)
+    }).map(|(_, k)| k)
+}
+
+/// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
+fn is_edit(msg: &Value) -> bool {
+    let one = |m: &Value| {
+        m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && {
+            let p = m.get("params").cloned().unwrap_or(Value::Null);
+            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = p.get("arguments").cloned().unwrap_or(Value::Null);
+            call_level(name, &args).is_some_and(|l| l >= 2)
+        }
+    };
+    match msg.as_array() {
+        Some(a) => a.iter().any(one),
+        None => one(msg),
+    }
+}
+
+/// A number of seconds, 0 or more.
+fn seconds(v: Option<&Value>) -> Option<f64> {
+    v.and_then(|v| v.as_f64()).filter(|t| t.is_finite() && *t >= 0.0)
+}
+
+/// A name without control characters, at most 64 characters, not blank.
+fn clean_name(v: Option<&Value>) -> Option<String> {
+    let n: String = v?.as_str()?.chars().filter(|c| !c.is_control()).take(64).collect();
+    (!n.trim().is_empty()).then_some(n)
+}
+
+/// The (track, clip) indices of a clip tool's arguments.
+/// A routing name as list_tracks shows it: "master", "none", a bus by its track index and name,
+/// or a hardware output.
+fn route_out(s: &crate::session::Session, name: &str) -> Value {
+    match crate::session::bus_ref(name) {
+        Some(id) => match s.tracks.iter().position(|t| t.id == id && t.bus) {
+            Some(i) => json!({"bus": i, "name": s.tracks[i].name}),
+            None => json!("none"),
+        },
+        None if name == "Master" => json!("master"),
+        None if name == "None" => json!("none"),
+        None => json!(name),
+    }
+}
+
+/// The routing name an assistant's `output` / `send_to` means: "master", "none", a bus by
+/// track index or name, or (outputs only) a hardware output.
+fn route_named(s: &crate::session::Session, v: &Value, hardware: &[String], output: bool) -> Result<String, String> {
+    let bus = |i: usize| -> Result<String, String> {
+        let t = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?;
+        if !t.bus {
+            return Err(format!("track {i} ({}) is not a bus (add_bus makes one)", t.name));
+        }
+        Ok(crate::session::Session::bus_name_for(t.id))
+    };
+    if let Some(i) = v.as_u64() {
+        return bus(i as usize);
+    }
+    let n = v.as_str().ok_or("give a bus's track index, its name, \"master\" or \"none\"")?.trim();
+    if n.eq_ignore_ascii_case("none") {
+        return Ok("None".into());
+    }
+    if output && n.eq_ignore_ascii_case("master") {
+        return Ok("Master".into());
+    }
+    if let Some(i) = s.tracks.iter().position(|t| t.bus && t.name.eq_ignore_ascii_case(n)) {
+        return bus(i);
+    }
+    if output {
+        if let Some(h) = hardware.iter().find(|h| h.eq_ignore_ascii_case(n)) {
+            return Ok(h.clone());
+        }
+    }
+    let busses: Vec<String> = s.busses().into_iter().map(|(_, n)| n).collect();
+    Err(format!(
+        "no bus{} is called {n}; busses: {}",
+        if output { " or output" } else { "" },
+        if busses.is_empty() { "none yet (add_bus makes one)".to_string() } else { busses.join(", ") }
+    ))
+}
+
+/// The parameters of a track that have automation keyframes.
+fn automated(t: &crate::session::Track) -> Vec<String> {
+    let mut v = vec![];
+    if !t.vol_env.is_empty() {
+        v.push("volume".to_string());
+    }
+    if !t.auto.pan_env.is_empty() {
+        v.push("pan".to_string());
+    }
+    v.extend(t.auto.params.iter().filter(|p| !p.env.is_empty()).map(|p| p.key.clone()));
+    v
+}
+
+/// An envelope's keyframes for an assistant: a plain `[seconds, value]` for a straight-line
+/// keyframe, an object with its curve (and Bezier handles) otherwise. Values are in the
+/// assistant's units (`scale` times the stored value: pan -100..100).
+fn keys_json(env: &[(f64, f32)], hs: &[crate::curves::Handles], scale: f32) -> Vec<Value> {
+    let n = env.len();
+    env.iter()
+        .enumerate()
+        .map(|(i, (t, v))| {
+            let h = crate::curves::h_at(hs, n, i);
+            match h.interp() {
+                crate::curves::Interp::Linear => json!([r1(*t), r1((*v * scale) as f64)]),
+                crate::curves::Interp::Hold => json!({"seconds": r1(*t), "value": r1((*v * scale) as f64), "curve": "hold"}),
+                m => json!({
+                    "seconds": r1(*t),
+                    "value": r1((*v * scale) as f64),
+                    "curve": curve_name(m),
+                    "in": [r1(h.in_dt), r1((h.in_dv * scale) as f64)],
+                    "out": [r1(h.out_dt), r1((h.out_dv * scale) as f64)],
+                }),
+            }
+        })
+        .collect()
+}
+
+fn curve_name(m: crate::curves::Interp) -> &'static str {
+    match m {
+        crate::curves::Interp::Linear => "linear",
+        crate::curves::Interp::Hold => "hold",
+        crate::curves::Interp::Bezier => "bezier",
+        crate::curves::Interp::BezierBroken => "broken",
+    }
+}
+
+/// A curve by name: linear, hold, bezier (smooth handles in line) or broken (handles that
+/// move independently).
+fn curve_named(v: &Value) -> Result<crate::curves::Interp, String> {
+    use crate::curves::Interp;
+    let n = v.as_str().ok_or("curve must be \"linear\", \"hold\", \"bezier\" or \"broken\"")?;
+    Ok(match n.trim().to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
+        "linear" | "straight" | "line" => Interp::Linear,
+        "hold" | "step" => Interp::Hold,
+        "bezier" | "smooth" | "curve" | "curved" => Interp::Bezier,
+        "broken" | "bezier_broken" | "broken_bezier" | "cusp" => Interp::BezierBroken,
+        other => return Err(format!("no curve is called {other}: use linear, hold, bezier or broken")),
+    })
+}
+
+/// One keyframe as an assistant gives it.
+struct KeySpec {
+    t: f64,
+    v: f32,
+    /// `None`: straight line (or the call's own `curve`).
+    curve: Option<crate::curves::Interp>,
+    /// A handle as (seconds, value) from the keyframe, in the assistant's units.
+    h_in: Option<(f64, f32)>,
+    h_out: Option<(f64, f32)>,
+}
+
+/// A handle `[seconds, value]` (offset from its keyframe).
+fn handle_arg(v: Option<&Value>) -> Result<Option<(f64, f32)>, String> {
+    let Some(v) = v else { return Ok(None) };
+    let a = v.as_array().filter(|a| a.len() == 2);
+    let dt = a.and_then(|a| a[0].as_f64()).filter(|x| x.is_finite());
+    let dv = a.and_then(|a| a[1].as_f64()).filter(|x| x.is_finite());
+    match (dt, dv) {
+        (Some(dt), Some(dv)) => Ok(Some((dt.clamp(-3600.0, 3600.0), dv as f32))),
+        _ => Err(format!("{v} is not a handle: give [seconds, value] from its keyframe")),
+    }
+}
+
+/// A keyframe: `[seconds, value]`, or `{"seconds", "value", "curve", "in", "out"}`.
+fn key_spec(k: &Value, default_curve: Option<crate::curves::Interp>) -> Result<KeySpec, String> {
+    let bad = || format!("{k} is not a keyframe: give [seconds (0 or more), value] or {{\"seconds\", \"value\", \"curve\", \"in\", \"out\"}}");
+    let num = |v: Option<&Value>| v.and_then(|v| v.as_f64()).filter(|x| x.is_finite());
+    let (t, v, curve, h_in, h_out) = if let Some(a) = k.as_array() {
+        if a.len() != 2 {
+            return Err(bad());
+        }
+        (num(a.first()), num(a.get(1)), default_curve, None, None)
+    } else if let Some(o) = k.as_object() {
+        let curve = match o.get("curve") {
+            Some(c) => Some(curve_named(c)?),
+            None => default_curve,
+        };
+        (
+            num(o.get("seconds").or_else(|| o.get("time")).or_else(|| o.get("t"))),
+            num(o.get("value").or_else(|| o.get("v"))),
+            curve,
+            handle_arg(o.get("in"))?,
+            handle_arg(o.get("out"))?,
+        )
+    } else {
+        return Err(bad());
+    };
+    let (Some(t), Some(v)) = (t.filter(|t| *t >= 0.0), v) else {
+        return Err(bad());
+    };
+    // handles given without a curve mean a Bezier keyframe
+    let curve = curve.or((h_in.is_some() || h_out.is_some()).then_some(crate::curves::Interp::Bezier));
+    Ok(KeySpec { t, v: v as f32, curve, h_in, h_out })
+}
+
+/// An envelope an assistant edits, with how its values are shown and limited.
+struct EnvRef<'a> {
+    env: &'a mut Vec<(f64, f32)>,
+    hs: &'a mut Vec<crate::curves::Handles>,
+    /// Shown value = stored value * scale (pan: 100).
+    scale: f32,
+    /// The stored range.
+    lo: f32,
+    hi: f32,
+    /// Keyframe times are kept within 0..=tmax (a clip's length, a fade's 0..1).
+    tmax: Option<f64>,
+    /// On/off envelopes always hold.
+    binary: bool,
+    what: String,
+    /// A track's other parameter: its automation key.
+    key: Option<String>,
+}
+
+/// The envelope `param` of the track/Master/clip that `args` names. With `create`, a track
+/// parameter without an envelope yet gets one.
+fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str, create: bool) -> Result<EnvRef<'a>, String> {
+    let p = param.trim().to_ascii_lowercase();
+    let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, key: None };
+    if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
+        if p != "volume" {
+            return Err("the Master's automation is its volume".into());
+        }
+        let m = &mut s.master;
+        return Ok(er(&mut m.vol_env, &mut m.vol_h, 1.0, -96.0, crate::session::TRACK_DB_MAX, None, "Master volume".into()));
+    }
+    let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index or \"master\"")? as usize;
+    let t = s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?;
+    if let Some(ci) = args.get("clip").and_then(|v| v.as_u64()) {
+        let c = t.clips.get_mut(ci as usize).ok_or_else(|| format!("track {i} has no clip {ci}"))?;
+        let what = |n: &str| format!("clip {ci} of track {i}: {n}");
+        let len = c.len;
+        let k = &mut c.curves;
+        return match p.as_str() {
+            "volume" => Ok(er(&mut c.env, &mut k.env_h, 1.0, -96.0, 24.0, Some(len), what("volume"))),
+            "pan" => Ok(er(&mut c.pan_env, &mut k.pan_h, 100.0, -1.0, 1.0, Some(len), what("pan"))),
+            "fade_in" => Ok(er(&mut k.fin_pts, &mut k.fin_h, 1.0, 0.0, 1.0, Some(1.0), what("fade-in points"))),
+            "fade_out" => Ok(er(&mut k.fout_pts, &mut k.fout_h, 1.0, 0.0, 1.0, Some(1.0), what("fade-out points"))),
+            _ => Err("a clip's envelopes are volume, pan, fade_in and fade_out".into()),
+        };
+    }
+    match p.as_str() {
+        "volume" => Ok(er(&mut t.vol_env, &mut t.auto.vol_h, 1.0, -96.0, crate::session::TRACK_DB_MAX, None, format!("track {i}: volume"))),
+        "pan" => Ok(er(&mut t.auto.pan_env, &mut t.auto.pan_h, 100.0, -1.0, 1.0, None, format!("track {i}: pan"))),
+        _ => {
+            let same = |k: &str, l: &str| k.eq_ignore_ascii_case(param.trim()) || l.eq_ignore_ascii_case(param.trim());
+            let pi = match t.auto.params.iter().position(|a| same(&a.key, &a.label)) {
+                Some(pi) => pi,
+                None if create => {
+                    let (key, label, fx, lo, hi) = automatable(t)
+                        .into_iter()
+                        .find(|(k, l, ..)| same(k, l))
+                        .ok_or_else(|| format!("track {i} has no parameter {param} to automate (see get_automation's automatable)"))?;
+                    t.auto.param_mut(&key, &label, &fx, lo, hi)
+                }
+                None => return Err(format!("track {i} has no {param} envelope (see get_automation)")),
+            };
+            let a = &mut t.auto.params[pi];
+            let binary = a.binary();
+            let (lo, hi) = (a.min.min(a.max), a.max.max(a.min));
+            let key = a.key.clone();
+            Ok(EnvRef {
+                env: &mut a.env,
+                hs: &mut a.hs,
+                scale: 1.0,
+                lo,
+                hi,
+                tmax: None,
+                binary,
+                what: format!("track {i}: {}", a.label),
+                key: Some(key),
+            })
+        }
+    }
+}
+
+/// The handles keyframe `i` of `env` gets from what the assistant asked.
+fn handles_for(env: &[(f64, f32)], i: usize, k: &KeySpec, e: &EnvRef) -> crate::curves::Handles {
+    use crate::curves::{Handles, Interp};
+    let curve = if e.binary { Interp::Hold } else { k.curve.unwrap_or(Interp::Linear) };
+    match curve {
+        Interp::Linear => Handles::default(),
+        Interp::Hold => Handles { hold: true, ..Handles::default() },
+        Interp::Bezier | Interp::BezierBroken => {
+            let broken = curve == Interp::BezierBroken;
+            let mut h = crate::curves::auto_handles(env, i);
+            // a handle reaches at most four times the envelope's range
+            let reach = ((e.hi - e.lo).abs() * 4.0).max(1e-3);
+            let to_stored = |dv: f32| (dv / e.scale).clamp(-reach, reach);
+            if let Some((dt, dv)) = k.h_out {
+                h.out_dt = dt.abs();
+                h.out_dv = to_stored(dv);
+                if !broken && k.h_in.is_none() {
+                    // a smooth keyframe's handles stay in line
+                    h.in_dt = -h.out_dt;
+                    h.in_dv = -h.out_dv;
+                }
+            }
+            if let Some((dt, dv)) = k.h_in {
+                h.in_dt = -dt.abs();
+                h.in_dv = to_stored(dv);
+                if !broken && k.h_out.is_none() {
+                    h.out_dt = -h.in_dt;
+                    h.out_dv = -h.in_dv;
+                }
+            }
+            h.on = true;
+            h.hold = false;
+            h.broken = broken;
+            h
+        }
+    }
+}
+
+/// The keyframes and their handles, in time order, kept within the envelope's range.
+fn build_env(mut specs: Vec<KeySpec>, e: &EnvRef) -> (Vec<(f64, f32)>, Vec<crate::curves::Handles>) {
+    for k in specs.iter_mut() {
+        k.v = (k.v / e.scale).clamp(e.lo, e.hi);
+        if let Some(m) = e.tmax {
+            k.t = k.t.min(m);
+        }
+    }
+    specs.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // two keyframes at the same time: the later one in the list stays
+    let mut kept: Vec<KeySpec> = vec![];
+    for k in specs {
+        match kept.last_mut() {
+            Some(last) if (last.t - k.t).abs() < 1e-6 => *last = k,
+            _ => kept.push(k),
+        }
+    }
+    let env: Vec<(f64, f32)> = kept.iter().map(|k| (k.t, k.v)).collect();
+    let hs = kept.iter().enumerate().map(|(i, k)| handles_for(&env, i, k, e)).collect();
+    (env, hs)
+}
+
+/// Open the lane of an envelope an assistant just drew, so the person sees it (and make sure
+/// the track plays its automation).
+fn show_lane(s: &mut crate::session::Session, args: &Value, param: &str, key: Option<&str>, n: usize) {
+    if n == 0 || args.get("clip").is_some() {
+        return;
+    }
+    if matches!(args.get("track"), Some(Value::String(_))) {
+        s.master.show_vol_env = true;
+        return;
+    }
+    let Some(t) = args.get("track").and_then(|v| v.as_u64()).and_then(|i| s.tracks.get_mut(i as usize)) else {
+        return;
+    };
+    match param.trim().to_ascii_lowercase().as_str() {
+        "volume" => {
+            t.auto.show_vol = true;
+            t.auto.param = 0;
+        }
+        "pan" => {
+            t.auto.show_pan = true;
+            t.auto.param = 1;
+        }
+        _ => {
+            if let Some(k) = key {
+                if let Some(a) = t.auto.params.iter_mut().find(|a| a.key == k) {
+                    a.shown = true;
+                }
+                t.auto.param = 2;
+                t.auto.sel = k.to_string();
+            }
+        }
+    }
+    t.show_vol_env = true;
+    if t.io.automation == 0 {
+        t.io.automation = 1;
+    }
+}
+
+/// Every parameter of a track that can get an envelope: (param, label, effect name, min, max).
+fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f32)> {
+    let mut v: Vec<(String, String, String, f32, f32)> = vec![
+        ("mute".into(), "Mute".into(), String::new(), 0.0, 1.0),
+        ("rack.in".into(), "Rack Input".into(), String::new(), -48.0, 24.0),
+        ("rack.out".into(), "Rack Output".into(), String::new(), -48.0, 24.0),
+        ("rack.mix".into(), "Rack Mix".into(), String::new(), 0.0, 1.0),
+        ("rack.power".into(), "Rack Power".into(), String::new(), 0.0, 1.0),
+    ];
+    let eq = crate::dsp::Effect::ParametricEq { bands: t.eq.clone(), master_db: t.eq_master };
+    for (path, label, _, lo, hi) in eq.auto_params() {
+        v.push((format!("eq.{path}"), format!("Track EQ: {label}"), "Parametric Equalizer".into(), lo, hi));
+    }
+    for (slot, s) in t.rack.iter().enumerate() {
+        let name = s.effect.name().to_string();
+        for (path, label, _, lo, hi) in s.effect.auto_params() {
+            v.push((format!("fx.{slot}.{path}"), format!("{name}: {label}"), name.clone(), lo, hi));
+        }
+    }
+    v
+}
+
+fn clip_ref(args: &Value) -> Result<(usize, usize), String> {
+    let t = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+    let c = args.get("clip").and_then(|v| v.as_u64()).ok_or("clip must be a clip index from list_tracks")? as usize;
+    Ok((t, c))
+}
+
+/// The effects add_effect knows: AudioCraft's own (by name), then the built-in plug-ins (by
+/// name and id; a plug-in that shares a name with one of AudioCraft's is reached by its id).
+fn effect_names() -> Vec<Value> {
+    let mut v: Vec<Value> = crate::dsp::Effect::all_defaults().iter().map(|e| json!({"name": e.name()})).collect();
+    for e in crate::plugins::builtin_list() {
+        v.push(json!({"name": e.name, "id": e.id}));
+    }
+    v
+}
+
+/// The effect called `name` (any letter case), or the built-in plug-in of that id, with its
+/// default settings.
+fn effect_named(name: &str) -> Option<crate::dsp::Effect> {
+    let n = name.trim();
+    if let Some(e) = crate::plugins::builtin_list().into_iter().find(|e| e.id == n) {
+        return Some(crate::plugins::effect_for(&e));
+    }
+    crate::dsp::Effect::all_defaults()
+        .into_iter()
+        .find(|e| e.name().eq_ignore_ascii_case(n))
+        .or_else(|| {
+            crate::plugins::builtin_list()
+                .into_iter()
+                .find(|e| e.name.eq_ignore_ascii_case(n))
+                .map(|e| crate::plugins::effect_for(&e))
+        })
 }
 
 /// A tools/call answer: text, data (as structured content plus the same JSON as text, for

@@ -2301,51 +2301,6 @@ fn craft_icon_button(
 /// Width of the check-mark gutter at the left of every popup menu.
 pub const MENU_GUTTER: f32 = 20.0;
 
-/// A menu item with a check mark in the menu's gutter when `on`.
-pub fn check_item(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    on: bool,
-    label: &str,
-    shortcut: &str,
-) -> egui::Response {
-    mark_item(ui, enabled, on, label, shortcut, false)
-}
-
-/// A menu item that is one of a set (a filled dot in the gutter marks the current one).
-pub fn radio_item(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    on: bool,
-    label: &str,
-    shortcut: &str,
-) -> egui::Response {
-    mark_item(ui, enabled, on, label, shortcut, true)
-}
-
-/// A plain menu item, drawn exactly like the items in the main menu bar: no pill, no border,
-/// just the label, its shortcut and the command's help text on hover. Right-click menus use
-/// this too, so every menu in the app speaks the same visual language.
-pub fn menu_button(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    label: &str,
-    shortcut: &str,
-    doc: &str,
-) -> egui::Response {
-    let b = if shortcut.is_empty() {
-        egui::Button::new(label)
-    } else {
-        egui::Button::new(label).shortcut_text(shortcut)
-    };
-    let r = ui.add_enabled(enabled, b);
-    if doc.is_empty() {
-        r
-    } else {
-        r.on_hover_text(doc)
-    }
-}
-
 /// A menu item that turns a setting on and off (the menu stays open).
 pub fn check_toggle(
     ui: &mut egui::Ui,
@@ -2362,44 +2317,6 @@ pub fn check_toggle(
     r.resp
 }
 
-fn mark_item(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    on: bool,
-    label: &str,
-    shortcut: &str,
-    dot: bool,
-) -> egui::Response {
-    let b = egui::Button::new(label);
-    let b = if shortcut.is_empty() {
-        b
-    } else {
-        b.shortcut_text(shortcut)
-    };
-    let r = ui.add_enabled(enabled, b);
-    if on {
-        let c = pos2(r.rect.left() - MENU_GUTTER / 2.0 + 1.0, r.rect.center().y);
-        let col = if enabled {
-            text()
-        } else {
-            Color32::from_gray(110)
-        };
-        if dot {
-            ui.painter().circle_filled(c, 3.0, col);
-        } else {
-            ui.painter().line_segment(
-                [c + vec2(-4.0, 0.0), c + vec2(-1.2, 3.0)],
-                Stroke::new(1.6, col),
-            );
-            ui.painter().line_segment(
-                [c + vec2(-1.2, 3.0), c + vec2(4.0, -3.5)],
-                Stroke::new(1.6, col),
-            );
-        }
-    }
-    r
-}
-
 /// A dialog's footer button, in the rounded "pill" shape of the original's dialogs: the default
 /// action filled blue, the others outlined. Every dialog uses these, so they all match.
 pub fn dialog_button(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Response {
@@ -2411,6 +2328,8 @@ pub fn dialog_button(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Resp
     let size = vec2((galley.size().x + 24.0).max(96.0), 26.0);
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
+    // named for screen readers (and tests), as a button
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     let t = ui
         .ctx()
         .animate_bool(resp.id.with("hover"), resp.hovered() && enabled);

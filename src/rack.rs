@@ -285,6 +285,134 @@ fn mini_meter(p: &egui::Painter, r: egui::Rect, lv: [f32; 2]) {
 
 impl App {
     /// The rack the panel is showing.
+    /// A click on slot `i` of rack `t`: pick it alone, add or take it away (Ctrl), or pick the
+    /// run from the slot picked before (Shift). Only filled slots are picked.
+    pub fn pick_rack_slot(&mut self, t: RackTarget, i: usize, shift: bool, ctrl: bool, filled: usize) {
+        let (rt, picked) = &mut self.extra.rack_picked;
+        if *rt != Some(t) {
+            *rt = Some(t);
+            picked.clear();
+        }
+        if shift {
+            let from = self.rack_selected.unwrap_or(i);
+            let (a, b) = (from.min(i), from.max(i));
+            if !ctrl {
+                picked.clear();
+            }
+            for k in a..=b.min(filled.saturating_sub(1)) {
+                if !picked.contains(&k) {
+                    picked.push(k);
+                }
+            }
+        } else if ctrl {
+            if picked.is_empty() {
+                if let Some(cur) = self.rack_selected.filter(|c| *c != i && *c < filled) {
+                    picked.push(cur);
+                }
+            }
+            match picked.iter().position(|p| *p == i) {
+                Some(k) => {
+                    picked.remove(k);
+                }
+                None if i < filled => picked.push(i),
+                None => {}
+            }
+        } else {
+            picked.clear();
+            if i < filled {
+                picked.push(i);
+            }
+        }
+        picked.sort_unstable();
+    }
+
+    /// The effects picked in the shown rack (in rack order), or the selected one.
+    fn picked_effects(&self, t: RackTarget) -> Vec<usize> {
+        let mut v = match &self.extra.rack_picked {
+            (Some(rt), p) if *rt == t && !p.is_empty() => p.clone(),
+            _ => self.rack_selected.into_iter().collect(),
+        };
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// How many effects are picked in the rack shown.
+    pub fn picked_effects_count(&self, t: RackTarget) -> usize {
+        self.picked_effects(t).len()
+    }
+
+    /// Ctrl+C in the Effects Rack: the picked effects, with all their settings, go to the effects
+    /// clipboard. False when nothing is picked.
+    pub fn copy_effects(&mut self) -> bool {
+        let Some(t) = self.rack_target() else { return false };
+        let Some((_, slots, _)) = self.rack_get(t) else { return false };
+        let picked: Vec<crate::dsp::EffectSlot> = self.picked_effects(t).into_iter().filter_map(|i| slots.get(i).cloned()).collect();
+        if picked.is_empty() {
+            return false;
+        }
+        let n = picked.len();
+        self.extra.fx_clipboard = picked;
+        self.status = format!("Copied {n} effect{}", if n == 1 { "" } else { "s" });
+        true
+    }
+
+    /// Ctrl+X in the Effects Rack: copy the picked effects, then take them out.
+    pub fn cut_effects(&mut self) -> bool {
+        if !self.copy_effects() {
+            return false;
+        }
+        self.remove_picked_effects("Cut Effects")
+    }
+
+    /// Delete in the Effects Rack: take the picked effects out (one undoable step).
+    pub fn remove_picked_effects(&mut self, label: &str) -> bool {
+        let Some(t) = self.rack_target() else { return false };
+        let Some((_, mut slots, _)) = self.rack_get(t) else { return false };
+        let picked = self.picked_effects(t);
+        let before = slots.len();
+        for i in picked.iter().rev() {
+            if *i < slots.len() {
+                slots.remove(*i);
+            }
+        }
+        if slots.len() == before {
+            return false;
+        }
+        self.rack_window = None;
+        self.rack_selected = None;
+        self.extra.rack_picked = (None, Vec::new());
+        self.rack_set(t, slots, Some(label));
+        true
+    }
+
+    /// Ctrl+V in the Effects Rack: the copied effects go in at the picked slot (the first one
+    /// there, the rest after it); the effects already there move down, none is replaced. With
+    /// no slot picked they go after the last effect.
+    pub fn paste_effects(&mut self) -> bool {
+        if self.extra.fx_clipboard.is_empty() {
+            return false;
+        }
+        let Some(t) = self.rack_target() else { return false };
+        let Some((_, mut slots, _)) = self.rack_get(t) else { return false };
+        let room = MAX_SLOTS.saturating_sub(slots.len());
+        if room == 0 {
+            self.status = format!("All {MAX_SLOTS} slots are in use. Remove an effect first.");
+            return false;
+        }
+        let at = self.rack_selected.unwrap_or(slots.len()).min(slots.len());
+        let new: Vec<crate::dsp::EffectSlot> = self.extra.fx_clipboard.iter().take(room).cloned().collect();
+        let n = new.len();
+        for (k, e) in new.into_iter().enumerate() {
+            slots.insert(at + k, e);
+        }
+        self.rack_selected = Some(at);
+        self.extra.rack_picked = (Some(t), (at..at + n).collect());
+        self.rack_set(t, slots, Some(if n == 1 { "Paste Effect" } else { "Paste Effects" }));
+        self.status = format!("Pasted {n} effect{}", if n == 1 { "" } else { "s" });
+        true
+    }
+
     pub fn rack_target(&self) -> Option<RackTarget> {
         match self.mode {
             Mode::Waveform => self.current.map(RackTarget::File),
@@ -1019,6 +1147,8 @@ impl App {
         let orig_opts = opts.clone();
         let mut open_win: Option<usize> = None;
         let mut remove: Option<usize> = None;
+        // a slot menu's Copy / Cut / Paste Effects, run once the rows are drawn
+        let mut clip_cmd: Option<(&'static str, usize)> = None;
         // slots
         // the slot list gives way so the input/output/mix block and the bottom buttons always fit
         let below = if opts.show_io { 132.0 } else { 0.0 } + 40.0;
@@ -1053,7 +1183,8 @@ impl App {
                     if has { Sense::click_and_drag() } else { Sense::click() },
                 );
                 row_rects.push(r);
-                let selected = self.rack_selected == Some(i);
+                let selected = self.rack_selected == Some(i)
+                    || (self.extra.rack_picked.0 == Some(t) && self.extra.rack_picked.1.contains(&i));
                 let p = ui.painter();
                 p.rect_filled(r, 0.0, if selected { theme::own_or(crate::theme::gray(60), theme::pressed()) } else if i % 2 == 0 { theme::own_or(crate::theme::gray(30), theme::track_lane_a()) } else { theme::own_or(crate::theme::gray(34), theme::track_lane_b()) });
                 p.rect_filled(egui::Rect::from_min_size(r.min, vec2(20.0, r.height())).shrink2(vec2(0.0, 1.0)), crate::theme::ROUND as f32 - 2.0, if selected { theme::own_or(crate::theme::gray(70), theme::selected()) } else { theme::own_or(crate::theme::gray(40), theme::control()) });
@@ -1078,8 +1209,10 @@ impl App {
                 }
                 // click selects the slot, double-click opens the effect (anywhere on the row)
                 if row_resp.clicked() {
+                    let (shift, ctrl) = ui.input(|inp| (inp.modifiers.shift, inp.modifiers.ctrl || inp.modifiers.command));
+                    self.pick_rack_slot(t, i, shift, ctrl, slots.len());
                     self.rack_selected = Some(i);
-                    // Delete now removes this effect rather than a clip or audio
+                    // Delete (and Ctrl+C, Ctrl+V) now work on the effects rather than a clip
                     self.rack_focus = true;
                 }
                 if row_resp.double_clicked() && has {
@@ -1113,6 +1246,19 @@ impl App {
                         }
                         if crate::cmenu::item(ui, has, &*("Remove Effect"), "", "").clicked() {
                             remove = Some(i);
+                            ui.close();
+                        }
+                        crate::cmenu::sep(ui);
+                        if crate::cmenu::item(ui, has, "Copy Effects", "Ctrl+C", "").clicked() {
+                            clip_cmd = Some(("copy", i));
+                            ui.close();
+                        }
+                        if crate::cmenu::item(ui, has, "Cut Effects", "Ctrl+X", "").clicked() {
+                            clip_cmd = Some(("cut", i));
+                            ui.close();
+                        }
+                        if crate::cmenu::item(ui, !self.extra.fx_clipboard.is_empty(), "Paste Effects Here", "Ctrl+V", "").clicked() {
+                            clip_cmd = Some(("paste", i));
                             ui.close();
                         }
                         crate::cmenu::sep(ui);
@@ -1156,7 +1302,7 @@ impl App {
                 } else {
                     row_rects[n - 1].bottom()
                 };
-                let y = y.clamp(view.top() + 1.0, view.bottom() - 1.0);
+                let y = crate::audio::fit(y, view.top() + 1.0, view.bottom() - 1.0);
                 let lp = ui.painter().with_clip_rect(view.expand(2.0));
                 lp.line_segment(
                     [pos2(view.left(), y), pos2(view.right() - 12.0, y)],
@@ -1201,6 +1347,16 @@ impl App {
                 slots.remove(i);
             }
             self.rack_window = None;
+        }
+        if let Some((what, i)) = clip_cmd {
+            // the slot the menu belongs to joins the pick when it is not in it
+            let picked = self.extra.rack_picked.0 == Some(t) && self.extra.rack_picked.1.contains(&i);
+            if !picked {
+                self.extra.rack_picked = (Some(t), vec![i]);
+            }
+            self.rack_selected = Some(i);
+            self.rack_focus = true;
+            self.rack_clipboard_cmd = Some(what);
         }
         // Input / Output / Mix
         if opts.show_io {

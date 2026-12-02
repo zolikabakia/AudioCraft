@@ -151,6 +151,7 @@ impl eframe::App for App {
     /// dropped (each terminates its component/controller), then the VST3 factories are released
     /// and each module's ExitDll runs on this, the main, thread. Libraries are never unloaded.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        crate::instance::forget();
         self.plug_close_all();
         self.engine.shutdown();
         crate::plugins::shutdown_hosting();
@@ -332,7 +333,11 @@ impl eframe::App for App {
                     .fill(theme::panel_header())
                     .inner_margin(Margin::symmetric(4, 1)),
             )
-            .show(ui, |ui| self.menu_bar(ui));
+            .show(ui, |ui| {
+                // nothing from the menus while the Save Changes question is up
+                let open = !self.question_up();
+                ui.add_enabled_ui(open, |ui| self.menu_bar(ui));
+            });
         menu_autoclose(&ctx, bar.response.rect);
         egui::Panel::top("toolbar")
             .exact_size(30.0)
@@ -341,7 +346,10 @@ impl eframe::App for App {
                     .fill(theme::bg())
                     .inner_margin(Margin::symmetric(6, 2)),
             )
-            .show(ui, |ui| self.toolbar(ui));
+            .show(ui, |ui| {
+                let open = !self.question_up();
+                ui.add_enabled_ui(open, |ui| self.toolbar(ui));
+            });
         egui::Panel::bottom("status")
             .exact_size(22.0)
             .frame(
@@ -361,6 +369,8 @@ impl eframe::App for App {
         self.session_hist_catch_up(down);
         self.close_guard(&ctx);
         self.dialogs(&ctx);
+        self.continue_save_all();
+        self.poll_clear_missing();
         self.compat_dialog(&ctx);
         self.prefs_window(&ctx);
         self.analysis_windows(&ctx);
@@ -371,6 +381,10 @@ impl eframe::App for App {
         self.relink_window(&ctx);
         // an export running on its worker: its progress window, and its end
         self.export_service(&ctx);
+        // the Effects Rack slot menu's Copy / Cut / Paste Effects
+        if let Some(c) = self.rack_clipboard_cmd.take() {
+            self.run(c, &ctx);
+        }
         // AI assistants over MCP (Preferences > Control Surface): requests and Allow / Deny
         if self.screenshot.is_none() || cfg!(test) {
             self.mcp_service(&ctx);
@@ -382,9 +396,29 @@ impl eframe::App for App {
         // the Mixer asked for before a session existed
         self.follow_mixer_request();
         // a video being written with the mix
-        self.poll_video_export();
-        if self.extra.video_export.is_some() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        self.poll_video_export(&ctx);
+        // the next Sample Rate Mismatch question once the one before is answered
+        // (a message waiting first; neither ever opens over the Save Changes prompt)
+        if self.dialog.is_none() {
+            if let Some(d) = self.extra.dialog_queue.pop_front() {
+                self.dialog = Some(d);
+            } else if !self.screen_busy() {
+                if let Some((id, track, at)) = self.extra.mismatch_queue.pop_front() {
+                    self.place_file(id, track, at);
+                }
+            }
+        }
+        // files double-clicked while AudioCraft runs: opened here, and the window comes forward
+        let handed: Vec<std::path::PathBuf> = match &self.extra.open_requests {
+            Some(rx) => rx.try_iter().flatten().collect(),
+            None => vec![],
+        };
+        if !handed.is_empty() {
+            // as File > Open: never while recording or exporting, and unsaved work is asked
+            // about before a session replaces it
+            self.open_paths_asking(handed);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         // a panel tab dropped on a group, beside one, or out of every group
         self.apply_tab_drop();
@@ -442,6 +476,11 @@ impl App {
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        // no shortcut while the Save Changes question is up (it takes Enter and Esc itself)
+        if self.question_up() {
+            self.extra.held_keys.clear();
+            return;
+        }
         // Space / Enter taken from a focused button (claim_button_keys) run their shortcut
         for e in std::mem::take(&mut self.extra.held_keys) {
             if let Some(a) = crate::shortcuts::action_of_press(&e, ctx) {
@@ -490,6 +529,10 @@ impl App {
     }
 
     pub fn run(&mut self, c: &str, ctx: &egui::Context) {
+        if self.question_up() {
+            self.refuse_while_question();
+            return;
+        }
         if let Some(id) = c.strip_prefix("cmd:") {
             if let Err(e) = self.exec(id, ctx) {
                 self.status = e;
@@ -503,6 +546,16 @@ impl App {
             self.keys_take_selection();
         }
         match c {
+            // Ctrl+C / Ctrl+X / Ctrl+V while the Effects Rack has the focus: its effects
+            "copy" if self.rack_focus && self.rack_selected.is_some() => {
+                self.copy_effects();
+            }
+            "cut" if self.rack_focus && self.rack_selected.is_some() => {
+                self.cut_effects();
+            }
+            "paste" if self.rack_focus && !self.extra.fx_clipboard.is_empty() => {
+                self.paste_effects();
+            }
             "palette" => self.palette = Some(String::new()),
             "prefs" => self.open_prefs("General"),
             "undo" => self.undo(),
@@ -539,16 +592,9 @@ impl App {
                 self.status = "File selection cleared".into();
             }
             "delete" | "backspace" if self.rack_focus && self.rack_selected.is_some() => {
-                // the effect picked last in the Effects Rack goes, not the clip or audio
-                if let (Some(t), Some(i)) = (self.rack_target(), self.rack_selected) {
-                    if let Some((_, mut slots, _)) = self.rack_get(t) {
-                        if i < slots.len() {
-                            slots.remove(i);
-                            self.rack_window = None;
-                            self.rack_set(t, slots, Some("Remove Effect"));
-                        }
-                    }
-                }
+                // the effects picked last in the Effects Rack go, not the clip or audio
+                let n = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
+                self.remove_picked_effects(if n > 1 { "Remove Effects" } else { "Remove Effect" });
                 self.rack_selected = None;
             }
             "delete" | "backspace"
@@ -556,6 +602,13 @@ impl App {
             {
                 // selected keyframes go first (not the clip they are on)
                 self.delete_selected_keys();
+            }
+            "delete" | "backspace"
+                if self.mode == Mode::Multitrack
+                    && self.session.as_ref().is_some_and(|s| !s.picked_tracks.is_empty()) =>
+            {
+                // tracks picked by their headers go (not the clips or time selected before)
+                self.delete_picked_tracks();
             }
             // Shift+Delete / Shift+Backspace: ripple delete. Delete alone leaves the space
             // the clips occupied; picked empty space closes up either way, because empty
@@ -824,6 +877,18 @@ impl App {
             }
             return;
         }
+        // a Save Changes question is up (Close All, closing, a session waiting to open): a drop
+        // would cut across it, so it is refused with a word why, as for File > Open
+        // a drop with a session in it opens as one: the session first (asked about if the open
+        // one has unsaved work), then the audio dropped with it into the new session; a
+        // question up refuses it all
+        if self.question_up()
+            || self.close_after.is_some()
+            || dropped.iter().any(|p| crate::library::is_session_file(p))
+        {
+            self.open_paths_asking(dropped);
+            return;
+        }
 
         let drop_pos = if cfg!(test) {
             ctx.input(|i| i.pointer.latest_pos())
@@ -850,7 +915,8 @@ impl App {
                 .and_then(|e| e.to_str())
                 .map(|e| e.to_ascii_lowercase())
                 .unwrap_or_default();
-            let is_session = matches!(ext.as_str(), "sesx" | "acsession" | "xml" | "audiocraft");
+            let is_session = matches!(ext.as_str(), "sesx" | "acsession" | "audiocraft")
+                || (ext == "xml" && crate::library::is_session_file(&p));
             if browser_drop {
                 self.import_path_into_browser(&p);
                 continue;
@@ -861,11 +927,7 @@ impl App {
                 continue;
             }
             let before = self.files.len();
-            let known = self
-                .files
-                .iter()
-                .find(|f| f.path.as_deref() == Some(p.as_path()))
-                .map(|f| f.id);
+            let known = self.file_at(&p);
             let id = match known {
                 Some(id) => Some(id),
                 None => {
@@ -1002,9 +1064,8 @@ impl App {
                 .unwrap_or(false);
         let stereo_file = wave_file && self.cur().map(|f| f.data.channels() > 1).unwrap_or(false);
         // the menu bar on craft-ui: one craft menu per title, its rows drawn by the same menu code
-        // (through `cmenu`, which draws craft rows while the bar is active). Only the open menu's body
+        // (through `cmenu`'s craft rows). Only the open menu's body
         // runs, so the bodies share the app through one cell.
-        crate::cmenu::set_active(&ctx, true);
         {
             let me = std::cell::RefCell::new(&mut *self);
             let titles = vec![
@@ -1056,30 +1117,26 @@ impl App {
                     }
                     if !this.recent.is_empty() {
                         crate::cmenu::sep(ui);
+                        if crate::cmenu::item(ui, true, "Clear Missing", "", "List the sessions whose files are no longer in their folders, to take them out (checked in the background)").clicked() {
+                            this.clear_missing_recent();
+                            ui.close();
+                        }
                         if crate::cmenu::item(ui, true, "Clear Recent", "", "").clicked() {
                             this.recent.clear();
-                            this.save_recent();
+                            this.recent_changed();
+                            // never the person's real list from a screenshot or test run
+                            if this.screenshot.is_none() {
+                                this.save_recent();
+                            }
                             ui.close();
                         }
                     }
                     if let Some(p) = pick {
-                        if p.exists() {
-                            let is_session = p
-                                .extension()
-                                .map(|e| e == "acsession" || e == "sesx")
-                                .unwrap_or(false);
-                            if !is_session {
-                                this.switch_mode(Mode::Waveform);
-                            }
-                            this.open_path(&p);
-                        } else {
-                            this.recent.retain(|r| r != &p);
-                            this.save_recent();
-                            this.message(
-                                "File not found",
-                                &format!("{} no longer exists.", p.display()),
-                            );
-                        }
+                        // as File > Open: never across a question, unsaved work asked about, and
+                        // the editor it shows decided there. Not looked at on disk first (an
+                        // entry on an offline share would hold the window): a load that fails
+                        // says so, and its message offers Remove from List (rule R2)
+                        this.open_recent(p);
                     }
                 });
                 this.menu_cmd(ui, has_path, "Reveal in Explorer", "file.reveal", &ctx);
@@ -1887,7 +1944,6 @@ impl App {
                 craft_ui::menu::MenuBar::new("Main menu", titles).show(ui);
             }
         }
-        crate::cmenu::set_active(&ctx, false);
     }
 
     pub fn edit_selected_clip_source(&mut self) {
@@ -2227,6 +2283,14 @@ impl App {
             let st = if rec { "Recording" } else if playing { "Playing" } else { "Stopped" };
             let tone = if rec { Some(Tone::Bad) } else if playing { Some(Tone::Good) } else { None };
             status_text(ui, st, tone, false).on_hover_text("Transport state");
+            // an AI assistant is working in the project beside the person (MCP)
+            if self.assistant_active() {
+                ui.add_space(12.0);
+                status_text(ui, "AI working", Some(Tone::Info), false).on_hover_text(
+                    "An AI assistant is working in this project with you (Preferences > Control Surface). Its changes show in History as \"Assistant: ...\"; Ctrl+Z takes them back.",
+                );
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            }
             ui.add_space(12.0);
             status_text(ui, &self.status, None, true);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

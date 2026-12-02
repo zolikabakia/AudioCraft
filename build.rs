@@ -54,6 +54,17 @@ fn icons(dir: &std::path::Path) {
     }
 }
 
+/// The profile folder (`target/release`, `target/debug`) the program is built into: the parent
+/// of the nearest folder named `build` above the build script's OUT_DIR.
+fn profile_dir(out_dir: &Path) -> Option<PathBuf> {
+    out_dir
+        .ancestors()
+        .skip(1)
+        .find(|p| p.file_name().is_some_and(|n| n == "build"))
+        .and_then(|b| b.parent())
+        .map(|p| p.to_path_buf())
+}
+
 fn main() {
     for file in [
         "vendor/ffmpeg/bin/ffmpeg.exe",
@@ -67,12 +78,11 @@ fn main() {
     let Ok(out_dir) = env::var("OUT_DIR") else {
         return;
     };
-    // OUT_DIR is <target>/<profile>/build/<crate>/out; its third ancestor is the profile folder.
-    let Some(profile) = PathBuf::from(out_dir)
-        .ancestors()
-        .nth(3)
-        .map(|p| p.to_path_buf())
-    else {
+    // OUT_DIR is <target>/<profile>/build/<crate>-<hash>/out (Cargo 1.99) or
+    // <target>/<profile>/build/<crate>/<hash>/out (newer Cargo, as on Fedora): the profile folder
+    // is the parent of the nearest `build` folder above it (counting three folders up put the
+    // icons into build/ with the newer layout, and the Linux packages went without them)
+    let Some(profile) = profile_dir(&PathBuf::from(out_dir)) else {
         return;
     };
     icons(&profile);

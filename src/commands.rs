@@ -1207,6 +1207,10 @@ fn favorite_name(id: &str) -> Option<&'static str> {
 impl App {
     /// Run a command by ID. Unknown IDs return an error instead of panicking.
     pub fn exec(&mut self, id: &str, ctx: &egui::Context) -> Result<(), String> {
+        // the one gate: no command (palette, assistants, panels) while the question is up
+        if self.question_up() {
+            return Err("Answer the Save Changes question first".into());
+        }
         match id {
             "file.import_video" => {
                 self.import_video_dialog();

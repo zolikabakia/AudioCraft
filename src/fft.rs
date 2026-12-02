@@ -60,7 +60,6 @@ impl Fft {
     }
 
     /// The transform size.
-    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.plan.size()
     }

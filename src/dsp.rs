@@ -1,7 +1,7 @@
 //! Effects: definitions, parameter UIs, real-time processors and offline processes.
 
 use craft_ui::contract::{Props as _, Show as _};
-use crate::audio::{AudioData, db, undb};
+use crate::audio::{AudioData, db, fit, undb};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -58,7 +58,7 @@ pub struct Biquad {
 
 impl Biquad {
     pub fn new(kind: FilterKind, rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
-        let freq = freq.clamp(10.0, rate * 0.49);
+        let freq = fit(freq, 10.0, rate * 0.49);
         let q = q.max(0.05);
         let a = 10f32.powf(gain_db / 40.0);
         let w0 = 2.0 * PI * freq / rate;
@@ -780,58 +780,6 @@ impl Effect {
                 true
             }
             Err(_) => false,
-        }
-    }
-
-    pub fn category(&self) -> &'static str {
-        match self {
-            Effect::Amplify { .. } | Effect::Compressor { .. } | Effect::HardLimiter { .. } => {
-                "Amplitude and Compression"
-            }
-            Effect::ParametricEq { .. } | Effect::Filter { .. } => "Filter and EQ",
-            Effect::NoiseGate { .. } | Effect::DeHum { .. } => "Noise Reduction / Restoration",
-            Effect::Delay { .. } => "Delay and Echo",
-            Effect::Reverb { .. } => "Reverb",
-            Effect::Chorus { .. } | Effect::Flanger { .. } => "Modulation",
-            Effect::Distortion { .. } => "Special",
-            Effect::StereoExpander { .. } => "Stereo Imagery",
-            Effect::Imported { .. } => "Imported",
-            Effect::DeEsser { .. }
-            | Effect::Multiband { .. }
-            | Effect::DynamicsProcessing { .. }
-            | Effect::TubeCompressor { .. }
-            | Effect::SpeechLeveler { .. }
-            | Effect::ChannelMixer { .. } => "Amplitude and Compression",
-            Effect::AnalogDelay { .. } | Effect::Echo { .. } => "Delay and Echo",
-            Effect::GraphicEq { .. }
-            | Effect::NotchFilter { .. }
-            | Effect::ScientificFilter { .. }
-            | Effect::FftFilter { .. } => "Filter and EQ",
-            Effect::Phaser { .. } | Effect::ChorusFlanger { .. } => "Modulation",
-            Effect::SpectralRepair { .. } | Effect::ClickRemover { .. } => {
-                "Noise Reduction / Restoration"
-            }
-            Effect::StudioReverb { .. } | Effect::ConvolutionReverb { .. } => "Reverb",
-            Effect::GuitarSuite { .. }
-            | Effect::Mastering { .. }
-            | Effect::VocalEnhancer { .. } => "Special",
-            Effect::CenterChannel { .. } | Effect::PhaseShifter { .. } => "Stereo Imagery",
-            Effect::Dynamics { .. } => "Amplitude and Compression",
-            Effect::LoudnessMeter { .. } => "Special",
-            Effect::SurroundReverb { .. } => "Reverb",
-            Effect::AutoPitch { .. } => "Time and Pitch",
-            Effect::PhaseCorrection { .. } => "Noise Reduction / Restoration",
-            Effect::Plugin { id, .. } => {
-                if crate::plugins::is_hosted(id) {
-                    if id.starts_with("clap:") {
-                        "CLAP"
-                    } else {
-                        "VST3"
-                    }
-                } else {
-                    "SoundCraft"
-                }
-            }
         }
     }
 
@@ -3816,7 +3764,7 @@ impl Effect {
                         Biquad::new(
                             FilterKind::Peak,
                             rate,
-                            tone_hz.clamp(200.0, rate * 0.4),
+                            crate::audio::fit(tone_hz, 200.0, rate * 0.4),
                             0.8,
                             4.0,
                         ),
@@ -3824,7 +3772,7 @@ impl Effect {
                         Biquad::new(
                             FilterKind::LowPass,
                             rate,
-                            cab_hz.clamp(1000.0, rate * 0.45),
+                            crate::audio::fit(cab_hz, 1000.0, rate * 0.45),
                             0.9,
                             0.0,
                         ),
@@ -5493,14 +5441,18 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
     let mut flux_avg = 0.0f32;
     let mut prev_ipos = 0usize;
     // frames go in blocks: the spectra of a block are worked out on all cores, the phases (each
-    // frame's from the one before) in order, then the frames back to sound on all cores again
-    const BLOCK: usize = 64;
+    // frame's from the one before) in order, then the frames back to sound on all cores again.
+    // Big blocks and at least EACH frames per thread: starting a thread (and its transform)
+    // for two frames cost more than the frames, most of all on Linux
+    const BLOCK: usize = 256;
+    const EACH: usize = 8;
     let mut start = 0;
     while start < frames {
         let end = (start + BLOCK).min(frames);
         // 1. analysis: every channel's magnitudes and phases for each frame of the block
-        let spectra: Vec<Vec<(Vec<f32>, Vec<f32>)>> = crate::par::map(
+        let spectra: Vec<Vec<(Vec<f32>, Vec<f32>)>> = crate::par::map_min(
             end - start,
+            EACH,
             || (crate::fft::forward(n), vec![Complex::new(0.0f32, 0.0); n]),
             |(fwd, buf), j| {
                 let ip = ipos[start + j];
@@ -5579,8 +5531,9 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
             prev_ipos = ipos_m;
         }
         // 3. back to sound: the analysed magnitudes with the new phases, two channels an FFT
-        let frames_out: Vec<Vec<Vec<f32>>> = crate::par::map(
+        let frames_out: Vec<Vec<Vec<f32>>> = crate::par::map_min(
             end - start,
+            EACH,
             || (crate::fft::inverse(n), vec![Complex::new(0.0f32, 0.0); n]),
             |(inv, buf), j| {
                 let (spec, syn) = (&spectra[j], &syn_block[j]);

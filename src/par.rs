@@ -35,7 +35,18 @@ where
     I: Fn() -> S + Sync,
     F: Fn(&mut S, usize) -> R + Sync,
 {
-    let t = threads().min(n.max(1));
+    map_min(n, 1, init, f)
+}
+
+/// [`map`] with at least `min_each` indices per thread: for many small jobs (a stretch's frames)
+/// starting a thread costs more than a couple of them (it does more on Linux than on Windows).
+pub fn map_min<S, R, I, F>(n: usize, min_each: usize, init: I, f: F) -> Vec<R>
+where
+    R: Send,
+    I: Fn() -> S + Sync,
+    F: Fn(&mut S, usize) -> R + Sync,
+{
+    let t = threads().min((n / min_each.max(1)).max(1));
     if t <= 1 || n < 2 {
         let mut s = init();
         return (0..n).map(|i| f(&mut s, i)).collect();
@@ -62,6 +73,14 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn map_min_keeps_the_order_whatever_the_share_per_thread() {
+        for (n, each) in [(0usize, 8usize), (5, 8), (64, 8), (257, 8), (1000, 300)] {
+            let v = super::map_min(n, each, || (), |_, i| i + 1);
+            assert_eq!(v, (1..=n).collect::<Vec<_>>(), "{n} jobs, {each} each");
+        }
+    }
+
     #[test]
     fn map_keeps_the_order_and_covers_every_index() {
         for n in [0usize, 1, 7, 1000] {

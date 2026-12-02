@@ -1803,7 +1803,7 @@ impl App {
         };
         let tf = |q: Pos2| -> Option<(f64, f32, Rect)> {
             let sa = spec_area?;
-            let y = q.y.clamp(sa.top(), sa.bottom() - 0.5);
+            let y = crate::audio::fit(q.y, sa.top(), sa.bottom() - 0.5);
             let l = lane_at(y).or_else(|| spec_lanes.first().copied())?;
             Some((
                 t_of(q.x).clamp(0.0, dur),
@@ -2403,8 +2403,8 @@ impl App {
                 || matches!(self.drag_state.spec_drag, SpecDrag::Move { .. })
             {
                 let (t0, _, _, f1) = shape.bounds();
-                let x = x_of(t0).clamp(first.left() + 2.0, first.right() - 150.0);
-                let y = (axis.y(*first, f1) - 28.0).clamp(first.top() + 2.0, first.bottom() - 26.0);
+                let x = crate::audio::fit(x_of(t0), first.left() + 2.0, first.right() - 150.0);
+                let y = crate::audio::fit(axis.y(*first, f1) - 28.0, first.top() + 2.0, first.bottom() - 26.0);
                 let hr = Rect::from_min_size(pos2(x, y), vec2(148.0, 24.0));
                 p.rect_filled(hr, 0.0, crate::theme::gray_a(40, 215));
                 let mut hui = ui.new_child(

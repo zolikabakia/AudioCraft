@@ -277,7 +277,7 @@ pub const MORE_COMMANDS: &[Cmd] = more![
         "file.export_video",
         "Export Video with Mix...",
         "",
-        "Write the video shown in the Video panel with the current mix as its sound (the multitrack mixdown, or the open file in the Waveform Editor): the picture is copied as it is, the sound encoded as AAC, as long as the video."
+        "Write the video shown in the Video panel with the current mix as its sound (the multitrack mixdown, or the open file in the Waveform Editor). A window sets the sound's From and To (the selection, or the whole sound) and the picture's From and To (the same times, or a range of its own); the video is as long as its picture. A picture that starts at the beginning is copied as it is; a later start is encoded again so it begins on the exact frame."
     ),
     (
         "file.export_file",
@@ -821,6 +821,11 @@ impl App {
         {
             items.insert(0, CloseItem::Session);
         }
+        if self.close_queue.is_some() {
+            // a question is up already (a session waiting to open, a file): one at a time
+            self.status = "Answer the Save Changes question first".into();
+            return;
+        }
         if items.is_empty() || self.screenshot.is_some() {
             self.finish_close_after(after);
         } else {
@@ -868,6 +873,7 @@ impl App {
         self.close_after = None;
         self.stop();
         if session && self.session.is_some() {
+            self.forget_session_work();
             self.session = None;
             self.session_hist.clear();
             self.session_hist_pos = 0;
@@ -1031,14 +1037,12 @@ impl App {
                     .filter(|f| f.dirty())
                     .map(|f| f.id)
                     .collect();
-                let n = ids.len();
-                for id in ids {
-                    self.save_file(id, false);
-                }
-                if self.session.as_ref().map(|s| s.unsaved()).unwrap_or(false) {
-                    self.save_session(false);
-                }
-                self.status = format!("Saved {n} files");
+                self.extra.save_all = Some(SaveAllRun {
+                    total: ids.len(),
+                    queue: ids.into(),
+                    ..Default::default()
+                });
+                self.continue_save_all();
             }
             "file.revert" => {
                 let f = self
@@ -1214,11 +1218,7 @@ impl App {
                     .map(|s| (s.selected_track, s.cursor))
                     .unwrap_or((0, 0.0));
                 for p in paths {
-                    let known = self
-                        .files
-                        .iter()
-                        .find(|f| f.path.as_deref() == Some(p.as_path()))
-                        .map(|f| f.id);
+                    let known = self.file_at(&p);
                     let fid = match known {
                         Some(f) => Some(f),
                         None => {
@@ -1347,7 +1347,7 @@ impl App {
             }
             "view.zoom_reset_amp" => self.drag_state.amp_zoom = 1.0,
             "help.manual" => self.message("AudioCraft Help", HELP_TEXT),
-            "file.export_video" => self.export_video()?,
+            "file.export_video" => self.open_video_export()?,
             "file.export_file" => {
                 let id = self.current.ok_or("Open a file first.")?;
                 self.open_export(crate::export::ExportSource::File(id))?;
@@ -1373,6 +1373,102 @@ impl App {
 }
 
 pub use crate::sysui::reveal;
+
+/// A Save All under way: the files still to save, and how it went so far.
+#[derive(Clone, Debug, Default)]
+pub struct SaveAllRun {
+    pub queue: std::collections::VecDeque<u64>,
+    pub total: usize,
+    pub saved: usize,
+    /// A save put a question or a message on screen: Save All waits for it to be answered.
+    /// The file (when its save is still open: a Replace question) is counted once it is saved.
+    pub waiting: Option<Option<u64>>,
+}
+
+impl App {
+    /// Carry Save All on, one file at a time. A save that puts up a question (Replace) or a
+    /// message waits for it to be answered before the next save, so no question replaces
+    /// another and no file is skipped unsaid. Called every frame; nothing to do when no Save
+    /// All runs.
+    pub fn continue_save_all(&mut self) {
+        let Some(mut run) = self.extra.save_all.take() else { return };
+        if let Some(wait) = run.waiting {
+            if self.dialog.is_some() {
+                self.extra.save_all = Some(run);
+                return;
+            }
+            // the question was answered: the file counts when it was written (or is being
+            // written in the background)
+            if let Some(id) = wait {
+                let writing = self.extra.export_job.as_ref().and_then(|j| j.saving_id()) == Some(id);
+                if self.file(id).is_some_and(|f| !f.dirty()) || writing {
+                    run.saved += 1;
+                }
+            }
+            run.waiting = None;
+        }
+        while let Some(id) = run.queue.pop_front() {
+            let ok = self.save_file(id, false);
+            if ok {
+                run.saved += 1;
+            }
+            if self.dialog.is_some() {
+                run.waiting = Some(if ok { None } else { Some(id) });
+                self.extra.save_all = Some(run);
+                return;
+            }
+        }
+        let session = if self.session.as_ref().is_some_and(|s| s.unsaved()) {
+            self.save_session(false);
+            Some(if self.sesx_pending.is_some() {
+                SessionSaved::Waiting
+            } else if self.session.as_ref().is_some_and(|s| s.unsaved()) {
+                SessionSaved::No
+            } else {
+                SessionSaved::Yes
+            })
+        } else {
+            None
+        };
+        self.status = save_all_summary(run.saved, run.total, session);
+    }
+}
+
+/// What Save All's session save came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionSaved {
+    Yes,
+    No,
+    /// The .sesx compatibility question waits for an answer.
+    Waiting,
+}
+
+/// Save All's status line: the files written, and the session's save when there was one.
+pub fn save_all_summary(saved: usize, of: usize, session: Option<SessionSaved>) -> String {
+    let session = session.map(|s| match s {
+        SessionSaved::Yes => "the session saved",
+        SessionSaved::No => "the session not saved",
+        SessionSaved::Waiting => "the session waits for the compatibility question",
+    });
+    match (of, session) {
+        (0, Some(s)) => {
+            let mut c = s.chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        }
+        (_, Some(s)) => format!("{}; {s}", save_all_status(saved, of)),
+        (_, None) => save_all_status(saved, of),
+    }
+}
+
+/// Save All's status line: how many of the changed files were really written.
+pub fn save_all_status(saved: usize, of: usize) -> String {
+    let files = |k: usize| if k == 1 { "file" } else { "files" };
+    if saved == of {
+        format!("Saved {saved} {}", files(saved))
+    } else {
+        format!("Saved {saved} of {of} {}; {} not saved", files(of), of - saved)
+    }
+}
 
 #[cfg(test)]
 mod tests {

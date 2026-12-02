@@ -14,6 +14,7 @@ Generated from the source by `tools/system_map.py` (labels and command ids as th
     - To New... `file.open_append_new`
     - To Current... `file.open_append_current`
   - **Open Recent** ▸
+    - Clear Missing
     - Clear Recent
   - Reveal in Explorer `file.reveal`
   - Close

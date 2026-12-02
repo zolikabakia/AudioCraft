@@ -21,6 +21,11 @@ pub struct Pending {
     pub issues: Vec<String>,
     /// true: convert; false: save as is (curves and shaped fades are left out).
     pub convert: bool,
+    /// The changed sources to write with the session (nothing is written while this waits).
+    pub writes: Vec<crate::app::SourceWrite>,
+    /// The session's content fingerprint when Save was chosen: what the file will hold. An
+    /// edit made while the question waits leaves the session unsaved.
+    pub fp: u64,
 }
 
 /// What in `s` a `.sesx` file cannot hold, in words.
@@ -200,6 +205,15 @@ impl App {
         let Some(mut pend) = self.sesx_pending.take() else {
             return;
         };
+        // the session it was asked about was closed or replaced (another opened, a new one
+        // made): the question goes, and nothing is saved over another session's file
+        if self.session.as_ref().map(|s| s.uid) != Some(pend.copy.uid) {
+            self.status = format!(
+                "The save of {} was dropped: its session is no longer open",
+                pend.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            );
+            return;
+        }
         let mut save = false;
         let mut cancel = false;
         let mut preview = false;
@@ -270,11 +284,14 @@ impl App {
             return;
         }
         if save_native {
+            // asks before writing over an .acsession already there; the session takes the new
+            // path only once the save succeeded
             let p = pend.path.with_extension("acsession");
-            if let Some(s) = self.session.as_mut() {
-                s.path = Some(p);
+            if p.exists() {
+                self.dialog = Some(crate::app::Dialog::ConfirmReplaceSession { path: p, uid: pend.copy.uid });
+            } else {
+                self.save_session_to(p);
             }
-            self.save_session(false);
             return;
         }
         if cancel {
@@ -284,7 +301,7 @@ impl App {
             if pend.convert {
                 convert(&mut pend.copy, self.prefs.sesx_bake_tolerance_db);
             }
-            self.finish_sesx_save(&pend.path, &pend.copy, &pend.files);
+            self.finish_sesx_save(&pend.path, &pend.copy, &pend.files, &pend.writes, pend.fp);
             return;
         }
         self.sesx_pending = Some(pend);

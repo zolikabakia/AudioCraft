@@ -164,6 +164,60 @@ pub struct Panels {
     pub freq: bool,
 }
 
+/// `std::fs::rename`, retried while another program holds the file for a moment (on
+/// Windows a virus scanner looking at a new WAV), as the session file's own write is.
+fn rename_retrying(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    craft_atomic::retry_rename(craft_atomic::RenameRetry::platform(), || std::fs::rename(from, to))
+}
+
+/// A changed source a session save writes to a WAV. Its audio and history position are taken
+/// when the save is planned (an edit made while the .sesx question waits is not in this save,
+/// and is not marked saved). It is staged beside its target, moved into place only once the
+/// session file was written, and only then adopted (the file's path and saved state): a
+/// cancelled or failed save leaves the files on disk and the open files as they were.
+#[derive(Clone, Debug)]
+pub struct SourceWrite {
+    pub id: u64,
+    pub path: PathBuf,
+    /// This save's own mark (`next_save_token`: the process, the time and a count, so it is
+    /// unique across runs too): its staging and backup files carry it, so a save never takes
+    /// another save's backup (one a failed save left the audio in) for its own.
+    pub token: String,
+    /// The file's own path when the save was planned (writing over it is expected).
+    pub own: Option<PathBuf>,
+    pub data: Arc<AudioData>,
+    pub bits: u16,
+    pub float: bool,
+    pub bwf: bool,
+    pub meta: std::collections::BTreeMap<String, String>,
+}
+
+impl SourceWrite {
+    /// The staging file beside the target (same folder, so the move into place is a rename).
+    pub fn staged(&self) -> PathBuf {
+        let stem = self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        self.path.with_file_name(format!("{stem}.saving-{}.wav", self.token))
+    }
+    /// Where the file being replaced waits until the session file is written (put back if it
+    /// is not).
+    pub fn backup(&self) -> PathBuf {
+        let stem = self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        self.path.with_file_name(format!("{stem}.replaced-{}.wav", self.token))
+    }
+}
+
+/// A fresh mark for one session save's staging and backup files, unique across runs (a later
+/// run may get the same process id, so the time is in it too).
+pub fn next_save_token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{:x}-{t:x}-{n}", std::process::id())
+}
+
 pub struct AudioFile {
     pub id: u64,
     pub name: String,
@@ -341,7 +395,9 @@ impl AudioFile {
         }
         self.hist_pos = base;
         if kin == 0 && kout == 0 {
-            // both handles back at the edges: the fades are gone
+            // both handles back at the edges: the fades are gone (a saved state among the
+            // states cut away is gone with them)
+            self.drop_saved_past_pos();
             self.history.truncate(base + 1);
             self.fades = None;
             self.set_data(src);
@@ -351,8 +407,17 @@ impl AudioFile {
         // push may have dropped old states to stay within the memory budget
         self.fades = Some((self.hist_pos - 1, fades));
     }
+    /// The saved state is one of the redo steps about to be cut away: no state of the history
+    /// is on disk any more. Without this a new edit after Undo took the saved state's place, and
+    /// the file looked saved (no Save prompt on close) while its newest edit was not on disk.
+    fn drop_saved_past_pos(&mut self) {
+        if self.saved_pos.is_some_and(|s| s > self.hist_pos) {
+            self.saved_pos = None;
+        }
+    }
     pub fn push(&mut self, label: &str, data: AudioData) {
         let data = Arc::new(data);
+        self.drop_saved_past_pos();
         self.history.truncate(self.hist_pos + 1);
         self.history.push((label.to_string(), data.clone()));
         self.hist_pos += 1;
@@ -472,6 +537,23 @@ pub enum Dialog {
         id: u64,
         path: PathBuf,
     },
+    /// Open Recent > Clear Missing found these entries missing (their folders answered, the
+    /// files aren't in them): Remove them, or Cancel. `list_version` is the list's change count then.
+    ClearMissing {
+        paths: Vec<PathBuf>,
+        list_version: u64,
+    },
+    /// An Open Recent session that could not be opened (rule R2 kept its entry): OK, or
+    /// Remove from List.
+    RecentUnopened {
+        path: PathBuf,
+        why: String,
+    },
+    /// Saving the session (`uid`) over a session file that already exists.
+    ConfirmReplaceSession {
+        path: PathBuf,
+        uid: u64,
+    },
     NewSession {
         name: String,
         rate: u32,
@@ -496,6 +578,20 @@ pub enum Dialog {
         ratio: f32,
         semis: f32,
         mode: u8,
+    },
+    /// Export Video with Mix: the sound from `a0` to `a1` (session or file seconds) under the
+    /// picture from `v0` to `v1` (seconds into the video). `follow`: the picture takes the
+    /// sound's times.
+    /// A video export finished: where it went ("Show in Folder" reveals it).
+    VideoExported(PathBuf),
+    ExportVideo {
+        a0: f64,
+        a1: f64,
+        v0: f64,
+        v1: f64,
+        follow: bool,
+        sound_len: f64,
+        video_len: f64,
     },
     Loudness {
         target: f32,
@@ -763,6 +859,8 @@ pub struct App {
     pub effect_presets: Vec<(String, String, crate::dsp::Effect)>,
     /// The Effects Rack was the last thing clicked (Delete removes its selected effect).
     pub rack_focus: bool,
+    /// A slot menu's Copy / Cut / Paste Effects to run with the shortcuts' code (next frame).
+    pub rack_clipboard_cmd: Option<&'static str>,
     /// The Files/Favorites browser was the last place clicked (Backspace clears its selection).
     pub files_focus: bool,
     /// Last frame's browser areas (the drop handler and clicks use them).
@@ -792,6 +890,12 @@ pub struct App {
     pub status_items: [bool; 7],
     /// Unsaved things still to ask about on closing, and whether the app quits afterwards.
     pub close_queue: Option<(Vec<crate::dock::CloseItem>, bool)>,
+    /// The one action waiting for the Save Changes answer about the open session: a session to
+    /// open (with the files that came with it) or Insert into > New Multitrack Session. It runs
+    /// once the open session's changes are saved or let go; Cancel forgets it.
+    pub pending: Option<Pending>,
+    /// The person answered Don't Save for the session (so the session above may replace it).
+    pub session_let_go: bool,
     /// Files panel playback: loop, auto-play on selection, and the file playing.
     pub files_loop: bool,
     pub files_autoplay: bool,
@@ -957,6 +1061,7 @@ impl App {
             user_presets: vec![],
             effect_presets: vec![],
             rack_focus: false,
+            rack_clipboard_cmd: None,
             files_focus: false,
             files_drop_rects_last: vec![],
             header_view: 0,
@@ -986,6 +1091,8 @@ impl App {
             rack_drag: None,
             last_cmd: None,
             close_after: None,
+            pending: None,
+            session_let_go: false,
             file_rack_io: true,
             hosted: None,
             plug_dock: Default::default(),
@@ -1007,22 +1114,20 @@ impl App {
         crate::ffmpeg::set_selected(Some(PathBuf::from(&app.prefs.video_decoder_exe)));
         app.time_format = TimeFormat::from_index(app.prefs.time_format);
         let no_files = files.is_empty();
-        for f in files {
-            app.open_path(&f);
+        // the files AudioCraft was started with, all at once (a session first, its audio into it)
+        app.open_paths_asking(files);
+        // double-clicking a session opens it in this AudioCraft, wherever it now lives, and
+        // files opened from outside while it runs come to this window
+        // (not the --demo window: a demonstration never takes the person's files)
+        if app.screenshot.is_none() && !demo {
+            crate::assoc::register_current();
+            app.extra.open_requests = crate::instance::listen(cc.egui_ctx.clone());
         }
         // Preferences > General > Open the last session on start-up (not when files were given)
         if no_files && !demo && app.prefs.open_last_session && app.screenshot.is_none() {
-            let last = app.recent.iter().find(|p| {
-                p.is_file()
-                    && p
-                        .extension()
-                        .map(|e| {
-                            let e = e.to_string_lossy().to_ascii_lowercase();
-                            e == "sesx" || e == "acsession" || e == "audiocraft"
-                        })
-                        .unwrap_or(false)
-            });
-            if let Some(p) = last.cloned() {
+            // the newest entry only (looking through every entry on disk could hang on an
+            // offline network drive); loading it says so when it is not there
+            if let Some(p) = app.recent.first().cloned() {
                 app.load_session(&p);
             }
         }
@@ -1136,6 +1241,8 @@ impl App {
                                 "Clip \"Intro\": a shaped fade-in".into(),
                             ],
                             convert: true,
+                            writes: vec![],
+                            fp: 0,
                         });
                     }
                 }
@@ -1430,6 +1537,15 @@ impl App {
 
     // ------------------------------------------------------------ files
 
+    /// The open file at `p` (compared as the file system does: letter case and slashes don't
+    /// matter on Windows), so a source is never loaded twice under two spellings.
+    pub fn file_at(&self, p: &std::path::Path) -> Option<u64> {
+        // identity (rule P2): on a case-sensitive folder "kick.WAV" and "kick.wav" are two files
+        self.files
+            .iter()
+            .find(|f| f.path.as_deref().is_some_and(|q| crate::library::same_file(q, p)))
+            .map(|f| f.id)
+    }
     pub fn file(&self, id: u64) -> Option<&AudioFile> {
         self.files.iter().find(|f| f.id == id)
     }
@@ -1528,8 +1644,213 @@ impl App {
             dlg = dlg.add_filter(name, exts);
         }
         if let Some(files) = dlg.ask_files() {
-            for p in files {
+            self.open_paths_asking(files);
+        }
+    }
+
+    /// What AudioCraft is busy with that opening files must not interrupt (recording, an
+    /// export or a background save), in words.
+    pub fn busy_with(&self) -> Option<&'static str> {
+        if self.is_recording() {
+            Some("recording")
+        } else if self.extra.export_job.is_some() {
+            Some("exporting or saving")
+        } else if self.extra.video_export.is_some() {
+            Some("exporting a video")
+        } else {
+            None
+        }
+    }
+
+    /// Open files the way the person asked for them (File > Open, or a double-click handed
+    /// over from Explorer): never while recording or exporting, and a session that would
+    /// replace one with unsaved changes asks to save them first (Save, Don't Save, Cancel).
+    pub fn open_paths_asking(&mut self, paths: Vec<PathBuf>) {
+        self.open_paths_with(paths, false);
+    }
+
+    /// An Open Recent entry: a session by its name, opened as File > Open opens one, without
+    /// looking at the disk first (an entry on an offline share would hold the window); a load
+    /// that fails says so, and its message offers Remove from List (rule R2: the entry goes by
+    /// itself only when the file was read and is no session).
+    pub fn open_recent(&mut self, p: PathBuf) {
+        self.open_paths_with(vec![p], true);
+    }
+
+    fn open_paths_with(&mut self, paths: Vec<PathBuf>, known_session: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        if let Some(what) = self.busy_with() {
+            let names: Vec<String> = paths
+                .iter()
+                .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                .collect();
+            self.message(
+                "Not opened",
+                &format!("AudioCraft is {what}, so {} was not opened. Open it again when it has finished.", names.join(", ")),
+            );
+            return;
+        }
+        let names = |ps: &[PathBuf]| -> String {
+            ps.iter()
+                .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        // a Save Changes question is up (closing, Close All, quitting), or an action already
+        // waits for one: opening now would cut across it, so the person answers it first
+        if self.close_queue.is_some() || self.close_after.is_some() || self.closing || self.pending.is_some() {
+            self.message(
+                "Not opened",
+                &format!("Answer the Save Changes question first, then open {} again.", names(&paths)),
+            );
+            return;
+        }
+        let (sessions, others): (Vec<PathBuf>, Vec<PathBuf>) = if known_session {
+            (paths, vec![])
+        } else {
+            // folders become the media inside them (a folder named like a session is a folder)
+            let paths = App::expand_folders(paths);
+            if paths.is_empty() {
+                self.status = "There is no audio, video or session to open there.".into();
+                return;
+            }
+            paths.into_iter().partition(|p| crate::library::is_session_file(p))
+        };
+        let Some(p) = sessions.first().cloned() else {
+            // files only: each opens, and the editor shows the last sound asked for
+            let any_audio = others.iter().any(|p| !crate::video::is_video_path(p));
+            for p in &others {
+                self.open_path(p);
+            }
+            if any_audio {
+                self.switch_mode(Mode::Waveform);
+            }
+            return;
+        };
+        // one session is open at a time: the first one asked for; the others are named
+        if sessions.len() > 1 {
+            self.message(
+                "One session at a time",
+                &format!(
+                    "Only one session can be open at a time. Opening {}; not opened: {}.",
+                    names(&sessions[..1]),
+                    names(&sessions[1..])
+                ),
+            );
+        }
+        // the same session whatever the letter case or slashes (F:\Music\Song.sesx,
+        // f:/music/song.sesx); text only (rule R3): no disk look before loading
+        let same = self
+            .session
+            .as_ref()
+            .and_then(|s| s.path.as_deref())
+            .is_some_and(|q| crate::library::same_path(q, &p));
+        if same {
+            // already open: never reloaded from disk over the edits in it; files that came with
+            // it go into it
+            self.switch_mode(Mode::Multitrack);
+            self.status = format!("{} is already open", names(&[p]));
+            self.add_into_session(others);
+            return;
+        }
+        if self.item_unsaved(crate::dock::CloseItem::Session) && self.screenshot.is_none() {
+            // asked first; the files that came with it wait and go into the new session
+            self.pending = Some(Pending::Open { session: p, files: others });
+            self.session_let_go = false;
+            self.close_queue = Some((vec![crate::dock::CloseItem::Session], false));
+        } else {
+            self.open_session_with(&p, others);
+        }
+    }
+
+    /// Open session `p` (its checks done) and put `files` into it, each on a track of its own
+    /// after the session's tracks, from the start. If the session does not open, the files
+    /// open on their own (never into the session that stays).
+    pub fn open_session_with(&mut self, p: &std::path::Path, files: Vec<PathBuf>) {
+        // its checks are done: straight to the loader (rule R3), never through the file
+        // sorting (a disk look on the main thread, and a deleted .xml imported as audio), and
+        // nothing checked on disk before it (an offline share is the load's to report)
+        let e = match self.try_load_session(p) {
+            Ok(()) => {
+                self.add_into_session(files);
+                self.switch_mode(Mode::Multitrack);
+                return;
+            }
+            Err(e) => e,
+        };
+        if files.is_empty() {
+            self.say_session_unopened(p, e);
+            return;
+        }
+        // the session did not open: the files that came with it open on their own, counted
+        // by what really opened (a file already open counts, one not there does not, a video
+        // counts once its import has started) and shown in the Waveform Editor
+        let mut opened = 0;
+        for f in &files {
+            let video = crate::video::is_video_path(f);
+            if !video && !f.exists() {
+                continue;
+            }
+            self.open_path(f);
+            let started = if video {
+                self.video.path().is_some_and(|q| crate::library::same_path(q, f))
+            } else {
+                self.file_at(f).is_some()
+            };
+            if started {
+                opened += 1;
+            }
+        }
+        if opened > 0 && files.iter().any(|f| !crate::video::is_video_path(f)) {
+            self.switch_mode(Mode::Waveform);
+        }
+        let n = files.len();
+        let more = match (opened, n) {
+            (o, n) if o == n => format!(" The {n} file(s) that came with it were opened on their own."),
+            (0, n) => format!(" None of the {n} file(s) that came with it could be opened."),
+            (o, n) => format!(" {o} of the {n} file(s) that came with it were opened on their own."),
+        };
+        self.message("Not opened", &format!("{} could not be opened: {e}.{more}", p.display()));
+    }
+
+    /// Audio that came with a session goes into it: each file on a new track after the
+    /// session's tracks, from the start (videos go to the Video panel).
+    fn add_into_session(&mut self, files: Vec<PathBuf>) {
+        // the files the session already uses (a project folder holds the session and its own
+        // audio): they are in it already, and never added twice
+        let mut used: std::collections::HashSet<u64> = self
+            .session
+            .iter()
+            .flat_map(|s| s.tracks.iter())
+            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+            .collect();
+        for p in files {
+            if crate::video::is_video_path(&p) {
                 self.open_path(&p);
+                continue;
+            }
+            let known = self.file_at(&p);
+            let id = match known {
+                Some(id) => Some(id),
+                None => {
+                    let before = self.files.len();
+                    self.import_path_into_browser(&p);
+                    if self.files.len() > before { self.files.last().map(|f| f.id) } else { None }
+                }
+            };
+            let Some(id) = id else { continue };
+            if !used.insert(id) {
+                // already in the session, or met earlier in this same open
+                continue;
+            }
+            // a new track after the last, chosen when the clip lands: a file that fails to
+            // decode leaves no empty track, and the tracks follow the files that arrive
+            if self.imports.is_pending(id) {
+                self.pending_placements.push((id, NEW_TRACK, 0.0));
+            } else if self.file(id).is_some_and(|f| f.data.frames() > 0) {
+                self.place_file(id, NEW_TRACK, 0.0);
             }
         }
     }
@@ -1612,8 +1933,13 @@ impl App {
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
-        if matches!(ext.as_str(), "acsession" | "sesx" | "xml" | "audiocraft") {
-            self.load_session(p);
+        if matches!(ext.as_str(), "acsession" | "sesx" | "audiocraft")
+            || (ext == "xml" && crate::library::is_session_file(p))
+        {
+            // every way a session opens (a drop, Open Recent, a double-click, File > Open) goes
+            // through the same checks: no question cut across, the open session never reloaded
+            // over its edits, unsaved work asked about first; they end in `open_session_with`
+            self.open_paths_asking(vec![p.to_path_buf()]);
             return;
         }
         // A video always goes back to the Video panel, even if its audio was imported before.
@@ -1625,11 +1951,14 @@ impl App {
             self.start_video_import(p.to_path_buf(), &name);
             return;
         }
-        let known = self
-            .files
-            .iter()
-            .find(|f| f.path.as_deref() == Some(p))
-            .map(|f| f.id);
+        let known = self.file_at(p);
+        // an Offline placeholder for this file (its session opened while it was missing): the
+        // audio is read into it, so its clips sound again (as Relink Media would)
+        if let Some(id) = known.filter(|id| self.offline.contains_key(id)) {
+            self.status = format!("Importing {} — decoding runs in the background", p.display());
+            self.imports.start(id, p.to_path_buf(), None);
+            return;
+        }
         if let Some(id) = known {
             if activate_audio {
                 self.current = Some(id);
@@ -1680,6 +2009,20 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(40));
         }
         for event in self.imports.drain() {
+            // a relink's audio (or an older import for a file a relink now points elsewhere)
+            if self.extra.relinks.contains_key(&event.id) {
+                self.finish_relink(event);
+                continue;
+            }
+            // the file was pointed at another path since this import began: its audio is not
+            // this file's any more
+            if self
+                .file(event.id)
+                .and_then(|f| f.path.as_deref())
+                .is_some_and(|q| !crate::library::same_path(q, &event.path))
+            {
+                continue;
+            }
             let name = self
                 .file(event.id)
                 .map(|f| f.name.clone())
@@ -1715,7 +2058,14 @@ impl App {
                         }
                     }
                     self.status = format!("Opened {name}");
-                    self.add_recent(&event.path);
+                    // an Offline placeholder filled: its clips sound again
+                    if self.offline.remove(&event.id).is_some() {
+                        if let Some(s) = self.session.as_mut() {
+                            s.touch();
+                        }
+                        self.mix_key.0 = u64::MAX;
+                        self.refresh_mix(true);
+                    }
                     let placements: Vec<(usize, f64)> = self
                         .pending_placements
                         .iter()
@@ -1726,6 +2076,11 @@ impl App {
                     for (track, at) in placements {
                         self.place_file(event.id, track, at);
                     }
+                }
+                // an Offline placeholder that could not be filled stays (its clips are kept)
+                Err(e) if self.offline.contains_key(&event.id) => {
+                    self.status = format!("Could not open {name}");
+                    self.message("Could not open file", &format!("{}\n\n{e}", event.path.display()));
                 }
                 Err(e) => {
                     self.files.retain(|f| f.id != event.id);
@@ -1814,7 +2169,7 @@ impl App {
                         if let Some(why) = color.problem() {
                             if self.extra.color_asked.as_deref() != Some(event.path.as_path()) {
                                 self.extra.color_asked = Some(event.path.clone());
-                                self.dialog = Some(Dialog::ColorSpace {
+                                self.show_dialog(Dialog::ColorSpace {
                                     path: event.path.clone(),
                                     why,
                                 });
@@ -1829,20 +2184,42 @@ impl App {
                 }
                 VideoMsg::Audio(prepared, has) => {
                     let label = if has { "Video" } else { "Video (no audio)" };
-                    let cur = self
-                        .files
-                        .iter()
-                        .position(|f| f.path.as_deref() == Some(event.path.as_path()));
-                    if let Some(i) = cur {
-                        self.files.remove(i);
+                    // the video imported again: its sound is already open (with any edits,
+                    // and the session's clips pointing at it), so that file stays as it is
+                    match self.file_at(&event.path) {
+                        // an Offline placeholder for this video (its session opened while it
+                        // was missing): filled with the sound, as Relink Media would
+                        Some(id) if self.offline.contains_key(&id) => {
+                            if let Some(idx) = self.files.iter().position(|f| f.id == id) {
+                                self.files[idx] = AudioFile::new_with_peaks(
+                                    id,
+                                    name.clone(),
+                                    Some(event.path.clone()),
+                                    prepared.data,
+                                    prepared.bits,
+                                    prepared.float,
+                                    label,
+                                    prepared.peaks,
+                                );
+                            }
+                            self.offline.remove(&id);
+                            if let Some(s) = self.session.as_mut() {
+                                s.touch();
+                            }
+                            self.mix_key.0 = u64::MAX;
+                            self.refresh_mix(true);
+                            self.files_select(id, false, false);
+                        }
+                        Some(id) => self.files_select(id, false, false),
+                        None => {
+                            self.add_prepared_file(name.clone(), Some(event.path.clone()), prepared, label);
+                        }
                     }
-                    self.add_prepared_file(name.clone(), Some(event.path.clone()), prepared, label);
                     if self.first_import_dir.is_none() {
                         if let Some(d) = event.path.parent().filter(|d| !d.as_os_str().is_empty()) {
                             self.first_import_dir = Some(d.to_path_buf());
                         }
                     }
-                    self.add_recent(&event.path);
                     if self.mode == Mode::Multitrack && self.session.is_none() {
                         self.mode = Mode::Waveform;
                     }
@@ -1873,7 +2250,7 @@ impl App {
                                 || self
                                     .files
                                     .iter()
-                                    .any(|f| f.path.as_deref() == Some(event.path.as_path())) =>
+                                    .any(|f| f.path.as_deref().is_some_and(|q| crate::library::same_path(q, &event.path))) =>
                         {
                             self.status = e
                         }
@@ -1933,8 +2310,95 @@ impl App {
         self.start_video_import(path, &name);
     }
 
+    /// Show a message. A question on screen (a Sample Rate Mismatch, another message, the
+    /// Save Changes prompt) is never replaced: the message waits and comes after it.
     pub fn message(&mut self, title: &str, body: &str) {
-        self.dialog = Some(Dialog::Message(title.into(), body.into()));
+        self.show_dialog(Dialog::Message(title.into(), body.into()));
+    }
+
+    /// The dialog on screen was raised by AudioCraft (a message, a finished export's window,
+    /// the video colour question, a file-exists question during a save, a Sample Rate
+    /// Mismatch question), not opened by the person. When the Save Changes question starts,
+    /// such a dialog stays on top and the question waits; a dialog the person opened (Gain,
+    /// an effect, Preferences) is cancelled instead, so it never acts later on a file the
+    /// answer closed.
+    pub fn dialog_came_on_its_own(&self) -> bool {
+        matches!(
+            self.dialog,
+            Some(Dialog::Message(..) | Dialog::VideoExported(_) | Dialog::ColorSpace { .. } | Dialog::ConfirmReplace { .. } | Dialog::ConfirmReplaceSession { .. } | Dialog::RecentUnopened { .. } | Dialog::ClearMissing { .. } | Dialog::RateMismatch { .. })
+        )
+        // a Batch Processor still running keeps its progress in view: it finishes, and the
+        // question comes once that window is closed
+        || (matches!(self.dialog, Some(Dialog::Batch { .. })) && self.extra.batch.is_some())
+    }
+
+    /// Cancel the dialog on screen as its Cancel button would (an effect's or a generator's
+    /// preview stops with it).
+    pub fn cancel_dialog(&mut self) {
+        let Some(d) = self.dialog.take() else { return };
+        if matches!(d, Dialog::Effect { .. }) {
+            let was = self.engine.lock().preview.is_some();
+            self.engine.lock().set_preview(None);
+            if was {
+                self.stop();
+                self.engine.lock().looping = false;
+            }
+        }
+        if matches!(d, Dialog::Speed { .. } | Dialog::Tone { .. } | Dialog::Noise { .. } | Dialog::Dtmf { .. }) {
+            self.stop_preview();
+        }
+        if matches!(d, Dialog::Speech { .. }) {
+            self.speech_preview_stop();
+        }
+    }
+
+    /// The session waiting to open once the Save Changes question is answered, if any (tests).
+    #[cfg(test)]
+    pub fn pending_open(&self) -> Option<&std::path::Path> {
+        match &self.pending {
+            Some(Pending::Open { session, .. }) => Some(session.as_path()),
+            _ => None,
+        }
+    }
+
+    /// The Save Changes question is up, being answered, or an action waits for it (or AudioCraft
+    /// is quitting): the one gate that keeps everything else still meanwhile. The menu bar and
+    /// toolbar are disabled, shortcuts and commands (the palette, Preferences, assistants'
+    /// edits) are refused, and nothing is inserted into the session the answer is about.
+    pub fn question_up(&self) -> bool {
+        self.close_queue.is_some() || self.pending.is_some() || self.extra.answering_close || self.closing
+    }
+
+    /// Say that an action waits for the Save Changes question.
+    pub fn refuse_while_question(&mut self) {
+        self.status = "Answer the Save Changes question first".into();
+    }
+
+    /// Whether something is on screen that a question adding to the session (a Sample Rate
+    /// Mismatch) must wait for: a dialog, the Save Changes prompt (also while its answer is being
+    /// carried out), or the Relink Media window. The one check message(), place_file and the
+    /// frame loop share.
+    pub fn screen_busy(&self) -> bool {
+        self.dialog.is_some() || self.close_queue.is_some() || self.extra.answering_close || self.relink.is_some()
+    }
+
+    /// Show a dialog that comes on its own (a message, a finished export): never over another
+    /// dialog, which it waits behind; the same message is never queued twice. The Save Changes
+    /// prompt steps aside while it is shown (see `close_guard`), so a message about that very
+    /// prompt ("answer it first", "could not save") is read at once.
+    pub fn show_dialog(&mut self, d: Dialog) {
+        // shown at once only when nothing is on screen and nothing waits before it
+        if self.dialog.is_none() && self.extra.dialog_queue.is_empty() {
+            self.dialog = Some(d);
+            return;
+        }
+        if let Dialog::Message(t, b) = &d {
+            let same = |x: &Dialog| matches!(x, Dialog::Message(t2, b2) if t2 == t && b2 == b);
+            if self.dialog.as_ref().is_some_and(same) || self.extra.dialog_queue.iter().any(same) {
+                return;
+            }
+        }
+        self.extra.dialog_queue.push_back(d);
     }
 
     /// Where new files and sessions are saved by default (Preferences > General).
@@ -2072,7 +2536,6 @@ impl App {
         }
         self.note_saved(path);
         self.status = format!("Saved {}", path.display());
-        self.add_recent(path);
     }
 
     /// Play a file from the Files panel (from its start; loops when Loop is on). This is a
@@ -2789,6 +3252,7 @@ impl App {
                 }
                 s.pos = start;
                 s.end = end;
+                s.hold_end = false;
                 s.loop_start = ls;
                 s.playing = true;
                 drop(s);
@@ -2830,6 +3294,7 @@ impl App {
                 }
                 s.pos = start;
                 s.end = end;
+                s.hold_end = false;
                 s.loop_start = ls;
                 s.stop_after = stop_after;
                 s.playing = true;
@@ -2867,6 +3332,8 @@ impl App {
             s.flush_effects();
             s.pos = start;
             s.end = end;
+            // the post-roll's end stays where it is, whatever the mix does meanwhile
+            s.hold_end = true;
             s.loop_start = start;
             s.stop_after = None;
         }
@@ -3123,7 +3590,8 @@ The take is still open; save it with File > Save As."
             return;
         }
         let Some(s) = &self.session else { return };
-        let fv: u64 = self.files.iter().map(|f| f.version).sum();
+        // the crossfade and overlap preferences change what plays too
+        let fv: u64 = self.files.iter().map(|f| f.version).sum::<u64>().wrapping_add(crate::prefs::mix_prefs_stamp() << 56);
         let key = (s.revision, fv, self.files.len());
         let is_mix = matches!(self.engine.lock().source, Source::Mix(_));
         if !force && key == self.mix_key && is_mix {
@@ -3139,7 +3607,7 @@ The take is still open; save it with File > Save As."
             &|tid| pre.get(&tid).map(|p| p.range()).filter(|r| !r.chunks.is_empty()),
         );
         let mut sh = self.engine.lock();
-        if sh.playing && sh.end < 1e8 && !sh.looping {
+        if sh.playing && sh.end < 1e8 && !sh.looping && !sh.hold_end {
             sh.end = sh.end.max(mix.length);
         }
         sh.source = Source::Mix(Arc::new(mix));
@@ -3148,17 +3616,28 @@ The take is still open; save it with File > Save As."
 
     /// The content hash a pre-render belongs to: the track as played (minus fader, pan, mute
     /// and solo, which act after the render) and the files it plays.
-    fn prerender_key(&self, t: &crate::session::Track) -> u64 {
-        let mut tr = t.clone();
-        tr.volume_db = 0.0;
-        tr.pan = 0.0;
-        tr.mute = false;
-        tr.solo = false;
-        tr.name.clear();
+    pub(crate) fn prerender_key(&self, t: &crate::session::Track) -> u64 {
+        // only what the render holds: a change to anything else (the fader, a send's level, a
+        // post-fader rack's knob, the look of the track) never renders it again
+        let mut tr = Self::prerender_copy(t);
+        tr.name = String::new();
+        tr.color = [0, 0, 0];
+        tr.height = 0.0;
+        tr.minimized = false;
+        tr.hidden = false;
+        tr.show_vol_env = false;
+        tr.arm = false;
+        tr.io.input = String::new();
+        tr.io.monitor = false;
+        // automation Off or on (Read, Latch...) decides whether the effect automation in the
+        // render plays: a switch between them renders again
+        tr.io.automation = (t.io.automation != 0) as u8;
+        tr.send = Default::default();
         let fv: u64 = self.files.iter().map(|f| f.version).sum();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         std::hash::Hash::hash(&serde_json::to_string(&tr).unwrap_or_default(), &mut h);
         std::hash::Hash::hash(&fv, &mut h);
+        std::hash::Hash::hash(&crate::prefs::mix_prefs_stamp(), &mut h);
         std::hash::Hasher::finish(&h)
     }
 
@@ -3179,6 +3658,8 @@ The take is still open; save it with File > Save As."
             std::hash::Hash::hash(&t.id, &mut h);
         }
         std::hash::Hash::hash(&self.files.iter().map(|f| f.version).sum::<u64>(), &mut h);
+        // a crossfade or overlap preference changed: every pre-render is made again
+        std::hash::Hash::hash(&crate::prefs::mix_prefs_stamp(), &mut h);
         let fv = std::hash::Hasher::finish(&h);
         let stamp = (s.revision, fv, self.files.len());
         if self.prerender_keys.as_ref().map(|k| k.0) != Some(stamp) {
@@ -3208,20 +3689,40 @@ The take is still open; save it with File > Save As."
 
     /// Start a track's render at `from` (session seconds), with a little pre-roll so its
     /// effects already ring when the kept audio begins.
-    fn prerender_start(&self, t: &crate::session::Track, key: u64, from: f64) -> Option<PreCache> {
-        let s = self.session.as_ref()?;
+    /// The track as its pre-render renders it: clips, clip effects and (for a pre-fader rack)
+    /// the track's effects; the fader, pan, their automation, mute and routing act on it
+    /// afterwards, live.
+    fn prerender_copy(t: &crate::session::Track) -> crate::session::Track {
         let mut tr = t.clone();
-        // the render holds clips, clip effects and track effects; the fader, pan, their
-        // automation and mute act on it afterwards, live
         tr.volume_db = 0.0;
         tr.pan = 0.0;
         tr.mute = false;
         tr.solo = false;
         tr.prerender = false;
+        // the polarity is applied live with the fader: in the render too, it would cancel out
+        tr.io.invert = false;
+        // a post-fader rack runs live after the fader (the fader and its automation come
+        // first): the render then holds only the clips and their effects, so the mix (and a
+        // pre-fader send's dry sound) is the same with Pre-render on or off
+        if !tr.fx.pre_fader {
+            tr.rack.clear();
+            tr.eq_on = false;
+            tr.fx = crate::dsp::RackOpts::default();
+            tr.auto.params.retain(|p| !p.key.starts_with("fx.") && !p.key.starts_with("eq.") && !p.key.starts_with("rack."));
+        }
         tr.fx.pre_fader = true;
         tr.vol_env.clear();
         tr.auto.pan_env.clear();
         tr.auto.params.retain(|p| p.key != "mute");
+        // rendered on its own, straight out (its routing applies when it plays)
+        tr.io.output = "Master".into();
+        tr.send.on = false;
+        tr
+    }
+
+    fn prerender_start(&self, t: &crate::session::Track, key: u64, from: f64) -> Option<PreCache> {
+        let s = self.session.as_ref()?;
+        let tr = Self::prerender_copy(t);
         let has_fx = Self::prerender_has_fx(&tr);
         let content_end = tr.clips.iter().map(|c| c.end()).fold(0.0, f64::max);
         let mut one = s.clone();
@@ -3410,7 +3911,8 @@ The take is still open; save it with File > Save As."
     /// playhead shows its moving stretch.
     pub fn prerender_gauge(&self) -> Option<PrerenderGauge> {
         let s = self.session.as_ref()?;
-        let pre: Vec<&crate::session::Track> = s.tracks.iter().filter(|t| t.prerender).collect();
+        // a bus is never pre-rendered (its input is the other tracks, live): it counts for nothing
+        let pre: Vec<&crate::session::Track> = s.tracks.iter().filter(|t| t.prerender && !t.bus).collect();
         if pre.is_empty() {
             return None;
         }
@@ -3709,36 +4211,257 @@ The take is still open; save it with File > Save As."
     // ------------------------------------------------------------ sessions
 
     /// Write a `.sesx` (after the compatibility check) and mark the session saved.
-    pub fn finish_sesx_save(&mut self, path: &std::path::Path, copy: &Session, files: &[String]) {
-        match crate::sesx::export(copy, files, path) {
+    /// `fp` is the session's content fingerprint when Save was chosen (what `copy` holds).
+    pub fn finish_sesx_save(&mut self, path: &std::path::Path, copy: &Session, files: &[String], writes: &[SourceWrite], fp: u64) {
+        let Some(written) = self.commit_session_save(writes, || crate::sesx::export(copy, files, path)) else {
+            return;
+        };
+        match written {
             Ok(()) => {
                 self.note_saved(&path);
-                if let Some(s) = self.session.as_mut() {
+                // only the session the file was written from takes its path
+                if let Some(s) = self.session.as_mut().filter(|s| s.uid == copy.uid) {
                     s.path = Some(path.to_path_buf());
                     if let Some(n) = path.file_name() {
                         s.name = crate::library::bare_name(&n.to_string_lossy());
                     }
-                    s.mark_saved();
+                    if s.content_fp() == fp {
+                        s.mark_saved();
+                    } else {
+                        // edited while the question waited: the file holds the content from
+                        // when Save was chosen, and the edits still ask to be saved
+                        s.saved_fp = Some(fp);
+                        s.dirty = true;
+                    }
                 }
                 self.status = format!("Saved session {}", path.display());
+                if let Some(n) = self.extra.save_note.take() {
+                    self.status.push_str(&n);
+                }
                 self.add_recent(path);
             }
             Err(e) => self.message("Could not save session", &e),
         }
     }
 
+    /// The clips whose source is not an open file, named for a message; such a clip has nowhere
+    /// to point in a saved session (it was pointed at the session's first file, and played the
+    /// wrong audio when reopened).
+    fn clips_without_source(&self) -> Vec<String> {
+        let Some(s) = &self.session else { return vec![] };
+        s.tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| self.file(c.file_id).is_none())
+            .map(|c| format!("\u{201c}{}\u{201d}", c.name))
+            .collect()
+    }
+
+    /// Write a session with its planned sources (`writes`): every source still open, each
+    /// staged beside its target with its metadata, then the session file (`write_session`),
+    /// then the staged sources moved into place and adopted. A source closed meanwhile, or a
+    /// staging or session write that fails, says so and changes nothing (the staged files are
+    /// taken away). Returns the session write's result, or None when it never ran.
+    fn commit_session_save(
+        &mut self,
+        writes: &[SourceWrite],
+        write_session: impl FnOnce() -> Result<(), String>,
+    ) -> Option<Result<(), String>> {
+        let gone: Vec<String> = writes
+            .iter()
+            .filter(|w| self.file(w.id).is_none())
+            .map(|w| w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+            .collect();
+        if !gone.is_empty() {
+            self.message(
+                "Could not save session",
+                &format!("{} was closed before the session was written, so the session was not saved.", gone.join(", ")),
+            );
+            return None;
+        }
+        let mut staged: Vec<PathBuf> = vec![];
+        for w in writes {
+            let tmp = w.staged();
+            // a name already there is never written over (nor later taken away)
+            if tmp.exists() || w.backup().exists() {
+                Self::remove_staged(&staged);
+                self.message(
+                    "Could not save session audio",
+                    &format!("{} or {} is already there; nothing was written.", tmp.display(), w.backup().display()),
+                );
+                return None;
+            }
+            if let Err(e) = audio::save_with_meta(&tmp, &w.data, w.bits, w.float, w.bwf, &w.meta) {
+                let _ = std::fs::remove_file(&tmp);
+                Self::remove_staged(&staged);
+                self.message("Could not save session audio", &e);
+                return None;
+            }
+            staged.push(tmp);
+        }
+        // a file that appeared at a target while the save waited is never written over
+        // without asking: the save stops, and saying so lets the person choose again
+        let appeared: Vec<String> = writes
+            .iter()
+            .filter(|w| w.path.exists() && !w.own.as_ref().is_some_and(|o| crate::library::same_file(o, &w.path)))
+            .map(|w| w.path.display().to_string())
+            .collect();
+        if !appeared.is_empty() {
+            Self::remove_staged(&staged);
+            self.message(
+                "Could not save session",
+                &format!("{} appeared while the save waited, so nothing was written. Save again to pick a free name.", appeared.join(", ")),
+            );
+            return None;
+        }
+        // the sources go into place first (a file replaced waits as a backup), then the session
+        // file: anything failing puts every file back as it was, and nothing counts as saved
+        let mut placed: Vec<&SourceWrite> = vec![];
+        // the backups this save made (only these are deleted or put back)
+        let mut backed: Vec<PathBuf> = vec![];
+        for w in writes {
+            let had = w.path.exists();
+            let moved = (|| {
+                if had {
+                    rename_retrying(&w.path, &w.backup())?;
+                    backed.push(w.backup());
+                }
+                rename_retrying(&w.staged(), &w.path)
+            })();
+            if let Err(e) = moved {
+                let mut lost = vec![];
+                if had && !w.path.exists() {
+                    if let Err(e2) = rename_retrying(&w.backup(), &w.path) {
+                        lost.push(Self::left_in_backup(w, &e2));
+                    }
+                }
+                lost.extend(Self::roll_back(&placed, &backed));
+                Self::remove_staged(&staged);
+                let mut msg = format!("{} could not be put in place: {e}", w.path.display());
+                for l in lost {
+                    msg.push_str("\n\n");
+                    msg.push_str(&l);
+                }
+                return Some(Err(msg));
+            }
+            placed.push(w);
+        }
+        let written = write_session();
+        if let Err(e) = &written {
+            let lost = Self::roll_back(&placed, &backed);
+            if !lost.is_empty() {
+                return Some(Err(format!("{e}\n\n{}", lost.join("\n\n"))));
+            }
+            return Some(written);
+        }
+        for b in &backed {
+            let _ = std::fs::remove_file(b);
+        }
+        for w in writes {
+            if let Some(f) = self.file_mut(w.id) {
+                f.path = Some(w.path.clone());
+                // the tab shows the file it now is ("song (2).wav", not "song.mp3")
+                f.name = w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                // saved is the state that was written, wherever the history holds it now (an
+                // edit made while the question waited stays unsaved)
+                f.saved_pos = f.history.iter().position(|h| Arc::ptr_eq(&h.1, &w.data));
+            }
+        }
+        Some(written)
+    }
+
+    /// Undo the sources a failed session save put in place: each new file taken away, each
+    /// replaced file put back from its backup. Returns, for a file that could not be put back,
+    /// where its audio is now (said in the error, never left unsaid under a hidden name).
+    /// `backed` are the backups this save made: only those are put back (a file of the same
+    /// kind left by another save, or another run, is never touched).
+    pub(crate) fn roll_back(placed: &[&SourceWrite], backed: &[PathBuf]) -> Vec<String> {
+        let mut lost = vec![];
+        for w in placed {
+            let _ = std::fs::remove_file(&w.path);
+            let backup = w.backup();
+            if backed.contains(&backup) {
+                if let Err(e) = rename_retrying(&backup, &w.path) {
+                    lost.push(Self::left_in_backup(w, &e));
+                }
+            }
+        }
+        lost
+    }
+
+    /// The words for a replaced file that could not be put back from its backup.
+    fn left_in_backup(w: &SourceWrite, e: &std::io::Error) -> String {
+        format!(
+            "{} could not be put back ({e}). Its audio is in {}: rename that file back to {}.",
+            w.path.display(),
+            w.backup().display(),
+            w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        )
+    }
+
+    /// `path`, or a free name beside it ("Song (2).sesx") when another file has that name; the
+    /// session's own file (`own`, rule P2) may be written over.
+    fn free_session_name(&self, path: PathBuf, own: Option<&std::path::Path>) -> PathBuf {
+        if !path.exists() || own.is_some_and(|o| crate::library::same_file(o, &path)) {
+            return path;
+        }
+        crate::library::free_name(&path)
+    }
+
+    /// Save the session to `path` (Save as AudioCraft Session, a replace answered). The
+    /// session keeps its old path when the save does not happen.
+    pub fn save_session_to(&mut self, path: PathBuf) {
+        self.extra.session_target = Some(path);
+        self.save_session(false);
+        self.extra.session_target = None;
+    }
+
+    /// Take away the staging files of a session save that did not happen.
+    fn remove_staged(staged: &[PathBuf]) {
+        for p in staged {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
     pub fn save_session(&mut self, save_as: bool) {
+        // a note left by an earlier save that was cancelled or failed is not this one's
+        self.extra.save_note = None;
+        // said before asking where: a save that cannot happen never asks for a path first
+        let lost = self.clips_without_source();
+        if !lost.is_empty() {
+            let one = lost.len() == 1;
+            let body = format!(
+                "The source audio of {} {} is no longer open, so the session cannot say which file {} {}. Remove {} or open {} source again, then save.",
+                if one { "the clip" } else { "the clips" },
+                lost.join(", "),
+                if one { "it" } else { "they" },
+                if one { "plays" } else { "play" },
+                if one { "the clip" } else { "the clips" },
+                if one { "its" } else { "their" },
+            );
+            self.message("Could not save session", &body);
+            return;
+        }
         let Some(s) = &self.session else { return };
-        let path = if save_as || s.path.is_none() {
+        // a plain Save writes the very file the session came from, when it is a format AudioCraft
+        // writes; any other (the older .audiocraft, which is only read) asks where instead of
+        // quietly writing a file of another name
+        let ext_now = s
+            .path
+            .as_ref()
+            .and_then(|p| p.extension())
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        let writable = matches!(ext_now.as_deref(), Some("sesx" | "acsession" | "xml"));
+        let target = self.extra.session_target.take();
+        let path = if let Some(t) = target {
+            t
+        } else if save_as || !writable {
             // the dialog starts with the bare name (no extension) and the session's current
             // format first, so picking another format never stacks extensions
-            let current = s
-                .path
-                .as_ref()
-                .and_then(|p| p.extension())
-                .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                .filter(|e| e == "acsession")
-                .unwrap_or_else(|| "sesx".into());
+            let current = match ext_now.as_deref() {
+                Some("acsession" | "audiocraft") => "acsession".to_string(),
+                _ => "sesx".to_string(),
+            };
             let sesx = ("Session XML (*.sesx)", ["sesx"]);
             let acs = ("AudioCraft session (*.acsession)", ["acsession"]);
             let (first, second) = if current == "acsession" {
@@ -3755,13 +4478,45 @@ The take is still open; save it with File > Save As."
             }
             match dlg.ask_save() {
                 Some(p) => {
-                    crate::library::clean_save_path(&p, &["sesx", "acsession", "xml"], &current)
+                    let clean = crate::library::clean_save_path(&p, &["sesx", "acsession", "xml"], &current);
+                    if crate::library::same_path(&clean, &p) {
+                        // the name the system dialog confirmed (it asked about replacing it)
+                        clean
+                    } else {
+                        // a name the dialog never saw: never over another session there
+                        let own = s.path.clone();
+                        let free = self.free_session_name(clean.clone(), own.as_deref());
+                        if free != clean {
+                            self.extra.save_note = Some(format!(
+                                " (as {}: {} already holds another session)",
+                                free.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                                clean.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                            ));
+                        }
+                        free
+                    }
                 }
                 None => return,
             }
         } else {
-            let p = s.path.clone().unwrap();
-            crate::library::clean_save_path(&p, &["sesx", "acsession", "xml"], "sesx")
+            let Some(p) = s.path.clone() else { return };
+            // the one repair a plain Save makes: a doubled session extension (an older
+            // AudioCraft could leave "x.sesx.sesx"); said in the status bar, never quiet
+            let clean = crate::library::clean_save_path(&p, &["sesx", "acsession", "xml"], "sesx");
+            let same = |a: &std::path::Path, b: &std::path::Path| {
+                a.file_name().map(|n| n.to_string_lossy().to_lowercase()) == b.file_name().map(|n| n.to_string_lossy().to_lowercase())
+            };
+            if same(&clean, &p) {
+                p
+            } else {
+                // never over another session that already has the repaired name
+                let clean = self.free_session_name(clean, Some(&p));
+                self.extra.save_note = Some(format!(
+                    " (as {}: its name had a doubled extension)",
+                    clean.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                ));
+                clean
+            }
         };
         let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let mut used: Vec<u64> = s
@@ -3772,8 +4527,12 @@ The take is still open; save it with File > Save As."
         used.sort();
         used.dedup();
         let mut paths: Vec<(u64, String)> = vec![];
-        // names already written by this save: two sources called the same never share a file
+        // names already taken by this save: two sources called the same never share a file
         let mut written: Vec<std::path::PathBuf> = vec![];
+        // the changed sources are only planned here: written when the session file is (after
+        // the .sesx question, which can be cancelled), and adopted once it was written
+        let mut writes: Vec<SourceWrite> = vec![];
+        let token = next_save_token();
         for id in used {
             let Some(f) = self.file(id) else { continue };
             let is_wav = f
@@ -3793,21 +4552,31 @@ The take is still open; save it with File > Save As."
                 let own = f.path.clone();
                 let mut p = dir.join(format!("{stem}.wav"));
                 let mut n = 2;
-                while written.contains(&p) || (p.exists() && own.as_ref() != Some(&p)) {
+                // compared as the file system does: "Song.WAV" is "Song.wav" on Windows, so an
+                // edited source replaces itself instead of leaving "Song (2).wav" each save
+                let taken = |p: &std::path::Path| {
+                    written.iter().any(|w| crate::library::same_path(w, p))
+                        || (p.exists() && !own.as_ref().is_some_and(|o| crate::library::same_file(o, p)))
+                };
+                while taken(&p) {
                     p = dir.join(format!("{stem} ({n}).wav"));
                     n += 1;
                 }
                 written.push(p.clone());
-                if let Err(e) = audio::save_any(&p, &f.data, f.bits, f.float, false) {
-                    self.message("Could not save session audio", &e);
-                    return;
-                }
-                let f = self.file_mut(id).unwrap();
-                f.path = Some(p.clone());
-                f.saved_pos = Some(f.hist_pos);
+                writes.push(SourceWrite {
+                    id,
+                    path: p.clone(),
+                    token: token.clone(),
+                    own: own.clone(),
+                    data: f.data.clone(),
+                    bits: f.bits,
+                    float: f.float,
+                    bwf: f.bwf,
+                    meta: f.meta.clone(),
+                });
                 p
             } else {
-                f.path.clone().unwrap()
+                f.path.clone().unwrap_or_default()
             };
             paths.push((id, p.to_string_lossy().to_string()));
         }
@@ -3815,6 +4584,7 @@ The take is still open; save it with File > Save As."
         let mut tracks = s.tracks.clone();
         for t in tracks.iter_mut() {
             for c in t.clips.iter_mut() {
+                // every clip's source is in `paths` (checked above)
                 c.file_id = paths
                     .iter()
                     .position(|(id, _)| *id == c.file_id)
@@ -3826,6 +4596,16 @@ The take is still open; save it with File > Save As."
             .map(|e| e.eq_ignore_ascii_case("sesx") || e.eq_ignore_ascii_case("xml"))
             .unwrap_or(false);
         if is_xml {
+            // what the file will hold, with the name the session takes from it (the name is
+            // part of the fingerprint: a Save As to a new name, or an Audition file whose
+            // inner name differs, left the session looking edited for good)
+            let fp = {
+                let mut named = s.clone();
+                if let Some(n) = path.file_name() {
+                    named.name = crate::library::bare_name(&n.to_string_lossy());
+                }
+                named.content_fp()
+            };
             let mut copy = s.clone();
             copy.tracks = tracks;
             let files: Vec<String> = paths.iter().map(|(_, p)| p.clone()).collect();
@@ -3839,22 +4619,24 @@ The take is still open; save it with File > Save As."
                         copy,
                         issues,
                         convert: true,
+                        writes,
+                        fp,
                     });
                     return;
                 }
                 crate::compat::convert(&mut copy, self.prefs.sesx_bake_tolerance_db);
             }
-            self.finish_sesx_save(&path, &copy, &files);
+            self.finish_sesx_save(&path, &copy, &files, &writes, fp);
             return;
         }
         let files: Vec<String> = paths.iter().map(|(_, p)| p.clone()).collect();
         let file = session_json(s, &tracks, &files, &dir);
-        match audio::write_atomic(
-            &path,
-            serde_json::to_string_pretty(&file)
-                .unwrap_or_default()
-                .as_bytes(),
-        ) {
+        let bytes = serde_json::to_string_pretty(&file).unwrap_or_default();
+        let Some(written) = self.commit_session_save(&writes, || audio::write_atomic(&path, bytes.as_bytes())) else {
+            return;
+        };
+        let Some(s) = self.session.as_mut() else { return };
+        match written {
             Ok(()) => {
                 s.path = Some(path.clone());
                 if let Some(n) = path.file_name() {
@@ -3863,6 +4645,9 @@ The take is still open; save it with File > Save As."
                 s.mark_saved();
                 self.note_saved(&path);
                 self.status = format!("Saved session {}", path.display());
+                if let Some(n) = self.extra.save_note.take() {
+                    self.status.push_str(&n);
+                }
                 self.add_recent(&path);
             }
             Err(e) => self.message("Could not save session", &e),
@@ -3870,22 +4655,31 @@ The take is still open; save it with File > Save As."
     }
 
     /// Open a `.sesx` session: load its audio files and map the clips onto them.
-    fn load_sesx(&mut self, path: &std::path::Path) {
-        let (mut s, files) = match crate::sesx::import(path) {
+    fn load_sesx(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                return Err(self.unopened(path, Some(&e), format!("cannot read {}: {e}", path.display())));
+            }
+        };
+        let (mut s, files) = match crate::sesx::import_bytes(path, &bytes) {
             Ok(v) => v,
-            Err(e) => return self.message("Could not open session", &e),
+            Err(e) => return Err(self.unopened(path, None, e)),
         };
         let rate = s.rate;
         let mut ids = vec![];
         let mut missing = vec![];
+        let mut unreadable: Vec<String> = vec![];
         for pb in &files {
-            let existing = self
-                .files
-                .iter()
-                .find(|f| f.path.as_deref() == Some(pb.as_path()))
-                .map(|f| f.id);
+            let existing = self.file_at(pb);
             let id = match existing {
-                Some(id) => id,
+                // a placeholder still offline from an earlier session: its clips are silent too
+                Some(id) => {
+                    if self.offline.contains_key(&id) {
+                        missing.push(pb.display().to_string());
+                    }
+                    id
+                }
                 None => match audio::load(pb) {
                     Ok(lf) => {
                         let name = pb
@@ -3894,8 +4688,12 @@ The take is still open; save it with File > Save As."
                             .unwrap_or_default();
                         self.add_file(name, Some(pb.clone()), lf.data, lf.bits, lf.float, "Open")
                     }
-                    Err(_) => {
-                        // keep its clips: an offline placeholder remembers where it belongs
+                    Err(e) => {
+                        // keep its clips: an offline placeholder remembers where it belongs;
+                        // a file that is there but can't be read says why
+                        if pb.is_file() {
+                            unreadable.push(format!("{}: {e}", pb.display()));
+                        }
                         missing.push(pb.display().to_string());
                         self.add_offline(pb.clone(), rate)
                     }
@@ -3914,29 +4712,104 @@ The take is still open; save it with File > Save As."
         s.name = crate::library::bare_name(&s.name);
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
+        self.forget_session_work();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
-        self.media_offline_notice(missing.len());
+        self.media_offline_notice(missing.len(), &unreadable);
+        Ok(())
     }
 
     /// After opening a session with missing media: say so and open Relink Media.
-    fn media_offline_notice(&mut self, n: usize) {
+    fn media_offline_notice(&mut self, n: usize, unreadable: &[String]) {
         if n == 0 {
             return;
         }
         self.status = format!("{n} media file(s) offline");
         if self.screenshot.is_none() {
-            self.open_relink(&format!(
-                "{n} file(s) could not be found where the session expects them. Their clips are kept (silent, marked Offline) until you relink them."
-            ));
+            let gone = n - unreadable.len().min(n);
+            let mut msg = String::new();
+            if gone > 0 {
+                msg.push_str(&format!(
+                    "{gone} file(s) could not be found where the session expects them. "
+                ));
+            }
+            if !unreadable.is_empty() {
+                msg.push_str(&format!(
+                    "{} file(s) are there but could not be read:\n{}\n",
+                    unreadable.len(),
+                    unreadable.join("\n")
+                ));
+            }
+            msg.push_str("Their clips are kept (silent, marked Offline) until you relink them.");
+            self.open_relink(&msg);
         }
     }
 
+    /// The session is being replaced or closed: clips still decoding for it, Sample Rate
+    /// Mismatch questions waiting about it (and the one on screen) go with it, so none lands in
+    /// the next session. Called only once the replacement is really made (a session that fails
+    /// to open leaves the open one's work as it was).
+    pub fn forget_session_work(&mut self) {
+        self.pending_placements.clear();
+        // Relink Media belongs to the session it was opened for
+        self.relink = None;
+        self.extra.relinks.clear();
+        self.extra.mismatch_queue.clear();
+        if matches!(self.dialog, Some(Dialog::RateMismatch { .. })) {
+            self.dialog = None;
+        }
+    }
+
+    /// A session that could not be opened: rule R2 from the load's own error (`read`, None
+    /// when it read the file and it was no session). Returns `why`.
+    fn unopened(&mut self, path: &std::path::Path, read: Option<&std::io::Error>, why: String) -> String {
+        self.forget_recent(path, crate::library::unopened_from(read));
+        why
+    }
+
+    /// Rule R2 (docs/PATHS-AND-RECENT.md): after `path` failed to open, its Open Recent entry
+    /// goes by itself only when the load read it and it was no session.
+    pub fn forget_recent(&mut self, path: &std::path::Path, why: crate::library::Unopened) {
+        if !why.leaves_recent() {
+            return;
+        }
+        self.remove_recent(path);
+    }
+
     pub fn load_session(&mut self, path: &std::path::Path) {
+        if let Err(e) = self.try_load_session(path) {
+            self.say_session_unopened(path, e);
+        }
+    }
+
+    /// Say that the session at `path` could not be opened (`why`). Still in Open Recent (rule
+    /// R2 kept it): its message offers Remove from List.
+    pub fn say_session_unopened(&mut self, path: &std::path::Path, why: String) {
+        if self.recent.iter().any(|r| crate::library::same_path(r, path)) {
+            self.show_dialog(Dialog::RecentUnopened { path: path.to_path_buf(), why });
+        } else {
+            self.message("Could not open session", &why);
+        }
+    }
+
+    /// Take `path` out of Open Recent (Remove from List).
+    pub fn remove_recent(&mut self, path: &std::path::Path) {
+        let before = self.recent.len();
+        self.recent.retain(|r| !crate::library::same_path(r, path));
+        if self.recent.len() != before {
+            self.recent_changed();
+            if self.screenshot.is_none() {
+                self.save_recent();
+            }
+        }
+    }
+
+    /// Open the session at `path`, or say why not (Open Recent's rule R2 already applied).
+    pub fn try_load_session(&mut self, path: &std::path::Path) -> Result<(), String> {
         if path
             .extension()
             .map(|e| e.eq_ignore_ascii_case("sesx") || e.eq_ignore_ascii_case("xml"))
@@ -3946,11 +4819,11 @@ The take is still open; save it with File > Save As."
         }
         let txt = match std::fs::read_to_string(path) {
             Ok(t) => t,
-            Err(e) => return self.message("Could not open session", &e.to_string()),
+            Err(e) => return Err(self.unopened(path, Some(&e), e.to_string())),
         };
         let v: serde_json::Value = match serde_json::from_str(&txt) {
             Ok(v) => v,
-            Err(e) => return self.message("Could not open session", &e.to_string()),
+            Err(e) => return Err(self.unopened(path, None, e.to_string())),
         };
         let rate = v["rate"].as_u64().unwrap_or(48000) as u32;
         let mut s = Session::new(
@@ -3981,19 +4854,22 @@ The take is still open; save it with File > Save As."
         let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let mut ids = vec![];
         let mut missing = 0usize;
+        let mut unreadable: Vec<String> = vec![];
         for (i, p) in paths.iter().enumerate() {
             // relative to the session first (the library may have moved), then the absolute
             // path it was saved with, then the same name beside the session
             let rel = rels.get(i).cloned().flatten();
             let abs = (!p.is_empty()).then(|| PathBuf::from(p));
             let (pb, found) = crate::library::resolve(&dir, rel.as_deref(), abs.as_deref());
-            let existing = self
-                .files
-                .iter()
-                .find(|f| f.path.as_deref() == Some(pb.as_path()))
-                .map(|f| f.id);
+            let existing = self.file_at(&pb);
             let id = match existing {
-                Some(id) => id,
+                // a placeholder still offline from an earlier session: its clips are silent too
+                Some(id) => {
+                    if self.offline.contains_key(&id) {
+                        missing += 1;
+                    }
+                    id
+                }
                 None => match audio::load(&pb) {
                     Ok(lf) => {
                         let name = pb
@@ -4002,8 +4878,11 @@ The take is still open; save it with File > Save As."
                             .unwrap_or_default();
                         self.add_file(name, Some(pb.clone()), lf.data, lf.bits, lf.float, "Open")
                     }
-                    Err(_) => {
-                        let _ = found;
+                    Err(e) => {
+                        // a file that is there but can't be read says why
+                        if found {
+                            unreadable.push(format!("{}: {e}", pb.display()));
+                        }
                         missing += 1;
                         self.add_offline(pb.clone(), rate)
                     }
@@ -4023,17 +4902,21 @@ The take is still open; save it with File > Save As."
             t.clips.retain(|c| c.file_id != 0);
         }
         s.tracks = tracks;
+        // busses that route into each other in a loop: one goes to the Master, as it plays
+        s.break_bus_loops();
         s.next_id = maxid + 1;
         s.path = Some(path.to_path_buf());
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
+        self.forget_session_work();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
-        self.media_offline_notice(missing);
+        self.media_offline_notice(missing, &unreadable);
+        Ok(())
     }
 
     pub fn mixdown(&mut self, selection_only: bool, to_file: bool) {
@@ -4066,6 +4949,11 @@ The take is still open; save it with File > Save As."
     }
 
     pub fn insert_into_multitrack(&mut self, file_id: u64) {
+        // never into a session the Save Changes answer is about
+        if self.question_up() {
+            self.refuse_while_question();
+            return;
+        }
         let Some(f) = self.file(file_id) else { return };
         let len = f.data.duration();
         let name = std::path::Path::new(&f.name)
@@ -4151,8 +5039,39 @@ The take is still open; save it with File > Save As."
     /// none) on the selected track at the session's playhead, and switch to Multitrack.
     pub fn insert_current_into_multitrack(&mut self, new_session: bool) {
         let Some(fid) = self.current else { return };
+        // Insert into > Existing Multitrack Session too: never while an answer is pending
+        if !new_session && self.question_up() {
+            self.message("Not inserted", "Answer the Save Changes question first, then insert again.");
+            return;
+        }
+        // a new session replaces one with unsaved changes only after Save Changes
+        if new_session && self.item_unsaved(crate::dock::CloseItem::Session) && self.screenshot.is_none() {
+            if self.close_queue.is_some() || self.close_after.is_some() || self.closing || self.pending.is_some() {
+                self.message("Not inserted", "Answer the Save Changes question first, then insert again.");
+                return;
+            }
+            self.pending = Some(Pending::Insert { file: fid });
+            self.session_let_go = false;
+            self.close_queue = Some((vec![crate::dock::CloseItem::Session], false));
+            return;
+        }
+        self.insert_into_session_now(fid, new_session);
+    }
+
+    /// `insert_current_into_multitrack` once any question is answered.
+    pub fn insert_into_session_now(&mut self, fid: u64, new_session: bool) {
+        // the file may have been closed while the question was up: then nothing happens (the
+        // open session stays as it is, never replaced by an empty one)
+        if self.file(fid).is_none() {
+            self.status = "Not inserted: the file was closed meanwhile".into();
+            return;
+        }
+        self.current = Some(fid);
         let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000);
         if new_session || self.session.is_none() {
+            if self.session.is_some() {
+                self.forget_session_work();
+            }
             let s = Session::new("Untitled Session", rate, 6);
             self.session_hist = vec![("New Session".into(), s.hist_state())];
             self.session_hist_pos = 0;
@@ -4208,6 +5127,12 @@ The take is still open; save it with File > Save As."
             .map(|s| (s.rate, s.bits))
             .unwrap_or((frate, fbits));
         if frate != srate || fbits != sbits {
+            // another question is up (a mismatch for an earlier file of the same drop, say):
+            // this one waits its turn, never replacing it
+            if self.screen_busy() {
+                self.extra.mismatch_queue.push_back((file_id, track, at));
+                return;
+            }
             // ask: convert the file, change the session, or keep it as it is
             self.dialog = Some(Dialog::RateMismatch {
                 file_id,
@@ -4221,6 +5146,11 @@ The take is still open; save it with File > Save As."
     }
 
     pub fn add_clip_at(&mut self, file_id: u64, track: usize, at: f64) {
+        let track = if track == NEW_TRACK {
+            self.session.as_ref().map(|s| s.tracks.len()).unwrap_or(0)
+        } else {
+            track
+        };
         let Some(f) = self.file(file_id) else { return };
         let len = f.data.duration();
         let stereo = f.data.channels() >= 2;
@@ -4390,24 +5320,157 @@ fn recent_path() -> Option<PathBuf> {
     Some(crate::prefs::config_dir()?.join("recent.json"))
 }
 
+/// A session's extension (.sesx, .acsession, .xml, .audiocraft): what the saved list keeps on
+/// loading, without reading any file (a drive unplugged or a slow network share never drops
+/// an entry or slows the start).
+pub fn has_session_ext(p: &std::path::Path) -> bool {
+    p.extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|e| matches!(e.as_str(), "sesx" | "acsession" | "xml" | "audiocraft"))
+}
+
 pub fn load_recent() -> Vec<PathBuf> {
     recent_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
-        .map(|v| v.into_iter().map(PathBuf::from).collect())
+        .map(|v| {
+            // one entry per session (a list from an older version may hold two spellings)
+            let mut out: Vec<PathBuf> = vec![];
+            for p in v.into_iter().map(PathBuf::from).filter(|p| has_session_ext(p)) {
+                if !out.iter().any(|q| crate::library::same_path(q, &p)) {
+                    out.push(p);
+                }
+            }
+            out
+        })
         .unwrap_or_default()
 }
 
 impl App {
     pub fn add_recent(&mut self, p: &std::path::Path) {
-        if self.screenshot.is_some() {
+        // by its name: a session just saved or opened (no read on the main thread)
+        if self.screenshot.is_some() || !has_session_ext(p) {
             return;
         }
-        self.recent.retain(|r| r != p);
+        // the same session however its path is written ("F:\Music\Song.sesx", "f:/music/song.sesx")
+        let before = self.recent.clone();
+        self.recent.retain(|r| !crate::library::same_path(r, p));
         self.recent.insert(0, p.to_path_buf());
         self.recent.truncate(12);
+        // a change only when the list's entries or their order changed (saving the session
+        // already at the top changes nothing, and never voids a Clear Missing in progress)
+        if self.recent != before {
+            self.recent_changed();
+        }
         self.save_recent();
     }
+    /// Open Recent changed (an entry added or moved to the top, taken out, the list cleared):
+    /// its change count goes up. A Clear Missing check still running then reports that the
+    /// list changed meanwhile, and no answer about the old list is offered or applied.
+    pub fn recent_changed(&mut self) {
+        // a check still running finishes and reports "changed meanwhile" (never dropped
+        // silently, leaving "Looking for missing sessions..." up)
+        self.extra.recent_gen += 1;
+    }
+
+    /// Start a Clear Missing worker over `list`; false when one is still running (maybe stuck
+    /// on a network share): never a second blocked thread.
+    fn start_clear_missing(&mut self, list: Vec<PathBuf>, confirming: bool) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.extra.clear_missing_busy.swap(true, Ordering::SeqCst) {
+            self.status = "Still waiting for an earlier Clear Missing check (a network share may not answer). Try again later.".into();
+            return false;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = self.engine.ctx.clone();
+        let busy = self.extra.clear_missing_busy.clone();
+        std::thread::spawn(move || {
+            // the busy flag is let go however the worker ends (a panic included)
+            struct Done(std::sync::Arc<std::sync::atomic::AtomicBool>);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            let _done = Done(busy);
+            let missing: Vec<PathBuf> =
+                list.into_iter().filter(|p| crate::library::confirmed_missing(p)).collect();
+            drop(_done);
+            let _ = tx.send(missing);
+            if let Some(c) = ctx {
+                c.request_repaint();
+            }
+        });
+        self.extra.clear_missing = Some((self.extra.recent_gen, rx));
+        self.extra.clear_missing_confirming = confirming;
+        true
+    }
+
+    /// Open Recent > Clear Missing: the entries whose files are confirmed missing (their folder
+    /// answers and holds something, the file isn't in it: `library::confirmed_missing`) are
+    /// listed for the person to confirm before any is taken out. The check runs on a worker (an
+    /// offline share never holds the window), one at a time.
+    pub fn clear_missing_recent(&mut self) {
+        let list = self.recent.clone();
+        if self.start_clear_missing(list, false) {
+            self.status = "Looking for missing sessions...".into();
+        }
+    }
+
+    /// Take Clear Missing's answer when it has come (every frame; nothing to do otherwise): the
+    /// first look lists the missing entries in a question; the second look (made when the
+    /// person confirmed) takes out those still missing. True once an answer came (or was given
+    /// up).
+    pub fn poll_clear_missing(&mut self) -> bool {
+        let Some((started_at, rx)) = &self.extra.clear_missing else { return false };
+        let started_at = *started_at;
+        let missing = match rx.try_recv() {
+            Ok(v) => Some(v),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let confirming = std::mem::take(&mut self.extra.clear_missing_confirming);
+        self.extra.clear_missing = None;
+        let Some(missing) = missing else {
+            self.status = "Clear Missing could not finish".into();
+            return true;
+        };
+        if started_at != self.extra.recent_gen {
+            self.status = "Open Recent changed meanwhile; nothing was taken out. Try again.".into();
+            return true;
+        }
+        if confirming {
+            let before = self.recent.len();
+            self.recent.retain(|p| !missing.iter().any(|m| crate::library::same_path(m, p)));
+            let n = before - self.recent.len();
+            if n > 0 {
+                self.recent_changed();
+                if self.screenshot.is_none() {
+                    self.save_recent();
+                }
+            }
+            self.status = format!("Took {n} missing session(s) out of Open Recent");
+        } else if missing.is_empty() {
+            self.status = "No missing sessions in Open Recent".into();
+        } else {
+            self.show_dialog(Dialog::ClearMissing { paths: missing, list_version: started_at });
+        }
+        true
+    }
+
+    /// The person confirmed Clear Missing's list: each is looked at again (on a worker, the
+    /// answer may be minutes old: a session restored meanwhile stays), and those still missing
+    /// go, if the list did not change since.
+    pub fn clear_missing_confirmed(&mut self, paths: &[PathBuf], list_version: u64) {
+        if list_version != self.extra.recent_gen {
+            self.status = "Open Recent changed since the check; nothing was taken out. Try again.".into();
+            return;
+        }
+        if self.start_clear_missing(paths.to_vec(), true) {
+            self.status = "Checking the missing sessions again...".into();
+        }
+    }
+
     pub fn save_recent(&self) {
         if let Some(path) = recent_path() {
             if let Some(dir) = path.parent() {
@@ -4569,6 +5632,20 @@ impl PreCache {
         grew
     }
 }
+
+/// The one action that waits for the Save Changes answer about the open session. There is only
+/// ever one: a second request while it waits is refused with a message, never queued behind
+/// it, so no waiting action can undo what another relies on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pending {
+    /// Open this session, then put these files into it.
+    Open { session: PathBuf, files: Vec<PathBuf> },
+    /// Insert into > New Multitrack Session with this file.
+    Insert { file: u64 },
+}
+
+/// A track number meaning "a new track after the last", chosen when the clip lands.
+pub const NEW_TRACK: usize = usize::MAX;
 
 /// The pre-render gauge's state (like a video editor's render bar).
 #[derive(Clone, Debug, PartialEq)]

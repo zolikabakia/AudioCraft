@@ -2,7 +2,10 @@
 //! AudioCraft: an audio editor with waveform editing, multitrack mixing and effects.
 
 mod app;
+mod assoc;
+mod instance;
 mod audio;
+mod bench;
 mod cmenu;
 mod commands;
 mod compat;
@@ -59,6 +62,8 @@ mod tests_codec;
 #[cfg(test)]
 mod tests_dsp_golden;
 #[cfg(test)]
+mod tests_rules;
+#[cfg(test)]
 mod tests_sesx_golden;
 mod theme;
 mod tract;
@@ -84,6 +89,7 @@ const HELP: &str = "AudioCraft - audio editor and multitrack mixer
 Usage:
   audiocraft [files...]                      open files in the editor
   audiocraft --version                       print the version (0.MINOR.PATCH, see CHANGELOG.md)
+  audiocraft --bench [OUT]                   time every effect and the offline work; OUT.md and OUT.tsv
   audiocraft --list-commands                 print every command (id, title, shortcut, doc) as JSON
   audiocraft --craft-theme-json              print the craft-ui theme made from the saved Appearance
 
@@ -201,6 +207,18 @@ fn main() -> eframe::Result<()> {
                 return Ok(());
             }
             // a closed pipe (`| head`) ends these quietly too (println! panicked on it)
+            "--bench" => {
+                // the same measurements on every system (Windows and Linux compared side by side)
+                let to = args.next().map(PathBuf::from);
+                match bench::run(to.as_deref()) {
+                    Ok(md) => out!("{md}"),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        std::process::exit(2);
+                    }
+                }
+                return Ok(());
+            }
             "--version" | "-V" => {
                 use std::io::Write;
                 let _ = writeln!(std::io::stdout(), "AudioCraft {}", env!("CARGO_PKG_VERSION"));
@@ -320,6 +338,21 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    // Linux: the window's libraries are loaded at start; a missing one panicked deep inside the
+    // window code ("libxkbcommon-x11.so could not be loaded"). Say which and how to install it.
+    #[cfg(target_os = "linux")]
+    if screenshot.is_none() || std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let missing = linux_libs::missing();
+        if !missing.is_empty() {
+            eprintln!("{}", linux_libs::message(&missing));
+            std::process::exit(1);
+        }
+    }
+    // files opened from outside (a double-click) go to the AudioCraft already running, which
+    // opens them at once, instead of a whole second AudioCraft starting for them
+    if screenshot.is_none() && !demo && instance::hand_over(&files) {
+        return Ok(());
+    }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AudioCraft")
         .with_icon(std::sync::Arc::new(app_icon(256)))
@@ -387,6 +420,70 @@ fn main() -> eframe::Result<()> {
 }
 
 /// The window and taskbar icon (the same drawing the .exe and the package icons use).
+/// The libraries the window loads on Linux when it opens (they are not linked, so a missing one
+/// only shows when AudioCraft starts): found or not, and the packages that bring them.
+#[cfg(target_os = "linux")]
+mod linux_libs {
+    /// (library file names, any one is enough; what it is for; Fedora package; Debian/Ubuntu
+    /// package). AudioCraft opens through X11 when DISPLAY is set (see main), else Wayland.
+    const X11: &[(&[&str], &str, &str, &str)] = &[
+        (&["libX11.so.6", "libX11.so"], "the X11 window", "libX11", "libx11-6"),
+        (&["libXcursor.so.1", "libXcursor.so"], "mouse pointers", "libXcursor", "libxcursor1"),
+        (&["libXrandr.so.2", "libXrandr.so"], "screen sizes", "libXrandr", "libxrandr2"),
+        (&["libXi.so.6", "libXi.so"], "mouse and keyboard input", "libXi", "libxi6"),
+        (&["libxkbcommon-x11.so.0", "libxkbcommon-x11.so"], "the keyboard", "libxkbcommon-x11", "libxkbcommon-x11-0"),
+    ];
+    const WAYLAND: &[(&[&str], &str, &str, &str)] = &[
+        (&["libwayland-client.so.0", "libwayland-client.so"], "the Wayland window", "libwayland-client", "libwayland-client0"),
+        (&["libwayland-cursor.so.0", "libwayland-cursor.so"], "mouse pointers", "libwayland-cursor", "libwayland-cursor0"),
+        (&["libwayland-egl.so.1", "libwayland-egl.so"], "drawing on Wayland", "libwayland-egl", "libwayland-egl1"),
+    ];
+    const COMMON: &[(&[&str], &str, &str, &str)] = &[
+        (&["libxkbcommon.so.0", "libxkbcommon.so"], "the keyboard", "libxkbcommon", "libxkbcommon0"),
+        (&["libEGL.so.1", "libEGL.so", "libGL.so.1"], "drawing (OpenGL)", "mesa-libEGL", "libegl1"),
+    ];
+
+    /// Whether a library of one of these names can be loaded.
+    fn loads(names: &[&str]) -> bool {
+        names.iter().any(|n| {
+            let Ok(c) = std::ffi::CString::new(*n) else { return false };
+            // SAFETY: dlopen gets a NUL-terminated name; the handle is only checked and closed.
+            unsafe {
+                let h = libc::dlopen(c.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
+                if h.is_null() {
+                    false
+                } else {
+                    libc::dlclose(h);
+                    true
+                }
+            }
+        })
+    }
+
+    /// The libraries this start would need and cannot load: (what for, Fedora, Debian/Ubuntu).
+    pub fn missing() -> Vec<(&'static str, &'static str, &'static str)> {
+        let x11 = std::env::var_os("DISPLAY").is_some() && std::env::var_os("AUDIOCRAFT_WAYLAND").is_none();
+        let set: Vec<_> = COMMON.iter().chain(if x11 { X11 } else { WAYLAND }).collect();
+        set.into_iter().filter(|(names, ..)| !loads(names)).map(|(_, what, fed, deb)| (*what, *fed, *deb)).collect()
+    }
+
+    /// What to tell the person, with the command that installs the missing packages.
+    pub fn message(missing: &[(&str, &str, &str)]) -> String {
+        let what: Vec<&str> = missing.iter().map(|m| m.0).collect();
+        let fed: Vec<&str> = missing.iter().map(|m| m.1).collect();
+        let deb: Vec<&str> = missing.iter().map(|m| m.2).collect();
+        format!(
+            "AudioCraft cannot open its window: system libraries are missing ({}).\n\
+             Install them, then start AudioCraft again:\n  \
+             Fedora:        sudo dnf install {}\n  \
+             Debian/Ubuntu: sudo apt install {}",
+            what.join(", "),
+            fed.join(" "),
+            deb.join(" ")
+        )
+    }
+}
+
 fn app_icon(size: u32) -> egui::IconData {
     egui::IconData {
         rgba: icon::rgba(size),

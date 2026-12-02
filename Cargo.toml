@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.9.0"
+version = "0.23.0"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -69,7 +69,7 @@ winit = "0.30"
 # The Plug-ins panel docks VST3/CLAP editor windows inside the main window (Win32 child windows).
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.dev]
 # the app itself is optimised too: video frames, peaks and audio loops must run at full speed
@@ -82,6 +82,16 @@ opt-level = 3
 # LPC FLAC; the wrapped value is the right one (craft-audio's README asks apps for this)
 [profile.dev.package.symphonia-bundle-flac]
 overflow-checks = false
+
+# egui's developer overlays (the red-and-white "ID clash" and "request_discard N frames in a
+# row" boxes) are drawn only with debug assertions on. The everyday build is this one, so
+# egui is built without them here, as in a release build; the tests build it with them, and
+# tests look for those overlays in AudioCraft's windows (`egui_warnings` in tests_app.rs).
+[profile.dev.package.egui]
+debug-assertions = false
+
+[profile.test.package.egui]
+debug-assertions = true
 
 [profile.release]
 opt-level = 3

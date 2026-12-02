@@ -23,6 +23,14 @@ scripts/
 # The Linux installer and uninstaller (scripts/build-linux.sh copies them into dist/, and a
 # test checks them)
 packaging/
+# The Windows installer program (scripts/build-windows-installer.py builds it)
+installer/Cargo.toml
+installer/Cargo.lock
+installer/build.rs
+installer/src/
+# The AppImage tools (official AppImage project, MIT; scripts/build-appimage.sh uses them, so
+# making the .AppImage needs no download)
+tools/appimage/
 # Test fixtures and golden files
 tests/fixtures/
 tests/golden/*.json

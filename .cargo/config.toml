@@ -19,3 +19,8 @@ replace-with = "vendored-sources"
 
 [source.vendored-sources]
 directory = "vendor/crates"
+
+# the tests share app-wide state (the theme, the keymap, the preferences' dither and undo
+# limits), so they run one at a time even when `cargo test` is given no `--test-threads`
+[env]
+RUST_TEST_THREADS = "1"

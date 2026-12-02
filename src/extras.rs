@@ -116,6 +116,12 @@ pub struct Extras {
     pub export_job: Option<crate::export::ExportJob>,
     /// A Save from the File menu is running: a long recording is written in the background.
     pub save_background: bool,
+    /// Effects picked in the Effects Rack (Ctrl+click adds one, Shift+click a run), with the
+    /// rack they are in: what Ctrl+C copies and Delete removes.
+    pub rack_picked: (Option<crate::rack::RackTarget>, Vec<usize>),
+    /// Effects copied from a rack (Ctrl+C there), with every setting: Ctrl+V in a rack inserts
+    /// them at the picked slot.
+    pub fx_clipboard: Vec<crate::dsp::EffectSlot>,
     /// The settings the Stretch and Pitch preview renders with (tempo, semitones, mode).
     pub stretch_settings: Option<(f32, f32, u8)>,
     /// The file time the playhead was last shown at while the stretched sound played: a
@@ -133,7 +139,25 @@ pub struct Extras {
     /// The Mixer was asked for with no session: show it once the New Session dialog made one.
     pub mixer_after_session: bool,
     /// A video being written with the mix (File > Export > Video with Mix): its answer.
-    pub video_export: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
+    pub video_export: Option<VideoExportJob>,
+    /// Tests: where the next save dialog "chooses" (the real dialog never opens in tests).
+    pub test_save_path: Option<std::path::PathBuf>,
+    /// Said after "Saved session …" when a plain Save repaired the session's file name.
+    pub save_note: Option<String>,
+    /// Files whose close was asked for while Close Unused / Close Session was asking: they
+    /// close once answered, whatever that command closes.
+    pub close_also: Vec<u64>,
+    /// The Save Changes question has begun: a dialog the person had open, Preferences and the
+    /// command palette were closed then (see `close_guard`).
+    pub prompt_up: bool,
+    /// Sample Rate Mismatch questions waiting for the one on screen: (file, track, time).
+    pub mismatch_queue: std::collections::VecDeque<(u64, usize, f64)>,
+    /// Messages waiting for the question on screen to be answered: (title, text).
+    pub dialog_queue: std::collections::VecDeque<crate::app::Dialog>,
+    /// The Save Changes prompt's answer is being carried out (its queue is taken meanwhile).
+    pub answering_close: bool,
+    /// Files another start of AudioCraft handed over (a double-click while this one runs).
+    pub open_requests: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
     /// The dividers between docked groups drawn this frame: (region key, the group above or
     /// left of it, its rect).
     pub splitters: Vec<(usize, usize, egui::Rect)>,
@@ -147,6 +171,25 @@ pub struct Extras {
     pub decoder_list: Option<Vec<crate::ffmpeg::Installed>>,
     /// The Generate Speech preview is playing (on the separate preview player).
     pub speech_previewing: bool,
+    /// A Save All under way: it waits while a save's question or message is on screen.
+    pub save_all: Option<crate::filecmds::SaveAllRun>,
+    /// The next session save writes here (Save as AudioCraft Session, a replace answered):
+    /// the session takes the path only once the save succeeded.
+    pub session_target: Option<PathBuf>,
+    /// Open Recent > Clear Missing, running on a worker: the list's change count when it
+    /// started, and the entries it found not there.
+    pub clear_missing: Option<(u64, Receiver<Vec<PathBuf>>)>,
+    /// That answer is the second look, made when the person confirmed: it is applied at once.
+    pub clear_missing_confirming: bool,
+    /// A Clear Missing worker is still running (maybe stuck on a network share): no second
+    /// one starts until it is done.
+    pub clear_missing_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Relinks waiting for their audio (read on a worker through the import queue): for each
+    /// file, the path asked for last and the session it was asked in. A result for another
+    /// path, or for a session no longer open, is dropped.
+    pub relinks: std::collections::HashMap<u64, (PathBuf, u64)>,
+    /// How often Open Recent was added to: Clear Missing applies only to the list it checked.
+    pub recent_gen: u64,
 }
 
 impl Default for Extras {
@@ -169,6 +212,15 @@ impl Default for Extras {
             tab_drop: None,
             editor_rect: egui::Rect::NOTHING,
             video_export: None,
+            test_save_path: None,
+            save_note: None,
+            close_also: vec![],
+            prompt_up: false,
+            mismatch_queue: Default::default(),
+            dialog_queue: Default::default(),
+            answering_close: false,
+
+            open_requests: None,
             mixer_after_session: false,
             stretch_job: None,
             stretch_job_piece: None,
@@ -177,6 +229,8 @@ impl Default for Extras {
             stretch_playing: None,
             export_job: None,
             save_background: false,
+            rack_picked: (None, Vec::new()),
+            fx_clipboard: Vec::new(),
             stretch_settings: None,
             stretch_shown: None,
             stretch_previewing: false,
@@ -191,6 +245,13 @@ impl Default for Extras {
             color_asked: None,
             decoder_list: None,
             speech_previewing: false,
+            save_all: None,
+            session_target: None,
+            clear_missing: None,
+            clear_missing_confirming: false,
+            clear_missing_busy: Default::default(),
+            relinks: Default::default(),
+            recent_gen: 0,
         }
     }
 }
@@ -363,7 +424,11 @@ impl App {
                 }
                 if let Some((_, b)) = self.punch {
                     let post = self.prefs.postroll_s.clamp(0.0, 60.0) as f64;
-                    self.engine.lock().end = b + post;
+                    let mut e = self.engine.lock();
+                    e.end = b + post;
+                    // a punch-in stops at the end of its post-roll, whatever the mix does
+                    e.hold_end = true;
+                    e.stop_after = None;
                 }
                 true
             }
@@ -975,83 +1040,226 @@ mod tests {
     }
 }
 
+/// The picture range that follows a sound range: the same times in the video (it starts with
+/// the session), kept within the video's length.
+pub fn video_follow(a0: f64, a1: f64, video_len: f64) -> (f64, f64) {
+    let len = video_len.max(0.0);
+    let v0 = a0.max(0.0).min(len);
+    (v0, a1.max(v0).min(len))
+}
+
 impl App {
-    /// The sound a video export puts under the picture: the whole multitrack mixdown in the
-    /// Multitrack Editor, the open file in the Waveform Editor.
-    pub fn export_mix_audio(&self) -> Option<crate::audio::AudioData> {
+    /// How long the sound a video export can take is: the session's or the open file's length.
+    pub fn export_sound_len(&self) -> f64 {
+        match self.mode {
+            crate::app::Mode::Multitrack => self.session.as_ref().map(|s| s.length()).unwrap_or(0.0),
+            crate::app::Mode::Waveform => self.cur().map(|f| f.data.duration()).unwrap_or(0.0),
+        }
+    }
+
+    /// The sound from `a` to `b` seconds: the multitrack mixdown of that range, or that part of
+    /// the open file.
+    pub fn export_mix_audio_range(&self, a: f64, b: f64) -> Option<crate::audio::AudioData> {
+        let (a, b) = (a.max(0.0), b.max(0.0));
+        if !(b - a > 0.0005) {
+            return None;
+        }
         match self.mode {
             crate::app::Mode::Multitrack => {
                 let s = self.session.as_ref()?;
                 let files = &self.files;
                 let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
-                let len = s.length();
-                (len > 0.0).then(|| crate::session::mixdown(&mix, s.rate, 0.0, len))
+                Some(crate::session::mixdown(&mix, s.rate, a, b))
             }
-            crate::app::Mode::Waveform => self.cur().map(|f| (*f.data).clone()),
+            crate::app::Mode::Waveform => {
+                let d = &self.cur()?.data;
+                let n = d.frames();
+                let i0 = ((a * d.rate as f64).round() as usize).min(n);
+                let i1 = ((b * d.rate as f64).round() as usize).min(n).max(i0);
+                (i1 > i0).then(|| crate::audio::AudioData { rate: d.rate, ch: d.ch.iter().map(|c| c[i0..i1].to_vec()).collect() })
+            }
         }
     }
 
-    /// File > Export > Video with Mix: asks where, then writes the video in the background
-    /// (`poll_video_export` reports it).
-    pub fn export_video(&mut self) -> Result<(), String> {
+    /// File > Export > Video with Mix: opens the window that sets which part of the sound and
+    /// which part of the picture go into the video. It starts on the selection when there is
+    /// one, otherwise on the whole sound, with the picture following the sound.
+    pub fn open_video_export(&mut self) -> Result<(), String> {
         let crate::video::VideoState::Ready(m) = &self.video else {
             return Err("Open a video first (File > Import > Video): its picture is what gets exported.".into());
         };
-        let (src, duration) = (m.path.clone(), m.info.duration);
+        let video_len = m.info.duration.max(0.0);
         if self.extra.video_export.is_some() {
             return Err("A video is being exported already.".into());
         }
-        let audio = self.export_mix_audio().ok_or("There is no sound to export: open a file or add clips to the session.")?;
+        let sound_len = self.export_sound_len();
+        if sound_len <= 0.0 {
+            return Err("There is no sound to export: open a file or add clips to the session.".into());
+        }
+        let sel = match self.mode {
+            crate::app::Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
+            crate::app::Mode::Waveform => self.cur().and_then(|f| f.selection),
+        };
+        let (a0, a1) = match sel {
+            Some((a, b)) if b - a > 0.001 => (a.max(0.0), b.min(sound_len).max(a)),
+            _ => (0.0, sound_len),
+        };
+        let (v0, v1) = video_follow(a0, a1, video_len);
+        self.dialog = Some(crate::app::Dialog::ExportVideo { a0, a1, v0, v1, follow: true, sound_len, video_len });
+        Ok(())
+    }
+
+    /// Asks where, then writes the video: the picture from `v0` to `v1` seconds of the video,
+    /// with the sound from `a0` to `a1` under it from its first frame. The video is as long as
+    /// its picture: a shorter sound ends in silence, a longer one is cut.
+    pub fn export_video_range(&mut self, a0: f64, a1: f64, v0: f64, v1: f64) -> Result<(), String> {
+        let crate::video::VideoState::Ready(m) = &self.video else {
+            return Err("Open a video first (File > Import > Video): its picture is what gets exported.".into());
+        };
+        let src = m.path.clone();
+        if self.extra.video_export.is_some() {
+            return Err("A video is being exported already.".into());
+        }
+        if !(v1 - v0 > 0.001) {
+            return Err("The picture's To must come after its From.".into());
+        }
+        let audio = self
+            .export_mix_audio_range(a0, a1)
+            .ok_or("There is no sound in that range: the sound's To must come after its From.")?;
         let exe = crate::video::ensure_decoder(&self.prefs)?;
         let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "mp4".into());
         let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Video".into());
         use crate::sysui::Ask as _;
-        let Some(out) = rfd::FileDialog::new()
-            .add_filter("Video", &[ext.as_str()])
-            .set_file_name(format!("{stem}_AudioCraft.{ext}"))
-            .ask_save()
-        else {
+        let chosen = match self.extra.test_save_path.take() {
+            Some(p) => Some(p),
+            None => rfd::FileDialog::new()
+                .add_filter("Video", &[ext.as_str()])
+                .set_file_name(format!("{stem}_AudioCraft.{ext}"))
+                .ask_save(),
+        };
+        let Some(out) = chosen else {
             return Ok(());
         };
+        let out = with_video_ext(out, &ext);
         if out == src {
             return Err("Choose another name: the video being exported is read from this file.".into());
         }
-        self.start_video_export(exe, src, audio, out, duration);
+        self.start_video_export(exe, src, audio, out, v0, v1 - v0);
         Ok(())
     }
 
-    /// Writes the video on its own thread; the status bar says when it is done.
-    pub fn start_video_export(&mut self, exe: std::path::PathBuf, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, duration: f64) {
+    /// Writes the video on its own thread, with a progress window and Cancel; a message says
+    /// where it went when it is done.
+    pub fn start_video_export(&mut self, exe: std::path::PathBuf, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, start: f64, len: f64) {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         let (tx, rx) = std::sync::mpsc::channel();
-        self.status = format!("Exporting {}…", out.display());
-        let _ = std::thread::Builder::new().name("video-export".into()).spawn(move || {
-            let r = crate::video::mux_audio(&exe, &src, &audio, &out, duration).map(|_| out);
+        let progress = std::sync::Arc::new(AtomicU32::new(0));
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (p, c, path) = (progress.clone(), cancel.clone(), out.clone());
+        let spawned = std::thread::Builder::new().name("video-export".into()).spawn(move || {
+            let set = |f: f64| p.store((f.clamp(0.0, 1.0) * 10_000.0) as u32, Ordering::Relaxed);
+            let r = crate::video::mux_audio_with(&exe, &src, &audio, &path, start, len, &set, &c).map(|_| path);
             let _ = tx.send(r);
         });
-        self.extra.video_export = Some(rx);
+        if let Err(e) = spawned {
+            self.message("Video export failed", &format!("Could not start the export: {e}"));
+            return;
+        }
+        self.status = format!("Exporting {}…", out.display());
+        self.extra.video_export = Some(VideoExportJob { done: rx, path: out, progress, cancel, started: std::time::Instant::now() });
     }
 
-    /// Picks up a finished video export (once a frame).
-    pub fn poll_video_export(&mut self) {
-        let Some(rx) = &self.extra.video_export else {
+    /// Each frame: the video export's progress window, and its end (where the video went, or
+    /// why it could not be written).
+    pub fn poll_video_export(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.extra.video_export else {
             return;
         };
-        match rx.try_recv() {
+        match job.done.try_recv() {
             Ok(Ok(p)) => {
                 self.extra.video_export = None;
                 self.status = format!("Exported {}", p.display());
+                self.show_dialog(crate::app::Dialog::VideoExported(p));
+                return;
+            }
+            Ok(Err(e)) if e == crate::video::MUX_CANCELLED => {
+                self.extra.video_export = None;
+                self.status = "Video export cancelled".into();
+                return;
             }
             Ok(Err(e)) => {
                 self.extra.video_export = None;
                 self.message("Video export failed", &e);
+                return;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.extra.video_export = None;
                 self.message("Video export failed", "The export stopped before it finished.");
+                return;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
+        let fraction = job.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10_000.0;
+        let name = job.path.display().to_string();
+        let secs = job.started.elapsed().as_secs_f64();
+        let mut cancel = false;
+        egui::Window::new("Exporting Video")
+            .id(egui::Id::unique("video_export_progress"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .title_bar(false)
+            .frame(crate::cw::window_frame(ctx))
+            .show(ctx, |ui| {
+                let _ = crate::cw::window_header(ui, "Exporting Video", false);
+                ui.set_min_width(360.0);
+                crate::cw::text_as(ui, &name, crate::cw::Look::new().strong());
+                ui.add_space(6.0);
+                {
+                    use craft_ui::contract::Show as _;
+                    ui.allocate_ui_with_layout(egui::vec2(360.0, 14.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_min_width(360.0);
+                        craft_ui::display::Progress::new(fraction).show(ui);
+                    });
+                }
+                ui.add_space(4.0);
+                crate::cw::text_as(ui, format!("{:.0} %  ·  {secs:.0} s", fraction * 100.0), crate::cw::Look::new().caption().muted());
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if crate::cw::button(ui, "Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
+}
+
+/// A video being written with the mix: its answer, where it goes, how far it got (0..10000)
+/// and its Cancel.
+pub struct VideoExportJob {
+    pub done: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
+    pub path: std::path::PathBuf,
+    pub progress: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub started: std::time::Instant,
+}
+
+/// A save name typed without a video extension gets the source video's (`ext`): the decoder
+/// picks the file's format by its extension, and fails without one.
+pub fn with_video_ext(out: std::path::PathBuf, ext: &str) -> std::path::PathBuf {
+    const KNOWN: [&str; 9] = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "mpg", "mpeg"];
+    let has = out.extension().map(|e| KNOWN.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false);
+    if has {
+        return out;
+    }
+    let mut s = out.into_os_string();
+    s.push(".");
+    s.push(ext);
+    std::path::PathBuf::from(s)
 }
 
 impl App {

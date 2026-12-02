@@ -41,22 +41,32 @@ it would take.
 - Real video: a 1280×720 30 fps H.264 MP4 made by the bundled FFmpeg opens and shows its
   pictures in the Video panel; Export Video with Mix writes MP4 (H.264) and MOV files whose
   picture is the original and whose sound is the mix (the test
-  `a_video_exports_with_the_mix_as_its_sound` checks size, length and the new sound).
+  `a_video_exports_with_the_mix_as_its_sound` checks size, length and the new sound). A cut
+  (from 1 s to 3 s of a 4 s video) comes out 2 s long with the mix as its sound
+  (`a_video_exports_a_cut_with_the_mix`).
 
 ## Kept on purpose (could be removed later)
 
-- `cmenu`'s classic rows and `theme::menu_button` / `check_item` / `radio_item`: drawn only
-  outside a craft menu, which no menu is now; the hover-close test still uses `menu_button`.
 - The snap-target panel is an egui popup with craft check boxes: the tool buttons beside it must
   answer while it is open, and a craft menu takes the click that closes it.
 - egui windows as carriers (Preferences, Help, Relink Media, effect windows, Track EQ): their
   chrome is AudioCraft's craft header and frame (`cw::window_header`, `cw::window_frame`), the
   window itself is still egui's.
-- 46 uses of `egui::Id::new`, which the egui fork marks deprecated (it wants `Id::unique` or
-  `IdSalt::new`); they work, and a sweep can rename them.
-- Two `[patch]` entries in `Cargo.toml` that the crate graph no longer uses.
 
-## Fixed in this review
+## Fixed in the 0.19.2 review (2026-12-02)
+
+- Crashes where a value was kept in a range whose ends had crossed (`clamp` panics then):
+  effects on a file at a low sample rate (De-Esser, Multiband Compressor, Guitar Suite,
+  Center Channel Extractor, Scientific Filter), the spectral selection's gain knob in a short
+  spectral lane, dragging a Graphic Phase Shifter point between two very close neighbours, and the
+  rack's drop line in a tiny rack. They use `audio::fit`, a clamp that never panics.
+- The MCP access token's preview cut the text at byte 8 (a panic inside a character).
+- Removed: the unused older Effects Rack panel (`effects_rack_simple`), `cmenu`'s classic
+  (non-craft) rows with `theme::menu_button` / `check_item` / `radio_item`, and the effect
+  category list only that panel used. The `egui::Id::new` sweep and the unused `[patch]`
+  entries noted earlier were already done (the build gives no warning for either).
+
+## Fixed in the 2026-11-26 review
 
 - The red-and-white box that flashed when moving between menu-bar menus: egui's "Double use of
   ID" warning. View-menu toggles (`theme::check_toggle`) drew egui buttons inside craft menus,

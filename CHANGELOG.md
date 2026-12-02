@@ -9,6 +9,958 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.23.0 (2026-12-02)
+
+### Changed
+- **Relink Media goes through the import queue** (rule P5 in docs/PATHS-AND-RECENT.md). It
+  no longer replaces file entries directly or decodes on the main thread:
+  - each relink is read on a worker, the length check included;
+  - the audio is swapped into the same entry when it arrives, keeping the file's id (its
+    clips), effects rack and markers;
+  - an arriving result is used only if it is the path asked for last, for the session still
+    open.
+- Relinking a file with unsaved changes is refused ("save or close it first"). Only offline
+  or unchanged files can be relinked.
+- The Relink window belongs to the session it was opened for.
+
+### Fixed
+- Relinking an open file that wasn't offline ("List all session files") threw away its
+  unsaved edits, history, markers and effects rack, with no undo.
+- The Relink window kept the old session's rows after another session opened, and could load
+  audio into the old session's placeholders.
+- "N file(s) still offline" counted other sessions' placeholders, so "All media found" might
+  never appear.
+- A second search un-linked rows already fixed, and pressing Relink could replace a file
+  picked by hand.
+- A background import could overwrite a relink made after it started.
+- Relinking many long files froze the window ("Not responding").
+- A session reusing a placeholder still offline from an earlier session got silent clips with
+  no notice and no Relink prompt.
+- A file that exists but can't be decoded was reported as "could not be found". The decode
+  error is now shown.
+- A search that stopped at its 400,000-entry limit said "None found". It now says it stopped
+  early.
+
+## 0.22.3 (2026-12-02)
+
+### Fixed
+- Relink Media could attach one file's search results to another file. Results were matched
+  to rows by position, and "List all session files" rebuilt the rows during a search. Results
+  now carry their file, and that checkbox is locked while a search runs.
+- A Clear Missing check was dropped silently on any save or open, leaving "Looking for
+  missing sessions..." in the status bar. Saving the session already at the top also made a
+  waiting "Remove 2" say the list had changed. Open Recent now counts a change only when its
+  entries or their order really change, and a check whose list changed says so.
+- Relink could search only E:\ without its folders when the session and its first media file
+  sat at the drive root. It now starts in the first media folder that is no bare root,
+  offline files' folders first (E:\Audio).
+- A Relink search whose worker died kept its spinner going and Search disabled. It now ends
+  with a message. Clear Missing's busy mark is let go however its worker ends.
+
+## 0.22.2 (2026-12-02)
+
+### Fixed
+- Clear Missing could list sessions on an unmounted Linux drive, because its fstab mount
+  point (/mnt/usb) stays behind as an empty folder. An entry whose folder is empty now
+  stays.
+- Relink Media could still search a whole drive when the session itself was saved at a drive
+  root (E:\song.sesx). It now starts in the first media file's folder. When nothing but roots
+  is there, it searches that root's own files only.
+- Clear Recent, Remove from List and automatic removals didn't count as changes to Open
+  Recent, so a running Clear Missing could offer entries already gone ("Took 0"). Every
+  change now counts, and lets a running check go.
+- Confirming Clear Missing used an answer that could be minutes old: a session restored
+  meanwhile was taken out anyway. Each file is now looked at again (on a worker) when you
+  confirm.
+- Each click on Clear Missing while a share hung started another blocked thread. Only one
+  check runs at a time; a click meanwhile says so.
+
+## 0.22.1 (2026-12-02)
+
+### Fixed
+- Clear Missing removed the entries of an unplugged drive: a missing drive letter or an
+  unmounted volume looks like a deleted file. An entry now counts as missing only when its
+  own folder answers that it is there and the file isn't in it. The entries found are listed
+  for you to confirm (Remove N, or Cancel) before any is taken out.
+- One check stuck on a network kept Clear Missing disabled for the rest of the run. A new
+  click now replaces it.
+- A project copied to another drive still played the original's media. New saves write media
+  beside the session as "./rain.wav", which is never taken for an older save's stand-in.
+- Relink Media could start searching at C:\ or /, walking the whole drive. When the only
+  folder shared with the media is a drive root, it starts in the session's folder.
+- A .sesx stores paths with "/", so finding the open file for one asked the disk on the main
+  thread (and added a duplicate Offline copy when the share was offline). A slash-only
+  difference now counts as the same spelling.
+- File > Open Recent > Clear Recent wrote recent.json even from a screenshot or test run.
+- Comments that still described automatic removal, or one comparison for every same-file
+  question, now match rules R2 and P1/P2.
+
+## 0.22.0 (2026-12-02)
+
+### Changed
+- **Open Recent no longer guesses whether a session is gone for good.** Earlier versions
+  decided between "deleted" and "on an unplugged drive or offline share" by looking at the
+  folders above it, at mount points and at where drives are mounted, on background threads.
+  Each review found another platform case where that guess was wrong. Now (rule R2 in
+  docs/PATHS-AND-RECENT.md):
+  - an entry leaves the list by itself only when its file was read and is no session;
+  - any other failure keeps it, and the message saying it couldn't be opened has a
+    **Remove from List** button;
+  - **File > Open Recent > Clear Missing** takes out every entry whose file is confirmed not
+    there. It checks in the background, keeps what it can't tell, and takes nothing out if
+    the list changed meanwhile.
+
+  The folder walk, the mount detection, the per-failure background checks and the .xml
+  check when the menu opens are gone, and with them the bugs they kept bringing:
+  - entries of a drive unmounted under /mnt/<name> were removed;
+  - a parent folder that couldn't be looked up counted as "gone";
+  - a session just saved could be removed by an older check;
+  - a stuck check left its bookkeeping growing for the rest of the run.
+
+### Fixed
+- A copied project (C:/proj → C:/proj-copy) played the original folder's media. A bare media
+  name is a stand-in from an older save only where no relative path reaches the saved
+  absolute path (another drive or share), so a copy, and Audition's bare names, keep their
+  own media (rule P3).
+- The "is this session already open?" check could freeze on an offline share. It now compares
+  path text only (rule R3).
+- On ReFS, the 64-bit file index used to tell files apart isn't unique. The full 128-bit file
+  id is used (rule P2).
+- Saving a session under the name ".wav" gave ".wav.sesx". It now gives "Untitled.sesx".
+- Relink Media opened with an empty search folder when the offline media was on another
+  drive. It now starts in the session's folder.
+
+## 0.21.8 (2026-12-02)
+
+Each fix below starts from a rule in docs/PATHS-AND-RECENT.md (R2 rewritten; P3 and P4 new),
+and each has a case in src/tests_rules.rs.
+
+### Changed
+- **R2: Open Recent decides from the load's own error.** A clear error decides at once,
+  without the disk:
+  - Windows "file not found": the file is gone;
+  - a drive not ready, a network error or a timeout: the entry is kept;
+  - read but no session, or a folder now has the name: no session.
+
+  Only an unclear "not found" (a deleted project folder, or an unplugged drive?) has its
+  folders looked at, on a worker. That look stops at mount points and at the places drives
+  are mounted.
+
+### Fixed
+- On macOS and Linux, the sessions of an unplugged external drive (/Volumes/Ext/…,
+  /media/<user>/…, /mnt/…) were removed from Open Recent. A Windows folder mount point did
+  the same.
+- A session on an offline share could freeze the window for several network timeouts after
+  its load had failed.
+- A recent entry that is now a folder was never removed.
+- A reopened .sesx could play the wrong file. Media on another drive was saved with its bare
+  name as relativePath, and an unrelated kick.wav beside the session won on loading. Such
+  media now gets an empty relativePath, and older saves' stand-in names come after the
+  absolute path. A `\\?\` prefix no longer hides the relative path.
+- Ctrl+S on Song.sesx.sesx repaired the name to Song.sesx and wrote over a different
+  Song.sesx there. Save As had the same gap when it cleaned the name the dialog confirmed.
+  Such a save now picks a free name ("Song (2).sesx") and says so.
+- Saving as ".sesx" gave ".sesx.sesx", and "xyz." gave "xyz..sesx".
+
+## 0.21.7 (2026-12-02)
+
+This round brings the code in line with the written rules (docs/PATHS-AND-RECENT.md). The
+rules were tightened where the review showed them unsafe, and each case has a test in
+src/tests_rules.rs.
+
+### Changed
+- **P2, identity.** When canonical paths can't be found, the files' real identity decides
+  (volume serial and file index on Windows, device and inode on Unix), never their size and
+  times. When nothing can tell, the answer is "different": a file is never written over,
+  deleted or played on a guess.
+- **R2, Open Recent.** The decision comes from the error the load itself got; the file is no
+  longer opened a second time. "Not found" counts as gone when any folder above the file,
+  below its drive or share root, is still there.
+- **R3.** The doc now names the one disk look before loading: whether the entry is the open
+  session.
+
+### Fixed
+- A file locked by a virus scanner could still lose its Open Recent entry if the lock was
+  released before the second look.
+- A session whose whole project folder was deleted never left Open Recent, so its error came
+  back on every start-up.
+- Where canonical paths can't be found, two copies with the same size and times (cp -p) were
+  taken for one file. Two files that couldn't be looked up were taken for one on their text
+  alone.
+- After the Save Changes question, a session on an offline share was reported "no longer
+  there" after a disk check that could freeze the window. The load is now tried, and its
+  error is reported.
+- Videos dropped along with a session that didn't open counted as "not opened" while they
+  were still importing.
+- Importing a restored audio file again left its clips silent (fixed for videos in 0.21.6).
+  Its Offline placeholder is now filled.
+
+## 0.21.6 (2026-12-02)
+
+The rules for paths and Open Recent are now written down once
+(`docs/PATHS-AND-RECENT.md`). Each rule is one function, and `src/tests_rules.rs` tests each
+case found so far with temporary files. This batch was fixed against those tests.
+
+### Changed
+- **Paths (rules P1, P2).** Lists compare text (`same_path`). Anything that acts on a file
+  (the open file for a path, what a save may write over, the session asked for) asks
+  `same_file`:
+  - spelled the same: the same file;
+  - different text: different files;
+  - otherwise the disk decides: canonical paths first, then the files' details when those
+    can't be found, then the text.
+- **Open Recent (rules R2, R3).** An entry leaves only when its file is gone while its folder
+  is there, or is readable but no session. An offline share, a locked file or access denied
+  keep it. Opening an entry goes straight to the session loader.
+
+### Fixed
+- A failed open removed the newest Open Recent entry for good, even when its share was just
+  offline or a virus scanner held the file.
+- Open Recent clicks still looked at the disk on the main thread, and a deleted .xml entry was
+  imported as audio (clearing the Video panel). It now goes to the session loader, which says
+  so and removes the entry.
+- On a case-sensitive folder, kick.WAV and kick.wav were taken for one open file (clips played
+  the wrong audio, and a save could write over the wrong file). The same happened for ".."
+  through a junction.
+- Importing a missing video again kept its silent Offline placeholder. The placeholder is now
+  filled with the decoded sound.
+- Where canonical paths can't be found (RAM disks, subst drives, some network file systems),
+  every session save added "Song (2).wav", "Song (3).wav"…
+- A deleted session opened after the Save Changes question stayed in Open Recent.
+- Importing a video again set only part of the Files panel's selection.
+
+## 0.21.5 (2026-12-02)
+
+### Changed
+- **Two questions about paths, answered two ways.** Finding an open file or a list entry
+  compares the paths as text (now with ".." resolved and a `\\?\` prefix read as the plain
+  path). Deciding what to overwrite or delete asks the disk whenever the two paths are spelled
+  differently. Only the files of the save are looked up, so it stays quick.
+
+### Fixed
+- On a case-sensitive volume, a session save could replace and then delete an unrelated
+  "kick.wav" when the edited source was "kick.WAV".
+- "F:\a\b\..\rain.wav" and "F:\a\rain.wav" (or "\\?\C:\x" and "C:\x") could load one source
+  twice.
+- With "Open the last session on start-up" on, a first entry that could not be opened (a
+  deleted file, an .xml that is no session) failed again on every launch. A session that can't
+  be opened now leaves Open Recent.
+- Saving a session read up to 256 KB of the .xml just written, on the main thread, to add it
+  to Open Recent. It is now added by its name.
+- Clicking an Open Recent entry on an offline network share froze the window while the file
+  was checked. The entry is now opened directly, and a failed load says so.
+- Importing a video again removed its open sound file without a word: unsaved edits were lost,
+  and the session's clips pointed at a file no longer open. The open file now stays as it is.
+
+## 0.21.4 (2026-12-02)
+
+Two causes fixed at their root, instead of case by case.
+
+### Changed
+- **One path comparison everywhere.** Whether two paths are the same file is now asked one way:
+  as text, ignoring letter case (Windows, macOS) and slash direction (Windows), never touching
+  the disk. Open Recent, the session save's file names and finding an open file by its path
+  all use it.
+- **Backups are this save's own.** Each session save's staging and backup files carry a mark
+  unique across runs (the process, the time and a count). A name already there is never
+  written over, and a failed save puts back only the backups it made itself.
+
+### Fixed
+- A later run (Windows reuses process ids) could overwrite and then delete a backup an
+  earlier failed save had said to recover. A rollback could also move another save's leftover
+  into place.
+- Every session save could freeze the window while Open Recent looked up its entries on disk
+  (an offline network share waited for its timeout).
+- A deleted .xml counted as a session: opening it with a session beside it failed and left
+  the session unopened. A file that is not there is no session; one there but locked still
+  counts.
+- Open Recent's background check could remove a session saved over that .xml while it ran.
+  An entry added since the check began stays.
+- The check's result showed only after the mouse moved. It now shows at once.
+- Duplicates already in the saved recent list were never merged. They are merged on loading.
+- Opening a session could load a source a second time when its path differed only in case or
+  slashes.
+- With "Open the last session on start-up" on, start-up could hang on an offline network drive
+  while looking through the recent list. Only the newest entry is tried; loading says so when
+  it is not there.
+
+## 0.21.3 (2026-12-02)
+
+### Fixed
+- A second session save could delete the audio an earlier failed save's message said to
+  recover. Backup names were the same for every save in one run, so the next save took that
+  file for its own backup. Each save's staging and backup files now carry its own number, and
+  a save deletes or puts back only the backups it made.
+- An .xml file that could not be read at that moment still counted as "not a session" when
+  opening it or adding it to Open Recent (a Mix.xml just saved while Defender held it never
+  appeared). It now counts as a session there.
+- Opening the File menu could freeze the window while Open Recent's .xml entries were read
+  from a slow network share. The check now runs in the background.
+- Open Recent could list one session twice when its path was written two ways
+  ("F:\Music\Song.sesx" and "f:/music/song.sesx").
+
+## 0.21.2 (2026-12-02)
+
+### Fixed
+- A .sesx session could stay marked unsaved after saving. The save renames the session after
+  its file, and the name is part of the check for changes. A Save As to a new name, or an
+  Audition file whose inner name differs from its file name, left it looking edited for good
+  (asking on close, counted as not saved by Save All). The check now compares with the
+  session as named after the save.
+- Open Recent could still drop an .xml entry for good when the file was there but couldn't be
+  read at that moment (locked, access denied, a network error). Such an entry now stays; only
+  one read and found not to be a session goes.
+- A brief file lock (Windows Defender looking at a new WAV) could fail a whole session save.
+  The sources and their backups now move with the same retrying rename as the session file.
+- A failed save that could not put a replaced WAV back left it under its backup name, unsaid.
+  The error now names the file and where its audio is.
+- An edited source whose file is "Song.WAV" was saved as "Song (2).wav" on every session save.
+  Paths are now compared as the file system does, so it replaces itself.
+
+## 0.21.1 (2026-12-02)
+
+### Fixed
+- A .sesx save waiting at the compatibility question could apply to another session. Opening
+  or making another session meanwhile, then clicking Save, gave the new session the first
+  one's file (a later Ctrl+S overwrote it). The question now goes with its session.
+- Edits made while that question waited were marked saved but were not in the file. The
+  session now still asks to be saved after them.
+- A WAV that appeared at a source's new name while the question waited was overwritten
+  without asking. The save now stops and says so.
+- A source that could not be put in place (a locked file) still counted the save as done,
+  leaving the session pointing at a missing file. Sources now go into place before the session
+  file, with the files they replace kept aside. Any failure puts every file back, and nothing
+  counts as saved (Save All reports it as not saved).
+- After a session save wrote a source to a new WAV, its tab kept the old name
+  ("song.mp3" for "song.wav").
+- "Save as AudioCraft Session…" overwrote an existing .acsession without asking, and set the
+  new path before the save had succeeded. It now asks, and the path changes only on success.
+- Open Recent no longer reads every .xml entry at start-up. An entry on an unplugged drive was
+  dropped for good, and network shares slowed the start. The .xml entries are checked once,
+  when the menu opens; one that can't be read stays.
+- Save All could count a file as saved because an unrelated export was running.
+- Trimming the left edge of a sped-up or slowed-down clip stopped at the wrong place (past
+  the audio's start, or short of it).
+- On clips narrower than about 14 px, a drag near the right edge trimmed the left edge. The
+  nearer edge is now taken.
+
+## 0.21.0 (2026-12-02)
+
+### Changed
+- The track headers' width is grabbed at the headers' right end, over the tracks' level
+  meters, and no longer reaches into the clips. A clip starting at zero can be trimmed from
+  its left edge. A click there still picks the track; a double-click still resets the width.
+- A clip edge that can be trimmed shows a bracket enclosing the clip: "[" on its left edge,
+  "]" on its right, while hovered and while trimming. Where two clips touch, the clip the
+  pointer is in takes the edge, and only its bracket shows.
+- Fades follow the rule their own drags keep: together no longer than the clip (one may be
+  longer than half of it). Stretching a clip refits the fades it had when the drag began, so
+  a 3 s fade-in on a 4 s clip stays 3 s, and a clip shrunk and grown again in one drag gets
+  its fades back. Trimming keeps the fades from overlapping. The assistant's set_clip
+  stretches first and then fits the fades asked for.
+
+### Fixed
+- A Files preview (or playback) with under one sample left could play silence forever.
+  Previews and playback now end there.
+- A .sesx save waiting at the compatibility window could save the wrong thing. It now writes
+  the audio planned when Save was chosen; an edit made meanwhile stays unsaved, and a source
+  closed meanwhile fails the save with a message.
+- A session save that failed could leave a source's own WAV overwritten (and without its
+  bext/INFO metadata). Sources are written with their metadata to a staging file beside
+  them, and moved into place only once the session file is written.
+- Save All saves one file at a time and waits while a Replace question or an error message
+  is up (several questions replaced each other, leaving files unsaved). Its status line says
+  what the session's save did ("the session saved", "waits for the compatibility question").
+- Opening the last session on start-up skipped a session saved as .xml. Open Recent no
+  longer lists .xml files that are not sessions.
+
+## 0.20.0 (2026-12-02)
+
+### Changed
+- File > Open Recent lists sessions only (.sesx, .acsession, a session .xml and the older
+  .audiocraft projects). Audio files opened or saved, exports and mixdowns no longer go
+  there, and ones an older version listed are left out.
+
+### Fixed
+- Dragging a clip's stretch handles in Multitrack could make its fades overlap. Each fade
+  stays within half the clip, as with the AI assistant's stretch.
+- A session that could not be saved (a clip whose source file is closed) said so only after
+  Save As had asked where. It now says so first.
+- Cancelling a .sesx save at the compatibility question, or a session file that could not be
+  written, left the changed sources already written to new WAVs and the open files pointing
+  at them. The sources are now written with the session file and adopted only once it is
+  written. A failed save takes its new WAVs away again.
+- A Files preview cut out input monitoring, and set the editor's level meters. Monitoring goes
+  on under a preview, and the meters are left alone.
+- A scrub that took over a Files preview played the preview's last block once more.
+- Save All said "Saved N files" even when some saves failed or were cancelled. It now counts
+  the files really written ("Saved 1 of 3 files; 2 not saved").
+
+## 0.19.3 (2026-12-02)
+
+### Fixed
+- A file could look saved while its newest edit was not on disk: Gain, Save, Undo, then
+  Reverse left the file clean (no Save prompt on close, the Reverse lost). A new edit, or a
+  moved fade handle, after undoing past the save now marks the file unsaved.
+- Playback crashed on an output device with more than 64 channels (MADI, Dante, a large
+  interface). AudioCraft plays its 64 outputs and keeps the others silent.
+- Saving a session with a clip whose source file was no longer open pointed that clip at the
+  session's first file, so it played the wrong audio when reopened. The save is refused with
+  a message naming the clip.
+- A Files preview that ended exactly on an audio block's end lost its last block.
+- An AI assistant stretching a clip (set_clip with stretch_percent) could make its fades
+  overlap. Each fade stays within half the clip, as when it sets the fades.
+
+### Tests
+- A test for each fix. The video export window test waits the frame the window needs before it
+  shows (it failed now and then).
+
+## 0.19.2 (2026-12-02)
+
+### Fixed
+- AudioCraft could crash where a setting had to stay between two limits that had crossed:
+  - Effects on a file with a low sample rate. Interpret Sample Rate allows 1000 Hz and New
+    Audio File offers 6000 Hz. The De-Esser, Multiband Compressor (a high Low/Mid
+    crossover), Guitar Suite, Center Channel Extractor and Scientific Filter then crashed.
+    They now keep their frequencies below the file's Nyquist limit.
+  - The spectral selection's gain knob, when the spectral lanes were short (the border
+    between waveform and spectral display dragged down, a stereo file).
+  - Dragging a Graphic Phase Shifter curve point between two neighbours very close together.
+  - The drop line while dragging an effect in a very small Effects Rack.
+- Preferences > Control Surface could crash showing an access token edited by hand with an
+  accented letter in its first characters.
+
+### Removed
+- Code nothing used any more: an older copy of the Effects Rack panel, the old-style menu rows
+  (every menu draws the craft rows now), and the effect category list only that panel read.
+
+### Tests
+- A plain `cargo test` failed five tests: it runs tests side by side, and they share the
+  theme, the keymap and the preferences' limits. The project's cargo settings now run them
+  one at a time (as `--test-threads=1` did), so every way of starting the tests passes.
+- New tests: every effect at 1000, 4000, 6000 and 8000 Hz; the spectral gain knob in a short
+  lane; the token preview with an accented letter; the never-panicking clamp.
+
+## 0.19.1 (2026-12-02)
+
+### Fixed
+- Input that never went through 0.19.0's new rules is now stopped in one place. While the Save
+  Changes question is up, being answered, or an action waits for it:
+  - The menu bar and toolbar are disabled. Shortcuts, commands and the command palette are
+    refused, so no dialog (Gain...) can open over the question.
+  - Clicks behind the question no longer reach panels or tracks.
+  - Inserts are refused, including Insert into > Existing Multitrack Session, so no clip
+    lands in a session that is about to be replaced.
+  - An AI assistant may look but not edit.
+- Preferences and the command palette stayed open next to the question, so you could change
+  preferences mid-question. They close when the question starts; Preferences as its Cancel
+  does.
+- Cancelling Generate Speech for the question left its preview playing. It stops.
+- A running Batch Processor keeps its progress window: the batch finishes, and the question
+  comes once that window is closed.
+- "The files that came with it were opened" counted files it tried to open. It now counts
+  files that really opened ("1 of the 2"), and shows them in the Waveform Editor.
+- Out-of-date notes on the waiting action and the question's start.
+
+## 0.19.0 (2026-12-02)
+
+### Changed
+The Save Changes question and the dialogs were patched over several rounds, and each patch
+brought about as many new problems as it fixed. Two designs are replaced:
+
+- **One thing on top at a time.**
+  - The Save Changes question never draws or takes keys while any dialog is on screen. A
+    dialog the question's own answer opens ("Could not save", a file-exists question) is on
+    top until it is answered, and then the question comes back.
+  - When the question starts, a dialog AudioCraft raised (a message, a finished export, the
+    video colour question, a file-exists or Sample Rate Mismatch question) stays on top. A
+    dialog you opened (Gain, an effect, Preferences) is cancelled, as its Cancel button
+    would, so it can never act later on a file the answer closed.
+- **One action waiting at a time.** Opening a session (with the files that came with it) or
+  Insert into > New Multitrack Session waits for the Save Changes answer as the one waiting
+  action. A second request while one waits is refused with a message, never queued behind it.
+  When it runs, it checks what it works on: a file closed meanwhile, or a session file moved
+  away, is said in a message.
+
+### Fixed
+- The question opened on top of a file-exists question during a save, and Enter answered the
+  question (Save again) instead of confirming the replace. Sample Rate Mismatch questions too.
+- Ctrl+Enter or Ctrl+Esc used by the question still reached the next dialog. Every Enter and
+  Esc press of that frame is now used up, whatever modifier is held.
+- A dialog you opened (Gain) could act on the wrong file after Don't Save had closed its own.
+- The audio files that came with a session were lost if the session file had moved before you
+  answered. They now open on their own, and a message says so.
+- You could be asked Save Changes twice about the same session (an insert and an open
+  waiting), or a session you asked to open was dropped with only a status-bar line.
+- Two doc comments had merged onto the wrong function, and a comment in the close question was
+  out of date.
+
+## 0.18.8 (2026-12-01)
+
+### Fixed
+- Insert into > New Multitrack Session could throw the session away and insert nothing, if the
+  file being inserted was closed while its Save Changes question was up. A waiting insert now
+  checks that its file is still open, and otherwise keeps the session as it is. A waiting open
+  checks that its session file is still there.
+- An insert and an open waiting together could ask Save Changes about the Untitled Session
+  the insert had just made. Only one runs; the other is named in the status bar.
+- Closing the window while a dialog you opened (Gain, Preferences, the Batch Processor) was on
+  screen seemed to do nothing, and the Save Changes question popped up later. Only dialogs
+  that come on their own (a message, a finished export, the video colour question) hold the
+  question back.
+- A key the Save Changes question used (Enter, Esc) is used up, so no dialog drawn later in
+  the same frame acts on it too. This was reported to close "Could not save" at once; the
+  tests could not make that happen, but the key can no longer reach it.
+- The video colour question replaced whatever was on screen (a Sample Rate Mismatch question
+  lost its clip). It now waits in the queue like other dialogs.
+- A dialog shown with nothing on screen could jump ahead of older ones still waiting (and show
+  a message twice). It now takes its place at the end.
+- Encoding declarations with more spacing (two spaces, a tab, a line break around the =) were
+  misread, so a Shift_JIS session opened garbled. Any whitespace on both sides is skipped.
+
+## 0.18.7 (2026-12-01)
+
+### Changed
+- One rule for what may appear on screen. A message, or a finished export's window, never
+  replaces another dialog: it waits behind it, and the same message is never queued twice.
+  The Save Changes question steps aside while a message is shown, so the message is read while
+  it applies, and Enter dismisses the message without pressing Save again. A Sample Rate
+  Mismatch question waits for any dialog, the Save Changes question (also while its answer is
+  carried out) and the Relink Media window.
+
+### Fixed
+- Opening a file while the Save Changes question was up showed "answer the Save Changes question
+  first" only after it was answered, or never when quitting. It shows at once.
+- A finished video export could replace a Sample Rate Mismatch question, and that file was
+  never added.
+- A "Could not save" raised while the Save Changes answer was carried out appeared over the
+  question; Enter then pressed Save again.
+- A Sample Rate Mismatch question could open over the Relink Media window.
+- Three double-clicks while a question was up gave three identical messages to click through.
+- Insert into > New Multitrack Session replaced a session with unsaved changes without asking.
+  It now asks Save Changes first, as everything else that replaces the session.
+- Sessions declared US-ASCII were refused when they held a stray byte; they open again, as
+  0.18.5 did. A space around the = in `encoding = "UTF-8"` got the session refused, naming a
+  blank encoding; it is read as written.
+
+## 0.18.6 (2026-12-01)
+
+### Fixed
+- The work queued for a session (clips still decoding, Sample Rate Mismatch questions waiting,
+  and the one on screen) now goes in one place, at the moment that session is really replaced
+  or closed: opening a session, New Session, Close Session.
+  - A session that fails to open keeps the open session's queued work. Before, it was dropped
+    before the new file was even read.
+  - After New Session or Close Session, a leftover question no longer pops up in the next
+    session and puts its clip there.
+- Sessions in another declared encoding (Shift_JIS, KOI8-R, GBK...) opened with garbled file
+  names and offline clips, and no word why. They are refused again with the reason. Only a
+  file that says UTF-8 (or nothing) and holds a stray byte opens with that byte read as
+  Windows-1252.
+- An error message no longer replaces a question on screen. A file that fails to decode while
+  a Sample Rate Mismatch question is up is said once that question is answered (0.18.5 said
+  this was fixed; it was not). Any message waits like this, also behind the Save Changes prompt.
+- A Sample Rate Mismatch question could open on top of the Save Changes prompt. It now waits
+  for it.
+- A file met twice in one open (a folder and a file from inside it) was added twice. It is
+  added once.
+
+### Corrected
+- 0.18.5 said a Ctrl+W close, once answered, always closes the file. For a file the session
+  uses, Close Session closes it together with the session, so if the session's question is
+  cancelled the file stays open: the session still uses it. This is intended, and the
+  0.18.5 note now says so.
+
+### Tests
+- The tests for these rounds assert their conditions instead of skipping their checks when a
+  condition does not hold.
+
+## 0.18.5 (2026-12-01)
+
+### Fixed
+- Opening a project folder (a session and its audio) added every audio file again on a new
+  track, so clips played twice. Files the session already uses are left as they are; only the
+  others come in.
+- Only one Sample Rate Mismatch question was shown when several files with another sample
+  rate came at once; the others were never added. The questions now come one after the other.
+- Sessions with a stray Latin-1 byte in a file that says UTF-8 (or with no declaration) were
+  refused with a wrong reason. They open again: valid UTF-8 is read as UTF-8 and each stray
+  byte as Windows-1252.
+- A Ctrl+W close that had been answered was undone by a Cancel on a later question. Once
+  answered, the file closes at once. A file the session uses closes together with the
+  session, so if the session's question is cancelled it stays open, still in use.
+- An empty audio file that came with a session waited forever to be placed, and could later
+  land on the wrong track.
+- A file that failed to decode left an empty track behind. Its track is now chosen when the
+  clip lands, so nothing is left for a file that never arrives.
+- Clips still decoding for one session could land in the next session opened. Opening a
+  session now drops them, and the questions waiting about them.
+- The "Import a session" comment is back on its function.
+
+## 0.18.4 (2026-12-01)
+
+### Changed
+- Every way of opening files hands all its files over in one go, to one place that decides the
+  order and the editor. This covers File > Open, Open Recent, a drop on the main window or on
+  an undocked window, a double-click from Explorer, and the files AudioCraft starts with. The
+  checks are therefore the same everywhere. A session opens first, after the save question
+  when needed, and audio that came with it goes into the new session, each file on a track of
+  its own. A refused open changes nothing.
+
+### Fixed
+- Dropping a session together with audio files put the audio into the old session, which was
+  about to be replaced, and the new session opened without it.
+- Several sessions in one drop or hand-over loaded one after another (the last one won
+  silently), or failed with a misleading error. Now the first opens and a message names the
+  others (one session at a time).
+- Open Recent switched to the Waveform Editor before the open was refused (while recording),
+  and for sessions named `.SESX` or `.audiocraft`.
+- A session in a non-UTF-8 encoding loaded with its file names garbled ("Lärm.wav" became
+  "L?rm.wav"), and its clips showed as missing with no word why. Sessions declared ISO-8859-1
+  or Windows-1252 now read correctly; any other non-UTF-8 text is refused, and the message
+  says why.
+- The encoding declaration is no longer rewritten, which could change text in the session.
+  UTF-16 is read the way the XML reader itself reads it (one reading, `craft_xml::to_utf8`).
+- A false "File in use" when pressing Ctrl+W on a file the session uses while Close Session was
+  asking. The file closes after the session.
+- A drop on an undocked window during a save question still imported audio.
+- A folder named like a session ("Mix.sesx") could load the session inside it without the
+  unsaved-changes check. A folder is treated as a folder.
+
+## 0.18.3 (2026-12-01)
+
+### Fixed
+- A clip's tail lost its last held-back sample: with a 1-frame delay the tail never played and
+  clicked at the start of the next playback. Every held-back sample now plays out.
+- A delay that grew while playing (a send switched on, a plug-in adding latency) jumped back
+  and played about 43 ms of the track again. It now leaves a short silence instead, and never
+  plays audio twice.
+- Ctrl+W during Close Unused or Close Session added the file to the question, but the file
+  stayed open whatever the answer. It now closes once answered.
+- Dropping a session on the window, or opening one from Open Recent, replaced an unsaved
+  session without asking, even across a Close All question. Every way a session opens now asks
+  first and waits for a question already up.
+- "Already open" now ignores letter case and slashes (F:\Music\Song.sesx is f:/music/song.sesx).
+- `.xml` sessions in UTF-16, or with a long header, are recognised and open.
+- A doc comment that sat on the wrong function.
+
+### Tests
+- The delay lines now have sample-exact tests, written before the fix: a tail ending with a
+  1-frame and an N-frame delay, a delay that grows or shrinks while playing, a send switched
+  off and on, and a whole mix held back by a slow send bus. The mix is rendered in one go and
+  in 97-frame blocks, and must equal the same mix without the delay to the last sample.
+
+## 0.18.2 (2026-12-01)
+
+### Fixed
+- Opening a file while a Save Changes question was up cut across it. After Close All, the rest
+  closed without asking; during quitting, the quit was silently dropped. Now nothing opens
+  while a question is up, and a message says to answer it first. Close All, too, waits for a
+  question already up.
+- Ctrl+W during the session question replaced it, and the double-clicked session then
+  replaced the unsaved one without asking. The file is now asked about after the session.
+  The session question is never skipped: if it ends unanswered, it is asked again. Quitting
+  during it joins the question, and nothing opens afterwards.
+- Double-clicking the session that is already open reloaded it from disk over its unsaved
+  edits. It now just comes forward ("already open").
+- Delay lines that were not used (a send switched off, a track heard only through its send)
+  kept old sound. It played as a burst when the send came back, and kept the track
+  processing. They are emptied when not in use. Under automated Mute, the send carries
+  silence on, so nothing is left behind.
+- A latency change while playing cleared the delay line (a gap or click). The delay now only
+  moves where it reads, keeping the sound.
+- Any `.xml` (markers, presets) was taken for a session: the save question came up and then
+  it failed to open. An `.xml` is a session only when it holds one.
+- Opening several sessions at once opened only one, silently. The first opens and a message
+  names the ones that were not opened (one session at a time).
+
+## 0.18.1 (2026-12-01)
+
+### Fixed
+- A session double-clicked in Explorer replaced the open one without asking, and unsaved work
+  was lost. It now goes through the Save Changes prompt first. Save or Don't Save opens it;
+  Cancel keeps the open session. File > Open does the same. Nothing is opened while recording,
+  exporting or saving: a message says so, to open it again afterwards.
+- Sound held back for delay compensation stayed behind when a clip ended or the track was
+  muted: the end of the clip was missing and came back as a glitch at the next clip or after
+  unmuting. It now plays out after the clip. Muting empties it.
+- Deleting or reordering tracks while playing could play leftover held-back sound from another
+  track. Each track's delay belongs to that track (by its id).
+- Switching a pre-rendered track's automation between Off and Read now renders it again, so the
+  old automation no longer plays.
+- A pre-fader send taken before a post-fader rack with latency reached the bus early by the
+  rack's latency (flamming). It now waits for it.
+- Inverted polarity was cancelled on pre-rendered tracks (inverted in the render, then again
+  live). It is applied once.
+- A double-clicked file could open in two AudioCraft windows when the running one answered
+  slowly: a new start now waits longer for the answer than the running AudioCraft waits for
+  the request.
+- The `--demo` window no longer takes double-clicked files.
+- A delay that changes while playing no longer allocates memory in the audio thread (room is
+  made beforehand), which could cause dropouts.
+- The Save Changes buttons are named for screen readers.
+
+## 0.18.0 (2026-12-01)
+
+### Changed
+- Files opened from outside go to the AudioCraft that is already open. A double-click, "Open
+  with" or a file dropped on the program used to start a whole second AudioCraft (window, audio
+  device, plug-in list) every time, which was slow. Now the open AudioCraft opens the file at
+  once and comes to the front. The new start closes straight away. It talks over this computer
+  only, with a secret token. AudioCraft 0.10.0 and other copies older than 0.18.0 do not listen
+  for this, so with one of those open a double-click still starts a second copy.
+
+### Fixed
+- Pre-fader sends got the rack's effect when the rack was post-fader (+12 dB Amplify sent 12 dB
+  too hot), and the rack's plug-ins got a 4-channel buffer. The rack now gets the track's two
+  channels only.
+- A pre-rendered track with a post-fader rack that has latency (a look-ahead limiter) dropped
+  out or clicked at the edge of the rendered stretch. The check uses the times actually read.
+- Delay compensation now includes a send's bus chain. A track whose send goes through slower
+  busses (Drum Group → Mix Bus) holds its own output back to match, instead of the send
+  arriving late (flamming).
+- Busses routed into each other in a loaded session (`.sesx` or `.acsession`) showed that
+  routing but played to the Master. The first bus of the loop now goes to the Master when the
+  session opens, so what is shown is what plays.
+- set_routing's description now says a bus can go to a hardware output.
+- A pre-render is no longer made again for things it does not hold: a send's level, the fader,
+  a post-fader rack's knobs, the track's name and look.
+- Outdated notes that said busses only feed the Master.
+
+## 0.17.0 (2026-12-01)
+
+### Added
+- A bus can feed another bus (Drums → Drum Group → Mix Bus): choose it in the bus's output menu
+  (Bus), through an assistant's set_routing, or open it from a `.sesx`. A route that would lead
+  back into itself plays to the Master instead. Busses are mixed in order, and each bus on the
+  way counts for the delay compensation.
+
+### Fixed
+- Soloing a bus keeps every track that feeds it playing, also through other busses (soloing the
+  Mix Bus keeps the drums going into the Drum Group).
+- A smooth delete shorter than its fade (a 1 ms click with a 10 ms fade) mixed the audio after
+  the cut with a slightly shifted copy of itself, an audible comb filter. The fade is now never
+  longer than what is deleted.
+- A post-fader rack with a pre-fader send sounded different with Pre-render on (the bus got the
+  effects' output) and off (the bus got the dry sound). A pre-render of such a track now holds
+  only its clips; the rack runs live after the fader, as without it. The mix is the same either
+  way.
+- The pre-fader send's sound is kept in the track's own buffer, so nothing is allocated in the
+  real-time audio path each block (that could cause dropouts).
+- Automated Mute now silences a track's sends too: a vocal muted by automation no longer feeds
+  the reverb bus.
+- A cancelled or failed save no longer leaves its "doubled extension" note for the next save.
+
+## 0.16.3 (2026-12-01)
+
+### Fixed
+- A punch-in recording, and Play with pre/post-roll, now stop at the end of the post-roll. A
+  refreshed mix used to move the end out to the session's end.
+- A pre-fader send no longer follows the fader when the track's effects rack is post-fader. It
+  takes the track's sound from before the fader.
+- Soloing a bus no longer silences the tracks that feed it. A track routed into the soloed bus
+  keeps playing into it. A track that only sends to it is heard through the bus alone.
+- A track set to "Out 3/4" on a device with only two outputs was silent in live playback. It now
+  plays through the Master until those outputs exist.
+- Changing the crossfade or overlap preferences (automatic crossfades, their curve, overlapped
+  portions, smooth fade points) now renders pre-rendered tracks again, and refreshes the live
+  mix at once.
+- Dragging several picked clips from different groups now brings every group along, so no group
+  is split.
+- Smooth delete removed up to 200 ms more than the selection and shifted everything after it.
+  It now removes exactly the selection; the deleted audio fades out under what follows.
+- A plain Save writes the very file the session came from, never a cleaned-up name (a doubled
+  extension such as "x.sesx.sesx" is still repaired, and the status bar says so). A session
+  in the older `.audiocraft` format, which is only read, asks where to save.
+- A bus with Pre-render on kept the pre-render gauge on "busy" forever (busses are never
+  pre-rendered). It is left out now.
+- (Saving as `.sesx` losing busses and their routing was fixed in 0.14.0.)
+
+## 0.16.2 (2026-12-01)
+
+### Fixed
+- Double-clicking a session did nothing, or started the installer. Windows had kept the
+  "Open with" choice of an older AudioCraft (in a folder that no longer exists) for
+  `.acsession`, and of the 0.10.0 installer for `.sesx`. Now:
+  - Each time it starts, AudioCraft points Windows' open command for it at itself, wherever it
+    now lives. It also offers itself for sessions (and audio files) under "Open with", and
+    becomes the default for `.acsession` when no other program claimed it.
+  - An "Open with" choice of an AudioCraft installer opens the file in AudioCraft.
+  - The installer, started with a file, opens it in the installed AudioCraft instead of
+    installing again (or installs, then opens it).
+  - Only your own settings are written, and only values that differ. The program you picked
+    for a file type (Open with > Always) is never changed.
+- Relink Media now says when it is done. Once every missing file is found and linked, a green
+  notice says the session is complete, with a Done button that closes the window. Each linked
+  row shows "Linked" in green, and the status bar says "All media found". After a search it tells you
+  to press Relink.
+
+## 0.16.1 (2026-12-01)
+
+### Fixed
+- Export Video with Mix could leave no video behind with nothing to say why:
+  - A name typed without an extension (as the save window allows) gave the decoder no file type,
+    so it could not write anything. The video's own extension (".mp4", ".mov"…) is now added.
+  - The export ran out of sight, with only a line in the status bar. A progress window with
+    Cancel now shows while it is written; a cut that is encoded again can take a while.
+  - When it is done, a window says what the video was saved as and in which folder, with
+    "Show in Folder".
+  - An export that writes an empty file now counts as failed, and Cancel removes the
+    half-written file.
+
+## 0.16.0 (2026-12-01)
+
+### Added
+- File > Export > Video with Mix opens a window that sets what goes into the video:
+  - The sound's From and To: it starts on the selection when there is one, or the whole sound.
+    "Use Selection" and "Whole Sound" set it again.
+  - The picture's From and To: by default the picture follows the sound (the same times, kept
+    within the video). Untick "Picture follows the sound" to give it a range of its own;
+    "Whole Video" takes all of it.
+  - The window says how long the video will be. It also warns when the sound is shorter (the
+    end is silent) or longer (its end is cut) than the picture.
+  - The times can be typed, or dragged sideways to scrub them, as the other time readouts.
+- A picture that starts after the video's beginning is encoded again (H.264; VP9 in WebM), so
+  it starts on the exact frame. One that starts at the beginning is still copied as it is.
+
+### Fixed
+- A WebM video export wrote AAC sound, which WebM cannot hold. It now writes Opus.
+- Time fields in a form window registered their drag twice a frame (an egui "ID clash").
+
+## 0.15.0 (2026-12-01)
+
+### Added
+- AI assistants (MCP) can draw curves and set handles, as you do with the mouse:
+  - `set_automation` takes keyframes with a curve: "linear", "hold" (stays, then jumps),
+    "bezier" (smooth, its handles in line) or "broken" (handles that move on their own), and
+    the Bezier handles themselves (`in` and `out`, as seconds and value from the keyframe).
+    Without handles a Bezier keyframe gets ones that follow its neighbours, and on a smooth one,
+    one handle given mirrors the other. A `curve` beside the keyframes curves them all.
+  - `set_curve` changes one keyframe's curve and handles without redrawing the envelope.
+  - `get_automation` shows each keyframe's curve and handles.
+  - A clip's fades: `set_clip` sets the fade-in and fade-out shapes (-1 to 1, as dragging the
+    fade's handle), and `set_automation` with `fade_in` or `fade_out` shapes a fade point by
+    point, curves and handles included.
+  - On/off envelopes (mute, rack power) always hold, whatever curve is asked.
+
+## 0.14.0 (2026-12-01)
+
+### Added
+- AI assistants (MCP) can now do everything to a mix that you can:
+  - `add_bus` adds a bus track, and `set_routing` sets a track's output (the Master, a bus, a
+    hardware output or none) and its send (which bus, level, pre/post fader, on or off).
+    `list_tracks` shows each track's routing, what is automated, and each clip's stretch.
+  - `remove_track` deletes a track. When it is a bus, the tracks that went into it go to the
+    Master and sends to it switch off.
+  - `move_effect` reorders a rack. A track's effect automation moves with its effect, and
+    `remove_effect` takes the effect's automation away with it.
+  - `get_automation` and `set_automation` read and draw envelopes: a track's volume, pan, mute,
+    rack input/output/mix/power, Track EQ and every effect knob, the Master's volume, and a
+    clip's volume and pan. The lane opens in the timeline, and a track whose automation is Off
+    is set to Read so the envelope plays.
+  - `set_clip` stretches a clip (`stretch_percent`), as the stretch handle does.
+  - Each change is one undo step named "Assistant: …".
+
+### Fixed
+- A `.sesx` save lost the mix's routing and automation. It now keeps bus tracks, each track's
+  output (a bus, the Master, a hardware output or none), its send (bus, level, pre/post fader,
+  on or off), polarity, recording input, and the volume and pan automation of the tracks and the
+  Master. Opening the file again brings all of it back.
+
+## 0.13.0 (2026-12-01)
+
+### Added
+- AI assistants (MCP) can turn effects' knobs and sliders.
+  - `get_effects` shows a rack's effects with every knob: label, value, range, and options for a
+    choice. The rack can be a track's, the Master's, the open file's or a clip's.
+  - `set_effect` turns a knob by its name (any letter case), kept within its range. It also
+    switches an effect on or off and sets its mix. Each change is heard at once and is one
+    undo step.
+  - `remove_effect` takes an effect off.
+  - `add_effect` and `list_effects` now also take built-in plug-ins by id, for a plug-in that
+    shares a name with one of AudioCraft's own effects.
+- Copy and paste effects. Pick several in the Effects Rack (Ctrl+click adds one, Shift+click a
+  run), then Ctrl+C. Pick a slot in another track's, clip's, the Master's or the file's rack and
+  press Ctrl+V: the copies go in at that slot, with all their settings, and the effects already
+  there move down; none is replaced. Ctrl+X cuts and Delete removes every picked effect. The
+  slot menu also has Copy, Cut and Paste Effects Here.
+- Alt+drag a track by its colour strip to copy it to where it is dropped, with its clips and
+  effects (one undo step).
+- The track headers' width can be changed by dragging the edge between the headers and the clips,
+  and double-clicking that edge resets it. The width is kept with the preferences.
+
+## 0.12.0 (2026-11-30)
+
+### Added
+- Several tracks can be picked by their headers and deleted together. Click a header to pick
+  one, Ctrl+click adds or takes one away, and Shift+click picks a run. Delete or Backspace
+  removes the picked tracks in one undoable step. A click among the clips lets them go.
+
+### Changed
+- Resizing the tracks with the wheel over their headers (or Alt+wheel) keeps the spot under the
+  mouse in place, as zooming does.
+- "Allow all until AudioCraft closes" in an assistant's request window now also lets through the
+  requests already waiting, instead of asking about each of them again.
+
+### Fixed
+- egui's red-and-white developer warnings ("ID clash", "request_discard … frames in a row") no
+  longer show in the everyday build, as in a release build. The tests still build egui with
+  them on, and look for them in the assistant's request window, in Preferences > Control
+  Surface (with an assistant's activity) and while an assistant edits.
+
+## 0.11.1 (2026-11-30)
+
+### Fixed
+- Changing the track heights while scrolled down kept the scroll position, but the rows above
+  the view grew or shrank too, so everything moved away. Now the track at the top of the view
+  stays there, at the same place in it. This covers the wheel over the track headers and the
+  vertical navigator's wheel and grips, and it allows for clamped and minimized tracks, which do
+  not scale.
+
+## 0.11.0 (2026-11-30)
+
+### Added
+- AI assistants (MCP) can work in the project beside you, live:
+  - `get_changes` lists every change, numbered, with whose it was ("you" or "assistant"), so an
+    assistant sees what you did since it last looked.
+  - New tools to build in a session: add_track, add_clip, move_clip, set_clip (gain, mute, fades,
+    name), remove_clip, add_marker, add_effect (also on the Master), list_effects. list_tracks
+    now shows each clip's index, gain, mute and fades, and each track's effects.
+  - An assistant's edits appear at once, named "Assistant: …" in History and the status bar,
+    with "AI working" shown while it is active. Ctrl+Z takes them back.
+  - An edit that arrives while you drag something waits until you let go (at most 5 s), so you
+    and the assistant never pull at the same clip.
+
+## 0.10.0 (2026-11-30)
+
+### Added
+- Installers:
+  - Windows: `AudioCraft-0.10.0-setup.exe` installs for your user (no administrator), with a
+    Start menu entry and a desktop shortcut, and can be uninstalled from Settings > Apps
+    (`installer/`, `scripts/build-windows-installer.py`).
+  - Linux: `AudioCraft-0.10.0-x86_64.AppImage` (`scripts/build-appimage.sh`, with the official
+    AppImage tools kept in `tools/appimage/`).
+- `audiocraft --bench OUT` times every effect and the offline work, and
+  `scripts/compare-bench.py` compares two runs. `docs/PERFORMANCE-WINDOWS-LINUX.md` shows Windows
+  and Linux (Fedora 44) on the same computer: now even overall.
+- On Linux, a missing window library is named with its install command, instead of a crash.
+
+### Changed
+- Stretch and pitch shift give each processor core a bigger share: 30–60 % faster (stretch to
+  200 %: 93 → 66 ms on Windows, 184 → 73 ms on Linux).
+
+### Tested on Linux
+- In Fedora 44 (WSLg), the AppImage opens the Waveform, Multitrack and Mixer views, drawn as on
+  Windows and as fast: about 2.4 s to open, draw and save a screenshot on both.
+- The full test suite runs natively on Linux. Two tests assumed Windows: a `C:\` path, and the
+  first control named "Markers", whose order follows widget ids that differ between systems.
+  Both now work on either system: all tests pass on Linux (373; one more test exists only on
+  Windows), as on Windows (374).
+
+### Fixed
+- Linux builds had no icon or desktop file beside the program: newer Cargo (as on Fedora) lays
+  out its build folders one level deeper, and `build.rs` now finds the release folder by name.
+
 ## 0.9.0 (2026-11-29)
 
 The first numbered version. It holds everything up to now. These are the latest changes.

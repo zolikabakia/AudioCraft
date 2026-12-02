@@ -1,21 +1,7 @@
-//! Menu rows for the menu bar on craft-ui. While the menu bar draws (`set_active`), these draw
-//! craft menu rows, submenus and dividers; elsewhere (the right-click menus that still use egui's
-//! popups) they draw the classic rows, so a menu function shared by both keeps working in each.
+//! Menu rows on craft-ui: the rows, submenus and dividers of every menu (the menu bar, the
+//! right-click menus, the drop-downs), so a menu function is shared by all of them.
 
 use craft_ui::contract::{Props as _, Show as _};
-
-fn flag_id() -> egui::Id {
-    egui::Id::unique("ac_craft_menu_active")
-}
-
-/// Marks the menu bar's drawing: craft rows from here until `set_active(ctx, false)`.
-pub fn set_active(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(flag_id(), on));
-}
-
-fn active(ui: &egui::Ui) -> bool {
-    ui.ctx().data(|d| d.get_temp(flag_id()).unwrap_or(false))
-}
 
 /// A menu row's answer: whether it ran this pass, and its response for a tooltip.
 pub struct Row {
@@ -45,78 +31,50 @@ impl Row {
 
 /// A caption over the rows after it (no row: it takes no click or focus).
 pub fn heading(ui: &mut egui::Ui, label: &str) {
-    if active(ui) {
-        craft_ui::menu::MenuItem::heading(label.to_owned()).show(ui);
-    } else {
-        ui.label(egui::RichText::new(label).color(crate::theme::text_dim()));
-    }
+    craft_ui::menu::MenuItem::heading(label.to_owned()).show(ui);
 }
 
 /// A command row: its label, its shortcut at the end, its description as the tooltip.
 pub fn item(ui: &mut egui::Ui, enabled: bool, label: &str, shortcut: &str, doc: &str) -> Row {
-    if active(ui) {
-        let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled);
-        if !shortcut.is_empty() {
-            m = m.shortcut(crate::shortcuts::display(shortcut));
-        }
-        if !doc.is_empty() {
-            m = m.tooltip(doc.to_owned());
-        }
-        let out = m.show(ui);
-        Row { resp: out.response.clone(), ran: out.ran && enabled }
-    } else {
-        let r = crate::theme::menu_button(ui, enabled, label, shortcut, doc);
-        Row { ran: r.clicked(), resp: r }
+    let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled);
+    if !shortcut.is_empty() {
+        m = m.shortcut(crate::shortcuts::display(shortcut));
     }
+    if !doc.is_empty() {
+        m = m.tooltip(doc.to_owned());
+    }
+    let out = m.show(ui);
+    Row { resp: out.response.clone(), ran: out.ran && enabled }
 }
 
 /// A row with a check mark while `on`.
 pub fn check(ui: &mut egui::Ui, enabled: bool, on: bool, label: &str, shortcut: &str) -> Row {
-    if active(ui) {
-        let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled).check(on);
-        if !shortcut.is_empty() {
-            m = m.shortcut(crate::shortcuts::display(shortcut));
-        }
-        let out = m.show(ui);
-        Row { resp: out.response.clone(), ran: out.ran && enabled }
-    } else {
-        let r = crate::theme::check_item(ui, enabled, on, label, shortcut);
-        Row { ran: r.clicked(), resp: r }
+    let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled).check(on);
+    if !shortcut.is_empty() {
+        m = m.shortcut(crate::shortcuts::display(shortcut));
     }
+    let out = m.show(ui);
+    Row { resp: out.response.clone(), ran: out.ran && enabled }
 }
 
 /// A submenu row and its rows.
 pub fn submenu(ui: &mut egui::Ui, label: impl Into<String>, mut body: impl FnMut(&mut egui::Ui)) {
-    let label: String = label.into();
-    if active(ui) {
-        craft_ui::menu::Menu::submenu_row(ui, label, |ui, _| body(ui));
-    } else {
-        ui.menu_button(label, |ui| body(ui));
-    }
+    craft_ui::menu::Menu::submenu_row(ui, label.into(), |ui, _| body(ui));
 }
 
 /// The line between groups of rows.
 pub fn sep(ui: &mut egui::Ui) {
-    if active(ui) {
-        craft_ui::display::Divider::horizontal().show(ui);
-    } else {
-        ui.separator();
-    }
+    craft_ui::display::Divider::horizontal().show(ui);
 }
 
 /// A row with a radio mark while `on` (one of a group: a workspace, a time format).
 pub fn radio(ui: &mut egui::Ui, enabled: bool, on: bool, label: &str, shortcut: &str) -> Row {
-    if active(ui) {
-        let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled).radio_mark(on);
-        if !shortcut.is_empty() {
-            m = m.shortcut(crate::shortcuts::display(shortcut));
-        }
-        let out = m.show(ui);
-        Row { resp: out.response.clone(), ran: out.ran && enabled }
-    } else {
-        let r = crate::theme::radio_item(ui, enabled, on, label, shortcut);
-        Row { ran: r.clicked(), resp: r }
+    let mut m = craft_ui::menu::MenuItem::new(label.to_owned()).enabled(enabled).radio_mark(on);
+    if !shortcut.is_empty() {
+        m = m.shortcut(crate::shortcuts::display(shortcut));
     }
+    let out = m.show(ui);
+    Row { resp: out.response.clone(), ran: out.ran && enabled }
 }
 
 /// A row that flips `v` (a check mark while it is on).
@@ -132,23 +90,18 @@ pub fn toggle(ui: &mut egui::Ui, v: &mut bool, label: &str) -> Row {
 /// through the helpers above).
 pub fn context(ui: &mut egui::Ui, label: &str, opener: &egui::Response, mut body: impl FnMut(&mut egui::Ui)) {
     use craft_ui::contract::ShowContainer as _;
-    let was = active(ui);
-    set_active(ui.ctx(), true);
     // craft opens a context menu when the right click lands in the opener's rect; a row wider than
     // its scrolled panel (the Files list) would then open its menu over the panels beside it, so
     // the opener counts only where it can be clicked (egui's clipped interact rect)
     let mut visible = opener.clone();
     visible.rect = opener.rect.intersect(opener.interact_rect);
     craft_ui::menu::Menu::context(label.to_owned(), &visible).show(ui, |ui, _| body(ui));
-    set_active(ui.ctx(), was);
 }
 
 /// A drop-down menu on the button `opener`: a craft menu that a click on the button opens, with
 /// `body`'s rows. Returns whether the menu is open (its body ran this pass).
 pub fn dropdown(ui: &mut egui::Ui, label: &str, opener: &egui::Response, mut body: impl FnMut(&mut egui::Ui)) -> bool {
     use craft_ui::contract::ShowContainer as _;
-    let was = active(ui);
-    set_active(ui.ctx(), true);
     let mut visible = opener.clone();
     visible.rect = opener.rect.intersect(opener.interact_rect);
     let mut open = false;
@@ -158,7 +111,6 @@ pub fn dropdown(ui: &mut egui::Ui, label: &str, opener: &egui::Response, mut bod
             open = true;
             body(ui);
         });
-    set_active(ui.ctx(), was);
     open
 }
 

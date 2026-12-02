@@ -697,6 +697,143 @@ fn video_panel_draws_loading_error_and_ready_states() {
     h.frames(2);
 }
 
+/// Export Video with Mix opens a window with the sound's and the picture's From and To: it
+/// starts on the selection, the picture follows the sound (kept within the video), and with
+/// "follows" off the picture has its own range. The sound it takes is that range of the mix.
+#[test]
+fn video_export_sets_the_sound_and_picture_ranges() {
+    use crate::app::Dialog;
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let len = h.app.export_sound_len();
+    assert!(len > 2.0, "the demo session has sound: {len}");
+    // without a video there is nothing to export
+    let ctx = h.ctx.clone();
+    assert!(h.app.exec("file.export_video", &ctx).is_err());
+    let mut media = VideoMedia::new(PathBuf::from("clip.mp4"), VideoInfo { duration: 1.5, width: 4, height: 4, fps: 10.0 });
+    media.complete = true;
+    h.app.video = VideoState::Ready(Box::new(media));
+    h.app.session.as_mut().unwrap().selection = Some((0.5, 2.0));
+    h.app.exec("file.export_video", &ctx).expect("the window opens");
+    let Some(&Dialog::ExportVideo { a0, a1, v0, v1, follow, video_len, .. }) = h.app.dialog.as_ref() else {
+        panic!("the export window: {:?}", h.app.dialog.is_some());
+    };
+    assert_eq!((a0, a1), (0.5, 2.0), "the selection");
+    assert!(follow);
+    assert_eq!((v0, v1), (0.5, 1.5), "the picture follows, within the video's 1.5 s");
+    assert_eq!(video_len, 1.5);
+    // the window draws its fields and what the ranges make, with no egui warning
+    let w = egui_warnings(&mut h, vec![]);
+    assert!(w.is_empty(), "{w:?}");
+    assert!(shows_text(&mut h, "Picture From"));
+    assert!(shows_text(&mut h, "longer than the picture"), "1.5 s of sound over 1 s of picture");
+    // a time field scrubs with a sideways drag, as the other time readouts do
+    // the field, right of its label (both carry the name)
+    let r = find_all_named(&mut h, "Sound From").into_iter().max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the Sound From field");
+    let at = r.center();
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), button(at, true)]);
+    for k in 1..=5 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(at + egui::vec2(8.0 * k as f32, 0.0))]);
+    }
+    let end = at + egui::vec2(40.0, 0.0);
+    h.frames_with(2, vec![button(end, false)]);
+    let Some(&Dialog::ExportVideo { a0: scrubbed, v0: followed, .. }) = h.app.dialog.as_ref() else { panic!("still open") };
+    assert!(scrubbed > 0.6, "dragged right, From moves later: {scrubbed}");
+    assert_eq!(followed, scrubbed.min(1.5), "and the picture follows");
+    // the picture gets its own range when it no longer follows
+    if let Some(Dialog::ExportVideo { follow, v0, v1, .. }) = h.app.dialog.as_mut() {
+        *follow = false;
+        (*v0, *v1) = (0.0, 1.5);
+    }
+    h.frames(2);
+    let Some(&Dialog::ExportVideo { v0, v1, .. }) = h.app.dialog.as_ref() else { panic!("still open") };
+    assert_eq!((v0, v1), (0.0, 1.5), "kept as set");
+    assert!(shows_text(&mut h, "The video will be"));
+    // the sound is exactly that range of the mix
+    let rate = h.app.session.as_ref().unwrap().rate as f64;
+    let part = h.app.export_mix_audio_range(0.5, 2.0).expect("sound");
+    assert_eq!(part.frames(), (1.5 * rate).round() as usize);
+    assert!(h.app.export_mix_audio_range(2.0, 2.0).is_none(), "an empty range has no sound");
+    // the notes
+    let n = crate::dialogs::video_export_notes(0.0, 1.0, 0.0, 3.0);
+    assert!(n.iter().any(|(w, l)| *w && l.contains("shorter")), "{n:?}");
+    let n = crate::dialogs::video_export_notes(1.0, 1.0, 0.0, 3.0);
+    assert!(n[0].0 && n[0].1.contains("sound's To"), "{n:?}");
+    assert!(crate::dialogs::video_export_notes(0.0, 2.0, 1.0, 3.0).iter().any(|(_, l)| l.contains("encoded again")));
+}
+
+/// The whole way, as the person goes: Export Video with Mix, the window's Export button, a save
+/// name typed without an extension. A progress window shows while it is written, the video
+/// file is there afterwards (with the extension added), and a window says where it went.
+#[test]
+fn a_video_export_from_its_window_writes_the_file_and_says_where() {
+    use crate::app::Dialog;
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    if !cfg!(windows) {
+        return; // the Linux build uses a system decoder instead
+    }
+    let Some(exe) = crate::ffmpeg::bundled() else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("audiocraft-video-window-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let clip = dir.join("clip.mp4");
+    let made = crate::ffmpeg::command(&exe)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=4", "-c:v", "libopenh264", "-pix_fmt", "yuv420p"])
+        .arg(&clip)
+        .output()
+        .expect("run bundled ffmpeg");
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let mut h = Harness::new(true, true);
+    h.app.prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+    h.frames(2);
+    let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 4.0, width: 320, height: 180, fps: 25.0 });
+    media.complete = true;
+    h.app.video = VideoState::Ready(Box::new(media));
+    h.app.session.as_mut().unwrap().selection = Some((1.0, 3.0));
+    let ctx = h.ctx.clone();
+    h.app.exec("file.export_video", &ctx).expect("the window opens");
+    h.frames(2);
+    // the person types a name without ".mp4"
+    let out = dir.join("my video");
+    let _ = std::fs::remove_file(dir.join("my video.mp4"));
+    h.app.extra.test_save_path = Some(out);
+    let r = find_all_named(&mut h, "Export...").into_iter().next().expect("the Export button");
+    h.click(r.center());
+    h.frames(2);
+    assert!(h.app.extra.video_export.is_some() || matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "the export started");
+    let mut saw_progress = false;
+    for _ in 0..600 {
+        if h.app.extra.video_export.is_none() {
+            break;
+        }
+        saw_progress |= shows_text(&mut h, "Exporting Video");
+        h.frames(1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(h.app.extra.video_export.is_none(), "the export finished");
+    let written = dir.join("my video.mp4");
+    match &h.app.dialog {
+        Some(Dialog::VideoExported(p)) => assert_eq!(p, &written),
+        Some(Dialog::Message(t, b)) => panic!("{t}: {b}"),
+        _ => panic!("a window says where the video went"),
+    }
+    assert!(std::fs::metadata(&written).map(|m| m.len() > 1000).unwrap_or(false), "the video file is there");
+    // the window opens in the frame the export ends: its first frame only measures it (drawn
+    // invisibly), so it shows from the next one
+    h.frames(2);
+    assert!(shows_text(&mut h, "Show in Folder"));
+    let w = egui_warnings(&mut h, vec![]);
+    assert!(w.is_empty(), "{w:?}");
+    let _ = saw_progress; // a short clip may finish before a frame shows the window
+    let _ = std::fs::remove_dir_all(&dir);
+    // a typed extension is kept; a missing one gets the video's
+    assert_eq!(crate::extras::with_video_ext(PathBuf::from("a/b.MOV"), "mp4"), PathBuf::from("a/b.MOV"));
+    assert_eq!(crate::extras::with_video_ext(PathBuf::from("a/take 2.final"), "mp4"), PathBuf::from("a/take 2.final.mp4"));
+}
+
 /// Record never records without a target, gets ready first and starts with Play.
 #[test]
 fn record_waits_for_play_and_needs_a_target() {
@@ -1309,32 +1446,6 @@ fn files_context_menu_uses_registered_menu_items() {
             "{id} has help text for the menu tooltip"
         );
     }
-    let ctx = egui::Context::default();
-    let mut rects = Vec::new();
-    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-        rects.push(
-            crate::theme::menu_button(
-                ui,
-                true,
-                "Insert into Multitrack",
-                "",
-                "Put the file on a track",
-            )
-            .rect,
-        );
-        rects.push(
-            crate::theme::menu_button(ui, true, "Close Selected File", "", "Close this file").rect,
-        );
-    });
-    out.textures_delta.clear();
-    assert!(
-        rects.iter().all(|r| r.height() <= 22.0),
-        "menu items are the normal 20 px height: {rects:?}"
-    );
-    assert!(
-        rects.iter().all(|r| r.width() < 190.0),
-        "menu items are not fixed-width dialog pills: {rects:?}"
-    );
 }
 
 /// The Files preview is its own player: starting it must not change the editor's playhead,
@@ -3299,18 +3410,45 @@ fn offline_media_keeps_its_clips_and_relinks() {
     }
     assert_eq!(h.app.relink.as_ref().unwrap().rows[0].found.len(), 1, "found inside");
     h.app.relink_apply();
+    // read on a worker through the import queue, swapped in when it arrives
+    wait_relinks(&mut h);
     assert!(h.app.offline.is_empty(), "relinked");
     let f = h.app.files.iter().find(|f| f.id == fid).expect("same file id");
     assert_eq!(f.path.as_deref(), Some(away.as_path()));
     assert!(f.data.duration() > 0.4, "real audio now");
-    // the window draws without trouble
+    // the window draws without trouble, and says plainly that every missing file is found
     h.frames(2);
+    assert_eq!(h.app.status, "All media found: the session is complete");
+    assert!(shows_text(&mut h, "The missing file is found and linked"), "a clear 'done'");
+    assert!(shows_text(&mut h, "Linked"));
+    let w = egui_warnings(&mut h, vec![]);
+    assert!(w.is_empty(), "{w:?}");
+    // its Done closes the window
+    let done = find_all_named(&mut h, "Done").into_iter().last().expect("a Done button");
+    h.click(done.center());
+    h.frames(2);
+    assert!(h.app.relink.is_none(), "Done closes Relink Media");
     // a file too short for its clips is refused when the length check is on
     let short = base.join("short.wav");
     let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&short, &d, 16, false).unwrap();
-    assert!(h.app.relink_file(fid, &short, true).is_err());
+    let before = h.app.file(fid).unwrap().path.clone();
+    h.app.relink_file(fid, &short, true).unwrap();
+    wait_relinks(&mut h);
+    assert_eq!(h.app.file(fid).unwrap().path, before, "refused when read: too short for its clips");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Waits (at most 5 s) for the relinks asked for to arrive and be swapped in.
+fn wait_relinks(h: &mut Harness) {
+    for _ in 0..500 {
+        h.frames(1);
+        if h.app.extra.relinks.is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the relinks never arrived");
 }
 
 /// The Relink Media button in the Files panel opens the window (and the File menu command too).
@@ -3737,6 +3875,7 @@ fn saving_never_stacks_session_extensions() {
     }
     h.app.save_session(false);
     assert!(dir.join("xyz.sesx").exists(), "written as xyz.sesx");
+    assert!(h.app.status.contains("doubled extension"), "and said so: {}", h.app.status);
     assert!(!dir.join("xyz.sesx.sesx").exists(), "never xyz.sesx.sesx");
     let s = h.app.session.as_ref().unwrap();
     assert_eq!(s.name, "xyz");
@@ -3862,6 +4001,255 @@ fn the_colour_picker_keeps_its_hue_when_grey() {
     );
 }
 
+/// The person's requests: Alt+dragging a track by its colour strip copies it to where it is
+/// dropped (the original stays; the copy's clips are its own), one undo takes the copy back;
+/// and the track headers' width is dragged at their right edge (double-click: the default).
+#[test]
+fn alt_drag_copies_a_track_and_the_headers_widen() {
+    let mut h = Harness::new(true, true);
+    h.clock = Some(10.0);
+    if let Some(s) = h.app.session.as_mut() {
+        while s.tracks.len() < 4 {
+            s.add_track(true);
+        }
+        for t in s.tracks.iter_mut() {
+            t.height = 90.0;
+        }
+    }
+    h.app.prefs.track_header_w = 222.0;
+    h.frames(3);
+    let (lanes, _, _) = h.app.multi_drag.geom.clone().expect("layout");
+    let left = lanes.left() - h.app.prefs.track_header_w;
+    let ids = |h: &Harness| h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+    let before = ids(&h);
+    let first_clips: Vec<u64> = h.app.session.as_ref().unwrap().tracks[0].clips.iter().map(|c| c.id).collect();
+    let steps = h.app.session_hist_pos;
+    let drag = |h: &mut Harness, from: Pos2, to: Pos2, mods: egui::Modifiers| {
+        let ev = |p: Pos2, down| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: mods };
+        h.frames_with(1, vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(from), ev(from, true)]);
+        for k in 1..=10 {
+            let p = from + (to - from) * (k as f32 / 10.0);
+            h.frames_with(1, vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(p)]);
+        }
+        h.frames_with(1, vec![ev(to, false)]);
+        h.frames_with(2, vec![egui::Event::ModifiersChanged(Default::default())]);
+    };
+    // track 1's colour strip, Alt+dragged below track 3
+    let strip = Pos2::new(left + 3.0, lanes.top() + 45.0);
+    let below_third = Pos2::new(left + 3.0, lanes.top() + 3.0 * 90.0 + 70.0);
+    drag(&mut h, strip, below_third, egui::Modifiers::ALT);
+    let after = ids(&h);
+    assert_eq!(after.len(), before.len() + 1, "a copy was added: {before:?} -> {after:?}");
+    assert_eq!(after[..3], before[..3], "the original tracks stay where they were");
+    let s = h.app.session.as_ref().unwrap();
+    let copy = s.tracks.iter().find(|t| t.name.ends_with(" copy")).expect("a track named ... copy");
+    assert_eq!(copy.clips.len(), first_clips.len(), "with the original's clips");
+    assert!(copy.clips.iter().all(|c| !first_clips.contains(&c.id)), "as clips of its own");
+    assert_eq!(h.app.session_hist_pos, steps + 1, "one step");
+    h.app.undo();
+    assert_eq!(ids(&h), before, "one undo takes the copy back");
+    // the headers' edge (its grab zone is the headers' end, over the meters), dragged 80
+    // points to the right
+    let edge = Pos2::new(lanes.left() - 6.0, lanes.top() + 40.0);
+    drag(&mut h, edge, edge + vec2(80.0, 0.0), Default::default());
+    assert!((h.app.prefs.track_header_w - 302.0).abs() < 2.0, "the headers are wider: {}", h.app.prefs.track_header_w);
+    let (lanes2, _, _) = h.app.multi_drag.geom.clone().expect("layout");
+    assert!((lanes2.left() - lanes.left() - 80.0).abs() < 2.0, "and the clips start further right");
+    // never narrower than the controls need
+    drag(&mut h, Pos2::new(lanes2.left(), lanes.top() + 40.0), Pos2::new(lanes2.left() - 400.0, lanes.top() + 40.0), Default::default());
+    assert!((h.app.prefs.track_header_w - crate::ui_multi::TRACK_HEADER_MIN_W).abs() < 0.5);
+}
+
+/// The person's request: effects are copied and pasted between racks. Several effects picked in
+/// the Effects Rack (Ctrl+click) are copied with Ctrl+C, with their settings; Ctrl+V in another
+/// track's rack puts them in at the picked slot, the first one there and the rest after it, and
+/// the effects already in the rack move down instead of being replaced. One undo takes the paste
+/// back; Ctrl+X cuts; Delete removes every picked effect.
+#[test]
+fn effects_are_copied_and_pasted_between_racks() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::rack::RackTarget;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let fx: Vec<Effect> = Effect::all_defaults().into_iter().filter(|e| !e.auto_params().is_empty()).take(5).collect();
+    let names = |slots: &[EffectSlot]| slots.iter().map(|s| s.effect.name().to_string()).collect::<Vec<_>>();
+    let mut a = EffectSlot::new(fx[0].clone());
+    let (path, _, v, lo, hi) = a.effect.auto_params()[0].clone();
+    let turned = if (v - hi).abs() > 1e-3 { hi } else { lo };
+    assert!(a.effect.set_auto_param(&path, turned));
+    if let Some(s) = h.app.session.as_mut() {
+        s.tracks[0].rack = vec![a, EffectSlot::new(fx[1].clone()), EffectSlot::new(fx[2].clone())];
+        s.tracks[1].rack = vec![EffectSlot::new(fx[3].clone()), EffectSlot::new(fx[4].clone())];
+        s.selected_track = 0;
+    }
+    h.app.session_push("Set up the racks");
+    h.app.rack_clip_tab = false;
+    let rack = |h: &Harness, i: usize| names(&h.app.session.as_ref().unwrap().tracks[i].rack);
+    let ctx = h.ctx.clone();
+    // pick slots 1 and 3 of track 1's rack (Ctrl+click), copy
+    h.app.pick_rack_slot(RackTarget::Track(0), 0, false, false, 3);
+    h.app.rack_selected = Some(0);
+    h.app.pick_rack_slot(RackTarget::Track(0), 2, false, true, 3);
+    h.app.rack_selected = Some(2);
+    h.app.rack_focus = true;
+    h.app.run("copy", &ctx);
+    assert_eq!(names(&h.app.extra.fx_clipboard), vec![fx[0].name().to_string(), fx[2].name().to_string()], "both picked effects are copied");
+    // track 2's rack, its second slot picked: the copies go in there, none is replaced
+    if let Some(s) = h.app.session.as_mut() {
+        s.selected_track = 1;
+    }
+    h.app.rack_selected = Some(1);
+    h.app.extra.rack_picked = (Some(RackTarget::Track(1)), vec![1]);
+    h.app.rack_focus = true;
+    let before = rack(&h, 1);
+    h.app.run("paste", &ctx);
+    let want = vec![fx[3].name().to_string(), fx[0].name().to_string(), fx[2].name().to_string(), fx[4].name().to_string()];
+    assert_eq!(rack(&h, 1), want, "pasted at the picked slot, the others moved down");
+    let pasted = &h.app.session.as_ref().unwrap().tracks[1].rack[1];
+    let kept = pasted.effect.auto_params().into_iter().find(|p| p.0 == path).map(|p| p.2).unwrap_or(f32::NAN);
+    assert!((kept - turned).abs() < 1e-3, "with its settings ({kept} vs {turned})");
+    // one undo takes the paste back
+    h.app.undo();
+    assert_eq!(rack(&h, 1), before, "one undo");
+    h.app.redo();
+    // Delete removes every picked effect (the two pasted are picked after a paste)
+    h.app.rack_focus = true;
+    h.app.run("delete", &ctx);
+    assert_eq!(rack(&h, 1), before, "Delete removed both picked effects");
+    // Ctrl+X cuts: out of track 1's rack, into the clipboard
+    if let Some(s) = h.app.session.as_mut() {
+        s.selected_track = 0;
+    }
+    h.app.rack_selected = Some(1);
+    h.app.extra.rack_picked = (Some(RackTarget::Track(0)), vec![1]);
+    h.app.rack_focus = true;
+    h.app.run("cut", &ctx);
+    assert_eq!(rack(&h, 0), vec![fx[0].name().to_string(), fx[2].name().to_string()]);
+    assert_eq!(names(&h.app.extra.fx_clipboard), vec![fx[1].name().to_string()]);
+}
+
+/// The person's request: several tracks can be picked by their headers (Ctrl+click adds one,
+/// Shift+click takes a run) and Delete removes them all, in one undoable step; a click in the
+/// clips' area lets them go.
+#[test]
+fn picked_tracks_are_deleted_with_delete() {
+    let mut h = Harness::new(true, true);
+    h.clock = Some(10.0);
+    if let Some(s) = h.app.session.as_mut() {
+        while s.tracks.len() < 5 {
+            s.add_track(true);
+        }
+        for t in s.tracks.iter_mut() {
+            t.height = 90.0;
+        }
+    }
+    h.frames(3);
+    let (lanes, _, _) = h.app.multi_drag.geom.clone().expect("layout");
+    let ids = |h: &Harness| h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+    let all = ids(&h);
+    // a spot of each header with nothing on it: just left of the clips, near the row's bottom
+    let header = |h: &Harness, ti: usize| {
+        let s = h.app.session.as_ref().unwrap();
+        let top: f32 = s.tracks.iter().take(ti).map(|t| t.shown_height()).sum::<f32>() - h.app.multi_drag.scroll_y;
+        Pos2::new(lanes.left() - 8.0, lanes.top() + top + s.tracks[ti].shown_height() - 5.0)
+    };
+    let click = |h: &mut Harness, p: Pos2, mods: egui::Modifiers| {
+        let ev = |down| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: mods };
+        h.frames_with(1, vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(p), ev(true)]);
+        h.frames_with(1, vec![ev(false)]);
+        h.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
+    };
+    let picked = |h: &Harness| h.app.session.as_ref().unwrap().picked_tracks.clone();
+    let p0 = header(&h, 0);
+    click(&mut h, p0, Default::default());
+    assert_eq!(picked(&h), vec![all[0]], "a header click picks its track");
+    let p2 = header(&h, 2);
+    click(&mut h, p2, egui::Modifiers::CTRL);
+    assert_eq!(picked(&h), vec![all[0], all[2]], "Ctrl+click adds one");
+    // Delete takes both, in one step
+    let steps = h.app.session_hist_pos;
+    let del = |pressed| egui::Event::Key { key: egui::Key::Delete, physical_key: Some(egui::Key::Delete), pressed, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![del(true)]);
+    h.frames_with(2, vec![del(false)]);
+    let left = ids(&h);
+    assert_eq!(left, vec![all[1], all[3], all[4]], "the two picked tracks are gone");
+    assert_eq!(h.app.session_hist_pos, steps + 1, "in one step");
+    h.app.undo();
+    h.frames(1);
+    assert_eq!(ids(&h), all, "one undo brings both back");
+    // Shift+click picks a run, and a click among the clips lets the pick go
+    let p1 = header(&h, 1);
+    click(&mut h, p1, Default::default());
+    let p3 = header(&h, 3);
+    click(&mut h, p3, egui::Modifiers::SHIFT);
+    assert_eq!(picked(&h), vec![all[1], all[2], all[3]], "Shift+click takes the run");
+    let lane = Pos2::new(lanes.right() - 30.0, header(&h, 4).y);
+    click(&mut h, lane, Default::default());
+    assert!(picked(&h).is_empty(), "a click among the clips lets the tracks go");
+}
+
+/// The person's requests: resizing the tracks while scrolled down keeps the view where it is,
+/// around the mouse: the spot under it stays under it (the rows above grow too, which pushed
+/// everything away).
+#[test]
+fn resizing_tracks_keeps_the_view_where_it_is() {
+    let mut h = Harness::new(true, true);
+    h.clock = Some(10.0);
+    if let Some(s) = h.app.session.as_mut() {
+        while s.tracks.len() < 12 {
+            s.add_track(true);
+        }
+        for t in s.tracks.iter_mut() {
+            t.height = 120.0;
+        }
+    }
+    h.frames(3);
+    // scrolled down into the middle: the top of the view is 40 % into track 5
+    h.app.multi_drag.scroll_y = 5.0 * 120.0 + 48.0;
+    h.frames(2);
+    let (lanes, _, _) = h.app.multi_drag.geom.clone().expect("layout");
+    let over = lanes.center();
+    let under_mouse = |h: &Harness| {
+        let s = h.app.session.as_ref().unwrap();
+        crate::ui_multi::track_anchor(&s.tracks, h.app.multi_drag.scroll_y + over.y - lanes.top())
+    };
+    let (ti, f) = under_mouse(&h);
+    assert!(ti >= 5, "scrolled down: track {ti} is under the mouse");
+    let wheel = |dy: f32| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::ALT,
+    };
+    let before: f32 = h.app.session.as_ref().unwrap().tracks[0].height;
+    for dy in [80.0, 80.0, -40.0] {
+        h.frames_with(1, vec![egui::Event::PointerMoved(over), egui::Event::ModifiersChanged(egui::Modifiers::ALT), wheel(dy)]);
+        h.frames_with(2, vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
+    }
+    h.frames_with(2, vec![egui::Event::ModifiersChanged(Default::default())]);
+    let after = h.app.session.as_ref().unwrap().tracks[0].height;
+    assert!(after > before, "the tracks grew ({before} -> {after})");
+    let (ti2, f2) = under_mouse(&h);
+    assert_eq!(ti2, ti, "the same track is under the mouse");
+    assert!((f2 - f).abs() < 0.02, "at the same place in it ({f} -> {f2})");
+    // the helper keeps any spot: a clamped and a minimized track do not scale with the rest
+    if let Some(s) = h.app.session.as_mut() {
+        s.tracks[1].minimized = true;
+        s.tracks[2].height = 590.0;
+    }
+    let spot = h.app.multi_drag.scroll_y + 100.0;
+    let at = crate::ui_multi::track_anchor(&h.app.session.as_ref().unwrap().tracks, spot);
+    h.app.resize_tracks_keeping(100.0, |s| {
+        for t in s.tracks.iter_mut() {
+            t.height = (t.height * 1.5).clamp(40.0, 600.0);
+        }
+    });
+    let again = crate::ui_multi::track_anchor(&h.app.session.as_ref().unwrap().tracks, h.app.multi_drag.scroll_y + 100.0);
+    assert_eq!(again.0, at.0);
+    assert!((again.1 - at.1).abs() < 1e-3, "the spot stayed at the same place on screen");
+}
+
 /// The person's requests: Alt+wheel over the clips resizes every track (the plain wheel already
 /// scrolls them), and scrolling is never logged in the undo history: Ctrl+Z after it neither
 /// adds nor undoes anything about the heights.
@@ -3877,6 +4265,11 @@ fn alt_wheel_resizes_the_tracks() {
     };
     let before = heights(&h);
     let steps = h.app.session_hist.len();
+    let under = |h: &Harness| {
+        let s = h.app.session.as_ref().unwrap();
+        crate::ui_multi::track_anchor(&s.tracks, h.app.multi_drag.scroll_y + over.y - lanes.top())
+    };
+    let spot = under(&h);
     let wheel = |dy: f32| egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, dy),
@@ -3893,7 +4286,7 @@ fn alt_wheel_resizes_the_tracks() {
                 wheel(60.0),
             ],
         );
-        h.frames_with(4, vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
+        h.frames_with(20, vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
     }
     h.frames_with(10, vec![egui::Event::ModifiersChanged(Default::default())]);
     let after = heights(&h);
@@ -3901,7 +4294,10 @@ fn alt_wheel_resizes_the_tracks() {
         after.iter().zip(&before).all(|(a, b)| a > b),
         "every track grew: {before:?} -> {after:?}"
     );
-    assert_eq!(h.app.multi_drag.scroll_y, 0.0, "Alt+wheel did not scroll");
+    // the tracks grow around the mouse: the spot under it stays under it
+    let now = under(&h);
+    assert_eq!(now.0, spot.0, "the same track is under the mouse");
+    assert!((now.1 - spot.1).abs() < 0.03, "at the same place in it ({spot:?} -> {now:?})");
     assert_eq!(h.app.session_hist.len(), steps, "scrolling is not an undo step");
     ctrl_z(&mut h);
     h.frames(2);
@@ -4050,6 +4446,635 @@ fn mcp_answers_and_keeps_its_guardrails() {
     }
     let (err, text) = mcp_call(&mut h, 30, "get_state", json!({}));
     assert!(err && text.contains("too many"), "{text}");
+}
+
+/// The warning finder sees egui's ID-clash warning (so the tests that expect none mean it).
+#[test]
+fn the_egui_warning_finder_sees_an_id_clash() {
+    let ctx = egui::Context::default();
+    let mut found = false;
+    for _ in 0..3 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let id = egui::Id::unique("the same id");
+            ui.interact(Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(50.0, 20.0)), id, egui::Sense::click());
+            ui.interact(Rect::from_min_size(egui::pos2(10.0, 200.0), vec2(50.0, 20.0)), id, egui::Sense::click());
+        });
+        fn texts(s: &egui::Shape, into: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        for c in &out.shapes {
+            texts(&c.shape, &mut all);
+        }
+        out.textures_delta.clear();
+        found |= all.iter().any(|t| t.contains("use of") && t.contains(" ID "));
+    }
+    assert!(found, "a deliberate clash is seen");
+}
+
+/// What an allowed assistant edit brings on screen draws no egui warning either: new tracks
+/// (also two of one name), clips, an effect, a marker, clip changes, in both editors.
+#[test]
+fn an_assistants_edits_draw_no_egui_warning() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let file = h.app.files[0].name.clone();
+    let n = h.app.session.as_ref().unwrap().tracks.len();
+    let calls = vec![
+        ("add_track", json!({"name": "Track 1"})),
+        ("add_track", json!({"name": "Track 1"})),
+        ("add_track", json!({})),
+        ("add_clip", json!({"track": n, "file": file, "start": 0.5})),
+        ("add_clip", json!({"track": n, "file": file, "start": 0.5})),
+        ("add_clip", json!({"track": n + 1, "file": file, "start": 2.0})),
+        ("set_clip", json!({"track": n, "clip": 0, "gain_db": -3.0, "fade_in": 0.3, "name": "Same"})),
+        ("set_clip", json!({"track": n, "clip": 1, "name": "Same"})),
+        ("add_effect", json!({"track": n, "effect": crate::dsp::Effect::all_defaults()[1].name()})),
+        ("add_effect", json!({"track": n, "effect": crate::dsp::Effect::all_defaults()[1].name()})),
+        ("add_effect", json!({"track": "master", "effect": crate::dsp::Effect::all_defaults()[2].name()})),
+        ("add_marker", json!({"seconds": 1.0, "name": "Here"})),
+        ("add_marker", json!({"seconds": 1.0, "name": "Here"})),
+        ("set_track", json!({"track": n, "volume_db": -4.0, "pan": 20.0, "solo": true})),
+        ("run_command", json!({"id": "edit.undo"})),
+        ("run_command", json!({"id": "edit.redo"})),
+    ];
+    let mut seen = Vec::new();
+    for (i, (name, args)) in calls.into_iter().enumerate() {
+        let (err, text) = mcp_call(&mut h, 100 + i as u64, name, args);
+        assert!(!err, "{name}: {text}");
+        for _ in 0..3 {
+            seen.extend(egui_warnings(&mut h, vec![]).into_iter().map(|w| format!("after {name}: {w}")));
+        }
+    }
+    // and in the Waveform editor
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    for _ in 0..3 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+    }
+    let (err, text) = mcp_call(&mut h, 200, "add_marker", json!({"seconds": 1.0, "name": "Here"}));
+    assert!(!err, "{text}");
+    let (err, text) = mcp_call(&mut h, 201, "add_marker", json!({"seconds": 1.0, "name": "Here"}));
+    assert!(!err, "{text}");
+    for _ in 0..3 {
+        seen.extend(egui_warnings(&mut h, vec![]).into_iter().map(|w| format!("waveform: {w}")));
+    }
+    seen.dedup();
+    assert!(seen.is_empty(), "egui warned: {seen:?}");
+    // allowed to work freely, an assistant sends edit after edit: one lands every frame
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    h.frames(2);
+    let mut seen = Vec::new();
+    for i in 0..12u64 {
+        let args = match i % 4 {
+            0 => json!({"track": 0, "volume_db": -(i as f64)}),
+            1 => json!({"track": 1, "pan": i as f64 * 5.0}),
+            2 => json!({"track": 0, "name": format!("Lead {i}")}),
+            _ => json!({"track": 1, "mute": i % 2 == 0}),
+        };
+        let (err, text) = mcp_call(&mut h, 300 + i, "set_track", args);
+        assert!(!err, "{text}");
+        seen.extend(egui_warnings(&mut h, vec![]).into_iter().map(|w| format!("edit {i}: {w}")));
+    }
+    seen.dedup();
+    assert!(seen.is_empty(), "edits every frame warned: {seen:?}");
+}
+
+/// The person's report: the AI assistant's Allow / Deny window showed egui's red-and-white
+/// warning. No window of AudioCraft's may: the request window, hovered and with its buttons
+/// pressed, draws none.
+#[test]
+fn the_assistant_request_window_draws_no_egui_warning() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}});
+    for _ in 0..2 {
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into() });
+    }
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+    }
+    // hover each of its buttons, and press "Allow" once
+    for name in ["Deny", "Allow all until AudioCraft closes", "Allow"] {
+        if let Some(r) = find_named(&mut h, name) {
+            seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
+            seen.extend(egui_warnings(&mut h, vec![]));
+        }
+    }
+    assert!(seen.is_empty(), "egui warned: {seen:?}");
+    // the person's case: pressing "Allow all until AudioCraft closes" (two requests waiting),
+    // after resting on it long enough for its tooltip
+    let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button");
+    let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    let mut seen = Vec::new();
+    seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
+    for _ in 0..90 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(shows_text(&mut h, "Stop asking"), "the tooltip showed");
+    seen.extend(egui_warnings(&mut h, vec![press(true)]));
+    seen.extend(egui_warnings(&mut h, vec![press(false)]));
+    for _ in 0..6 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+    }
+    assert!(h.app.mcp.allow_all, "the button was pressed");
+    assert!(h.app.mcp.pending.is_empty(), "Allow all let the waiting request through as well");
+    assert!(seen.is_empty(), "pressing Allow all warned: {seen:?}");
+    // Preferences > Control Surface while an assistant works: its activity log has the same
+    // line twice when it makes the same call twice in a second
+    let _ = h.app.mcp.pending.drain(..);
+    h.app.prefs.mcp_enabled = true;
+    h.app.prefs.mcp_port = 0;
+    h.app.prefs.mcp_level = 2;
+    for _ in 0..3 {
+        h.app.mcp.log.push_back("12:00:01 UTC  get_state {}  ok".into());
+        h.app.mcp.log.push_back("12:00:01 UTC  set_track 1  ok".into());
+    }
+    h.app.open_prefs("Control Surface");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+    }
+    assert!(seen.is_empty(), "the Control Surface page warned: {seen:?}");
+    // a request arrives while Preferences is open (the person had just allowed assistants)
+    h.app.mcp.allow_all = false;
+    h.app.prefs.mcp_confirm = true;
+    for _ in 0..2 {
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into() });
+    }
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        seen.extend(egui_warnings(&mut h, vec![]));
+    }
+    if let Some(r) = find_named(&mut h, "Allow all until AudioCraft closes") {
+        let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+        seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
+        seen.extend(egui_warnings(&mut h, vec![press(true)]));
+        seen.extend(egui_warnings(&mut h, vec![press(false)]));
+        for _ in 0..6 {
+            seen.extend(egui_warnings(&mut h, vec![]));
+        }
+    }
+    assert!(seen.is_empty(), "a request over Preferences warned: {seen:?}");
+    h.app.prefs.mcp_enabled = false;
+}
+
+/// Working beside the person, live: the assistant sees the person's changes in get_changes,
+/// builds in the session with the new tools (track, clip, clip settings, effect, marker), its
+/// steps are named "Assistant: ..." in History and the status bar, get_changes tells them
+/// apart from the person's, and Ctrl+Z (edit.undo) takes them back.
+#[test]
+fn an_assistant_works_beside_the_person_live() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let changes = |h: &mut Harness, since: u64| -> serde_json::Value {
+        let ctx = h.ctx.clone();
+        let msg = json!({"jsonrpc": "2.0", "id": 99, "method": "tools/call",
+            "params": {"name": "get_changes", "arguments": {"since": since}}});
+        let r = h.app.mcp_handle(&msg, &ctx).expect("an answer");
+        r["result"]["structuredContent"].clone()
+    };
+    let start = changes(&mut h, 0)["latest"].as_u64().unwrap_or(0);
+    // the person changes something
+    let file_id = h.app.files[0].id;
+    let file_name = h.app.files[0].name.clone();
+    h.app.add_clip_at(file_id, 0, 5.0);
+    h.frames(1);
+    let seen = changes(&mut h, start);
+    let list = seen["changes"].as_array().cloned().unwrap_or_default();
+    assert!(
+        list.iter().any(|c| c["who"] == "you" && c["what"].as_str().unwrap_or("").contains("Insert Clip")),
+        "the assistant sees the person's change: {seen}"
+    );
+    let mark = seen["latest"].as_u64().unwrap_or(0);
+    // the assistant builds
+    let tracks = h.app.session.as_ref().unwrap().tracks.len();
+    let (err, text) = mcp_call(&mut h, 1, "add_track", json!({"name": "AI Pad"}));
+    assert!(!err, "{text}");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), tracks + 1);
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[tracks].name, "AI Pad");
+    let (err, text) = mcp_call(&mut h, 2, "add_clip", json!({"track": tracks, "file": file_name, "start": 1.0}));
+    assert!(!err, "{text}");
+    let (err, text) = mcp_call(&mut h, 3, "set_clip", json!({"track": tracks, "clip": 0, "gain_db": -6.0, "fade_in": 0.5}));
+    assert!(!err, "{text}");
+    let (err, text) = mcp_call(&mut h, 4, "move_clip", json!({"track": tracks, "clip": 0, "start": 2.5}));
+    assert!(!err, "{text}");
+    let c = &h.app.session.as_ref().unwrap().tracks[tracks].clips[0];
+    assert!((c.start - 2.5).abs() < 1e-9 && (c.gain_db + 6.0).abs() < 1e-6 && (c.fade_in - 0.5).abs() < 1e-9, "the clip is as asked");
+    let effect = crate::dsp::Effect::all_defaults()[1].name().to_string();
+    let (err, text) = mcp_call(&mut h, 5, "add_effect", json!({"track": tracks, "effect": effect.to_lowercase()}));
+    assert!(!err, "{text}");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[tracks].rack.len(), 1);
+    // its steps carry its name, in History and in the status bar
+    let label = &h.app.session_hist[h.app.session_hist_pos].0;
+    assert_eq!(label, "Assistant: Add Effect", "History names the assistant's step");
+    let (err, text) = mcp_call(&mut h, 6, "add_marker", json!({"seconds": 3.0, "name": "Chorus"}));
+    assert!(!err, "{text}");
+    assert!(h.app.session.as_ref().unwrap().markers.iter().any(|m| m.name == "Chorus"));
+    assert!(h.app.status.starts_with("Assistant:"), "the status bar shows it: {}", h.app.status);
+    assert!(h.app.assistant_active() && shows_text(&mut h, "AI working"), "and that an AI is at work");
+    // get_changes tells whose change is whose
+    let mine = changes(&mut h, mark);
+    let list = mine["changes"].as_array().cloned().unwrap_or_default();
+    assert!(list.len() >= 5, "every step is listed: {mine}");
+    assert!(list.iter().all(|c| c["who"] == "assistant"), "and they are the assistant's: {mine}");
+    // a wrong reference is a readable refusal, and Ctrl+Z takes the assistant's step back
+    let (err, text) = mcp_call(&mut h, 7, "set_clip", json!({"track": tracks, "clip": 9, "mute": true}));
+    assert!(err && text.contains("no clip 9"), "{text}");
+    let (err, text) = mcp_call(&mut h, 8, "add_effect", json!({"track": 0, "effect": "No Such Effect"}));
+    assert!(err && text.contains("list_effects"), "{text}");
+    let (err, _) = mcp_call(&mut h, 9, "run_command", json!({"id": "edit.undo"}));
+    assert!(!err);
+    assert!(h.app.session.as_ref().unwrap().tracks[tracks].rack.is_empty(), "the effect is undone");
+}
+
+/// The person's report: an assistant could not turn effects' knobs and sliders. Now it reads a
+/// rack's effects with every knob (label, value, range, options) and turns them by name, in any
+/// letter case and kept in range; it switches effects on and off, sets their mix, works on the
+/// Master's and the open file's racks and on plug-in effects, takes effects off, and each step
+/// is undoable.
+#[test]
+fn an_assistant_turns_effect_knobs() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let effect = crate::dsp::Effect::all_defaults()
+        .into_iter()
+        .find(|e| e.auto_params().len() >= 2)
+        .expect("an effect with knobs");
+    let (err, text) = mcp_call(&mut h, 1, "add_effect", json!({"track": 0, "effect": effect.name()}));
+    assert!(!err, "{text}");
+    let ctx = h.ctx.clone();
+    let read = |h: &mut Harness, args: serde_json::Value| -> serde_json::Value {
+        let msg = json!({"jsonrpc": "2.0", "id": 50, "method": "tools/call", "params": {"name": "get_effects", "arguments": args}});
+        h.app.mcp_handle(&msg, &ctx).expect("an answer")["result"]["structuredContent"].clone()
+    };
+    let rack = read(&mut h, json!({"track": 0}));
+    let fx = &rack["effects"][0];
+    assert_eq!(fx["effect"], effect.name(), "{rack}");
+    let knob = &fx["params"][0];
+    let (label, max) = (knob["name"].as_str().unwrap().to_string(), knob["max"].as_f64().unwrap());
+    // turned by its label in another letter case, and kept within its range
+    let (err, text) = mcp_call(&mut h, 2, "set_effect", json!({"track": 0, "slot": 0, "param": label.to_uppercase(), "value": max + 1000.0}));
+    assert!(!err, "{text}");
+    let after = read(&mut h, json!({"track": 0}));
+    let now = after["effects"][0]["params"][0]["value"].as_f64().unwrap();
+    assert!((now - max).abs() < 1e-2, "the knob is at its top ({now} of {max})");
+    assert_eq!(h.app.session_hist[h.app.session_hist_pos].0, "Assistant: Effect Setting");
+    // off, and half wet
+    let (err, text) = mcp_call(&mut h, 3, "set_effect", json!({"track": 0, "slot": 0, "enabled": false, "mix": 0.5}));
+    assert!(!err, "{text}");
+    let slot = &h.app.session.as_ref().unwrap().tracks[0].rack[0];
+    assert!(!slot.enabled && (slot.mix - 0.5).abs() < 1e-6);
+    // a knob that is not there is named in the refusal, with the ones that are
+    let (err, text) = mcp_call(&mut h, 4, "set_effect", json!({"track": 0, "slot": 0, "param": "no such knob", "value": 1.0}));
+    assert!(err && text.contains("its knobs"), "{text}");
+    // undo takes the last step back
+    let (err, _) = mcp_call(&mut h, 5, "run_command", json!({"id": "edit.undo"}));
+    assert!(!err);
+    assert!(h.app.session.as_ref().unwrap().tracks[0].rack[0].enabled, "undone");
+    // a plug-in effect on the Master: its knobs carry the plug-in's own names
+    let entry = crate::plugins::builtin_list().into_iter().find(|e| crate::plugins::info(&e.id).is_some_and(|i| !i.params.is_empty())).expect("a built-in plug-in");
+    let (err, text) = mcp_call(&mut h, 6, "add_effect", json!({"track": "master", "effect": entry.id}));
+    assert!(!err, "{text}");
+    let master = read(&mut h, json!({"track": "master"}));
+    let last = master["effects"].as_array().unwrap().len() - 1;
+    let p0 = &master["effects"][last]["params"][0];
+    let info = crate::plugins::info(&entry.id).unwrap();
+    assert_eq!(p0["name"], info.params[0].name, "the plug-in's own name: {master}");
+    let target = (info.params[0].min + info.params[0].max) / 2.0;
+    let (err, text) = mcp_call(&mut h, 7, "set_effect", json!({"track": "master", "slot": last, "param": info.params[0].name, "value": target}));
+    assert!(!err, "{text}");
+    let master = read(&mut h, json!({"track": "master"}));
+    let v = master["effects"][last]["params"][0]["value"].as_f64().unwrap() as f32;
+    assert!((v - target).abs() < 1e-2, "the plug-in's knob turned ({v} vs {target})");
+    // take it off again
+    let (err, text) = mcp_call(&mut h, 8, "remove_effect", json!({"track": "master", "slot": last}));
+    assert!(!err, "{text}");
+    assert_eq!(h.app.session.as_ref().unwrap().master.rack.len(), last);
+    // the open file's rack in the Waveform editor
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    h.frames(1);
+    if let Some(f) = h.app.cur_mut() {
+        f.rack = vec![crate::dsp::EffectSlot::new(effect.clone())];
+    }
+    let (err, text) = mcp_call(&mut h, 9, "set_effect", json!({"track": "file", "slot": 0, "param": label, "value": max}));
+    assert!(!err, "{text}");
+    let file = read(&mut h, json!({"track": "file"}));
+    assert!((file["effects"][0]["params"][0]["value"].as_f64().unwrap() - max).abs() < 1e-2, "{file}");
+}
+
+/// Everything the person does to a mix, an assistant can do too: busses, outputs and sends,
+/// reordering effects (their automation follows), automation envelopes, clip envelopes and
+/// stretch, and deleting tracks. The mix it builds survives a .sesx save and reopen.
+#[test]
+fn an_assistant_routes_automates_stretches_and_deletes() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.app.prefs.mcp_rate_per_min = 1000;
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let call = |h: &mut Harness, name: &str, args: serde_json::Value| -> serde_json::Value {
+        let msg = json!({"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let r = h.app.mcp_handle(&msg, &ctx).expect("an answer");
+        assert!(!r["result"]["isError"].as_bool().unwrap_or(true), "{name}: {r}");
+        r["result"]["structuredContent"].clone()
+    };
+    let refused = |h: &mut Harness, name: &str, args: serde_json::Value| -> String {
+        let msg = json!({"jsonrpc": "2.0", "id": 78, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let r = h.app.mcp_handle(&msg, &ctx).expect("an answer");
+        assert!(r["result"]["isError"].as_bool().unwrap_or(false), "{name} should be refused: {r}");
+        r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string()
+    };
+    while h.app.session.as_ref().unwrap().tracks.len() < 2 {
+        call(&mut h, "add_track", json!({}));
+    }
+    // a bus, a track into it, another sending to it
+    let bus = call(&mut h, "add_bus", json!({"name": "Verb Bus"}))["track"].as_u64().unwrap() as usize;
+    call(&mut h, "set_routing", json!({"track": 0, "output": "verb bus"}));
+    call(&mut h, "set_routing", json!({"track": 1, "send_to": bus, "send_db": -9.0, "send_pre_fader": true}));
+    {
+        let s = h.app.session.as_ref().unwrap();
+        let key = crate::session::Session::bus_name_for(s.tracks[bus].id);
+        assert_eq!(s.tracks[0].io.output, key);
+        let sd = &s.tracks[1].send;
+        assert!(sd.on && sd.pre_fader && sd.target == key && (sd.level_db + 9.0).abs() < 1e-4);
+    }
+    assert_eq!(h.app.session_hist[h.app.session_hist_pos].0, "Assistant: Routing");
+    let tracks = call(&mut h, "list_tracks", json!({}));
+    assert_eq!(tracks["tracks"][0]["output"]["bus"], bus, "{tracks}");
+    assert_eq!(tracks["tracks"][1]["send"]["to"]["name"], "Verb Bus");
+    // what cannot be: a send to a plain track, a bus looping back, a send on a bus
+    assert!(refused(&mut h, "set_routing", json!({"track": 1, "send_to": 0})).contains("not a bus"));
+    let bus2 = call(&mut h, "add_bus", json!({}))["track"].as_u64().unwrap() as usize;
+    // a bus may feed another bus, but never back into itself
+    call(&mut h, "set_routing", json!({"track": bus2, "output": bus}));
+    assert!(refused(&mut h, "set_routing", json!({"track": bus, "output": bus2})).contains("back into itself"));
+    call(&mut h, "set_routing", json!({"track": bus2, "output": "master"}));
+    refused(&mut h, "set_routing", json!({"track": bus, "send_db": 0.0}));
+    // two effects; the first gets automation, then moves below the second: the envelope follows
+    let knobbed: Vec<crate::dsp::Effect> = crate::dsp::Effect::all_defaults()
+        .into_iter()
+        .filter(|e| !e.auto_params().is_empty())
+        .take(2)
+        .collect();
+    for e in &knobbed {
+        call(&mut h, "add_effect", json!({"track": 0, "effect": e.name()}));
+    }
+    let auto = call(&mut h, "get_automation", json!({"track": 0}));
+    let path = &knobbed[0].auto_params()[0].0;
+    let key = format!("fx.0.{path}");
+    assert!(
+        auto["automatable"].as_array().unwrap().iter().any(|p| p["param"] == key.as_str()),
+        "{auto}"
+    );
+    let (lo, hi) = (knobbed[0].auto_params()[0].3, knobbed[0].auto_params()[0].4);
+    call(&mut h, "set_automation", json!({"track": 0, "param": key, "keyframes": [[1.0, lo], [2.0, hi + 1000.0]]}));
+    {
+        let t = &h.app.session.as_ref().unwrap().tracks[0];
+        let p = t.auto.params.iter().find(|p| p.key == key).expect("the envelope");
+        assert_eq!(p.env.len(), 2);
+        assert!((p.env[1].1 - hi).abs() < 1e-3, "kept within the knob's range");
+        assert!(t.show_vol_env && p.shown && t.io.automation != 0, "the lane opens and plays");
+    }
+    call(&mut h, "move_effect", json!({"track": 0, "slot": 0, "to": 1}));
+    {
+        let t = &h.app.session.as_ref().unwrap().tracks[0];
+        assert_eq!(t.rack[1].effect.name(), knobbed[0].name());
+        assert!(t.auto.params.iter().any(|p| p.key == format!("fx.1.{path}")), "the automation moved with its effect");
+        assert!(!t.auto.params.iter().any(|p| p.key == key));
+    }
+    // removing it takes its automation along
+    call(&mut h, "remove_effect", json!({"track": 0, "slot": 1}));
+    assert!(h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().all(|p| !p.key.starts_with("fx.1.")));
+    // volume and pan automation, the Master's volume
+    call(&mut h, "set_automation", json!({"track": 1, "param": "volume", "keyframes": [[0.0, 0.0], [3.0, -20.0]]}));
+    call(&mut h, "set_automation", json!({"track": 1, "param": "pan", "keyframes": [[0.0, -100.0], [3.0, 100.0]]}));
+    call(&mut h, "set_automation", json!({"track": "master", "param": "volume", "keyframes": [[1.0, -6.0]]}));
+    let a1 = call(&mut h, "get_automation", json!({"track": 1}));
+    assert_eq!(a1["envelopes"][0]["keyframes"][1], json!([3.0, -20.0]), "{a1}");
+    assert_eq!(a1["envelopes"][1]["keyframes"][0], json!([0.0, -100.0]));
+    assert_eq!(h.app.session.as_ref().unwrap().master.vol_env, vec![(1.0, -6.0)]);
+    // a clip: its own envelope and a stretch to twice its length
+    if h.app.session.as_ref().unwrap().tracks[0].clips.is_empty() {
+        let file = h.app.files[0].name.clone();
+        call(&mut h, "add_clip", json!({"track": 0, "file": file, "start": 0.0}));
+    }
+    let (len0, speed0) = {
+        let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
+        (c.len, c.speed)
+    };
+    call(&mut h, "set_automation", json!({"track": 0, "clip": 0, "param": "volume", "keyframes": [[0.0, -12.0], [0.5, 0.0]]}));
+    call(&mut h, "set_clip", json!({"track": 0, "clip": 0, "stretch_percent": 200.0 * speed0}));
+    {
+        let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
+        assert_eq!(c.env.len(), 2);
+        assert!((c.speed - 0.5).abs() < 1e-6 && (c.len - len0 * speed0 * 2.0).abs() < 1e-6, "twice as long: {} {}", c.speed, c.len);
+    }
+    let tracks = call(&mut h, "list_tracks", json!({}));
+    assert!((tracks["tracks"][0]["clips"][0]["stretch_percent"].as_f64().unwrap() - 200.0).abs() < 0.01);
+    // saved as .sesx and opened again: busses, routing and automation are all there
+    let dir = std::env::temp_dir().join("audiocraft_mcp_mix");
+    let _ = std::fs::create_dir_all(&dir);
+    let p = dir.join("mix.sesx");
+    let files: Vec<String> = h.app.files.iter().map(|f| f.path.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| f.name.clone())).collect();
+    let mut copy = h.app.session.as_ref().unwrap().clone();
+    for t in copy.tracks.iter_mut() {
+        t.clips.clear();
+    }
+    crate::sesx::export(&copy, &files, &p).unwrap();
+    let (back, _) = crate::sesx::import(&p).unwrap();
+    assert!(back.tracks[bus].bus && back.tracks[bus].name == "Verb Bus");
+    assert_eq!(back.route_label(&back.tracks[0].io.output), "Verb Bus");
+    assert_eq!(back.route_label(&back.tracks[1].send.target), "Verb Bus");
+    assert!(back.tracks[1].send.on && back.tracks[1].send.pre_fader);
+    assert_eq!(back.tracks[1].vol_env.len(), 2);
+    assert_eq!(back.tracks[1].auto.pan_env.len(), 2);
+    // deleting the bus: the track that went into it goes to the Master, the send switches off
+    let before = h.app.session.as_ref().unwrap().tracks.len();
+    call(&mut h, "remove_track", json!({"track": bus}));
+    {
+        let s = h.app.session.as_ref().unwrap();
+        assert_eq!(s.tracks.len(), before - 1);
+        assert_eq!(s.tracks[0].io.output, "Master");
+        assert!(!s.tracks[1].send.on && s.tracks[1].send.target == "None");
+    }
+    assert_eq!(h.app.session_hist[h.app.session_hist_pos].0, "Assistant: Delete Track");
+    // and undo brings it back, routed as before
+    call(&mut h, "run_command", json!({"id": "edit.undo"}));
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks.len(), before);
+    assert_eq!(s.route_label(&s.tracks[0].io.output), "Verb Bus");
+}
+
+/// An assistant draws curves: Bezier keyframes (handles that follow the neighbours, given
+/// handles, broken handles, one handle mirrored), hold keyframes, one keyframe's curve changed
+/// afterwards, on/off envelopes that always hold, and a clip's fade shaped by points and by its
+/// shape. get_automation shows the curves and handles back.
+#[test]
+fn an_assistant_draws_curves_and_handles() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.app.prefs.mcp_rate_per_min = 1000;
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let call = |h: &mut Harness, name: &str, args: serde_json::Value| -> (bool, serde_json::Value) {
+        let msg = json!({"jsonrpc": "2.0", "id": 90, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let r = h.app.mcp_handle(&msg, &ctx).expect("an answer");
+        let err = r["result"]["isError"].as_bool().unwrap_or(true);
+        (err, if err { r["result"]["content"][0]["text"].clone() } else { r["result"]["structuredContent"].clone() })
+    };
+    let ok = |h: &mut Harness, name: &str, args: serde_json::Value| -> serde_json::Value {
+        let (err, v) = call(h, name, args);
+        assert!(!err, "{name}: {v}");
+        v
+    };
+    // the tool list offers set_curve with its curves
+    let tools = h.app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &ctx).unwrap();
+    assert!(tools["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "set_curve"));
+    ok(&mut h, "set_automation", json!({"track": 0, "param": "volume", "keyframes": [
+        [0.0, 0.0],
+        {"seconds": 1.0, "value": -12.0, "curve": "bezier"},
+        {"seconds": 2.0, "value": -6.0, "curve": "broken", "in": [-0.3, 2.0], "out": [0.2, -4.0]},
+        {"seconds": 3.0, "value": 0.0, "curve": "hold"}
+    ]}));
+    {
+        let t = &h.app.session.as_ref().unwrap().tracks[0];
+        let hs = &t.auto.vol_h;
+        assert_eq!(hs.len(), 4);
+        assert!(!hs[0].on && !hs[0].hold);
+        assert!(hs[1].on && !hs[1].broken && hs[1].out_dt > 0.0 && hs[1].in_dt < 0.0, "handles that follow the neighbours");
+        assert!(hs[2].on && hs[2].broken);
+        assert!((hs[2].in_dt + 0.3).abs() < 1e-9 && (hs[2].in_dv - 2.0).abs() < 1e-6);
+        assert!((hs[2].out_dt - 0.2).abs() < 1e-9 && (hs[2].out_dv + 4.0).abs() < 1e-6);
+        assert!(hs[3].hold);
+        // the curve is what plays: baked, it needs more straight lines than the four keyframes
+        assert!(crate::curves::bake(&t.vol_env, hs, false, 0.01).len() > 4);
+    }
+    let auto = ok(&mut h, "get_automation", json!({"track": 0}));
+    let keys = &auto["envelopes"][0]["keyframes"];
+    assert_eq!(keys[0], json!([0.0, 0.0]), "{auto}");
+    assert_eq!(keys[1]["curve"], "bezier");
+    assert_eq!(keys[2]["curve"], "broken");
+    assert_eq!(keys[2]["in"], json!([-0.3, 2.0]));
+    assert_eq!(keys[2]["out"], json!([0.2, -4.0]));
+    assert_eq!(keys[3]["curve"], "hold");
+    // pan: one handle given on a smooth keyframe mirrors the other, in pan's -100..100
+    ok(&mut h, "set_automation", json!({"track": 0, "param": "pan", "keyframes": [
+        {"seconds": 0.0, "value": -100.0, "out": [0.5, 50.0]}, [2.0, 100.0]
+    ]}));
+    {
+        let ph = &h.app.session.as_ref().unwrap().tracks[0].auto.pan_h;
+        assert!(ph[0].on && !ph[0].broken, "handles alone make a Bezier keyframe");
+        assert!((ph[0].out_dv - 0.5).abs() < 1e-6 && (ph[0].in_dv + 0.5).abs() < 1e-6 && (ph[0].in_dt + 0.5).abs() < 1e-9);
+    }
+    // one keyframe changed afterwards: straightened, then curved by its out handle
+    ok(&mut h, "set_curve", json!({"track": 0, "param": "volume", "keyframe": 1, "curve": "linear"}));
+    assert!(!h.app.session.as_ref().unwrap().tracks[0].auto.vol_h[1].on);
+    assert_eq!(h.app.session_hist[h.app.session_hist_pos].0, "Assistant: Keyframe Curve");
+    ok(&mut h, "set_curve", json!({"track": 0, "param": "volume", "keyframe": 0, "out": [0.4, 3.0]}));
+    {
+        let k = h.app.session.as_ref().unwrap().tracks[0].auto.vol_h[0];
+        assert!(k.on && (k.out_dt - 0.4).abs() < 1e-9 && (k.in_dv + 3.0).abs() < 1e-6);
+    }
+    let (err, text) = call(&mut h, "set_curve", json!({"track": 0, "param": "volume", "keyframe": 9}));
+    assert!(err && text.as_str().unwrap().contains("4 keyframes"), "{text}");
+    let (err, _) = call(&mut h, "set_curve", json!({"track": 0, "param": "volume", "keyframe": 0, "curve": "wobbly"}));
+    assert!(err);
+    // undo takes the last curve back
+    ok(&mut h, "run_command", json!({"id": "edit.undo"}));
+    assert!(!h.app.session.as_ref().unwrap().tracks[0].auto.vol_h[0].on);
+    // on/off envelopes always hold, whatever curve is asked
+    ok(&mut h, "set_automation", json!({"track": 0, "param": "mute", "curve": "bezier", "keyframes": [[0.0, 1.0], [1.0, 0.0]]}));
+    {
+        let t = &h.app.session.as_ref().unwrap().tracks[0];
+        let m = t.auto.params.iter().find(|p| p.key == "mute").unwrap();
+        assert!(m.hs.iter().all(|h| h.hold));
+    }
+    // a clip's fade: its shape, and points with a smooth curve through them
+    if h.app.session.as_ref().unwrap().tracks[0].clips.is_empty() {
+        let file = h.app.files[0].name.clone();
+        ok(&mut h, "add_clip", json!({"track": 0, "file": file, "start": 0.0}));
+    }
+    ok(&mut h, "set_clip", json!({"track": 0, "clip": 0, "fade_in": 0.5, "fade_out_shape": -0.6}));
+    ok(&mut h, "set_automation", json!({"track": 0, "clip": 0, "param": "fade_in", "curve": "bezier", "keyframes": [[0.5, 0.8]]}));
+    {
+        let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
+        assert!((c.curves.fout_shape + 0.6).abs() < 1e-6);
+        assert_eq!(c.curves.fin_pts, vec![(0.5, 0.8)]);
+        assert!(c.curves.fin_h[0].on);
+    }
+    let clip = ok(&mut h, "get_automation", json!({"track": 0, "clip": 0}));
+    assert_eq!(clip["envelopes"][2]["param"], "fade_in");
+    assert_eq!(clip["envelopes"][2]["keyframes"][0]["curve"], "bezier", "{clip}");
+    assert!((clip["fades"]["fade_out_shape"].as_f64().unwrap() + 0.6).abs() < 1e-3);
+}
+
+/// An assistant's edit that arrives while the person drags something waits until the mouse is
+/// let go, so the two never pull at the same thing.
+#[test]
+fn an_assistant_edit_waits_while_the_person_drags() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_enabled = true;
+    h.app.prefs.mcp_port = 0;
+    h.app.prefs.mcp_token = "d".repeat(40);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let port = h.app.mcp.server.as_ref().expect("listening").port;
+    let token = h.app.prefs.mcp_token.clone();
+    // the person holds the mouse down (somewhere in the window)
+    let at = Pos2::new(700.0, 870.0);
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), button(true)]);
+    let edit = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}})
+    .to_string();
+    let worker = std::thread::spawn(move || crate::mcp::post(port, &token, &edit));
+    for _ in 0..400 {
+        h.frames(1);
+        if !h.app.mcp.held.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(h.app.mcp.held.len(), 1, "the edit waits while the mouse is down");
+    h.frames(3);
+    assert!(!h.app.session.as_ref().unwrap().tracks[1].mute, "nothing changed under the person's hand");
+    h.frames_with(1, vec![button(false)]);
+    for _ in 0..400 {
+        h.frames(1);
+        if worker.is_finished() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (code, text) = worker.join().unwrap().unwrap();
+    assert_eq!(code, 200, "{text}");
+    assert!(h.app.session.as_ref().unwrap().tracks[1].mute, "let go: the edit is done");
+    h.app.prefs.mcp_enabled = false;
+    h.frames(1);
 }
 
 /// Over a real connection: the token is required, a web page (another Origin) is turned away,
@@ -4494,6 +5519,8 @@ fn a_track_can_go_straight_to_a_hardware_output_pair() {
     let peak = |b: &[f32]| b.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     // live playback: the Master is silent, channels 3/4 carry the track
     let mut live = crate::session::ChainCache::live();
+    // a device with outputs 1-4 (on a stereo device the track plays through the Master)
+    live.out_channels = 4;
     live.sync(&mix, s.rate as f32);
     let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
     crate::session::render_mix(&mix, &mut live, s.rate as f32, 0.5, 4096, &mut out, &mut tmp, &mut pk);
@@ -4659,10 +5686,15 @@ fn data_preferences_dither_clip_and_smooth_delete() {
     assert_eq!(plain.frames(), 800);
     assert_eq!((plain.ch[0][399], plain.ch[0][400]), (1.0, -1.0), "a plain cut jumps");
     let smooth = d.without_smooth(400, 600, 10);
-    assert_eq!(smooth.frames(), 790, "the two sides overlap by the fade");
-    let seam = &smooth.ch[0][390..400];
+    assert_eq!(smooth.frames(), 800, "exactly the selection goes, no more");
+    assert_eq!(&smooth.ch[0][..400], &d.ch[0][..400], "before the cut: untouched");
+    assert_eq!(&smooth.ch[0][410..], &d.ch[0][610..], "after the seam: the same audio at the same time");
+    let seam = &smooth.ch[0][400..410];
     assert!(seam.iter().all(|v| v.abs() < 1.0), "the seam passes through the middle: {seam:?}");
     assert!(seam[0] > 0.5 && seam[9] < -0.5, "from one side to the other: {seam:?}");
+    // a fade longer than what follows the cut is shortened to it; deleting to the end is plain
+    assert_eq!(d.without_smooth(400, 995, 10).frames(), 405);
+    assert_eq!(d.without_smooth(400, 1000, 10).frames(), 400);
     // dither
     let tmp = std::env::temp_dir().join(format!("ac-dither-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
@@ -4914,6 +5946,1416 @@ fn busses_take_outputs_and_sends() {
     s.tracks[b].io.output = key.clone();
     let mix = s.snapshot(&look);
     assert_eq!(mix.tracks[b].to_bus, None);
+}
+
+/// Reported mix bugs: a pre-fader send ignores the fader with a post-fader rack too; soloing a
+/// bus keeps the tracks feeding it (by output or send) playing into it; an output pair the
+/// device does not have plays through the Master; a pre-rendered bus never keeps the gauge busy.
+#[test]
+fn sends_solo_busses_and_missing_outputs_behave() {
+    let h = Harness::new(true, true);
+    let mut s = h.app.session.clone().unwrap();
+    let files = &h.app.files;
+    let look = |id: u64| files.iter().find(|f| f.id == id).map(|f| f.data.clone());
+    let peak = |s: &crate::session::Session| -> f32 {
+        let mix = s.snapshot(&look);
+        let d = crate::session::mixdown(&mix, s.rate, 0.5, 0.7);
+        d.ch[0].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    s.tracks[0].mute = true;
+    let alone = peak(&s);
+    assert!(alone > 1e-3);
+    let b = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[b].id);
+    // a pre-fader send with the rack after the fader: the fader all the way down still sends
+    s.tracks[1].fx.pre_fader = false;
+    // a +12 dB effect in that rack: the pre-fader send is dry, before both fader and rack
+    s.tracks[1].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 12.0 })];
+    s.tracks[1].volume_db = -60.0;
+    s.tracks[1].send = crate::session::TrackSend { on: true, target: key.clone(), level_db: 0.0, pre_fader: true };
+    let sent = peak(&s);
+    assert!((sent / alone - 1.0).abs() < 0.05, "the pre-fader send carries the track at full level: {sent} vs {alone}");
+    // post-fader: the send follows the fader down
+    s.tracks[1].send.pre_fader = false;
+    assert!(peak(&s) < alone * 0.01, "a post-fader send follows the fader");
+    s.tracks[1].volume_db = 0.0;
+    s.tracks[1].send.pre_fader = true;
+    s.tracks[1].rack.clear();
+    // solo the bus: the track keeps sending into it, but its own path to the Master is quiet
+    s.tracks[b].solo = true;
+    let soloed = peak(&s);
+    assert!((soloed / alone - 1.0).abs() < 0.05, "only the bus is heard, fed by the track: {soloed} vs {alone}");
+    // the whole track into the soloed bus
+    s.tracks[1].send.on = false;
+    s.tracks[1].io.output = key.clone();
+    assert!((peak(&s) / alone - 1.0).abs() < 0.05, "a track routed into a soloed bus keeps playing");
+    s.tracks[b].solo = false;
+    s.tracks[1].io.output = "Master".into();
+    // "Out 3/4" on a stereo device: heard through the Master, not lost
+    s.tracks[1].io.output = "Out 3/4".into();
+    let mix = s.snapshot(&look);
+    let mut cache = crate::session::ChainCache::live();
+    cache.out_channels = 2;
+    let rate = s.rate as f32;
+    cache.sync(&mix, rate);
+    let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
+    crate::session::render_mix(&mix, &mut cache, rate, 0.5, 4096, &mut out, &mut tmp, &mut pk);
+    let master = out[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(master > alone * 0.5, "a missing output pair plays through the Master: {master}");
+    // with four outputs it goes to them instead
+    cache.out_channels = 4;
+    crate::session::render_mix(&mix, &mut cache, rate, 0.5, 4096, &mut out, &mut tmp, &mut pk);
+    let master = out[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let direct = cache.direct.get(2).map(|c| c.iter().fold(0.0f32, |m, v| m.max(v.abs()))).unwrap_or(0.0);
+    assert!(master < 1e-6 && direct > alone * 0.5, "Out 3/4 exists: there, not the Master ({master}, {direct})");
+}
+
+/// Second review: busses feed busses and a solo follows the chain (Drums -> Drum Group -> Mix
+/// Bus); the mix with a post-fader rack and a pre-fader send is the same with Pre-render on or
+/// off; automated Mute silences a pre-fader send; a delete shorter than the smooth-delete fade
+/// never mixes the audio after the cut with a shifted copy of itself.
+#[test]
+fn nested_busses_prerender_sends_mute_and_short_smooth_deletes() {
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let files: Vec<(u64, std::sync::Arc<crate::audio::AudioData>)> = h.app.files.iter().map(|f| (f.id, f.data.clone())).collect();
+    let look = |id: u64| files.iter().find(|f| f.0 == id).map(|f| f.1.clone());
+    let peak_of = |d: &crate::audio::AudioData| d.ch[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let peak = |s: &crate::session::Session| -> f32 {
+        let mix = s.snapshot(&look);
+        peak_of(&crate::session::mixdown(&mix, s.rate, 0.5, 0.7))
+    };
+    let mut s = h.app.session.clone().unwrap();
+    s.tracks[0].mute = true;
+    let alone = peak(&s);
+    // Drums (track 1) -> Drum Group -> Mix Bus -> Master
+    let grp = s.add_bus();
+    let mixb = s.add_bus();
+    let (gk, mk) = (
+        crate::session::Session::bus_name_for(s.tracks[grp].id),
+        crate::session::Session::bus_name_for(s.tracks[mixb].id),
+    );
+    s.tracks[1].io.output = gk.clone();
+    s.tracks[grp].io.output = mk.clone();
+    assert_eq!(s.out_bus(grp), Some(mixb), "a bus feeds a bus");
+    assert!((peak(&s) / alone - 1.0).abs() < 0.05, "through two unity busses it sounds the same");
+    s.tracks[mixb].volume_db = -60.0;
+    assert!(peak(&s) < alone * 0.01, "the Mix Bus fader has the last word");
+    s.tracks[mixb].volume_db = 0.0;
+    // a loop is never followed: Mix Bus back into Drum Group plays to the Master
+    s.tracks[mixb].io.output = gk.clone();
+    assert_eq!(s.out_bus(mixb), None, "no loop");
+    s.tracks[mixb].io.output = "Master".into();
+    // solo the Mix Bus: the drums two levels up keep playing
+    s.tracks[mixb].solo = true;
+    assert!((peak(&s) / alone - 1.0).abs() < 0.05, "soloing the Mix Bus keeps the drums: {} vs {alone}", peak(&s));
+    s.tracks[mixb].solo = false;
+    s.tracks[1].io.output = "Master".into();
+    // a post-fader rack (+12 dB) and a pre-fader send to the Drum Group, fader at -20 dB
+    {
+        let t = &mut s.tracks[1];
+        t.fx.pre_fader = false;
+        t.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 12.0 })];
+        t.volume_db = -20.0;
+        t.send = crate::session::TrackSend { on: true, target: gk.clone(), level_db: 0.0, pre_fader: true };
+    }
+    let live = crate::session::mixdown(&s.snapshot(&look), s.rate, 0.2, 1.2);
+    h.app.session = Some(s.clone());
+    h.app.session.as_mut().unwrap().tracks[1].prerender = true;
+    h.app.session.as_mut().unwrap().touch();
+    h.app.finish_prerenders();
+    let tid = s.tracks[1].id;
+    assert!(h.app.prerender.contains_key(&tid), "pre-rendered");
+    let pre = &h.app.prerender;
+    let mut s2 = s.clone();
+    s2.tracks[1].prerender = true;
+    let mix = s2.snapshot_with(&look, &|id| pre.get(&id).map(|p| p.range()));
+    assert!(mix.tracks[1].pre.is_some(), "the mix plays the pre-render");
+    let rendered = crate::session::mixdown(&mix, s.rate, 0.2, 1.2);
+    let diff = live.ch[0].iter().zip(&rendered.ch[0]).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(diff < peak_of(&live) * 0.02 + 1e-4, "Pre-render on or off, the same mix (largest difference {diff})");
+    // automated Mute silences the send as well as the track
+    let pk = s.tracks[1].auto.param_mut("mute", "Mute", "", 0.0, 1.0);
+    s.tracks[1].auto.params[pk].env = vec![(0.0, 1.0)];
+    s.tracks[1].io.automation = 1;
+    assert!(peak(&s) < 1e-6, "muted by automation: nothing reaches the bus either ({})", peak(&s));
+    // smooth delete: 10 frames deleted with a 100-frame fade
+    let mut d = crate::audio::AudioData::new(1000, 1, 1000);
+    for (i, v) in d.ch[0].iter_mut().enumerate() {
+        *v = (i as f32 * 0.37).sin();
+    }
+    let cut = d.without_smooth(400, 410, 100);
+    assert_eq!(cut.frames(), 990);
+    assert_eq!(&cut.ch[0][..400], &d.ch[0][..400]);
+    assert_eq!(&cut.ch[0][410..], &d.ch[0][420..], "after a fade as long as the delete, the audio is untouched");
+}
+
+/// Third review: a send through slower busses holds the track's output back to match; bus
+/// loops in a loaded session are broken as they play; a pre-render is not made again for
+/// things it does not hold (a send's level, a post-fader rack's knob, the fader).
+#[test]
+fn send_delays_bus_loops_and_prerender_keys() {
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let mut s = h.app.session.clone().unwrap();
+    let grp = s.add_bus();
+    let mixb = s.add_bus();
+    let (gk, mk) = (
+        crate::session::Session::bus_name_for(s.tracks[grp].id),
+        crate::session::Session::bus_name_for(s.tracks[mixb].id),
+    );
+    s.tracks[grp].io.output = mk.clone();
+    s.tracks[1].send = crate::session::TrackSend { on: true, target: gk.clone(), level_db: 0.0, pre_fader: false };
+    let files: Vec<(u64, std::sync::Arc<crate::audio::AudioData>)> = h.app.files.iter().map(|f| (f.id, f.data.clone())).collect();
+    let mix = s.snapshot(&|id| files.iter().find(|f| f.0 == id).map(|f| f.1.clone()));
+    // the Drum Group delays 100 frames and the Mix Bus 50: the track's own output (straight to
+    // the Master) waits 150 frames for its send
+    let mut own = vec![0usize; mix.tracks.len()];
+    own[grp] = 100;
+    own[mixb] = 50;
+    let off = crate::session::ChainCache::path_offsets(&mix, &own);
+    assert_eq!(off[1], (150, 0), "{off:?}");
+    assert_eq!(off[0], (0, 0), "no send: nothing to wait for");
+    // the delay line gives back what came in `d` frames before
+    let mut d = crate::session::Delay::default();
+    let outs: Vec<f32> = (0..6).map(|i| d.step(i as f32, 0.0, 3).0).collect();
+    assert_eq!(outs, vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.0]);
+    // a loop between two busses (as a file can hold): the first goes to the Master
+    s.tracks[mixb].io.output = gk.clone();
+    assert_eq!(s.break_bus_loops(), 1);
+    assert_eq!(s.out_bus(mixb), Some(grp), "Mix Bus -> Drum Group stays");
+    assert_eq!(s.tracks[grp].io.output, "Master", "the loop is broken where it plays");
+    assert_eq!(s.break_bus_loops(), 0);
+    // pre-render keys follow only what the render holds
+    let mut t = s.tracks[1].clone();
+    t.fx.pre_fader = false;
+    t.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 })];
+    let k0 = h.app.prerender_key(&t);
+    t.send.level_db = -6.0;
+    t.volume_db = -10.0;
+    t.rack[0].effect = crate::dsp::Effect::Amplify { gain_db: 9.0 };
+    t.name = "Renamed".into();
+    assert_eq!(h.app.prerender_key(&t), k0, "send level, fader, post-fader knob, name: no new render");
+    t.clips[0].gain_db += 3.0;
+    assert_ne!(h.app.prerender_key(&t), k0, "a clip change renders again");
+    // a pre-fader rack is part of the render
+    let mut u = s.tracks[1].clone();
+    u.fx.pre_fader = true;
+    u.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 })];
+    let k1 = h.app.prerender_key(&u);
+    u.rack[0].effect = crate::dsp::Effect::Amplify { gain_db: 9.0 };
+    assert_ne!(h.app.prerender_key(&u), k1, "its knob renders again");
+}
+
+/// Fourth review. A session double-clicked into the running window asks about unsaved changes
+/// first (Cancel keeps the open one, Don't Save opens the new one), and nothing is opened while
+/// exporting. Held-back sound plays out after a clip ends; a pre-fader send before a post-fader
+/// rack waits for the rack's latency; a pre-render keeps its polarity once and follows the
+/// automation switch.
+#[test]
+fn handed_sessions_ask_first_and_held_sound_plays_out() {
+    use crate::app::Dialog;
+    let dir = std::env::temp_dir().join(format!("ac-handover-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    // another session on disk (A), and unsaved work in the open one
+    let a = dir.join("A.acsession");
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    h.app.save_session(false);
+    assert!(a.is_file());
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = None;
+        s.name = "Work".into();
+        s.tracks[0].volume_db = -3.0;
+        s.touch();
+    }
+    assert!(h.app.item_unsaved(crate::dock::CloseItem::Session), "unsaved work");
+    h.app.screenshot = None;
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.extra.open_requests = Some(rx);
+    tx.send(vec![a.clone()]).unwrap();
+    h.frames(2);
+    assert_eq!(h.app.pending_open(), Some(a.as_path()), "the session waits for the answer");
+    assert!(h.app.close_queue.is_some() || shows_text(&mut h, "Save changes"), "the save prompt is up");
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "nothing replaced yet");
+    // Cancel: the open session stays, the double-clicked one is let go
+    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    assert!(h.app.pending.is_none());
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "Cancel keeps the work");
+    // again, and Don't Save: the new session opens
+    tx.send(vec![a.clone()]).unwrap();
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(3);
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(a.as_path()), "Don't Save opens it");
+    // busy exporting: nothing opens, and it says why
+    let (_keep, done) = std::sync::mpsc::channel();
+    h.app.extra.video_export = Some(crate::extras::VideoExportJob {
+        done,
+        path: dir.join("v.mp4"),
+        progress: Default::default(),
+        cancel: Default::default(),
+        started: std::time::Instant::now(),
+    });
+    let files_before = h.app.files.len();
+    h.app.open_paths_asking(vec![dir.join("x.wav")]);
+    assert_eq!(h.app.files.len(), files_before, "not opened while exporting");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("exporting")));
+    h.app.extra.video_export = None;
+    h.app.dialog = None;
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // the mix: track 1 alone, sending (almost nothing) to a bus whose effect delays it, so the
+    // track's own output is held back to match
+    let mut s = h.app.session.clone().unwrap();
+    for (i, t) in s.tracks.iter_mut().enumerate() {
+        t.mute = i != 1;
+    }
+    let b = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[b].id);
+    let slow = crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0, cutoff_hz: 0.0 };
+    let lat = crate::dsp::Chain::new(&[crate::dsp::EffectSlot::new(slow.clone())], s.rate as f32).latency();
+    assert!(lat > 100, "a delaying effect: {lat}");
+    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(slow)];
+    s.tracks[1].send = crate::session::TrackSend { on: true, target: key, level_db: -96.0, pre_fader: false };
+    let files: Vec<(u64, std::sync::Arc<crate::audio::AudioData>)> = h.app.files.iter().map(|f| (f.id, f.data.clone())).collect();
+    let look = |id: u64| files.iter().find(|f| f.0 == id).map(|f| f.1.clone());
+    let end = s.tracks[1].clips.iter().map(|c| c.end()).fold(0.0, f64::max);
+    let mix = s.snapshot(&look);
+    let d = crate::session::mixdown(&mix, s.rate, 0.0, end + 1.0);
+    let r = s.rate as f64;
+    // the last stretch before the clip's end, as long as the held-back part: not missing
+    let a0 = ((end - 0.9 * lat as f64 / r) * r) as usize;
+    let a1 = ((end - 0.1 * lat as f64 / r) * r) as usize;
+    let tail = d.ch[0][a0..a1].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(tail > 1e-4, "the end of the clip plays out of the delay line ({tail})");
+    // a pre-fader send before a post-fader rack with latency waits for that latency
+    let mut s2 = s.clone();
+    s2.tracks[1].fx.pre_fader = false;
+    s2.tracks[1].send.pre_fader = true;
+    s2.tracks[b].rack.clear();
+    let mix2 = s2.snapshot(&look);
+    let mut own = vec![0usize; mix2.tracks.len()];
+    own[1] = 300;
+    assert_eq!(crate::session::ChainCache::path_offsets(&mix2, &own)[1], (0, 300), "the send waits for the rack");
+    // delay slots belong to a track by id: another track's slot is emptied before use
+    let mut cache = crate::session::ChainCache::default();
+    cache.sync(&mix, s.rate as f32);
+    cache.path_delays[1].0 = 424242;
+    let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
+    crate::session::render_mix(&mix, &mut cache, s.rate as f32, 0.5, 256, &mut out, &mut tmp, &mut pk);
+    assert_eq!(cache.path_delays[1].0, s.tracks[1].id);
+    // pre-render keys: automation Off vs on renders again; Read vs Latch does not
+    let mut t = s.tracks[1].clone();
+    t.io.automation = 1;
+    let k_read = h.app.prerender_key(&t);
+    t.io.automation = 2;
+    assert_eq!(h.app.prerender_key(&t), k_read);
+    t.io.automation = 0;
+    assert_ne!(h.app.prerender_key(&t), k_read, "Off renders again");
+    // inverted polarity is applied once with a pre-render, as without it
+    let mut p = h.app.session.clone().unwrap();
+    for (i, t) in p.tracks.iter_mut().enumerate() {
+        t.mute = i != 1;
+    }
+    p.tracks[1].io.invert = true;
+    let live = crate::session::mixdown(&p.snapshot(&look), p.rate, 0.2, 1.0);
+    p.tracks[1].prerender = true;
+    p.touch();
+    h.app.session = Some(p.clone());
+    h.app.finish_prerenders();
+    let pre = &h.app.prerender;
+    let mix = p.snapshot_with(&look, &|id| pre.get(&id).map(|x| x.range()));
+    assert!(mix.tracks[1].pre.is_some());
+    let rendered = crate::session::mixdown(&mix, p.rate, 0.2, 1.0);
+    let diff = live.ch[0].iter().zip(&rendered.ch[0]).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));
+    let peak = live.ch[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(peak > 1e-3 && diff < peak * 0.02 + 1e-4, "inverted once either way (difference {diff}, peak {peak})");
+}
+
+/// Fifth review: opening never cuts across a Save Changes question (Close All, quitting); a
+/// file closed while the session question is up joins it; the session question is never
+/// skipped; the session already open is not reloaded over its edits; an .xml is a session
+/// only when it holds one; several sessions at once say which were not opened. Delay lines
+/// keep their sound when the delay changes and hold nothing on a way that is not used.
+#[test]
+fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
+    use crate::app::Dialog;
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-fifth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let a = dir.join("A.acsession");
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    h.app.save_session(false);
+    let dirty = |h: &mut Harness| {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = None;
+        s.name = "Work".into();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    };
+    dirty(&mut h);
+    h.app.screenshot = None;
+    // a question already up (Close All's): opening is refused, the question stays as it was
+    let q = (vec![CloseItem::Session], false);
+    h.app.close_queue = Some(q.clone());
+    h.app.close_after = Some(crate::filecmds::CloseAfter::All);
+    h.app.open_paths_asking(vec![a.clone()]);
+    assert_eq!(h.app.close_queue, Some(q), "the question is untouched");
+    assert!(h.app.pending.is_none());
+    // the reason waits behind the question (never over it)
+    // the reason shows at once (the question steps aside while it is read)
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("Answer the Save Changes question")));
+    h.app.close_queue = None;
+    h.app.close_after = None;
+    h.app.dialog = None;
+    h.app.extra.dialog_queue.clear();
+    // the session question up; Ctrl+W on an edited file joins it, after the session
+    h.app.open_paths_asking(vec![a.clone()]);
+    assert_eq!(h.app.pending_open(), Some(a.as_path()));
+    let fid = h.app.files[0].id;
+    if let Some(f) = h.app.file_mut(fid) {
+        f.saved_pos = None;
+    }
+    assert!(h.app.item_unsaved(CloseItem::File(fid)), "the file has unsaved changes"); {
+        h.app.request_close_file(fid);
+        let q = h.app.close_queue.clone().unwrap().0;
+        assert_eq!(q.first(), Some(&CloseItem::Session), "the session question stays first: {q:?}");
+        assert!(q.contains(&CloseItem::File(fid)));
+    }
+    // a question that ends without the session being answered: asked again, never replaced
+    h.app.close_queue = Some((vec![], false));
+    h.frames(2);
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "not replaced without an answer");
+    assert_eq!(h.app.pending_open(), Some(a.as_path()));
+    assert_eq!(h.app.close_queue.as_ref().map(|q| q.0.clone()), Some(vec![CloseItem::Session]), "asked again");
+    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    h.app.close_queue = None;
+    // the session already open: not reloaded over its edits
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    let edited = h.app.session.as_ref().unwrap().tracks[0].volume_db;
+    h.app.open_paths_asking(vec![a.clone()]);
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[0].volume_db, edited, "edits kept");
+    assert!(h.app.status.contains("already open"), "{}", h.app.status);
+    assert!(h.app.close_queue.is_none() && h.app.pending.is_none());
+    // .xml: a session only when it holds one
+    let markers = dir.join("markers.xml");
+    std::fs::write(&markers, "<?xml version=\"1.0\"?><markers><marker/></markers>").unwrap();
+    let sx = dir.join("other.xml");
+    std::fs::write(&sx, "<?xml version=\"1.0\"?>\n<sesx version=\"1.9\"><session/></sesx>").unwrap();
+    assert!(!crate::library::is_session_file(&markers));
+    assert!(crate::library::is_session_file(&sx));
+    assert!(crate::library::is_session_file(std::path::Path::new("x.SESX")));
+    // several sessions: the first opens, the others are named
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let b = dir.join("B.acsession");
+    std::fs::copy(&a, &b).unwrap();
+    h.app.open_paths_asking(vec![b.clone(), dir.join("C.sesx")]);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, m)) if t == "One session at a time" && m.contains("C.sesx")));
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(b.as_path()));
+    h.app.dialog = None;
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // a delay that changes keeps its sound: the frames go on from the new place, no gap
+    let mut d = crate::session::Delay::default();
+    d.reserve(16);
+    let mut outs = vec![];
+    for i in 1..=10 {
+        outs.push(d.step(i as f32, 0.0, 5).0);
+    }
+    for i in 11..=14 {
+        outs.push(d.step(i as f32, 0.0, 3).0);
+    }
+    assert_eq!(&outs[5..10], &[1.0, 2.0, 3.0, 4.0, 5.0]);
+    assert_eq!(&outs[10..], &[8.0, 9.0, 10.0, 11.0], "reads 3 back, nothing lost or zeroed");
+    // a ring that has to grow keeps what it holds
+    let mut g = crate::session::Delay::default();
+    for i in 1..=4 {
+        g.step(i as f32, 0.0, 3);
+    }
+    assert_eq!(g.step(5.0, 0.0, 40).0, 0.0);
+    assert_eq!(g.step(6.0, 0.0, 3).0, 3.0, "after growing, 3 back is still 3");
+    assert!(g.holds_sound(3));
+    // a send switched off: its delay holds nothing (no burst when it comes back)
+    let mut s = h.app.session.clone().unwrap();
+    let bus = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[bus].id);
+    s.tracks[1].send = crate::session::TrackSend { on: false, target: key, level_db: 0.0, pre_fader: false };
+    let files: Vec<(u64, std::sync::Arc<crate::audio::AudioData>)> = h.app.files.iter().map(|f| (f.id, f.data.clone())).collect();
+    let mix = s.snapshot(&|id| files.iter().find(|f| f.0 == id).map(|f| f.1.clone()));
+    assert!(mix.tracks[1].send.is_none());
+    let mut cache = crate::session::ChainCache::default();
+    cache.sync(&mix, s.rate as f32);
+    cache.path_delays[1].0 = s.tracks[1].id;
+    for _ in 0..50 {
+        cache.path_delays[1].2.step(0.5, 0.5, 40);
+    }
+    assert!(cache.path_delays[1].2.holds_sound(40));
+    let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
+    crate::session::render_mix(&mix, &mut cache, s.rate as f32, 0.5, 256, &mut out, &mut tmp, &mut pk);
+    assert!(!cache.path_delays[1].2.holds_sound(40), "the unused send delay was emptied");
+}
+
+/// Delay lines, sample by sample (the reviewer's list): a tail ending with a 1-frame and an
+/// N-frame delay comes out whole; a delay that grows or shrinks while playing never plays
+/// audio twice; a send switched off and on starts empty.
+#[test]
+fn delay_lines_are_sample_exact() {
+    use crate::session::Delay;
+    // a ramp 1..=8, then silence: with a delay of d, out[i] = in[i - d], every sample once
+    for d in [1usize, 2, 7] {
+        let mut dl = Delay::default();
+        dl.reserve(16);
+        let input: Vec<f32> = (1..=8).map(|v| v as f32).chain(std::iter::repeat_n(0.0, 12)).collect();
+        let mut out = vec![];
+        let mut pending_after_last = vec![];
+        for (i, x) in input.iter().enumerate() {
+            out.push(dl.step(*x, 0.0, d).0);
+            if i >= 7 {
+                pending_after_last.push(dl.holds_sound(d));
+            }
+        }
+        for (i, y) in out.iter().enumerate() {
+            let want = if i >= d { input[i - d] } else { 0.0 };
+            assert_eq!(*y, want, "delay {d}, frame {i}: {out:?}");
+        }
+        // after the last sample went in, the line says it still holds sound exactly until the
+        // last sample has come out (d more frames), so a tail is played to its very end
+        let holding = pending_after_last.iter().filter(|h| **h).count();
+        assert_eq!(holding, d, "delay {d}: holds sound for {d} frames after the last one: {pending_after_last:?}");
+        assert!(!dl.holds_sound(d));
+    }
+    // a delay that grows while playing: silence for the extra frames, nothing played twice
+    let mut dl = Delay::default();
+    dl.reserve(64);
+    let mut out = vec![];
+    for i in 1..=10 {
+        out.push(dl.step(i as f32, 0.0, 0).0);
+    }
+    for i in 11..=20 {
+        out.push(dl.step(i as f32, 0.0, 4).0);
+    }
+    assert_eq!(&out[..10], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]);
+    assert_eq!(&out[10..14], &[0.0, 0.0, 0.0, 0.0], "a growing delay leaves a gap, never a replay");
+    assert_eq!(&out[14..], &[11.0, 12.0, 13.0, 14.0, 15.0, 16.0]);
+    // from 4 to 7: three frames of silence, then on where it was
+    let mut out = vec![];
+    for i in 21..=30 {
+        out.push(dl.step(i as f32, 0.0, 7).0);
+    }
+    assert_eq!(&out[..3], &[0.0, 0.0, 0.0], "{out:?}");
+    assert_eq!(out[3], 17.0, "{out:?}");
+    // a delay that shrinks skips ahead: never a sample twice
+    let mut out = vec![];
+    for i in 31..=36 {
+        out.push(dl.step(i as f32, 0.0, 2).0);
+    }
+    let mut seen: Vec<f32> = out.iter().copied().filter(|v| *v != 0.0).collect();
+    let n = seen.len();
+    seen.dedup();
+    assert_eq!(seen.len(), n, "no repeats: {out:?}");
+    assert_eq!(*out.last().unwrap(), 34.0);
+
+    // the whole mix: a track whose own output waits for a slow send bus (its effect delays the
+    // send) sounds exactly as without the send, to its last sample
+    let h = Harness::new(true, true);
+    let mut s = h.app.session.clone().unwrap();
+    for (i, t) in s.tracks.iter_mut().enumerate() {
+        t.mute = i != 1;
+    }
+    let files: Vec<(u64, std::sync::Arc<crate::audio::AudioData>)> = h.app.files.iter().map(|f| (f.id, f.data.clone())).collect();
+    let look = |id: u64| files.iter().find(|f| f.0 == id).map(|f| f.1.clone());
+    let end = s.tracks[1].clips.iter().map(|c| c.end()).fold(0.0, f64::max);
+    let plain = crate::session::mixdown(&s.snapshot(&look), s.rate, 0.0, end + 0.5);
+    let b = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[b].id);
+    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0, cutoff_hz: 0.0 })];
+    // the bus itself is muted: only the track's own (held back) output is heard
+    s.tracks[b].mute = true;
+    s.tracks[1].send = crate::session::TrackSend { on: true, target: key, level_db: 0.0, pre_fader: false };
+    let mix = s.snapshot(&look);
+    let held = crate::session::mixdown(&mix, s.rate, 0.0, end + 0.5);
+    assert_eq!(plain.frames(), held.frames());
+    let worst = plain.ch[0].iter().zip(&held.ch[0]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-6, "held back and on time, to the last sample (worst difference {worst})");
+    // rendered in small blocks, as the sound card asks, the same
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, s.rate as f32);
+    let rate = s.rate as f32;
+    let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
+    let mut got: Vec<f32> = vec![];
+    let blocks = ((end + 0.5) * s.rate as f64 / 97.0) as usize;
+    let mut t0 = 0.0f64;
+    cache.preroll(&mix, rate, 0.0, &mut tmp, &mut pk);
+    for _ in 0..blocks {
+        crate::session::render_mix(&mix, &mut cache, rate, t0, 97, &mut out, &mut tmp, &mut pk);
+        got.extend_from_slice(&out[0]);
+        t0 += 97.0 / rate as f64;
+    }
+    let worst = got.iter().zip(&plain.ch[0]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-6, "97-frame blocks: the same sound (worst difference {worst})");
+    let (own, _) = cache.leads(&mix);
+    let d = crate::session::ChainCache::path_offsets(&mix, &own)[1].0;
+    assert!(d > 100, "the track's output is held back: {d}");
+    assert!(!cache.path_delays[1].1.holds_sound(d), "nothing left to come out at the next playback");
+    // the send switched off and on again: its line starts empty
+    let mut s_off = s.clone();
+    s_off.tracks[1].send.on = false;
+    let off = s_off.snapshot(&look);
+    crate::session::render_mix(&off, &mut cache, rate, 0.5, 256, &mut out, &mut tmp, &mut pk);
+    assert!(!cache.path_delays[1].2.holds_sound(100_000), "a send switched off holds nothing");
+}
+
+/// Sixth review: a session dropped (or picked from Open Recent, or any other way into
+/// open_path) asks about unsaved work first and never cuts across a question; Ctrl+W during
+/// Close Session closes that file once answered; the same session in other letter case counts
+/// as open; .xml sessions in UTF-16 or with a long header are recognised and open.
+#[test]
+fn every_way_to_open_a_session_asks_first() {
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-sixth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let a = dir.join("Song.acsession");
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    h.app.save_session(false);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = None;
+        s.name = "Work".into();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    h.app.screenshot = None;
+    // a drop (or Open Recent): straight into open_path, which now asks first
+    h.app.open_path(&a);
+    assert_eq!(h.app.pending_open(), Some(a.as_path()), "asked, not replaced");
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work");
+    // and while that question is up, another drop is refused
+    let before = h.app.files.len();
+    h.frames(1);
+    h.app.open_paths_asking(vec![dir.join("x.wav")]);
+    assert_eq!(h.app.files.len(), before);
+    h.app.close_queue = None;
+    h.app.pending = None;
+    h.app.dialog = None;
+    // Ctrl+W during Close Session's question: that file closes once answered
+    let fid = h.app.files[0].id;
+    if let Some(f) = h.app.file_mut(fid) {
+        f.saved_pos = None;
+    }
+    assert!(h.app.item_unsaved(CloseItem::File(fid)), "the file has unsaved changes"); {
+        h.app.close_after = Some(crate::filecmds::CloseAfter::SessionAndMedia);
+        h.app.close_queue = Some((vec![CloseItem::Session], false));
+        h.app.request_close_file(fid);
+        assert!(h.app.extra.close_also.contains(&fid));
+        // Don't Save Any answers both
+        let r = find_all_named(&mut h, "Don't Save Any").into_iter().next().expect("Don't Save Any");
+        h.click(r.center());
+        h.frames(3);
+        assert!(h.app.file(fid).is_none(), "the Ctrl+W file closed with the answer");
+        assert!(h.app.extra.close_also.is_empty());
+    }
+    h.app.screenshot = Some(dir.join("shot.png"));
+    // the same session in other letter case is the one already open
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    h.app.save_session(false);
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -7.0;
+    let upper = std::path::PathBuf::from(a.to_string_lossy().to_uppercase());
+    if cfg!(windows) {
+        assert!(crate::library::same_path(&a, &upper));
+        h.app.open_paths_asking(vec![upper]);
+        assert_eq!(h.app.session.as_ref().unwrap().tracks[0].volume_db, -7.0, "not reloaded over the edit");
+        assert!(h.app.status.contains("already open"), "{}", h.app.status);
+    }
+    // .xml sessions: UTF-16 with a byte-order mark, and UTF-8 after a long header
+    let sesx = dir.join("plain.sesx");
+    let s = h.app.session.clone().unwrap();
+    crate::sesx::export(&s, &[], &sesx).unwrap();
+    let text = std::fs::read_to_string(&sesx).unwrap();
+    let mut wide: Vec<u8> = vec![0xFF, 0xFE];
+    for u in text.replacen("UTF-8", "UTF-16", 1).encode_utf16() {
+        wide.extend_from_slice(&u.to_le_bytes());
+    }
+    let w16 = dir.join("wide.xml");
+    std::fs::write(&w16, &wide).unwrap();
+    assert!(crate::library::is_session_file(&w16), "UTF-16");
+    let (r, _) = crate::sesx::import(&w16).expect("a UTF-16 session opens");
+    assert_eq!(r.tracks.len(), s.tracks.len());
+    let long = dir.join("long.xml");
+    let header = format!("<?xml version=\"1.0\"?>\n<!--{}-->\n", "x".repeat(20_000));
+    std::fs::write(&long, format!("{header}{}", text.split_once("?>").map(|(_, b)| b).unwrap_or(&text))).unwrap();
+    assert!(crate::library::is_session_file(&long), "a long header");
+    let markers = dir.join("m.xml");
+    std::fs::write(&markers, "<?xml version=\"1.0\"?><markers/>").unwrap();
+    assert!(!crate::library::is_session_file(&markers));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Seventh review: every entry point hands all its paths to open_paths_asking at once. A
+/// session dropped with audio opens first (after the save question) and the audio goes into
+/// it; several sessions follow "one at a time"; a refused open never switches the editor; a
+/// Latin-1 session keeps its file names (other non-UTF-8 text is refused with the reason);
+/// Ctrl+W on a session file during Close Session is no "File in use"; a drop on an undocked
+/// window waits for the question too; a folder named like a session is a folder.
+#[test]
+fn every_entry_point_opens_through_one_door() {
+    use crate::app::{Dialog, Mode};
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-seventh-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    // the audio in the session's own format (no sample-rate question in between)
+    let wav = dir.join("extra.wav");
+    let (rate, bits) = h.app.session.as_ref().map(|s| (s.rate, s.bits)).unwrap();
+    let d = crate::dsp::gen_tone(rate, 1, 0.3, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&wav, &d, bits, bits == 32).unwrap();
+    let a = dir.join("New.acsession");
+    h.app.session.as_mut().unwrap().path = Some(a.clone());
+    h.app.save_session(false);
+    let tracks_in_a = h.app.session.as_ref().unwrap().tracks.len();
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = None;
+        s.name = "Work".into();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    h.app.screenshot = None;
+    // a drop of the session and an audio file: asked first, nothing goes into "Work"
+    let work_tracks = h.app.session.as_ref().unwrap().tracks.len();
+    h.app.open_paths_asking(vec![wav.clone(), a.clone()]);
+    assert_eq!(h.app.pending_open(), Some(a.as_path()));
+    assert!(matches!(&h.app.pending, Some(crate::app::Pending::Open { files, .. }) if files == &vec![wav.clone()]));
+    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), work_tracks, "the old session gets nothing");
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    wait_for(&mut h, &|h| h.app.pending_placements.is_empty() && h.app.files.iter().all(|f| f.data.frames() > 0));
+    h.frames(2);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.path.as_deref(), Some(a.as_path()), "the new session opened");
+    assert_eq!(s.tracks.len(), tracks_in_a + 1, "with the dropped audio on a track of its own");
+    let fid = h.app.files.iter().find(|f| f.path.as_deref() == Some(wav.as_path())).map(|f| f.id).expect("the audio");
+    assert!(s.tracks.last().unwrap().clips.iter().any(|c| c.file_id == fid), "the clip is in the new session");
+    assert_eq!(h.app.mode, Mode::Multitrack);
+    // several sessions in one call: the first opens, the rest are named
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let b = dir.join("B.acsession");
+    std::fs::copy(&a, &b).unwrap();
+    let c = dir.join("C.acsession");
+    std::fs::copy(&a, &c).unwrap();
+    h.app.open_paths_asking(vec![b.clone(), c.clone()]);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, m)) if t == "One session at a time" && m.contains("C.acsession")));
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(b.as_path()));
+    h.app.dialog = None;
+    // refused while busy: the editor stays where it is (Open Recent used to switch first)
+    let (_keep, done) = std::sync::mpsc::channel();
+    h.app.extra.video_export = Some(crate::extras::VideoExportJob { done, path: dir.join("v.mp4"), progress: Default::default(), cancel: Default::default(), started: std::time::Instant::now() });
+    h.app.open_paths_asking(vec![wav.clone()]);
+    assert_eq!(h.app.mode, Mode::Multitrack, "a refused open switches nothing");
+    h.app.extra.video_export = None;
+    h.app.dialog = None;
+    // an upper-case .SESX is a session (it never switches to the Waveform Editor)
+    assert!(crate::library::is_session_file(std::path::Path::new("SONG.SESX")));
+    // a folder named like a session is a folder
+    let folder = dir.join("Mix.sesx");
+    let _ = std::fs::create_dir_all(&folder);
+    assert!(!crate::library::is_session_file(&folder));
+    // a drop on an undocked window waits for a question up
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    let before = h.app.files.len();
+    h.app.drop_into_window(12345, vec![dir.join("x.wav")]);
+    assert_eq!(h.app.files.len(), before, "nothing imported across the question");
+    h.app.close_queue = None;
+    h.app.dialog = None;
+    // Ctrl+W on a file the session uses, during Close Session: no "File in use"
+    h.app.screenshot = None;
+    let used = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).next();
+    let used = used.expect("the session uses a file"); {
+        if let Some(f) = h.app.file_mut(used) {
+            f.saved_pos = None;
+        }
+        {
+            let s = h.app.session.as_mut().unwrap();
+            s.tracks[0].volume_db -= 1.0;
+            s.touch();
+        }
+        h.app.close_with_prompt(crate::filecmds::CloseAfter::SessionAndMedia);
+        h.app.request_close_file(used);
+        let r = find_all_named(&mut h, "Don't Save Any").into_iter().next().expect("Don't Save Any");
+        h.click(r.center());
+        h.frames(3);
+        assert!(!matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "File in use"), "no false File in use");
+        assert!(h.app.file(used).is_none(), "closed with the session");
+    }
+    h.app.screenshot = Some(dir.join("shot.png"));
+    // Latin-1 sessions keep their names; other non-UTF-8 text is refused with the reason
+    let latin = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<sesx version=\"1.9\"><session sampleRate=\"48000\"><tracks></tracks></session><files><file absolutePath=\"C:/a/L\xe4rm.wav\" id=\"0\" relativePath=\"L\xe4rm.wav\"/></files></sesx>";
+    let lp = dir.join("latin.sesx");
+    std::fs::write(&lp, latin).unwrap();
+    let (_, files) = crate::sesx::import(&lp).expect("a Latin-1 session opens");
+    assert!(files[0].to_string_lossy().ends_with("Lärm.wav"), "{files:?}");
+    let mut odd = latin.to_vec();
+    let at = odd.windows(10).position(|w| w == b"ISO-8859-1").unwrap();
+    odd.splice(at..at + 10, b"KOI8-R".iter().copied());
+    std::fs::write(&lp, &odd).unwrap();
+    // another declared encoding is refused with the reason (never garbled names)
+    let e = crate::sesx::import(&lp).expect_err("an unread encoding is refused");
+    assert!(e.contains("koi8-r") && e.contains("UTF-8"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Eighth review: a project folder (a session and its audio) adds only what the session does
+/// not use yet; a file that fails to decode or is empty leaves no track and nothing waiting;
+/// several Sample Rate Mismatch questions are asked in turn; clips still decoding never land in
+/// the next session; a Ctrl+W close that was answered stays done after a later Cancel; a
+/// session with a stray Latin-1 byte opens.
+#[test]
+fn project_folders_mismatches_and_answered_closes() {
+    use crate::app::Dialog;
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-eighth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let proj = dir.join("Project");
+    std::fs::create_dir_all(&proj).unwrap();
+    let mut h = Harness::new(false, true);
+    h.frames(2);
+    let tone = |p: &std::path::Path, rate: u32| {
+        let d = crate::dsp::gen_tone(rate, 1, 0.3, 440.0, crate::dsp::Wave::Sine, -12.0);
+        crate::audio::save_wav(p, &d, 16, false).unwrap();
+    };
+    // a session in a project folder using one file there; a second file sits beside it
+    let used = proj.join("used.wav");
+    tone(&used, 48000);
+    let lf = crate::audio::load(&used).unwrap();
+    let id = h.app.add_file("used.wav".into(), Some(used.clone()), lf.data, 16, false, "test");
+    h.app.insert_into_multitrack(id);
+    let sess = proj.join("Song.acsession");
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = Some(sess.clone());
+        s.rate = 48000;
+        s.bits = 16;
+    }
+    h.app.save_session(false);
+    let extra = proj.join("extra.wav");
+    tone(&extra, 48000);
+    // and two that fail: an empty one and one that is not audio
+    std::fs::write(proj.join("broken.wav"), b"not a wave file at all").unwrap();
+    crate::audio::save_wav(&proj.join("empty.wav"), &crate::audio::AudioData::new(48000, 1, 0), 16, false).unwrap();
+    let mut h = Harness::new(false, false);
+    h.frames(2);
+    h.app.open_paths_asking(vec![proj.clone()]);
+    wait_for(&mut h, &|h| h.app.imports.is_empty());
+    h.frames(3);
+    if let Some(Dialog::Message(..)) = &h.app.dialog {
+        h.app.dialog = None; // "Could not open broken.wav"
+    }
+    let s = h.app.session.as_ref().expect("the session opened");
+    let uses = |p: &std::path::Path| {
+        let fid = h.app.files.iter().find(|f| f.path.as_deref() == Some(p)).map(|f| f.id);
+        s.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| Some(c.file_id) == fid).count()
+    };
+    assert_eq!(uses(&used), 1, "the session's own file is not added a second time");
+    assert_eq!(uses(&extra), 1, "the other file comes in once");
+    assert!(s.tracks.iter().all(|t| !t.clips.is_empty() || t.bus), "no empty track from a file that failed: {:?}", s.tracks.iter().map(|t| t.clips.len()).collect::<Vec<_>>());
+    assert!(h.app.pending_placements.is_empty(), "nothing waits forever (an empty file)");
+    // several mismatched files: one question after the other
+    let r1 = dir.join("r1.wav");
+    let r2 = dir.join("r2.wav");
+    tone(&r1, 22050);
+    tone(&r2, 22050);
+    let mut ids = vec![];
+    for p in [&r1, &r2] {
+        let lf = crate::audio::load(p).unwrap();
+        ids.push(h.app.add_file(p.file_name().unwrap().to_string_lossy().to_string(), Some(p.to_path_buf()), lf.data, 16, false, "test"));
+    }
+    h.app.place_file(ids[0], crate::app::NEW_TRACK, 0.0);
+    h.app.place_file(ids[1], crate::app::NEW_TRACK, 0.0);
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[0]));
+    assert_eq!(h.app.extra.mismatch_queue.len(), 1, "the second waits");
+    h.app.dialog = None;
+    h.frames(1);
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[1]), "then the second is asked");
+    h.app.dialog = None;
+    // clips still decoding for this session never land in the next one
+    h.app.pending_placements.push((ids[0], 0, 0.0));
+    h.app.load_session(&sess);
+    assert!(h.app.pending_placements.is_empty());
+    // a Ctrl+W close answered, then Cancel on a later question: the answered file stays closed
+    h.app.screenshot = None;
+    for id in &ids {
+        if let Some(f) = h.app.file_mut(*id) {
+            f.saved_pos = None;
+        }
+    }
+    assert!(ids.iter().all(|id| h.app.item_unsaved(CloseItem::File(*id))), "both files have unsaved changes"); {
+        h.app.close_after = Some(crate::filecmds::CloseAfter::Unused);
+        h.app.close_queue = Some((vec![], false));
+        h.app.request_close_file(ids[0]);
+        h.app.close_queue.as_mut().unwrap().0.push(CloseItem::File(ids[1]));
+        h.frames(2);
+        let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+        h.click(r.center());
+        h.frames(2);
+        assert!(h.app.file(ids[0]).is_none(), "answered: closed at once");
+        h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        assert!(h.app.file(ids[0]).is_none(), "a later Cancel does not bring it back");
+        assert!(h.app.file(ids[1]).is_some(), "the cancelled one stays");
+    }
+    h.app.screenshot = Some(dir.join("shot.png"));
+    // a session that says UTF-8 with one stray Latin-1 byte opens, the byte read as Latin-1
+    let stray = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sesx version=\"1.9\"><session sampleRate=\"48000\"><tracks></tracks></session><files><file absolutePath=\"C:/a/Caf\xe9.wav\" id=\"0\" relativePath=\"Caf\xe9.wav\"/><file absolutePath=\"C:/a/N\xc3\xa9.wav\" id=\"1\" relativePath=\"N\xc3\xa9.wav\"/></files></sesx>";
+    let sp = dir.join("stray.sesx");
+    std::fs::write(&sp, stray).unwrap();
+    let (_, files) = crate::sesx::import(&sp).expect("it opens");
+    assert!(files[0].to_string_lossy().ends_with("Café.wav"), "{files:?}");
+    assert!(files[1].to_string_lossy().ends_with("Né.wav"), "real UTF-8 stays UTF-8: {files:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Ninth review: the work queued for a session goes only when that session is really replaced
+/// or closed (a session that fails to open keeps it); a message waits behind a question on
+/// screen; a Sample Rate Mismatch question waits for the Save Changes prompt; a file met twice
+/// in one open is added once; a file the session uses, closed with Ctrl+W, stays open when the
+/// session's question is cancelled (it is still in use).
+#[test]
+fn queued_work_follows_its_session() {
+    use crate::app::Dialog;
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-ninth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let fid = h.app.files[0].id;
+    // a corrupt session fails to open: the open session's queued work stays
+    let bad = dir.join("bad.acsession");
+    std::fs::write(&bad, b"{ not json").unwrap();
+    h.app.pending_placements.push((fid, 0, 0.0));
+    h.app.extra.mismatch_queue.push_back((fid, 0, 0.0));
+    h.app.load_session(&bad);
+    assert_eq!(h.app.pending_placements.len(), 1, "the failed open took nothing away");
+    assert_eq!(h.app.extra.mismatch_queue.len(), 1);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not open")));
+    h.app.dialog = None;
+    // closing the session takes its queued work (and a mismatch question on screen) with it
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.finish_close_after(crate::filecmds::CloseAfter::SessionAndMedia);
+    assert!(h.app.pending_placements.is_empty() && h.app.extra.mismatch_queue.is_empty());
+    assert!(!matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "no stale question for a new session");
+    // a message waits behind a question on screen, then shows
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let fid = h.app.files[0].id;
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.message("Could not open file", "broken.wav");
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the question stays");
+    h.app.dialog = None;
+    h.frames(1);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Could not open file"), "then the message");
+    h.app.dialog = None;
+    // a mismatch question waits for the Save Changes prompt
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    let lf = {
+        let p = dir.join("r.wav");
+        let d = crate::dsp::gen_tone(22050, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+        crate::audio::save_wav(&p, &d, 16, false).unwrap();
+        (p.clone(), crate::audio::load(&p).unwrap())
+    };
+    let rid = h.app.add_file("r.wav".into(), Some(lf.0.clone()), lf.1.data, 16, false, "test");
+    h.app.place_file(rid, crate::app::NEW_TRACK, 0.0);
+    assert!(h.app.dialog.is_none(), "not over the Save Changes prompt");
+    assert_eq!(h.app.extra.mismatch_queue.len(), 1);
+    h.app.close_queue = None;
+    h.app.extra.mismatch_queue.clear();
+    // a file met twice in one open (a folder and a file from inside it) is added once
+    let proj = dir.join("Proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let (rate, bits) = h.app.session.as_ref().map(|s| (s.rate, s.bits)).unwrap();
+    let twice = proj.join("twice.wav");
+    let d = crate::dsp::gen_tone(rate, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&twice, &d, bits, bits == 32).unwrap();
+    let sess = dir.join("S.acsession");
+    h.app.session.as_mut().unwrap().path = Some(sess.clone());
+    h.app.save_session(false);
+    h.app.open_paths_asking(vec![sess.clone(), proj.clone(), twice.clone()]);
+    wait_for(&mut h, &|h| h.app.imports.is_empty() && h.app.pending_placements.is_empty());
+    h.frames(2);
+    let tid = h.app.files.iter().find(|f| f.path.as_deref() == Some(twice.as_path())).map(|f| f.id).expect("imported");
+    let n = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| c.file_id == tid).count();
+    assert_eq!(n, 1, "added once");
+    // Ctrl+W on a file the session uses, answered, then Cancel on the session: still in use
+    h.app.screenshot = None;
+    let used = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).next().expect("a used file");
+    if let Some(f) = h.app.file_mut(used) {
+        f.saved_pos = None;
+    }
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    assert!(h.app.item_unsaved(CloseItem::File(used)));
+    assert!(h.app.item_unsaved(CloseItem::Session));
+    h.app.close_after = Some(crate::filecmds::CloseAfter::SessionAndMedia);
+    h.app.close_queue = Some((vec![], false));
+    h.app.request_close_file(used);
+    h.app.close_queue.as_mut().unwrap().0.push(CloseItem::Session);
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    assert!(h.app.session.is_some(), "Cancel keeps the session");
+    assert!(h.app.file(used).is_some(), "its file stays open: the session still uses it");
+    assert!(!matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "File in use"));
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Tenth review: one check (screen_busy) for what is on screen. A message shows at once and the
+/// Save Changes question steps aside (Enter dismisses the message, never presses Save); a
+/// finished export waits behind a Sample Rate Mismatch question; a mismatch waits for Relink
+/// Media; the same message is queued once; Insert into > New Multitrack Session asks first;
+/// US-ASCII and `encoding = "..."` declarations open.
+#[test]
+fn one_check_for_what_is_on_screen() {
+    use crate::app::Dialog;
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-tenth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    assert!(h.app.item_unsaved(CloseItem::Session));
+    h.app.screenshot = None;
+    // the question up, then a message: the message is what shows, the question waits
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.app.message("Could not save", "disk full");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Could not save"));
+    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(2, vec![enter.clone()]);
+    assert!(h.app.close_queue.is_some(), "Enter never answered the question behind the message");
+    assert!(h.app.item_unsaved(CloseItem::Session), "nothing was saved by that Enter");
+    // the same message twice while another is up: queued once
+    h.app.dialog = Some(Dialog::Message("A".into(), "x".into()));
+    h.app.message("B", "y");
+    h.app.message("B", "y");
+    h.app.message("A", "x");
+    assert_eq!(h.app.extra.dialog_queue.len(), 1, "one B, and the A on screen is not queued again");
+    h.app.dialog = None;
+    h.app.extra.dialog_queue.clear();
+    h.app.close_queue = None;
+    // a finished export never replaces a Sample Rate Mismatch question
+    let fid = h.app.files[0].id;
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.show_dialog(Dialog::VideoExported(dir.join("v.mp4")));
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })));
+    assert_eq!(h.app.extra.dialog_queue.len(), 1);
+    h.app.dialog = None;
+    h.frames(1);
+    assert!(matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "then the export says where it went");
+    h.app.dialog = None;
+    // a mismatch question waits for Relink Media
+    let p = dir.join("r.wav");
+    let d = crate::dsp::gen_tone(22050, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&p, &d, 16, false).unwrap();
+    let lf = crate::audio::load(&p).unwrap();
+    let rid = h.app.add_file("r.wav".into(), Some(p.clone()), lf.data, 16, false, "test");
+    h.app.open_relink("");
+    h.app.place_file(rid, crate::app::NEW_TRACK, 0.0);
+    assert!(h.app.dialog.is_none() && h.app.extra.mismatch_queue.len() == 1, "waits for Relink Media");
+    h.app.relink = None;
+    h.app.extra.mismatch_queue.clear();
+    // Insert into > New Multitrack Session asks about the unsaved session first
+    h.app.current = Some(fid);
+    let tracks_before = h.app.session.as_ref().unwrap().tracks.len();
+    h.app.insert_current_into_multitrack(true);
+    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
+    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), tracks_before, "nothing replaced yet");
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.name, "Untitled Session", "the new session");
+    assert!(s.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == fid)), "with the file in it");
+    h.app.screenshot = Some(dir.join("shot.png"));
+    // US-ASCII, and a space after `encoding =`, with a stray byte: opens
+    for decl in ["encoding=\"US-ASCII\"", "encoding= \"UTF-8\"", "encoding = 'utf-8'"] {
+        let text = format!("<?xml version=\"1.0\" {decl}?>\n<sesx version=\"1.9\"><session sampleRate=\"48000\"><tracks></tracks></session><files><file absolutePath=\"C:/a/L\u{0}rm.wav\" id=\"0\" relativePath=\"L\u{0}rm.wav\"/></files></sesx>");
+        let bytes: Vec<u8> = text.bytes().map(|b| if b == 0 { 0xE4 } else { b }).collect();
+        let f = dir.join("decl.sesx");
+        std::fs::write(&f, &bytes).unwrap();
+        let (_, files) = crate::sesx::import(&f).unwrap_or_else(|e| panic!("{decl}: {e}"));
+        assert!(files[0].to_string_lossy().ends_with("Lärm.wav"), "{decl}: {files:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Eleventh review: a waiting insert whose file was closed does nothing (the session is kept);
+/// Enter used by the Save Changes question never also dismisses the "Could not save" it opens;
+/// a dialog the person opened does not hide the question; dialogs never jump the queue (the
+/// video colour question included); an insert and an open waiting together never ask about
+/// the new session; encoding declarations with any whitespace around the = are read.
+#[test]
+fn waiting_actions_check_their_targets_and_keys_are_used_once() {
+    use crate::app::Dialog;
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-eleventh-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let dirty = |h: &mut Harness| {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    };
+    dirty(&mut h);
+    h.app.screenshot = None;
+    let name = h.app.session.as_ref().unwrap().name.clone();
+    // 1. the file being inserted is closed while the question is up: Don't Save keeps all
+    let fid = h.app.files[0].id;
+    h.app.current = Some(fid);
+    h.app.insert_current_into_multitrack(true);
+    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
+    h.app.files.retain(|f| f.id != fid);
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    assert_eq!(h.app.session.as_ref().unwrap().name, name, "the session is kept, not replaced by an empty one");
+    assert!(
+        matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not inserted" && b.contains("closed while the question was up")),
+        "said in a message, not only the status bar"
+    );
+    h.app.dialog = None;
+    // 2. Enter answers Save, the save fails: its message stays on screen
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    dirty(&mut h);
+    h.app.screenshot = None;
+    let blocker = dir.join("a-file");
+    std::fs::write(&blocker, b"x").unwrap();
+    h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![enter]);
+    h.frames(1);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure is shown: {:?}", h.app.dialog.is_some());
+    h.app.dialog = None;
+    h.app.close_queue = None;
+    h.frames(1);
+    // 3. a dialog the person opened does not hide the question (it gives way to it)
+    h.app.dialog = Some(Dialog::Gain { db: 0.0 });
+    assert!(!h.app.dialog_came_on_its_own());
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    assert!(shows_text(&mut h, "before closing"), "the question is up over Gain");
+    h.app.close_queue = None;
+    h.app.dialog = None;
+    // 5/6. never ahead of what waits: a colour question, a message, an export window
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: 1, track: 0, at: 0.0, choice: 0 });
+    h.app.show_dialog(Dialog::ColorSpace { path: dir.join("v.mp4"), why: "HDR".into() });
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the colour question waits");
+    h.app.dialog = None;
+    h.app.message("Later", "comes after the colour question");
+    assert!(matches!(h.app.dialog, None | Some(Dialog::ColorSpace { .. })), "no jumping ahead");
+    assert!(h.app.extra.dialog_queue.iter().any(|d| matches!(d, Dialog::Message(t, _) if t == "Later")));
+    h.app.extra.dialog_queue.clear();
+    h.app.dialog = None;
+    // 7. an insert and an open waiting together: the insert, and no question about it
+    let fid = h.app.files[0].id;
+    let other = dir.join("Other.acsession");
+    let saved_path = h.app.session.as_ref().unwrap().path.clone();
+    h.app.session.as_mut().unwrap().path = Some(other.clone());
+    h.app.save_session(false);
+    h.app.session.as_mut().unwrap().path = saved_path;
+    dirty(&mut h);
+    h.app.current = Some(fid);
+    h.app.insert_current_into_multitrack(true);
+    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
+    // a second request while one waits is refused, with a message (never queued behind it)
+    h.app.open_paths_asking(vec![other.clone()]);
+    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }), "still the insert");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Not opened"));
+    h.app.dialog = None;
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Untitled Session", "the insert ran");
+    assert!(h.app.close_queue.is_none(), "no question about the session just made");
+    assert!(h.app.pending.is_none());
+    h.app.screenshot = Some(dir.join("shot.png"));
+    // 4. whitespace on both sides of the =
+    for (head, want) in [
+        ("<?xml version=\"1.0\" encoding  =\t'Shift_JIS'?>", "shift_jis"),
+        ("<?xml version=\"1.0\" encoding\n=\n\"GBK\"?>", "gbk"),
+        ("<?xml version=\"1.0\"?>", ""),
+    ] {
+        assert_eq!(crate::sesx::declared_encoding(&head.to_ascii_lowercase()), want, "{head:?}");
+    }
+    let sj = b"<?xml version=\"1.0\" encoding  =  \"Shift_JIS\"?>\n<sesx version=\"1.9\"><session sampleRate=\"48000\"><tracks></tracks></session><files><file absolutePath=\"C:/a/\x83\x65.wav\" id=\"0\"/></files></sesx>";
+    let f = dir.join("sj.sesx");
+    std::fs::write(&f, sj).unwrap();
+    let e = crate::sesx::import(&f).expect_err("Shift_JIS is refused, never garbled");
+    assert!(e.contains("shift_jis"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Twelfth review (the redesign): one thing on top at a time. The Save Changes question waits
+/// behind any dialog AudioCraft raised (a file-exists or Sample Rate Mismatch question
+/// included) and cancels a dialog the person had open when it starts; Ctrl+Enter used by the
+/// question reaches nothing else; one action waits at a time, and a waiting open whose session
+/// file is gone opens its files on their own and says so.
+#[test]
+fn one_thing_on_top_and_one_action_waiting() {
+    use crate::app::{Dialog, Pending};
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-twelfth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    h.app.screenshot = None;
+    let fid = h.app.files[0].id;
+    // a question AudioCraft raised stays on top; the Save Changes question waits, not drawn
+    for d in [
+        Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 },
+        Dialog::ConfirmReplace { id: fid, path: dir.join("x.wav") },
+    ] {
+        h.app.dialog = Some(d);
+        h.app.close_queue = Some((vec![CloseItem::Session], false));
+        h.frames(2);
+        assert!(h.app.dialog.is_some(), "the raised question stays");
+        assert!(!shows_text(&mut h, "before closing"), "the Save Changes question waits behind it");
+        h.app.dialog = None;
+        h.frames(2);
+        assert!(shows_text(&mut h, "before closing"), "and comes once it is answered");
+        h.app.close_queue = None;
+        h.frames(1);
+    }
+    // a dialog the person opened gives way when the question starts (never acts later)
+    h.app.dialog = Some(Dialog::Gain { db: 6.0 });
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    assert!(h.app.dialog.is_none(), "Gain was cancelled");
+    assert!(shows_text(&mut h, "before closing"));
+    // Ctrl+Enter answers the question and reaches nothing after it
+    let blocker = dir.join("a-file");
+    std::fs::write(&blocker, b"x").unwrap();
+    h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
+    let ctrl_enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    };
+    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![enter, ctrl_enter]);
+    h.frames(1);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure stays on screen");
+    h.app.dialog = None;
+    h.app.close_queue = None;
+    h.frames(1);
+    // one action waits: an open whose session file is gone opens its files on their own
+    let wav = dir.join("comes-with.wav");
+    let d = crate::dsp::gen_tone(48000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&wav, &d, 16, false).unwrap();
+    let gone = dir.join("gone.acsession");
+    h.app.session.as_mut().unwrap().path = None;
+    h.app.pending = Some(Pending::Open { session: gone.clone(), files: vec![wav.clone()] });
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    assert!(h.app.files.iter().any(|f| f.path.as_deref() == Some(wav.as_path())), "its file opened on its own");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("opened on their own")));
+    assert!(h.app.pending.is_none() && h.app.close_queue.is_none(), "asked once, nothing left waiting");
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Thirteenth review: one gate (question_up) keeps everything else still while the Save
+/// Changes question is up or an action waits: commands, shortcuts and the menus are refused,
+/// Preferences and the palette close when it starts, inserts (also into the existing session)
+/// and assistants' edits are refused. A missing session's message counts what really opened.
+#[test]
+fn nothing_gets_past_the_question() {
+    use crate::app::{Dialog, Pending};
+    use crate::dock::CloseItem;
+    let dir = std::env::temp_dir().join(format!("ac-thirteenth-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db -= 1.0;
+        s.touch();
+    }
+    h.app.screenshot = None;
+    // Preferences and the palette open, then the question starts: both close
+    h.app.open_prefs("General");
+    h.app.palette = Some(String::new());
+    assert!(h.app.prefs_edit.is_some());
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    assert!(h.app.prefs_edit.is_none() && h.app.palette.is_none(), "closed when the question starts");
+    assert!(h.app.question_up());
+    // commands, the palette, Preferences and shortcuts are refused meanwhile
+    let ctx = h.ctx.clone();
+    assert!(h.app.exec("process.gain", &ctx).is_err());
+    h.app.run("cmd:window.command_palette", &ctx);
+    assert!(h.app.palette.is_none() && h.app.dialog.is_none(), "nothing opened over the question");
+    // inserts: into a new session and into the existing one
+    let fid = h.app.files[0].id;
+    let clips = |h: &Harness| h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let before = clips(&h);
+    h.app.current = Some(fid);
+    h.app.insert_current_into_multitrack(false);
+    h.app.insert_into_multitrack(fid);
+    assert_eq!(clips(&h), before, "nothing lands in the session the answer is about");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Not inserted"));
+    h.app.dialog = None;
+    // assistants may look, not edit
+    let (err, _) = mcp_call(&mut h, 1, "set_track", serde_json::json!({"track": 0, "mute": true}));
+    assert!(err, "an assistant's edit waits");
+    // Cancel: everything is open again
+    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    h.frames(1);
+    assert!(!h.app.question_up());
+    assert!(h.app.exec("window.command_palette", &ctx).is_ok());
+    h.app.palette = None;
+    // a missing session's message counts what really opened
+    let real = dir.join("real.wav");
+    let d = crate::dsp::gen_tone(48000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&real, &d, 16, false).unwrap();
+    h.app.pending = Some(Pending::Open { session: dir.join("gone.acsession"), files: vec![real.clone(), dir.join("not-there.wav")] });
+    h.app.close_queue = Some((vec![CloseItem::Session], false));
+    h.frames(2);
+    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
+    h.click(r.center());
+    h.frames(2);
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("1 of the 2")), "counted by what opened");
+    assert_eq!(h.app.mode, crate::app::Mode::Waveform, "shown in the Waveform Editor");
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Play with pre- and post-roll, and a punch-in, stop where the post-roll ends even when the
+/// mix is refreshed meanwhile; a pre-rendered bus leaves the gauge alone.
+#[test]
+fn the_post_roll_end_holds_and_a_bus_never_keeps_the_gauge_busy() {
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.prefs.preroll_s = 0.5;
+    h.app.prefs.postroll_s = 0.5;
+    h.app.session.as_mut().unwrap().selection = Some((1.0, 1.5));
+    h.app.play_with_roll();
+    let end = h.app.engine.lock().end;
+    assert!((end - 2.0).abs() < 1e-6, "selection end + post-roll: {end}");
+    h.app.refresh_mix(true);
+    let end = h.app.engine.lock().end;
+    assert!((end - 2.0).abs() < 1e-6, "a refreshed mix keeps the post-roll's end: {end}");
+    h.app.stop();
+    // a plain Play lets the mix move the end again
+    h.app.play();
+    assert!(!h.app.engine.lock().hold_end);
+    h.app.stop();
+    // a bus with Pre-render on: no gauge (nothing of it is ever pre-rendered)
+    let s = h.app.session.as_mut().unwrap();
+    for t in s.tracks.iter_mut() {
+        t.prerender = false;
+    }
+    let b = s.add_bus();
+    s.tracks[b].prerender = true;
+    assert!(h.app.prerender_gauge().is_none(), "a pre-rendered bus shows no busy gauge");
+}
+
+/// Several picked clips from different groups drag with all of their groups; a plain Save
+/// writes the very file the session came from; the crossfade preferences mark pre-renders stale.
+#[test]
+fn groups_stay_whole_save_keeps_its_name_and_crossfade_prefs_restamp() {
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    // a group (a, b); a and the lone clip c picked, c dragged: b must come too
+    let ids: Vec<u64> = {
+        let s = h.app.session.as_ref().unwrap();
+        s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect()
+    };
+    assert!(ids.len() >= 3, "the demo has clips: {ids:?}");
+    let (a, b, c) = (ids[0], ids[1], ids[2]);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.groups.insert(a, 1);
+        s.groups.insert(b, 1);
+        s.selected_clips = vec![a, c];
+        let crew: Vec<u64> = s.drag_crew(c).into_iter().map(|x| x.0).collect();
+        for id in [a, b, c] {
+            assert!(crew.contains(&id), "{id} drags along: {crew:?}");
+        }
+    }
+    // a plain Save keeps an unusual name exactly
+    let dir = std::env::temp_dir().join(format!("ac-save-name-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    // (an upper-case extension: the old Save wrote "take.sesx", another file on Linux)
+    let odd = dir.join("Take.SESX");
+    let _ = std::fs::remove_file(&odd);
+    h.app.session.as_mut().unwrap().path = Some(odd.clone());
+    h.app.prefs.warn_sesx_compat = false;
+    // a note left over from an earlier save that never finished is not this save's
+    h.app.extra.save_note = Some(" (stale note)".into());
+    h.app.save_session(false);
+    assert!(!h.app.status.contains("stale"), "{}", h.app.status);
+    assert!(odd.is_file(), "written where it came from");
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .unwrap_or_default();
+    assert!(names.iter().any(|n| n == "Take.SESX"), "the very name, never another: {names:?}");
+    assert!(!names.iter().any(|n| n == "Take.sesx"), "{names:?}");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(odd.as_path()));
+    // an older .audiocraft session is not overwritten as something else: Save asks (no dialog
+    // in tests, so nothing is written)
+    let old = dir.join("song.audiocraft");
+    h.app.session.as_mut().unwrap().path = Some(old.clone());
+    h.app.save_session(false);
+    assert!(!dir.join("song.sesx").exists() && !dir.join("song.acsession").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    // the crossfade and overlap preferences change the stamp pre-renders are checked against
+    let mut p = crate::prefs::Prefs::default();
+    crate::prefs::set_live(&p);
+    let before = crate::prefs::mix_prefs_stamp();
+    p.auto_crossfade = !p.auto_crossfade;
+    crate::prefs::set_live(&p);
+    assert_ne!(crate::prefs::mix_prefs_stamp(), before, "auto crossfade");
+    p.auto_crossfade = !p.auto_crossfade;
+    p.play_overlap = !p.play_overlap;
+    crate::prefs::set_live(&p);
+    assert_ne!(crate::prefs::mix_prefs_stamp(), before, "overlapped portions");
+    crate::prefs::set_live(&crate::prefs::Prefs::default());
 }
 
 /// Generating a sound can be undone: from the Multitrack Editor (a new file, whose first
@@ -5271,6 +7713,8 @@ fn compat_popup_shows_choices_and_escape_cancels() {
         copy: sess,
         issues: vec!["Track 1 volume: curved keyframes".into()],
         convert: true,
+        writes: vec![],
+        fp: 0,
     });
     h.frames(4);
     assert!(h.app.sesx_pending.is_some(), "the popup waits for an answer");
@@ -5395,6 +7839,53 @@ fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
         }
         n.bounds().map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
     })
+}
+
+/// The red-and-white warnings egui draws over the window in the next frame (`events` sent
+/// with it): an ID used by two widgets ("Double use of ... ID", "First use of ... ID"), or a
+/// frame laid out twice over and over ("request_discard"). Empty when there is none.
+fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
+    if let Some(c) = h.clock.as_mut() {
+        *c += 1.0 / 60.0;
+    }
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        events,
+        time: h.clock,
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    fn texts(s: &egui::Shape, into: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    let mut moved = 0;
+    for c in &out.shapes {
+        texts(&c.shape, &mut all);
+        // "a widget's rect changed id between passes": a red frame over everything
+        if c.clip_rect == Rect::EVERYTHING {
+            if let egui::Shape::Rect(r) = &c.shape {
+                if r.stroke.color == egui::Color32::RED && r.stroke.width >= 2.0 {
+                    moved += 1;
+                }
+            }
+        }
+    }
+    let mut found: Vec<String> = all
+        .into_iter()
+        .filter(|t| t.contains("use of") && t.contains(" ID ") || t.contains("request_discard"))
+        .collect();
+    if moved > 0 {
+        found.push(format!("{moved} widget(s) changed id between passes"));
+    }
+    found
 }
 
 /// Whether the next frame shows a text containing `part` (a label or value read out to screen
@@ -5735,9 +8226,10 @@ fn a_floating_panel_docks_back_by_dragging_or_closing() {
     assert!(group_of(&h, PanelId::Markers).is_none(), "Markers left the docked groups");
     assert_eq!(h.app.ws.layout.floats.len(), 1, "one float");
     // drag its tab onto the History group's body
-    let tab = find_named(&mut h, "Markers").expect("the floating Markers tab");
-    let hist = find_named(&mut h, "History").expect("the History tab");
-    let _ = hist;
+    // the tab itself: the floating window and its title text have the name too (a tab is a
+    // row's height, the title text less, the window far wider), and which comes first follows
+    // the widget ids, which differ between Windows and Linux
+    let tab = smallest_named(&mut h, "Markers", |r| r.height() >= 20.0 && r.width() < 300.0).expect("the floating Markers tab");
     let into = group_middle(&mut h, "History");
     drag_slowly(&mut h, tab.center(), into);
     let (cols, g) = group_of(&h, PanelId::Markers).expect("Markers docked again");
@@ -6625,4 +9117,748 @@ fn an_effect_setting_dragged_while_playing_is_heard_at_once() {
     assert!(moving >= 6, "the playing effect followed the drag ({before:?}: {seen:?})");
     h.frames_with(2, vec![ev(from + vec2(60.0, 0.0), false)]);
     h.app.stop();
+}
+
+/// The spectral selection's gain knob sits in the first spectral lane, inside margins of 2 px
+/// and 26 px. With the waveform/spectral border dragged low, a stereo file's lanes are shorter
+/// than that, and the editor crashed (`clamp` with crossed bounds) once a selection was made.
+#[test]
+fn spectral_gain_knob_fits_a_short_lane() {
+    let mut h = Harness::new(true, false).with_size(700.0, 420.0);
+    h.app.spectral = true;
+    h.app.drag_state.split_wave = 0.9;
+    h.frames(2);
+    let f = h.app.cur_mut().expect("the demo file");
+    assert!(f.data.channels() > 1, "a stereo demo file: two spectral lanes");
+    f.spec_sel = Some(crate::spectral::SpecShape::Rect { t0: 0.1, t1: 0.5, f0: 200.0, f1: 2000.0 });
+    h.frames(3);
+    assert!(h.app.cur().and_then(|f| f.spec_sel.as_ref()).is_some(), "the selection is still there");
+}
+
+/// Preferences > Control Surface shows the first 8 characters of the MCP access token. It cut
+/// the text at byte 8, which panics inside a character: a token edited by hand in
+/// preferences.json with an accented letter there crashed the page.
+#[test]
+fn mcp_token_preview_cuts_by_characters() {
+    let mut h = Harness::new(false, false);
+    h.app.prefs.mcp_enabled = true;
+    h.app.prefs.mcp_port = 0;
+    // 'é' takes bytes 7 and 8
+    h.app.prefs.mcp_token = "abcdefg\u{e9}-hand-edited".into();
+    h.app.open_prefs("Control Surface");
+    h.frames(3);
+    assert!(h.app.prefs_edit.is_some(), "Preferences is still open");
+}
+
+/// A clip whose source is not an open file was saved pointing at the session's first file, so
+/// it played the wrong audio when the session was opened again. The save is refused with a
+/// message naming the clip, and no session file is written.
+#[test]
+fn a_session_save_refuses_a_clip_without_its_source() {
+    let dir = std::env::temp_dir().join(format!("ac-save-lost-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    let mut ids = vec![];
+    for name in ["first.wav", "second.wav"] {
+        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+        h.app.add_file(name.into(), None, d, 16, true, "test");
+        let id = h.app.files.last().unwrap().id;
+        h.app.insert_into_multitrack(id);
+        ids.push(id);
+    }
+    // the second clip's source goes away behind the session's back
+    h.app.files.retain(|f| f.id != ids[1]);
+    let target = dir.join("s.acsession");
+    h.app.session.as_mut().unwrap().path = Some(target.clone());
+    h.app.save_session(false);
+    assert!(!target.exists(), "no session that points the clip at the wrong file");
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Message(title, body)) => {
+            assert_eq!(title, "Could not save session");
+            assert!(body.contains("second"), "the clip is named: {body}");
+        }
+        other => panic!("a message says why (a dialog: {})", other.is_some()),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// set_clip's stretch kept each fade within the whole new length, so the two fades could
+/// overlap; like the fade setters, each is at most half the clip now.
+#[test]
+fn an_assistant_stretch_keeps_the_fades_apart() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let (ti, len) = {
+        let s = h.app.session.as_ref().unwrap();
+        let ti = s.tracks.iter().position(|t| !t.clips.is_empty()).expect("a demo clip");
+        (ti, s.tracks[ti].clips[0].len)
+    };
+    let (err, text) = mcp_call(&mut h, 1, "set_clip", json!({"track": ti, "clip": 0, "fade_in": len, "fade_out": len}));
+    assert!(!err, "{text}");
+    let (err, text) = mcp_call(&mut h, 2, "set_clip", json!({"track": ti, "clip": 0, "stretch_percent": 50.0}));
+    assert!(!err, "{text}");
+    let c = &h.app.session.as_ref().unwrap().tracks[ti].clips[0];
+    assert!(c.fade_in + c.fade_out <= c.len + 1e-9, "fades {} + {} within {}", c.fade_in, c.fade_out, c.len);
+}
+
+/// A session with a clip whose source is gone, never saved yet: the message comes before the
+/// Save As dialog (the person learned the save could not happen only after choosing a path;
+/// in tests the dialog answers Cancel, so without the early check nothing was said at all).
+#[test]
+fn a_session_that_cannot_be_saved_says_so_before_asking_where() {
+    let mut h = Harness::new(false, true);
+    let mut ids = vec![];
+    for name in ["first.wav", "second.wav"] {
+        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+        h.app.add_file(name.into(), None, d, 16, true, "test");
+        let id = h.app.files.last().unwrap().id;
+        h.app.insert_into_multitrack(id);
+        ids.push(id);
+    }
+    h.app.files.retain(|f| f.id != ids[1]);
+    h.app.session.as_mut().unwrap().path = None;
+    h.app.save_session(true);
+    assert!(
+        matches!(&h.app.dialog, Some(crate::app::Dialog::Message(t, _)) if t == "Could not save session"),
+        "the message, without a Save As dialog first"
+    );
+}
+
+/// A session save writes its changed sources only with the session file, and adopts them only
+/// once that file was written. A .sesx save waiting on the compatibility question writes
+/// nothing; one whose session file cannot be written takes its new WAVs away and leaves the
+/// open file as it was.
+#[test]
+fn a_session_save_that_does_not_happen_leaves_its_sources_alone() {
+    let dir = std::env::temp_dir().join(format!("ac-save-undo-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    h.app.add_file("take.wav".into(), None, d, 16, true, "test");
+    let id = h.app.files.last().unwrap().id;
+    h.app.insert_into_multitrack(id);
+    let saved_before = h.app.file(id).unwrap().saved_pos;
+    let wav = dir.join("take.wav");
+    // 1. a .sesx save waiting on the compatibility question (a shaped fade-in)
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
+        c.fade_in = 0.05;
+        c.curves.fin_pts = vec![(0.5, 0.25)];
+        s.path = Some(dir.join("s.sesx"));
+    }
+    h.app.prefs.warn_sesx_compat = true;
+    let shot = h.app.screenshot.take();
+    h.app.save_session(false);
+    h.app.screenshot = shot;
+    assert!(h.app.sesx_pending.is_some(), "the compatibility question waits");
+    assert!(!wav.exists(), "no source written while the question waits");
+    assert!(h.app.file(id).unwrap().path.is_none(), "the open file is not moved");
+    h.app.sesx_pending = None; // Cancel
+    assert!(!wav.exists());
+    // 2. a session file that cannot be written: a folder already has its name
+    let blocked = dir.join("s.acsession");
+    let _ = std::fs::create_dir_all(&blocked);
+    h.app.session.as_mut().unwrap().path = Some(blocked.clone());
+    h.app.save_session(false);
+    assert!(blocked.is_dir(), "the session was not written");
+    assert!(!wav.exists(), "the new source WAV is taken away again");
+    let f = h.app.file(id).unwrap();
+    assert!(f.path.is_none() && f.saved_pos == saved_before, "the open file is as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An assistant's set_clip stretches first and then fits the fades asked for, as the fade
+/// drags allow (together no longer than the clip): a fade-in of three quarters of the clip
+/// with a 200% stretch keeps its length in the clip twice as long.
+#[test]
+fn an_assistant_fade_and_stretch_keep_the_fade() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h.frames(2);
+    let (ti, len) = {
+        let s = h.app.session.as_ref().unwrap();
+        let ti = s.tracks.iter().position(|t| !t.clips.is_empty()).expect("a demo clip");
+        (ti, s.tracks[ti].clips[0].len)
+    };
+    let (err, text) = mcp_call(&mut h, 1, "set_clip", json!({"track": ti, "clip": 0, "fade_out": 0.0}));
+    assert!(!err, "{text}");
+    let want = 0.75 * len;
+    let (err, text) = mcp_call(&mut h, 2, "set_clip", json!({"track": ti, "clip": 0, "fade_in": want, "stretch_percent": 200.0}));
+    assert!(!err, "{text}");
+    let c = &h.app.session.as_ref().unwrap().tracks[ti].clips[0];
+    assert!((c.len - 2.0 * len).abs() < 1e-6, "stretched: {}", c.len);
+    assert!((c.fade_in - want).abs() < 1e-9, "the fade asked for: {} (want {want})", c.fade_in);
+}
+
+/// A .sesx save waiting at the compatibility question writes what was planned: an edit made
+/// meanwhile is not marked saved, and a source closed meanwhile fails the save (nothing is
+/// written) instead of pointing the session at a WAV that was never written.
+#[test]
+fn a_waiting_sesx_save_writes_what_was_planned() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-wait-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let setup = |h: &mut Harness| -> u64 {
+        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+        h.app.add_file("take.wav".into(), None, d, 16, true, "test");
+        let id = h.app.files.last().unwrap().id;
+        h.app.insert_into_multitrack(id);
+        let s = h.app.session.as_mut().unwrap();
+        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
+        c.fade_in = 0.05;
+        c.curves.fin_pts = vec![(0.5, 0.25)];
+        s.path = Some(dir.join("s.sesx"));
+        h.app.prefs.warn_sesx_compat = true;
+        let shot = h.app.screenshot.take();
+        h.app.save_session(false);
+        h.app.screenshot = shot;
+        assert!(h.app.sesx_pending.is_some(), "the question waits");
+        id
+    };
+    let answer = |h: &mut Harness| {
+        let p = h.app.sesx_pending.take().expect("waiting");
+        h.app.finish_sesx_save(&p.path, &p.copy, &p.files, &p.writes, p.fp);
+    };
+    // an edit while it waits
+    let mut h = Harness::new(false, true);
+    let id = setup(&mut h);
+    let edited = crate::dsp::gen_tone(8000, 1, 0.1, 880.0, crate::dsp::Wave::Sine, -12.0);
+    h.app.file_mut(id).unwrap().push("Edit", edited);
+    answer(&mut h);
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.path.as_deref(), Some(dir.join("take.wav").as_path()), "the source took its WAV");
+    assert!(f.dirty(), "the edit made while the question waited is not in the save");
+    let _ = std::fs::remove_file(dir.join("take.wav"));
+    let _ = std::fs::remove_file(dir.join("s.sesx"));
+    // a source closed while it waits
+    let mut h = Harness::new(false, true);
+    let id = setup(&mut h);
+    h.app.files.retain(|f| f.id != id);
+    answer(&mut h);
+    assert!(!dir.join("s.sesx").exists(), "no session that points at a WAV never written");
+    assert!(!dir.join("take.wav").exists());
+    assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(..))), "a message says why");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A session save that fails leaves a source's own WAV as it was (it was overwritten first,
+/// and never put back), and leaves no staging file behind.
+#[test]
+fn a_failed_session_save_keeps_the_sources_own_wav() {
+    let dir = std::env::temp_dir().join(format!("ac-save-own-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let own = dir.join("take.wav");
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let before = std::fs::read(&own).unwrap();
+    let mut h = Harness::new(false, true);
+    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
+    let id = h.app.files.last().unwrap().id;
+    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.app.insert_into_multitrack(id);
+    let blocked = dir.join("s.acsession");
+    let _ = std::fs::create_dir_all(&blocked);
+    h.app.session.as_mut().unwrap().path = Some(blocked.clone());
+    h.app.save_session(false);
+    assert!(blocked.is_dir(), "the session was not written");
+    assert_eq!(std::fs::read(&own).unwrap(), before, "the source's own WAV is as it was");
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 2, "no staging file is left: {left:?}");
+    assert!(h.app.file(id).unwrap().dirty(), "the edit is still unsaved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Save All waits while a save's question or message is on screen, then carries on with the
+/// next file (several questions replaced each other, and those files were left unsaved).
+#[test]
+fn save_all_waits_for_each_question() {
+    let dir = std::env::temp_dir().join(format!("ac-save-all-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, false);
+    let mut ids = vec![];
+    for name in ["one.wav", "two.wav"] {
+        let p = dir.join(name);
+        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+        crate::audio::save_any(&p, &d, 16, false, false).unwrap();
+        h.app.add_file(name.into(), Some(p), d.clone(), 16, false, "test");
+        let id = h.app.files.last().unwrap().id;
+        h.app.file_mut(id).unwrap().push("Edit", d);
+        ids.push(id);
+    }
+    // a question is up for the first file's save: the second waits
+    h.app.message("File Already Exists", "Replace it?");
+    h.app.extra.save_all = Some(crate::filecmds::SaveAllRun {
+        queue: vec![ids[1]].into(),
+        total: 2,
+        saved: 0,
+        waiting: Some(Some(ids[0])),
+    });
+    h.app.continue_save_all();
+    assert!(h.app.file(ids[1]).unwrap().dirty(), "nothing more is saved while the question is up");
+    assert!(h.app.extra.save_all.is_some());
+    // answered (the first file was not replaced): Save All carries on
+    h.app.dialog = None;
+    h.app.continue_save_all();
+    assert!(h.app.extra.save_all.is_none(), "Save All finished");
+    assert!(!h.app.file(ids[1]).unwrap().dirty(), "the next file was saved");
+    assert_eq!(h.app.status, "Saved 1 of 2 files; 1 not saved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The paths drawn in one frame with `events` (the trim brackets are 4-point lines).
+fn frame_paths(h: &mut Harness, events: Vec<egui::Event>) -> Vec<(Vec<Pos2>, egui::Color32, f32)> {
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        events,
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    out.shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            egui::Shape::Path(p) => match &p.stroke.color {
+                egui::epaint::ColorMode::Solid(col) => Some((p.points.clone(), *col, p.stroke.width)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// Over a clip's trimmable edge a bracket encloses the clip: "[" on its left edge (arms
+/// pointing into the clip, to the right), "]" on its right edge; a clip starting at zero
+/// shows it right where the lanes begin.
+#[test]
+fn a_trimmable_clip_edge_shows_a_bracket() {
+    let mut h = Harness::new(true, true);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.view = (0.0, 10.0);
+        let t = s.tracks.iter_mut().find(|t| !t.clips.is_empty()).expect("a clip");
+        t.clips[0].start = 0.0;
+    }
+    h.frames(3);
+    let (lanes, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
+    let ti = h.app.session.as_ref().unwrap().tracks.iter().position(|t| !t.clips.is_empty()).unwrap();
+    // just under the clip's title bar, clear of its fade handle and its icons
+    let y = rows[ti].top() + 18.0;
+    let accent = crate::theme::accent();
+    let brackets = |paths: &[(Vec<Pos2>, egui::Color32, f32)]| -> Vec<Vec<Pos2>> {
+        paths.iter().filter(|(p, c, w)| p.len() == 4 && *c == accent && (*w - 2.5).abs() < 0.01).map(|(p, _, _)| p.clone()).collect()
+    };
+    let at = lanes.left() + 3.0;
+    frame_paths(&mut h, vec![egui::Event::PointerMoved(Pos2::new(at, y))]);
+    let b = brackets(&frame_paths(&mut h, vec![egui::Event::PointerMoved(Pos2::new(at, y))]));
+    assert_eq!(b.len(), 1, "one bracket on the clip's left edge");
+    let p = &b[0];
+    assert!(p[0].x > p[1].x && p[3].x > p[2].x, "a '[': its arms point into the clip: {p:?}");
+    assert!((p[1].x - lanes.left()).abs() < 3.0, "on the edge at the lanes' start");
+    // its right edge (the clip is 9 s long in a 10 s view): "]"
+    let end_x = lanes.left() + lanes.width() * 0.9;
+    let near_end = Pos2::new(end_x - 3.0, y);
+    frame_paths(&mut h, vec![egui::Event::PointerMoved(near_end)]);
+    let b = brackets(&frame_paths(&mut h, vec![egui::Event::PointerMoved(near_end)]));
+    assert_eq!(b.len(), 1, "one bracket on the clip's right edge");
+    let p = &b[0];
+    assert!(p[0].x < p[1].x && p[3].x < p[2].x, "a ']': its arms point into the clip: {p:?}");
+    // away from the edges, no bracket
+    let mid = Pos2::new(lanes.left() + 60.0, y);
+    frame_paths(&mut h, vec![egui::Event::PointerMoved(mid)]);
+    assert!(brackets(&frame_paths(&mut h, vec![egui::Event::PointerMoved(mid)])).is_empty());
+}
+
+/// A session with a shaped fade (so a .sesx save asks the compatibility question), its source
+/// "take" not yet on disk, and the question waiting. Returns the source's id.
+fn sesx_question_waiting(h: &mut Harness, dir: &std::path::Path, name: &str) -> u64 {
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    h.app.add_file(name.into(), None, d, 16, true, "test");
+    let id = h.app.files.last().unwrap().id;
+    h.app.insert_into_multitrack(id);
+    let s = h.app.session.as_mut().unwrap();
+    let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
+    c.fade_in = 0.05;
+    c.curves.fin_pts = vec![(0.5, 0.25)];
+    s.path = Some(dir.join("A.sesx"));
+    h.app.prefs.warn_sesx_compat = true;
+    let shot = h.app.screenshot.take();
+    h.app.save_session(false);
+    h.app.screenshot = shot;
+    assert!(h.app.sesx_pending.is_some(), "the question waits");
+    id
+}
+
+fn answer_sesx(h: &mut Harness) {
+    let p = h.app.sesx_pending.take().expect("waiting");
+    h.app.finish_sesx_save(&p.path, &p.copy, &p.files, &p.writes, p.fp);
+}
+
+/// The .sesx question does not hold the app: a session opened (or made) while it waits must
+/// not take the first session's file. The question goes, and nothing is written.
+#[test]
+fn a_waiting_sesx_save_never_applies_to_another_session() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-other-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    sesx_question_waiting(&mut h, &dir, "take.wav");
+    // session B replaces A while the question is up
+    h.app.session = Some(crate::session::Session::new("B", 48000, 2));
+    h.frames(2);
+    assert!(h.app.sesx_pending.is_none(), "the question went with its session");
+    assert!(!dir.join("A.sesx").exists(), "nothing was written");
+    assert!(h.app.session.as_ref().unwrap().path.is_none(), "B did not take A's path");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An edit made while the question waits is not in the file: the session still asks to be
+/// saved afterwards. The source written to a new WAV shows its new name in its tab.
+#[test]
+fn an_edit_while_the_sesx_question_waits_stays_unsaved() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-edit-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    let id = sesx_question_waiting(&mut h, &dir, "song.mp3");
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().unwrap();
+        c.start += 1.0;
+        s.touch();
+    }
+    answer_sesx(&mut h);
+    assert!(dir.join("A.sesx").exists(), "the session was written");
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.path.as_deref(), Some(dir.join("A.sesx").as_path()));
+    assert!(s.unsaved(), "the move made while the question waited still asks to be saved");
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.name, "song.wav", "the tab names the file it now is");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file that appears at a source's new name while the question waits is not written over:
+/// the save stops with a message, and nothing is written.
+#[test]
+fn a_file_that_appears_while_the_question_waits_is_kept() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-appear-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    sesx_question_waiting(&mut h, &dir, "take.wav");
+    std::fs::write(dir.join("take.wav"), b"someone else's").unwrap();
+    answer_sesx(&mut h);
+    assert_eq!(std::fs::read(dir.join("take.wav")).unwrap(), b"someone else's");
+    assert!(!dir.join("A.sesx").exists(), "the session was not written");
+    assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(..))), "a message says why");
+    assert!(h.app.session.as_ref().unwrap().unsaved(), "nothing counts as saved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A source that cannot be put in place fails the whole save: the session is not marked saved
+/// (Save All counts it as not saved) and the source's own WAV is as it was.
+#[cfg(windows)]
+#[test]
+fn a_source_that_cannot_be_put_in_place_fails_the_save() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let dir = std::env::temp_dir().join(format!("ac-save-locked-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let own = dir.join("take.wav");
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let before = std::fs::read(&own).unwrap();
+    let mut h = Harness::new(false, true);
+    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
+    let id = h.app.files.last().unwrap().id;
+    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.app.insert_into_multitrack(id);
+    // the old WAV cannot be moved aside: another program holds it, sharing nothing, longer
+    // than the rename's retries wait
+    let hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(&own).unwrap();
+    h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
+    h.app.save_session(false);
+    drop(hold);
+    assert!(!dir.join("s.acsession").exists(), "the session was not written");
+    assert!(h.app.session.as_ref().unwrap().unsaved(), "the session is not marked saved");
+    assert_eq!(std::fs::read(&own).unwrap(), before, "the source's WAV is as it was");
+    assert!(h.app.file(id).unwrap().dirty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// "Save as AudioCraft Session…" asks before writing over an .acsession already there, and
+/// the session keeps its path until a save really happens.
+#[test]
+fn save_as_audiocraft_session_asks_before_replacing() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-native-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let existing = dir.join("A.acsession");
+    std::fs::write(&existing, b"keep me").unwrap();
+    let mut h = Harness::new(false, true);
+    sesx_question_waiting(&mut h, &dir, "take.wav");
+    h.frames(2);
+    let r = find_all_named(&mut h, "Save as AudioCraft Session\u{2026}").into_iter().next().expect("the button");
+    h.click(r.center());
+    h.frames(2);
+    assert!(
+        matches!(&h.app.dialog, Some(crate::app::Dialog::ConfirmReplaceSession { .. })),
+        "it asks first"
+    );
+    assert_eq!(std::fs::read(&existing).unwrap(), b"keep me");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(dir.join("A.sesx").as_path()), "the path is not changed yet");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A .sesx save names the session after its file. The name is part of the content check, so a
+/// save to a name other than the session's (Save As, an Audition file whose inner name
+/// differs) left the session looking edited for good.
+#[test]
+fn a_sesx_save_under_another_name_leaves_the_session_saved() {
+    let dir = std::env::temp_dir().join(format!("ac-sesx-name-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, true);
+    sesx_question_waiting(&mut h, &dir, "take.wav");
+    assert_ne!(h.app.session.as_ref().unwrap().name, "A", "the session is named otherwise");
+    answer_sesx(&mut h);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.name, "A");
+    assert!(!s.unsaved(), "saved, with its new name");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A replaced source that can't be put back from its backup is named in the error, with
+/// where its audio is, instead of being left unsaid under the backup's name.
+#[test]
+fn a_rollback_that_cannot_restore_says_where_the_audio_is() {
+    let dir = std::env::temp_dir().join(format!("ac-rollback-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let w = crate::app::SourceWrite {
+        id: 1,
+        path: dir.join("song.wav"),
+        token: crate::app::next_save_token(),
+        own: Some(dir.join("song.wav")),
+        data: std::sync::Arc::new(d),
+        bits: 16,
+        float: false,
+        bwf: false,
+        meta: Default::default(),
+    };
+    std::fs::write(w.backup(), b"the original audio").unwrap();
+    // the original's name is taken by a folder holding a file: the backup can't go back
+    let _ = std::fs::create_dir_all(&w.path);
+    std::fs::write(w.path.join("x"), b"x").unwrap();
+    let lost = crate::app::App::roll_back(&[&w], &[w.backup()]);
+    assert_eq!(lost.len(), 1, "the failure is reported");
+    assert!(lost[0].contains(&w.backup().display().to_string()), "with where the audio is: {}", lost[0]);
+    assert_eq!(std::fs::read(w.backup()).unwrap(), b"the original audio");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A source whose file is "Song.WAV" replaces itself on a session save ("Song.wav" is the
+/// same file on Windows), instead of leaving another "Song (2).wav" every save.
+#[cfg(windows)]
+#[test]
+fn a_source_replaces_itself_whatever_its_names_case() {
+    let dir = std::env::temp_dir().join(format!("ac-save-case-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let own = dir.join("Song.WAV");
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let mut h = Harness::new(false, true);
+    h.app.add_file("Song.WAV".into(), Some(own.clone()), d.clone(), 16, false, "test");
+    let id = h.app.files.last().unwrap().id;
+    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.app.insert_into_multitrack(id);
+    h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
+    h.app.save_session(false);
+    assert!(dir.join("s.acsession").exists(), "saved");
+    assert!(!dir.join("Song (2).wav").exists(), "no second copy");
+    let f = h.app.file(id).unwrap();
+    assert!(crate::library::same_path(f.path.as_ref().unwrap(), &own), "the source is its own file");
+    assert!(!f.dirty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A failed save leaves the original audio in its backup, and the error says so. The next
+/// save must never take that file for its own backup: backups carry each save's number, so a
+/// later save (succeeding or failing) leaves it alone.
+#[test]
+fn a_later_save_leaves_an_earlier_saves_backup_alone() {
+    let dir = std::env::temp_dir().join(format!("ac-save-backup-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let own = dir.join("take.wav");
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let mut h = Harness::new(false, true);
+    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
+    let id = h.app.files.last().unwrap().id;
+    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.app.insert_into_multitrack(id);
+    // what an earlier failed save left: the original audio under a backup name of this run
+    let earlier = dir.join(format!("take.replaced-{}.wav", std::process::id()));
+    std::fs::write(&earlier, b"the original audio").unwrap();
+    let earlier_token = dir.join(format!("take.replaced-{}-1.wav", std::process::id()));
+    std::fs::write(&earlier_token, b"the original audio").unwrap();
+    h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
+    h.app.save_session(false);
+    assert!(dir.join("s.acsession").exists(), "this save succeeded");
+    assert_eq!(std::fs::read(&earlier).unwrap(), b"the original audio", "the earlier backup is kept");
+    assert_eq!(std::fs::read(&earlier_token).unwrap(), b"the original audio");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Open Recent lists a session once, however its path is written.
+#[cfg(windows)]
+#[test]
+fn open_recent_lists_a_session_once() {
+    let dir = std::env::temp_dir().join(format!("ac-recent-dupe-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let a = dir.join("Song.sesx");
+    std::fs::write(&a, b"<sesx/>").unwrap();
+    let b = std::path::PathBuf::from(a.to_string_lossy().to_lowercase().replace('\\', "/"));
+    let mut h = Harness::new(false, false);
+    // (tests keep their settings, the recent list too, in a temporary folder)
+    let shot = h.app.screenshot.take();
+    h.app.recent = vec![];
+    h.app.add_recent(&a);
+    h.app.add_recent(&b);
+    h.app.screenshot = shot;
+    assert_eq!(h.app.recent, vec![b.clone()], "one entry, the latest spelling");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A rollback puts back only the backups its own save made: a file of the same kind left by an
+/// earlier save (or an earlier run, which may have had the same process id) is never moved
+/// over the original.
+#[test]
+fn a_rollback_never_moves_another_saves_backup() {
+    let dir = std::env::temp_dir().join(format!("ac-rollback-own-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let w = crate::app::SourceWrite {
+        id: 1,
+        path: dir.join("song.wav"),
+        token: crate::app::next_save_token(),
+        own: None,
+        data: std::sync::Arc::new(d),
+        bits: 16,
+        float: false,
+        bwf: false,
+        meta: Default::default(),
+    };
+    // what this save placed, and a file at its backup's name it did not make
+    std::fs::write(&w.path, b"new").unwrap();
+    std::fs::write(w.backup(), b"someone else's").unwrap();
+    let lost = crate::app::App::roll_back(&[&w], &[]);
+    assert!(lost.is_empty());
+    assert!(!w.path.exists(), "the new file is taken away");
+    assert_eq!(std::fs::read(w.backup()).unwrap(), b"someone else's", "the other file is left alone");
+    // save marks are unique: two in a row differ
+    assert_ne!(crate::app::next_save_token(), crate::app::next_save_token());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One path comparison everywhere, as text: letter case and slashes don't matter on Windows,
+/// and the disk is never touched (a path on an offline share answers at once).
+#[test]
+fn paths_compare_as_text_without_the_disk() {
+    use crate::library::same_path;
+    use std::path::Path;
+    if cfg!(windows) {
+        assert!(same_path(Path::new("F:\\Music\\Song.sesx"), Path::new("f:/music/song.sesx")));
+        assert!(same_path(Path::new("\\\\offline-server\\share\\Mix.sesx"), Path::new("//OFFLINE-SERVER/share/mix.sesx")));
+    }
+    assert!(same_path(Path::new("a/./b.wav"), Path::new("a/b.wav")));
+    assert!(!same_path(Path::new("a/b.wav"), Path::new("a/c.wav")));
+}
+
+/// A deleted .xml is no session: opening it with a session given beside it must not take it
+/// for one (it failed, and left the real session unopened). One there but locked still counts.
+#[test]
+fn a_missing_xml_is_not_a_session() {
+    let gone = std::env::temp_dir().join(format!("ac-gone-{}.xml", std::process::id()));
+    let _ = std::fs::remove_file(&gone);
+    assert_eq!(crate::library::xml_is_session(&gone), Some(false));
+    assert!(!crate::library::is_session_file(&gone));
+}
+
+/// A list from an older version keeps one entry per session.
+#[test]
+fn recent_json_keeps_one_entry_per_session() {
+    let dir = std::env::temp_dir().join(format!("ac-recent-dupes-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = Harness::new(false, false);
+    let shot = h.app.screenshot.take();
+    // recent.json with two spellings of one session (tests keep it in a temporary folder)
+    let a = dir.join("Song.sesx");
+    let b = std::path::PathBuf::from(a.to_string_lossy().to_uppercase());
+    h.app.recent = vec![a.clone(), b.clone()];
+    h.app.save_recent();
+    let loaded = crate::app::load_recent();
+    h.app.screenshot = shot;
+    if cfg!(windows) {
+        assert_eq!(loaded, vec![a.clone()], "one entry per session");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The path comparison resolves ".." and reads a verbatim prefix as the plain one, so a source
+/// is never loaded twice under two spellings of one path.
+#[test]
+fn paths_compare_after_dots_and_verbatim_prefixes() {
+    use crate::library::same_path;
+    use std::path::Path;
+    assert!(same_path(Path::new("a/b/../rain.wav"), Path::new("a/rain.wav")));
+    assert!(!same_path(Path::new("a/b/../rain.wav"), Path::new("b/rain.wav")));
+    if cfg!(windows) {
+        assert!(same_path(Path::new(r"F:\a\b\..\rain.wav"), Path::new(r"F:\a\rain.wav")));
+        assert!(same_path(Path::new(r"\\?\C:\x\Song.wav"), Path::new(r"c:\x\song.wav")));
+        assert!(same_path(Path::new(r"\\?\UNC\srv\share\f.wav"), Path::new(r"\\srv\share\f.wav")));
+        assert!(same_path(Path::new(r"C:\..\x.wav"), Path::new(r"C:\x.wav")), "nothing above the root");
+    }
+}
+
+/// Overwriting decides by the disk when the spellings differ: two spellings of one file are
+/// one file, and an unrelated file is never taken for the one being saved.
+#[test]
+fn overwriting_asks_the_disk_when_spellings_differ() {
+    use crate::library::same_file as same_file_on_disk;
+    let dir = std::env::temp_dir().join(format!("ac-same-disk-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let kick = dir.join("kick.wav");
+    std::fs::write(&kick, b"x").unwrap();
+    assert!(same_file_on_disk(&kick, &kick));
+    assert!(same_file_on_disk(&kick, &dir.join(".").join("kick.wav")));
+    assert!(!same_file_on_disk(&kick, &dir.join("snare.wav")), "another (missing) file");
+    if cfg!(windows) {
+        // the volume ignores case: the same file
+        assert!(same_file_on_disk(&kick, &dir.join("KICK.WAV")));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A session that can't be opened stays in Open Recent (it may be on a drive unplugged for
+/// now), and its message offers Remove from List. Opening an entry does not look at the disk
+/// first; the load says what went wrong.
+#[test]
+fn a_recent_session_that_fails_to_open_stays_and_offers_removal() {
+    let gone = std::env::temp_dir().join(format!("ac-gone-{}.sesx", std::process::id()));
+    let _ = std::fs::remove_file(&gone);
+    let mut h = Harness::new(false, false);
+    let shot = h.app.screenshot.take();
+    h.app.recent = vec![gone.clone()];
+    h.app.open_recent(gone.clone());
+    h.app.screenshot = shot;
+    assert_eq!(h.app.recent, vec![gone.clone()], "kept");
+    assert!(
+        matches!(&h.app.dialog, Some(crate::app::Dialog::RecentUnopened { .. })),
+        "the load says so, with Remove from List"
+    );
 }

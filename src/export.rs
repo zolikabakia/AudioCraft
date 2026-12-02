@@ -318,6 +318,13 @@ const STAGE_CONVERT: u8 = 1;
 const STAGE_WRITE: u8 = 2;
 
 /// An export or mixdown running on a worker.
+impl ExportJob {
+    /// The file this job saves (a Save written in the background), if it is one.
+    pub fn saving_id(&self) -> Option<u64> {
+        self.saving.map(|s| s.0)
+    }
+}
+
 pub struct ExportJob {
     /// The file written, or the name of the new file for the editor.
     pub path: PathBuf,
@@ -563,7 +570,6 @@ impl App {
                         Some((id, at)) => self.mark_saved(id, &path, at),
                         None => {
                             self.note_saved(&path);
-                            self.add_recent(&path);
                             self.status = format!("Exported {}", path.display());
                         }
                     },

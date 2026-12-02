@@ -8,6 +8,20 @@ use crate::theme::{self, Icon};
 use crate::ui_wave::{draw_ruler, draw_wave, ruler_ticks};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
+/// Width of the track headers' resize grab zone: the strip at the headers' right end that holds
+/// the tracks' level meters (`head.right() - 13 .. head.right() - 3`) and the gap after them.
+pub const HEADER_EDGE_GRAB_W: f32 = 14.0;
+
+/// Where the track headers' right edge can be grabbed to resize them: the headers' last
+/// `HEADER_EDGE_GRAB_W` points, ending exactly where the lanes begin (`lanes_left`), so the
+/// zone never covers a clip.
+pub fn header_edge_zone(lanes_left: f32, tracks: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(lanes_left - HEADER_EDGE_GRAB_W, tracks.top()),
+        pos2(lanes_left, tracks.bottom()),
+    )
+}
+
 /// Every time a drag with Snapping on can stick to, given the person's snapping-target
 /// settings (the magnet menu in the Multitrack Tools corner, Preferences > Multitrack).
 /// `span`/`width` are the visible timeline span and lane width, so the time-display targets
@@ -127,15 +141,21 @@ pub enum MDrag {
         end: f64,
         orig_len: f64,
         orig_speed: f64,
+        /// The fades when the drag began: every frame fits these into the new length, so a
+        /// clip shrunk and grown again in one drag gets its fades back.
+        orig_fades: (f64, f64),
     },
     StretchR {
         id: u64,
         orig_len: f64,
         orig_speed: f64,
+        orig_fades: (f64, f64),
     },
     /// Dragging a track by its colour strip to another place.
     TrackMove {
         from: usize,
+        /// Alt was held when the drag began: the track is copied, not moved.
+        copy: bool,
     },
     /// Dragging the border under a track to change its height.
     TrackH {
@@ -283,6 +303,105 @@ enum Hit {
 }
 
 /// Where a clip's volume icon sits: its bottom-left corner.
+/// Where `y` (points from the top of the first track) falls in the tracks: (track index,
+/// fraction into its row). Past the last track: (number of tracks, points past their end).
+pub fn track_anchor(tracks: &[crate::session::Track], y: f32) -> (usize, f32) {
+    let mut top = 0.0f32;
+    for (i, t) in tracks.iter().enumerate() {
+        let h = t.shown_height();
+        if h > 0.0 && y < top + h {
+            return (i, ((y - top) / h).clamp(0.0, 1.0));
+        }
+        top += h;
+    }
+    (tracks.len(), (y - top).max(0.0))
+}
+
+/// The `y` (points from the top of the first track) of an anchor from [`track_anchor`].
+pub fn track_anchor_y(tracks: &[crate::session::Track], (i, f): (usize, f32)) -> f32 {
+    let top: f32 = tracks.iter().take(i).map(|t| t.shown_height()).sum();
+    match tracks.get(i) {
+        Some(t) => top + f * t.shown_height(),
+        None => top + f,
+    }
+}
+
+impl App {
+    /// Change the tracks' heights with `resize` while the part of the tracks seen `view_y`
+    /// points below the top of the tracks' area stays where it is on screen. Rows above the view
+    /// grew or shrank too, so keeping the scroll as it was (or scaling it) moved everything away
+    /// when the view was not at the top.
+    pub fn resize_tracks_keeping(&mut self, view_y: f32, resize: impl FnOnce(&mut crate::session::Session)) {
+        let Some(s) = self.session.as_mut() else { return };
+        let anchor = track_anchor(&s.tracks, self.multi_drag.scroll_y + view_y);
+        resize(s);
+        let y = track_anchor_y(&s.tracks, anchor);
+        self.multi_drag.scroll_y = (y - view_y).max(0.0);
+    }
+}
+
+/// A click on track `ti`'s header: pick it alone, add or take it away (Ctrl), or pick every
+/// track from the current one to it (Shift).
+pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl: bool) {
+    let Some(id) = s.tracks.get(ti).map(|t| t.id) else { return };
+    if shift {
+        let from = s.selected_track.min(s.tracks.len().saturating_sub(1));
+        let (a, b) = (from.min(ti), from.max(ti));
+        let run: Vec<u64> = s.tracks[a..=b].iter().map(|t| t.id).collect();
+        if !ctrl {
+            s.picked_tracks.clear();
+        }
+        for id in run {
+            if !s.picked_tracks.contains(&id) {
+                s.picked_tracks.push(id);
+            }
+        }
+    } else if ctrl {
+        // the current track counts as picked when Ctrl+click starts a set
+        if s.picked_tracks.is_empty() {
+            if let Some(cur) = s.tracks.get(s.selected_track).map(|t| t.id) {
+                if cur != id {
+                    s.picked_tracks.push(cur);
+                }
+            }
+        }
+        match s.picked_tracks.iter().position(|p| *p == id) {
+            Some(i) => {
+                s.picked_tracks.remove(i);
+            }
+            None => s.picked_tracks.push(id),
+        }
+    } else {
+        s.picked_tracks = vec![id];
+    }
+}
+
+impl App {
+    /// Delete the tracks picked by their headers (one undoable step). False when none is.
+    pub fn delete_picked_tracks(&mut self) -> bool {
+        let Some(s) = self.session.as_mut() else { return false };
+        if s.picked_tracks.is_empty() {
+            return false;
+        }
+        let picked = std::mem::take(&mut s.picked_tracks);
+        let before = s.tracks.len();
+        s.tracks.retain(|t| !picked.contains(&t.id));
+        let gone = before - s.tracks.len();
+        if gone == 0 {
+            return false;
+        }
+        s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
+        s.clear_selected_clips();
+        self.session_push(if gone == 1 { "Delete Track" } else { "Delete Tracks" });
+        self.status = format!("Deleted {gone} track{}", if gone == 1 { "" } else { "s" });
+        true
+    }
+}
+
+/// The narrowest and widest the track headers get.
+pub const TRACK_HEADER_MIN_W: f32 = 180.0;
+pub const TRACK_HEADER_MAX_W: f32 = 520.0;
+
 pub fn gain_icon_rect(cr: Rect) -> Rect {
     Rect::from_min_size(pos2(cr.left() + 6.0, cr.bottom() - 14.0), vec2(14.0, 10.0))
 }
@@ -333,6 +452,47 @@ pub fn key_clip(cr: Rect, tracks_rect: Rect) -> Rect {
 /// 7px of the visible boundary, so the clip's length stays trimmable there.
 pub fn on_left_edge(r: Rect, lanes: Rect, pp: Pos2) -> bool {
     (pp.x - r.left() < 7.0) || (lanes.left() - r.left() > 0.0 && pp.x < lanes.left() + 7.0)
+}
+
+/// The order clips are tried under the pointer `pp`: the clips containing it first, then those
+/// it is only near (within a clip's reach past its edges); topmost first in each. Where two
+/// clips touch, the pointer just inside one clip takes that clip's edge, not its neighbour's.
+pub fn hit_order(hits: &[(Rect, u64, usize)], pp: Pos2) -> Vec<usize> {
+    let inside = (0..hits.len()).rev().filter(|&i| hits[i].0.contains(pp));
+    let near = (0..hits.len()).rev().filter(|&i| !hits[i].0.contains(pp));
+    inside.chain(near).collect()
+}
+
+/// Which trim edge of clip `r` the pointer takes: `Some(false)` left, `Some(true)` right.
+/// On a clip so narrow that both edges reach the pointer, the nearer edge (as drawn: an edge
+/// past the lanes is at the lanes' edge) wins; the left one used to win every time.
+pub fn edge_at(r: Rect, lanes: Rect, pp: Pos2) -> Option<bool> {
+    match (on_left_edge(r, lanes, pp), on_right_edge(r, lanes, pp)) {
+        (true, true) => {
+            let (l, rr) = (r.left().max(lanes.left()), r.right().min(lanes.right()));
+            Some((pp.x - l).abs() > (rr - pp.x).abs())
+        }
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        (false, false) => None,
+    }
+}
+
+/// A trim bracket on clip `r`'s edge, enclosing the clip: "[" on the left edge, "]" on the
+/// right (`right`). An edge past the visible lanes is drawn where its handle is, at the lanes'
+/// edge.
+pub fn paint_trim_bracket(p: &egui::Painter, r: Rect, lanes: Rect, right: bool, col: Color32) {
+    let (x, dir) = if right {
+        (r.right().min(lanes.right()) - 1.5, -1.0)
+    } else {
+        (r.left().max(lanes.left()) + 1.5, 1.0)
+    };
+    let (top, bot) = (r.top() + 1.5, r.bottom() - 1.5);
+    let arm = 7.0f32.min(r.width() * 0.5) * dir;
+    let pts = vec![pos2(x + arm, top), pos2(x, top), pos2(x, bot), pos2(x + arm, bot)];
+    // a dark outline keeps it readable on any clip colour
+    p.add(egui::Shape::line(pts.clone(), Stroke::new(4.5, Color32::from_black_alpha(150))));
+    p.add(egui::Shape::line(pts, Stroke::new(2.5, col)));
 }
 
 /// Same for the right edge: when the clip extends past the visible right edge, its edge
@@ -958,12 +1118,11 @@ impl App {
             }
         }
         // which edge of the visible window stays put while the tracks change height: the bottom
-        // when the top grip is dragged (so it stretches upward), the top for the bottom grip,
-        // the middle for the wheel
+        // when the top grip is dragged (so it stretches upward), the top for the bottom grip and
+        // for the wheel (what the view shows at its top stays there)
         let anchor = match self.multi_drag.drag {
             MDrag::VNavTop => 1.0,
-            MDrag::VNavBot => 0.0,
-            _ => 0.5,
+            _ => 0.0,
         };
         if resp.drag_stopped() {
             self.multi_drag.drag = MDrag::None;
@@ -994,15 +1153,15 @@ impl App {
             height_k = 1.0;
         }
         if (height_k - 1.0).abs() > 1e-4 {
-            if let Some(s) = self.session.as_mut() {
+            // the part of the tracks at the anchor stays put on screen (worked out from the rows
+            // themselves: clamped heights and minimized tracks do not scale with the factor)
+            self.resize_tracks_keeping(view_h * anchor, |s| {
                 for t in s.tracks.iter_mut() {
                     t.height = (t.height * height_k).clamp(40.0, 600.0);
                 }
-            }
+            });
             // the navigator's grips and wheel only change the view: never an undo step
             self.keep_heights_out_of_undo();
-            let a = view_h * anchor;
-            self.multi_drag.scroll_y = ((self.multi_drag.scroll_y + a) * height_k - a).max(0.0);
         }
         resp.on_hover_text("Drag to scroll the tracks; drag the top or bottom grip, or use the wheel here, to resize them; double-click to fit all tracks");
     }
@@ -1369,7 +1528,8 @@ impl App {
         if self.session.is_none() {
             self.ensure_session();
         }
-        let header_w = 222.0;
+        // the track headers' width: dragged at their right edge, kept in the preferences
+        let header_w = self.prefs.track_header_w.clamp(TRACK_HEADER_MIN_W, TRACK_HEADER_MAX_W);
         // the vertical navigator runs down the right edge, beside the tracks
         let vnav_w = 16.0;
         let nav = Rect::from_min_size(full.min, vec2(full.width() - vnav_w, 18.0));
@@ -1887,8 +2047,10 @@ impl App {
         let mut want_eq: Option<u64> = None;
         // (track id, colour) to open the colour picker for; (track, drop y) of a dragged track
         let mut want_color: Option<(u64, [u8; 3])> = None;
-        let mut track_drop: Option<(usize, f32)> = None;
+        let mut track_drop: Option<(usize, f32, bool)> = None;
         let mut hist: Option<&'static str> = None;
+        // a track header was clicked: the tracks are what Delete takes (no keyframe stays picked)
+        let mut header_picked = false;
         let (track_meters, in_peaks) = {
             let e = self.engine.lock();
             (e.track_meters.clone(), e.in_peaks.clone())
@@ -1921,7 +2083,8 @@ impl App {
             }
             let selected = {
                 let s = self.session.as_ref().unwrap();
-                s.selected_track == ti && !s.master_selected
+                (s.selected_track == ti && !s.master_selected)
+                    || s.tracks.get(ti).is_some_and(|t| s.picked_tracks.contains(&t.id))
             };
             clip_painter.rect_filled(
                 Rect::from_min_max(row.min, pos2(lanes.left(), row.bottom())),
@@ -2032,15 +2195,21 @@ impl App {
                 want_color = Some((t.id, t.color));
             }
             if sresp.drag_started() {
-                self.multi_drag.drag = MDrag::TrackMove { from: ti };
+                // Alt+drag copies the track to where it is dropped
+                let copy = ui.input(|i| i.modifiers.alt);
+                self.multi_drag.drag = MDrag::TrackMove { from: ti, copy };
             }
-            let sresp =
-                sresp.on_hover_text("Drag to move the track, double-click to change its colour");
+            if matches!(self.multi_drag.drag, MDrag::TrackMove { copy: true, .. }) && sresp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+            }
+            let sresp = sresp.on_hover_text(
+                "Drag to move the track (Alt+drag to copy it), double-click to change its colour",
+            );
             if sresp.drag_stopped() {
-                if let (MDrag::TrackMove { from }, Some(pp)) =
+                if let (MDrag::TrackMove { from, copy }, Some(pp)) =
                     (self.multi_drag.drag, sresp.interact_pointer_pos())
                 {
-                    track_drop = Some((from, pp.y));
+                    track_drop = Some((from, pp.y, copy));
                 }
                 self.multi_drag.drag = MDrag::None;
             }
@@ -2060,14 +2229,22 @@ impl App {
             let rack_open = &mut want_slot;
             let eq_open = &mut want_eq;
             let s = self.session.as_mut().unwrap();
-            // the bus tracks this track can feed (never itself; a bus feeds only the Master)
+            // the bus tracks this track can feed (never itself; a bus never one that leads back to it)
             let own_id = s.tracks[ti].id;
             let is_bus = s.tracks[ti].bus;
-            let busses: Vec<(u64, String)> = if is_bus {
-                vec![]
-            } else {
-                s.busses().into_iter().filter(|(id, _)| *id != own_id).collect()
-            };
+            // a bus can feed another bus (a group into a mix bus), never one that leads back to it
+            let busses: Vec<(u64, String)> = s
+                .busses()
+                .into_iter()
+                .filter(|(id, _)| *id != own_id)
+                .filter(|(id, _)| {
+                    !is_bus
+                        || s.tracks
+                            .iter()
+                            .position(|b| b.id == *id)
+                            .is_none_or(|bi| !s.bus_path(bi).contains(&ti))
+                })
+                .collect();
             let out_label = s.route_label(&s.tracks[ti].io.output);
             let send_label = s.route_label(&s.tracks[ti].send.target);
             let tr = &mut s.tracks[ti];
@@ -2325,7 +2502,7 @@ impl App {
                                     }
                                     if busses.is_empty() {
                                         crate::cmenu::item(ui, false, &*(if is_bus {
-                                                "A bus sends nowhere: it goes to the Master"
+                                                "A bus has no send: its output (to the Master, a hardware output or another bus) is its way on"
                                             } else {
                                                 "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
                                             }), "", "");
@@ -2560,7 +2737,7 @@ impl App {
                                         crate::cmenu::submenu(ui, "Bus", |ui| {
                                             if busses.is_empty() {
                                                 crate::cmenu::item(ui, false, &*(if is_bus {
-                                                        "A bus goes to the Master"
+                                                        "No other bus to feed"
                                                     } else {
                                                         "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
                                                     }), "", "");
@@ -2698,8 +2875,13 @@ impl App {
                 s.touch();
             }
             if hresp.clicked() {
+                let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+                pick_track(s, ti, shift, ctrl);
                 s.selected_track = ti;
                 s.master_selected = false;
+                // the tracks are what Delete takes now, not a clip
+                s.clear_selected_clips();
+                header_picked = true;
             }
             crate::cmenu::context(ui, "Track", &hresp, |ui| {
                 if crate::cmenu::item(ui, true, &*("Add Stereo Track Below"), "", "").clicked() {
@@ -2746,10 +2928,32 @@ impl App {
                 break;
             }
         }
+        if header_picked {
+            self.multi_drag.key_sel.clear();
+        }
         if let Some((id, color)) = want_color {
             self.dialog = Some(crate::app::Dialog::TrackColor { track: id, color });
         }
-        if let Some((from, y)) = track_drop {
+        if let Some((from, y, true)) = track_drop {
+            // Alt+drag: a copy of the track (its clips and effects) goes where it was dropped
+            let to = lane_rects
+                .iter()
+                .position(|r| y < r.center().y)
+                .unwrap_or(lane_rects.len());
+            if let Some(s) = self.session.as_mut() {
+                if let Some(src) = s.tracks.get(from).cloned() {
+                    let (tid, mut nid) = (s.id(), s.next_id + 1);
+                    let copy = crate::workflows::duplicate_track(&src, format!("{} copy", src.name), tid, &mut nid);
+                    s.next_id = nid.max(s.next_id);
+                    let to = to.min(s.tracks.len());
+                    s.tracks.insert(to, copy);
+                    s.selected_track = to;
+                    s.picked_tracks.clear();
+                    s.touch();
+                    hist = Some("Duplicate Track");
+                }
+            }
+        } else if let Some((from, y, false)) = track_drop {
             // the track goes where it was dropped (between the rows around the pointer)
             let to = lane_rects
                 .iter()
@@ -3401,6 +3605,44 @@ impl App {
         // the keys a focused editor takes (Escape and Enter among them) stay in egui's input;
         // with nothing else focused the canvas takes the focus for the same reason
         self.editor_canvas = Some(resp.id);
+        // (after the canvas, so the edge takes the drag where the two meet)
+        // the edge between the track headers and the clips: drag to make the headers wider or
+        // narrower (double-click: back to the default width). Its grab zone is the headers' right
+        // end, over the tracks' level meters, and never reaches into the lanes: a clip starting
+        // at zero keeps its left edge for trimming
+        {
+            let edge = header_edge_zone(full.left() + header_w, tracks_rect);
+            let er = ui.interact(edge, ui.scope_id().with("track_header_edge"), Sense::click_and_drag());
+            if er.hovered() || er.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            if er.dragged() {
+                let w = (self.prefs.track_header_w + er.drag_delta().x).clamp(TRACK_HEADER_MIN_W, TRACK_HEADER_MAX_W);
+                self.prefs.track_header_w = w;
+            }
+            // the zone lies on the headers (over their meters): a plain click there is still the
+            // header's, and picks its track as a click on the header does
+            if er.clicked() {
+                let row = er
+                    .interact_pointer_pos()
+                    .and_then(|p| lane_rects.iter().position(|r| p.y >= r.top() && p.y < r.bottom()));
+                if let (Some(ti), Some(s)) = (row, self.session.as_mut()) {
+                    let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+                    pick_track(s, ti, shift, ctrl);
+                    s.selected_track = ti;
+                    s.master_selected = false;
+                    s.clear_selected_clips();
+                    self.multi_drag.key_sel.clear();
+                }
+            }
+            if er.double_clicked() {
+                self.prefs.track_header_w = crate::prefs::Prefs::default().track_header_w;
+            }
+            if er.drag_stopped() || er.double_clicked() {
+                crate::prefs::save(&self.prefs);
+            }
+            let _ = er.on_hover_text("Drag to make the track headers wider or narrower; double-click for the default width");
+        }
         craft_ui::runtime::focus::host_canvas(ui.ctx(), resp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
         if ui.memory(|m| m.focused().is_none()) {
             ui.memory_mut(|m| m.request_focus(resp.id));
@@ -3660,7 +3902,10 @@ impl App {
                     }
                 }
             }
-            for (r, id, _) in hits.iter().rev() {
+            // the clip under the pointer first: where two clips touch, the side of the seam the
+            // pointer is on decides whose edge it takes (a clip's reach past its own edge never
+            // takes its neighbour's last pixels)
+            for (r, id, _) in hit_order(&hits, pp).into_iter().map(|i| &hits[i]) {
                 if !r.expand(4.0).contains(pp) {
                     continue;
                 }
@@ -3732,11 +3977,10 @@ impl App {
                         return (Hit::PanLine(*id), track);
                     }
                 }
-                if on_left_edge(*r, lanes, pp) {
-                    return (Hit::LeftEdge(*id), track);
-                }
-                if on_right_edge(*r, lanes, pp) {
-                    return (Hit::RightEdge(*id), track);
+                match edge_at(*r, lanes, pp) {
+                    Some(false) => return (Hit::LeftEdge(*id), track),
+                    Some(true) => return (Hit::RightEdge(*id), track),
+                    None => {}
                 }
                 if pp.y < r.top() + 15.0 {
                     return (Hit::Header(*id), track);
@@ -3765,6 +4009,27 @@ impl App {
                 _ => egui::CursorIcon::Text,
             };
             ui.ctx().set_cursor_icon(icon);
+        }
+        // trim brackets: the clip edge a press would trim (and the one being trimmed) shows a
+        // bracket enclosing the clip, "[" on its left edge and "]" on its right; at a seam
+        // between touching clips only the edge the pointer's side takes
+        {
+            let edge = match &self.multi_drag.drag {
+                MDrag::TrimL { id } => Some((*id, false)),
+                MDrag::TrimR { id } => Some((*id, true)),
+                MDrag::None => resp.hover_pos().and_then(|hp| match hit_test(self.session.as_ref().unwrap(), hp).0 {
+                    Hit::LeftEdge(id) => Some((id, false)),
+                    Hit::RightEdge(id) => Some((id, true)),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            if let Some((id, right)) = edge {
+                if let Some(r) = hits.iter().find(|h| h.1 == id).map(|h| h.0).filter(|r| r.is_positive()) {
+                    let p = ui.painter().with_clip_rect(lanes.intersect(tracks_rect));
+                    paint_trim_bracket(&p, r, lanes, right, theme::accent());
+                }
+            }
         }
         let snap_px = self.prefs.snapping_distance();
         let snap_prefs = self.prefs.clone();
@@ -3830,6 +4095,7 @@ impl App {
                                 end: c.end(),
                                 orig_len: c.len,
                                 orig_speed: c.speed,
+                                orig_fades: (c.fade_in, c.fade_out),
                             }
                         }
                         None => MDrag::None,
@@ -3841,6 +4107,7 @@ impl App {
                                 id,
                                 orig_len: c.len,
                                 orig_speed: c.speed,
+                                orig_fades: (c.fade_in, c.fade_out),
                             }
                         }
                         None => MDrag::None,
@@ -4168,6 +4435,7 @@ impl App {
                         id,
                         orig_len,
                         orig_speed,
+                        orig_fades,
                     } => {
                         // stretching: the same audio over a longer or shorter time
                         if let Some(c) = s.clip_mut(id) {
@@ -4175,7 +4443,7 @@ impl App {
                             c.len = nl;
                             c.speed = (orig_speed * orig_len / nl).clamp(0.1, 10.0);
                             c.len = orig_len * orig_speed / c.speed;
-                            c.fade_out = c.fade_out.min(c.len);
+                            (c.fade_in, c.fade_out) = crate::session::fit_fades(orig_fades.0, orig_fades.1, c.len);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4185,13 +4453,14 @@ impl App {
                         end,
                         orig_len,
                         orig_speed,
+                        orig_fades,
                     } => {
                         if let Some(c) = s.clip_mut(id) {
                             let nl = (end - t).max(0.02);
                             c.speed = (orig_speed * orig_len / nl).clamp(0.1, 10.0);
                             c.len = orig_len * orig_speed / c.speed;
                             c.start = (end - c.len).max(0.0);
-                            c.fade_in = c.fade_in.min(c.len);
+                            (c.fade_in, c.fade_out) = crate::session::fit_fades(orig_fades.0, orig_fades.1, c.len);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4199,14 +4468,17 @@ impl App {
                     MDrag::TrimL { id } => {
                         if let Some(c) = s.clip_mut(id) {
                             let end = c.end();
-                            let min_start = (c.start - c.offset).max(0.0);
+                            // the audio's start, in timeline time (offset is in source time)
+                            let min_start = (c.start - c.offset / c.speed.max(1e-6)).max(0.0);
                             let ns = t.min(end - 0.01).max(min_start);
                             let d = ns - c.start;
                             c.start = ns;
                             c.offset += d * c.speed;
                             c.len -= d;
                             c.shift_env(d);
-                            c.fade_in = c.fade_in.min(c.len);
+                            // the trimmed side's fade gives way first; together they fit the clip
+                            c.fade_out = c.fade_out.min(c.len);
+                            c.fade_in = c.fade_in.min(c.len - c.fade_out).max(0.0);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4225,7 +4497,8 @@ impl App {
                                     / c.speed.max(1e-6);
                             let ne = t.min(max_end).max(c.start + 0.01);
                             c.len = ne - c.start;
-                            c.fade_out = c.fade_out.min(c.len);
+                            c.fade_in = c.fade_in.min(c.len);
+                            c.fade_out = c.fade_out.min(c.len - c.fade_in).max(0.0);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4423,6 +4696,7 @@ impl App {
                 let (shift, ctrl) =
                     ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
                 let s = self.session.as_mut().unwrap();
+                s.picked_tracks.clear();
                 if let Some(tk) = track {
                     s.selected_track = tk;
                 }
@@ -4784,13 +5058,15 @@ impl App {
                 if scroll.y.abs() > 0.1 {
                     let k = (1.0025f32).powf(scroll.y);
                     let mut resized = false;
-                    if let Some(s) = self.session.as_mut() {
+                    // the spot under the mouse stays under it, as zooming does (the rows above
+                    // it grow too)
+                    self.resize_tracks_keeping(hp.y - tracks_rect.top(), |s| {
                         for t in s.tracks.iter_mut() {
                             let h = (t.height * k).clamp(40.0, 600.0);
                             resized |= h != t.height;
                             t.height = h;
                         }
-                    }
+                    });
                     if resized {
                         // scrolling the track heights is a view change, not an edit: it is
                         // never logged in the undo history

@@ -5,7 +5,7 @@ use crate::app::*;
 use craft_ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use crate::audio;
 use crate::dsp::{self, Effect, EffectSlot, FadeCurve, FilterKind};
-use crate::theme::{self, Icon, icon_button};
+use crate::theme::{self, Icon};
 use egui::{Color32, FontId, Rect, Sense, pos2, vec2};
 use std::path::PathBuf;
 
@@ -195,7 +195,7 @@ pub fn time_field(ui: &mut egui::Ui, label: &str, v: &mut f64, fmt: TimeFormat, 
     crate::cw::keep_width(ui, key, cell.response.rect.width());
     let out = cell.inner;
     let field = out.response.clone();
-    if enabled && !field.has_focus() {
+    if enabled && !field.has_focus() && !ui.is_sizing_pass() && ui.is_visible() {
         let drag = ui.interact(field.rect, field.id.with("time_scrub"), Sense::drag());
         if drag.hovered() || drag.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
@@ -777,146 +777,6 @@ impl App {
         if let Some(o) = open {
             self.switch_mode(Mode::Waveform);
             self.open_path(&o);
-        }
-    }
-
-    // ------------------------------------------------------------ Effects Rack
-
-    /// Previous simple rack (kept for reference; the panel now uses `rack.rs`).
-    #[allow(dead_code)]
-    pub fn effects_rack_simple(&mut self, ui: &mut egui::Ui) {
-        let multi = self.mode == Mode::Multitrack;
-        let (target, mut slots, rate) = if multi {
-            match &self.session {
-                Some(s) if !s.tracks.is_empty() => {
-                    let t = &s.tracks[s.selected_track.min(s.tracks.len() - 1)];
-                    (format!("Track: {}", t.name), t.rack.clone(), s.rate)
-                }
-                _ => {
-                    crate::cw::text_as(ui, "No tracks in the session.", crate::cw::Look::new().muted());
-                    return;
-                }
-            }
-        } else {
-            match self.cur() {
-                Some(f) => (format!("File: {}", f.name), f.rack.clone(), f.data.rate),
-                None => {
-                    crate::cw::text_as(ui, "Open a file to build an effects rack.", crate::cw::Look::new().muted());
-                    return;
-                }
-            }
-        };
-        let orig = slots.clone();
-        ui.horizontal(|ui| {
-            {
-                use craft_ui::contract::Show as _;
-                craft_ui::display::Text::new(target.to_string())
-                    .role(craft_ui::style::TypeRole::BodyStrong)
-                    .elide(craft_ui::display::Elide::End)
-                    .show(ui);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::cmenu::menu_button(ui, "Add Effect", |ui| {
-                    let mut cats: Vec<&'static str> = vec![];
-                    for e in Effect::all_defaults() {
-                        if !cats.contains(&e.category()) {
-                            cats.push(e.category());
-                        }
-                    }
-                    for c in cats {
-                        crate::cmenu::submenu(ui, c, |ui| {
-                            for e in Effect::all_defaults()
-                                .into_iter()
-                                .filter(|e| e.category() == c)
-                            {
-                                if crate::cmenu::item(ui, true, e.name(), "", "").clicked() {
-                                    slots.push(EffectSlot::new(e));
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                });
-            });
-        });
-        ui.separator();
-        let mut remove: Option<usize> = None;
-        let mut swap: Option<(usize, usize)> = None;
-        let avail = (ui.available_height() - 36.0).max(40.0);
-        egui::ScrollArea::vertical().id_salt("rack").auto_shrink([false, false]).max_height(avail).show(ui, |ui| {
-            if slots.is_empty() {
-                crate::cw::text_as(ui, "The rack is empty. Use \u{201c}Add Effect\u{201d} to insert effects.\nThey are heard in real time during playback.", crate::cw::Look::new().caption().muted());
-            }
-            let n = slots.len();
-            for (i, s) in slots.iter_mut().enumerate() {
-                let id = ui.make_persistent_id(("slot", i, s.effect.name()));
-                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
-                    .show_header(ui, |ui| {
-                        crate::cw::text_as(ui, format!("{}", i + 1), crate::cw::Look::new().muted().mono());
-                        if icon_button(ui, Icon::Power, s.enabled, if s.enabled { "Bypass" } else { "Enable" }).clicked() {
-                            s.enabled = !s.enabled;
-                        }
-                        crate::cw::label(ui, s.effect.name());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::cw::icon(ui, "close", "Remove").clicked() {
-                                remove = Some(i);
-                            }
-                            if i + 1 < n && crate::cw::icon(ui, "arrow_down", "Move down").clicked() {
-                                swap = Some((i, i + 1));
-                            }
-                            if i > 0 && crate::cw::icon(ui, "arrow_up", "Move up").clicked() {
-                                swap = Some((i, i - 1));
-                            }
-                        });
-                    })
-                    .body(|ui| {
-                        s.effect.ui(ui, rate as f32);
-                        dsp::slider(ui, "Mix (Dry/Wet)", &mut s.mix, 0.0..=1.0, "", false);
-                    });
-            }
-        });
-        if let Some(i) = remove {
-            slots.remove(i);
-        }
-        if let Some((a, b)) = swap {
-            slots.swap(a, b);
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if !multi {
-                let can = !slots.is_empty();
-                if crate::cw::button_if(ui, can, "Apply")
-                    .on_hover_text(
-                        "Process the selection (or whole file) with the rack, then clear it",
-                    )
-                    .clicked()
-                {
-                    let rack = slots.clone();
-                    self.process("Effects Rack", |d, a, b| dsp::apply_chain(d, a, b, &rack));
-                    slots.clear();
-                }
-            }
-            if crate::cw::button_if(ui, !slots.is_empty(), "Remove All")
-                .clicked()
-            {
-                slots.clear();
-            }
-            crate::cw::text_as(ui, if multi {
-                    "Live on this track"
-                } else {
-                    "Live preview while playing"
-                }, crate::cw::Look::new().caption().muted());
-        });
-        if slots != orig {
-            if multi {
-                if let Some(s) = &mut self.session {
-                    let i = s.selected_track.min(s.tracks.len() - 1);
-                    s.tracks[i].rack = slots;
-                    s.touch();
-                }
-            } else if let Some(f) = self.cur_mut() {
-                f.rack = slots;
-            }
         }
     }
 

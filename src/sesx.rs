@@ -467,10 +467,88 @@ fn map_effect(name: &str, params: &[(String, f64)]) -> Effect {
     })
 }
 
+/// The text of a session file. UTF-8 and UTF-16 as the XML reader reads them; a file declared
+/// ISO-8859-1 or Windows-1252 (an older editor's) is decoded as such, so a name like "Lärm.wav"
+/// stays itself. A file that says UTF-8 (or nothing) but holds a stray byte still opens: its
+/// valid UTF-8 is read as UTF-8 and each byte that is not as Windows-1252, the likeliest
+/// meaning of a stray byte in a name. Another declared encoding (Shift_JIS, KOI8-R, GBK...) is
+/// refused with the reason, never read with its file names garbled.
+pub fn session_text(bytes: &[u8]) -> Result<String, String> {
+    let utf8 = craft_xml::to_utf8(bytes);
+    if let Ok(t) = std::str::from_utf8(&utf8) {
+        return Ok(t.to_string());
+    }
+    // the encoding the declaration names (in its first line, plain ASCII)
+    let head = String::from_utf8_lossy(&utf8[..utf8.len().min(200)]).to_ascii_lowercase();
+    let declared = declared_encoding(&head);
+    match declared.as_str() {
+        "iso-8859-1" | "latin1" | "latin-1" | "iso8859-1" | "windows-1252" | "cp1252" => {
+            Ok(utf8.iter().map(|b| cp1252(*b)).collect())
+        }
+        // says UTF-8 (or nothing) but has a stray byte or two: valid UTF-8 as UTF-8, each
+        // stray byte as Windows-1252
+        "" | "utf-8" | "utf8" | "us-ascii" | "ascii" => Ok(mixed_text(&utf8)),
+        other => Err(format!(
+            "the file is in the {other} encoding, which AudioCraft does not read, so its file names would come out wrong; save it again as UTF-8"
+        )),
+    }
+}
+
+/// The encoding an XML declaration names (lower case), with any whitespace around the `=`
+/// (spaces, tabs, line breaks), as XML allows; "" when there is none.
+pub fn declared_encoding(head: &str) -> String {
+    let Some(at) = head.find("encoding") else { return String::new() };
+    let rest = head[at + "encoding".len()..].trim_start();
+    let Some(rest) = rest.strip_prefix('=') else { return String::new() };
+    let rest = rest.trim_start();
+    let Some(q) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else { return String::new() };
+    rest[1..].split(q).next().unwrap_or("").trim().to_ascii_lowercase()
+}
+
+/// UTF-8 where the bytes are UTF-8, Windows-1252 for each byte that is not.
+fn mixed_text(mut b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len());
+    loop {
+        match std::str::from_utf8(b) {
+            Ok(t) => {
+                out.push_str(t);
+                return out;
+            }
+            Err(e) => {
+                let ok = e.valid_up_to();
+                out.push_str(std::str::from_utf8(&b[..ok]).unwrap_or_default());
+                let bad = e.error_len().unwrap_or(b.len() - ok).max(1);
+                for x in &b[ok..(ok + bad).min(b.len())] {
+                    out.push(cp1252(*x));
+                }
+                b = &b[(ok + bad).min(b.len())..];
+            }
+        }
+    }
+}
+
+/// A Windows-1252 byte as its character (ISO-8859-1 is the same apart from 0x80-0x9F).
+fn cp1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}',
+        '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}', '\u{178}',
+    ];
+    match b {
+        0x80..=0x9F => HIGH[(b - 0x80) as usize],
+        _ => b as char,
+    }
+}
+
 /// Import a session. Clip `file_id`s are indexes into the returned file list.
 pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    import_bytes(path, &bytes)
+}
+
+/// Import a session from its file's bytes (read by the caller, so a failed read keeps its
+/// error kind for Open Recent's rule R2). `path` places its media.
+pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>), String> {
+    let text = session_text(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = text.trim_start_matches('\u{feff}');
     let root = craft_xml::Options::local()
         .strict()
@@ -518,6 +596,9 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
     let mut s = Session::new(&name, rate, 0);
     let tracks_node = child(sess_node, "tracks").ok_or("the session has no <tracks>")?;
     let mut next_id = 100u64;
+    // routing is resolved once every track is read: (track index, output, send) by file ids
+    let mut ids: Vec<(String, u64)> = vec![];
+    let mut routes: Vec<(usize, Option<Route>, Option<(Route, bool, bool, f32)>)> = vec![];
     for (ti, tn) in tracks_node.elements().enumerate() {
         let tag = tn.local().to_lowercase();
         if tag == "mastertrack" || tag == "mastertrackparameters" {
@@ -525,6 +606,8 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
             if let Some(v) = p.volume {
                 s.master_db = volume_db(v);
             }
+            s.master.vol_env = p.keys.iter().map(|(t, v)| (t / r, env_key_db(*v))).collect();
+            s.master.vol_h = vec![Default::default(); s.master.vol_env.len()];
             continue;
         }
         if !tag.contains("track") {
@@ -557,8 +640,38 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
         tp.volume = tp.volume.or(direct.volume);
         tp.pan = tp.pan.or(direct.pan);
         tp.mute = tp.mute.or(direct.mute);
+        if tp.keys.is_empty() {
+            tp.keys = direct.keys;
+        }
+        if tp.pan_keys.is_empty() {
+            tp.pan_keys = direct.pan_keys;
+        }
         let (rack, fx) = read_rack(tn);
         next_id += 1;
+        let is_bus = tag == "bustrack";
+        if let Some(id) = tn.attr("id") {
+            ids.push((id.trim().to_string(), next_id));
+        }
+        let send = ap.and_then(|a| child(a, "sends")).and_then(|ss| child(ss, "send")).map(|sn| {
+            (
+                Route::of(sn),
+                sn.attr("powered").map(|v| v == "true").unwrap_or(true),
+                sn.attr("preFader").map(|v| v == "true").unwrap_or(false),
+                attr_f64(sn, &["volume"]).map(gain_to_db).unwrap_or(-96.0).clamp(-96.0, 24.0),
+            )
+        });
+        routes.push((
+            s.tracks.len(),
+            ap.and_then(|a| child(a, "trackOutput")).map(Route::of),
+            send,
+        ));
+        let input = ap
+            .and_then(|a| child(a, "trackInput"))
+            .and_then(|i| i.attr("name"))
+            .filter(|n| !n.trim().is_empty())
+            .map(str::to_string);
+        let vol_env: Vec<(f64, f32)> = tp.keys.iter().map(|(t, v)| (t / r, env_key_db(*v))).collect();
+        let pan_env: Vec<(f64, f32)> = tp.pan_keys.iter().map(|(t, v)| (t / r, pan_norm(*v))).collect();
         let mut track = Track {
             id: next_id,
             name: tname,
@@ -583,6 +696,11 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
                     .and_then(|a| attr_f64(a, &["automationMode"]))
                     .map(|v| (v as i64).clamp(0, 4) as u8)
                     .unwrap_or(1),
+                invert: ap
+                    .and_then(|a| a.attr("invertPolarity"))
+                    .map(|v| v == "true")
+                    .unwrap_or(false),
+                input: input.unwrap_or_else(|| "None".into()),
                 ..Default::default()
             },
             minimized: false,
@@ -591,11 +709,20 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
             eq: crate::equi::standard_bands(),
             eq_master: 0.0,
             hidden: false,
-            vol_env: vec![],
             show_vol_env: false,
-            auto: Default::default(),
-            bus: false,
+            auto: crate::session::TrackAuto {
+                vol_h: vec![Default::default(); vol_env.len()],
+                pan_h: vec![Default::default(); pan_env.len()],
+                show_pan: !pan_env.is_empty(),
+                pan_env,
+                ..Default::default()
+            },
+            vol_env,
+            bus: is_bus,
         };
+        if is_bus {
+            track.send.level_db = -96.0;
+        }
         for cn in children(tn, "audioClip") {
             let fid = cn.attr("fileID").unwrap_or("");
             let Some(fi) = file_ids.iter().position(|x| x == fid) else {
@@ -709,6 +836,48 @@ pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
             duration: d.max(0.0),
         });
     }
+    // outputs and sends: a track id in this file becomes that bus's routing name
+    let resolve = |r: &Route| -> String {
+        match r {
+            Route::Track(id) if id == "10000" => "Master".into(),
+            Route::Track(id) => ids
+                .iter()
+                .find(|(k, _)| k == id)
+                .and_then(|(_, tid)| s.tracks.iter().find(|t| t.id == *tid && t.bus))
+                .map(|b| Session::bus_name_for(b.id))
+                .unwrap_or_else(|| "Master".into()),
+            Route::Hardware(n) => n.clone(),
+            Route::Nothing => "None".into(),
+        }
+    };
+    let resolved: Vec<(usize, Option<String>, Option<(String, bool, bool, f32)>)> = routes
+        .iter()
+        .map(|(i, o, sd)| {
+            (
+                *i,
+                o.as_ref().map(&resolve),
+                sd.as_ref().map(|(r, on, pre, lv)| (resolve(r), *on, *pre, *lv)),
+            )
+        })
+        .collect();
+    for (i, out, sd) in resolved {
+        let Some(t) = s.tracks.get_mut(i) else { continue };
+        if let Some(o) = out {
+            // a bus may feed another bus (a loop is broken below, as it plays)
+            t.io.output = o;
+        }
+        if let Some((target, on, pre, lv)) = sd {
+            if !t.bus {
+                let ok = target.starts_with("bus:");
+                t.send.target = if ok { target } else { "None".into() };
+                t.send.on = on && ok;
+                t.send.pre_fader = pre;
+                t.send.level_db = lv;
+            }
+        }
+    }
+    // busses that route into each other in a loop: one goes to the Master, as it plays
+    s.break_bus_loops();
     s.next_id = next_id + 1;
     s.path = Some(path.to_path_buf());
     Ok((s, files))
@@ -734,6 +903,56 @@ fn write_rack(x: &mut String, ind: &str, slots: &[EffectSlot], o: &RackOpts) {
     x.push_str(&format!("{ind}</effectsRack>\n"));
 }
 
+/// Finish a `<parameter …` opened by the caller: its automation keyframes (session seconds →
+/// samples, values through `val`), then the parameter and its component.
+fn write_keys(x: &mut String, keys: &[(f64, f32)], r: f64, val: impl Fn(f32) -> f64) {
+    if keys.is_empty() {
+        x.push_str("/>
+        </component>
+");
+        return;
+    }
+    x.push_str(">
+");
+    for (t, v) in keys {
+        x.push_str(&format!(
+            "            <parameterKeyframe sampleOffset=\"{}\" value=\"{}\"/>
+",
+            (t.max(0.0) * r).round() as i64,
+            val(*v)
+        ));
+    }
+    x.push_str("          </parameter>
+        </component>
+");
+}
+
+/// Where a `<trackOutput>` or `<send>` points, as the file says it.
+enum Route {
+    /// A track id in the file (10000 is the Master).
+    Track(String),
+    /// An audio interface's outputs, by name.
+    Hardware(String),
+    Nothing,
+}
+
+impl Route {
+    fn of(n: &El) -> Route {
+        let kind = n.attr("type").unwrap_or("trackID").to_ascii_lowercase();
+        let id = n.attr("outputID").unwrap_or("10000").trim().to_string();
+        if kind == "hardware" {
+            match n.attr("name").filter(|v| !v.trim().is_empty()) {
+                Some(v) => Route::Hardware(v.to_string()),
+                None => Route::Track("10000".into()),
+            }
+        } else if kind == "none" {
+            Route::Nothing
+        } else {
+            Route::Track(id)
+        }
+    }
+}
+
 /// Export a session. `files[i]` is the audio path for clips whose `file_id == i`.
 pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> {
     let r = s.rate as f64;
@@ -756,9 +975,25 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
         "    <name>{}</name>\n    <tracks>\n",
         esc(&s.name)
     ));
+    // a routing name ("Master", "None", "bus:<id>", a hardware pair) as a <trackOutput>/<send>
+    // target: a bus by its track's id in this file
+    let route = |name: &str| -> String {
+        if let Some(bid) = crate::session::bus_ref(name) {
+            if let Some(bi) = s.tracks.iter().position(|b| b.id == bid && b.bus) {
+                return format!("outputID=\"{}\" type=\"trackID\"", 10001 + bi);
+            }
+            return "outputID=\"-1\" type=\"none\"".into();
+        }
+        match name {
+            "Master" => "outputID=\"10000\" type=\"trackID\"".into(),
+            "None" | "" => "outputID=\"-1\" type=\"none\"".into(),
+            hw => format!("outputID=\"-1\" type=\"hardware\" name=\"{}\"", esc(hw)),
+        }
+    };
     for (ti, t) in s.tracks.iter().enumerate() {
+        let tag = if t.bus { "busTrack" } else { "audioTrack" };
         x.push_str(&format!(
-            "      <audioTrack id=\"{}\" index=\"{}\" select=\"{}\" visible=\"true\">\n",
+            "      <{tag} id=\"{}\" index=\"{}\" select=\"{}\" visible=\"true\">\n",
             10001 + ti,
             ti + 1,
             ti == s.selected_track
@@ -768,14 +1003,34 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
             t.height.round(),
             esc(&t.name)
         ));
+        // every track's output as it is, a bus's too (the Master, a hardware output or a bus)
+        let out = t.io.output.as_str();
+        let input = if t.io.input == "None" || t.io.input.is_empty() {
+            "inputID=\"-1\"".to_string()
+        } else {
+            format!("inputID=\"-1\" type=\"hardware\" name=\"{}\"", esc(&t.io.input))
+        };
         x.push_str(&format!(
-            "        <trackAudioParameters audioChannelType=\"{}\" automationMode=\"{}\" monitoring=\"{}\" recordArmed=\"{}\" solo=\"{}\">\n          <trackOutput outputID=\"10000\" type=\"trackID\"/>\n          <trackInput inputID=\"-1\"/>\n        </trackAudioParameters>\n",
+            "        <trackAudioParameters audioChannelType=\"{}\" automationMode=\"{}\" monitoring=\"{}\" recordArmed=\"{}\" solo=\"{}\" invertPolarity=\"{}\">\n          <trackOutput {}/>\n          <trackInput {input}/>\n",
             if t.stereo { "stereo" } else { "mono" },
             t.io.automation,
             t.io.monitor,
             t.arm,
-            t.solo
+            t.solo,
+            t.io.invert,
+            route(out)
         ));
+        let sd = &t.send;
+        if !t.bus && (sd.on || sd.target != "None" || sd.level_db > -95.9 || sd.pre_fader) {
+            x.push_str(&format!(
+                "          <sends>\n            <send index=\"0\" powered=\"{}\" preFader=\"{}\" volume=\"{}\" {}/>\n          </sends>\n",
+                sd.on,
+                sd.pre_fader,
+                lin(sd.level_db),
+                route(&sd.target)
+            ));
+        }
+        x.push_str("        </trackAudioParameters>\n");
         write_rack(&mut x, "        ", &t.rack, &t.fx);
         let eff = crate::session::effective_fades(t);
         for (ci, c) in t.clips.iter().enumerate() {
@@ -851,25 +1106,33 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
             }
             x.push_str("        </audioClip>\n");
         }
+        // track automation: keyframes in session samples (curves are baked to straight lines)
+        let vol = crate::curves::bake(&t.vol_env, &t.auto.vol_h, false, 0.05);
         x.push_str(&format!(
-            "        <component componentID=\"Audition.Fader\" id=\"trackVolume\" name=\"volume\" powered=\"true\">\n          <parameter index=\"0\" name=\"volume\" parameterValue=\"{}\"/>\n        </component>\n",
+            "        <component componentID=\"Audition.Fader\" id=\"trackVolume\" name=\"volume\" powered=\"true\">\n          <parameter index=\"0\" name=\"volume\" parameterValue=\"{}\"",
             lin(t.volume_db)
         ));
+        write_keys(&mut x, &vol, r, env_key_value);
+        let pan = crate::curves::bake(&t.auto.pan_env, &t.auto.pan_h, false, 0.0005);
         x.push_str(&format!(
-            "        <component componentID=\"Audition.StereoPanner\" id=\"trackPan\" name=\"StereoPanner\" powered=\"true\">\n          <parameter index=\"1\" name=\"Pan\" parameterValue=\"{}\"/>\n        </component>\n",
+            "        <component componentID=\"Audition.StereoPanner\" id=\"trackPan\" name=\"StereoPanner\" powered=\"true\">\n          <parameter index=\"1\" name=\"Pan\" parameterValue=\"{}\"",
             (t.pan * 100.0).round()
         ));
+        write_keys(&mut x, &pan, r, |v| (v as f64 * 100.0).round());
         x.push_str(&format!(
             "        <component componentID=\"Audition.Mute\" id=\"trackMute\" name=\"Mute\" powered=\"true\">\n          <parameter index=\"0\" name=\"mute\" parameterValue=\"{}\"/>\n        </component>\n",
             if t.mute { 1 } else { 0 }
         ));
-        x.push_str("      </audioTrack>\n");
+        x.push_str(&format!("      </{tag}>\n"));
     }
     x.push_str(&format!(
-        "      <masterTrack id=\"10000\" index=\"{}\" select=\"false\" visible=\"true\">\n        <trackParameters trackHeight=\"60\" trackHue=\"-1\" trackMinimized=\"false\">\n          <name>Master</name>\n        </trackParameters>\n        <component componentID=\"Audition.Fader\" id=\"trackVolume\" name=\"volume\" powered=\"true\">\n          <parameter index=\"0\" name=\"volume\" parameterValue=\"{}\"/>\n        </component>\n      </masterTrack>\n",
+        "      <masterTrack id=\"10000\" index=\"{}\" select=\"false\" visible=\"true\">\n        <trackParameters trackHeight=\"60\" trackHue=\"-1\" trackMinimized=\"false\">\n          <name>Master</name>\n        </trackParameters>\n        <component componentID=\"Audition.Fader\" id=\"trackVolume\" name=\"volume\" powered=\"true\">\n          <parameter index=\"0\" name=\"volume\" parameterValue=\"{}\"",
         s.tracks.len() + 1,
         lin(s.master_db)
     ));
+    let mvol = crate::curves::bake(&s.master.vol_env, &s.master.vol_h, false, 0.05);
+    write_keys(&mut x, &mvol, r, env_key_value);
+    x.push_str("      </masterTrack>\n");
     x.push_str("    </tracks>\n");
     if !s.markers.is_empty() {
         x.push_str("    <markers>\n");
@@ -888,12 +1151,12 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
     for (i, f) in files.iter().enumerate() {
         let p = PathBuf::from(f);
         // relative to the session, climbing out with `..` when the media sits higher up the
-        // library folder; another drive has no relative way, so the name stands in
-        let rel = crate::library::relative(&dir, &p).unwrap_or_else(|| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default()
-        });
+        // library folder; another drive has no relative way, and then it stays empty (a bare
+        // name standing in made an unrelated file beside the session win on loading)
+        let rel = crate::library::relative(&dir, &p).unwrap_or_default();
+        // media beside the session as "./rain.wav": a real relative path, never taken for an
+        // older save's bare-name stand-in (a copy on another drive keeps its own media)
+        let rel = if !rel.is_empty() && !rel.contains('/') && rel != "." { format!("./{rel}") } else { rel };
         x.push_str(&format!("    <file absolutePath=\"{}\" id=\"{}\" mediaHandler=\"AmioWav\" relativePath=\"{}\"/>\n", esc(&f.replace('\\', "/")), i, esc(&rel)));
     }
     x.push_str("  </files>\n</sesx>\n");
@@ -979,6 +1242,82 @@ mod tests {
         assert!((c.env[1].1 + 12.0).abs() < 0.01);
         assert!((r.tracks[1].clips[0].gain_db + 3.0).abs() < 0.01);
         assert_eq!(r.markers.len(), 1);
+    }
+
+    /// Busses, track outputs, sends and track automation survive a .sesx save and reopen.
+    #[test]
+    fn round_trip_keeps_busses_sends_outputs_and_automation() {
+        let dir = std::env::temp_dir().join("audiocraft_sesx_routing");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut s = Session::new("Routing", 48000, 3);
+        let b = s.add_bus();
+        s.tracks[b].name = "Drums Bus".into();
+        s.tracks[b].volume_db = -2.0;
+        let b2 = s.add_bus();
+        let bus = Session::bus_name_for(s.tracks[b].id);
+        let bus2 = Session::bus_name_for(s.tracks[b2].id);
+        s.tracks[0].io.output = bus.clone();
+        s.tracks[1].send = crate::session::TrackSend {
+            on: true,
+            target: bus2.clone(),
+            level_db: -6.0,
+            pre_fader: true,
+        };
+        s.tracks[1].io.output = "None".into();
+        s.tracks[1].io.invert = true;
+        s.tracks[2].io.output = "Out 3/4".into();
+        // a send switched off keeps its bus and level
+        s.tracks[2].send = crate::session::TrackSend {
+            on: false,
+            target: bus.clone(),
+            level_db: -12.0,
+            pre_fader: false,
+        };
+        s.tracks[0].vol_env = vec![(0.0, 0.0), (2.0, -12.0)];
+        s.tracks[0].auto.vol_h = vec![Default::default(); 2];
+        s.tracks[2].auto.pan_env = vec![(1.0, -0.5), (3.0, 0.5)];
+        s.tracks[2].auto.pan_h = vec![Default::default(); 2];
+        s.master.vol_env = vec![(0.5, -3.0), (4.0, 0.0)];
+        s.master.vol_h = vec![Default::default(); 2];
+        let p = dir.join("r.sesx");
+        export(&s, &[], &p).unwrap();
+        let (r, _) = import(&p).unwrap();
+        assert_eq!(r.tracks.len(), 5);
+        let rb = &r.tracks[b];
+        assert!(rb.bus && rb.name == "Drums Bus" && (rb.volume_db + 2.0).abs() < 0.01);
+        assert!(r.tracks[b2].bus && !r.tracks[0].bus);
+        assert_eq!(r.tracks[b].io.output, "Master");
+        // routing names follow the reopened busses' new ids
+        let rbus = Session::bus_name_for(r.tracks[b].id);
+        let rbus2 = Session::bus_name_for(r.tracks[b2].id);
+        assert_eq!(r.tracks[0].io.output, rbus);
+        assert_eq!(r.route_label(&r.tracks[0].io.output), "Drums Bus");
+        let sd = &r.tracks[1].send;
+        assert!(sd.on && sd.pre_fader && sd.target == rbus2 && (sd.level_db + 6.0).abs() < 0.01);
+        assert_eq!(r.tracks[1].io.output, "None");
+        assert!(r.tracks[1].io.invert);
+        assert_eq!(r.tracks[2].io.output, "Out 3/4");
+        let sd = &r.tracks[2].send;
+        assert!(!sd.on && sd.target == rbus && (sd.level_db + 12.0).abs() < 0.01);
+        assert_eq!(r.tracks[0].send.target, "None");
+        let v = &r.tracks[0].vol_env;
+        assert_eq!(v.len(), 2);
+        assert!((v[1].0 - 2.0).abs() < 1e-4 && (v[1].1 + 12.0).abs() < 0.01);
+        let pe = &r.tracks[2].auto.pan_env;
+        assert_eq!(pe.len(), 2);
+        assert!((pe[0].1 + 0.5).abs() < 0.01 && (pe[1].0 - 3.0).abs() < 1e-4);
+        assert_eq!(r.master.vol_env.len(), 2);
+        assert!((r.master.vol_env[0].1 + 3.0).abs() < 0.01);
+        // the mix routes the same way: track 0 into the bus, not the Master
+        let route = |x: &Session| -> Vec<(Option<usize>, Option<(usize, bool)>, bool)> {
+            x.snapshot(&|_| None)
+                .tracks
+                .iter()
+                .map(|t| (t.to_bus, t.send.map(|(b, _, pre)| (b, pre)), t.audible))
+                .collect()
+        };
+        assert_eq!(route(&s), route(&r));
+        assert_eq!(route(&r)[0].0, Some(b));
     }
 
     #[test]

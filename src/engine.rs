@@ -48,6 +48,8 @@ pub struct Shared {
     /// Stop once past this time and quiet for half a second (Preferences > Playback >
     /// Stop playback at the end: the session's end, after effect tails die away).
     pub stop_after: Option<f64>,
+    /// `end` is a fixed stop (a post-roll, a punch-in's end): a changed mix never moves it.
+    pub hold_end: bool,
     quiet: usize,
     /// A file-browser preview. It has its own source and position: prelisting a file must
     /// never move the editor's playhead or replace its mix. Written by the UI thread, read
@@ -111,6 +113,7 @@ impl Shared {
             extra_out: vec![],
             extra_in: vec![],
             stop_after: None,
+            hold_end: false,
             quiet: 0,
             files_preview: None,
             meter: [0.0; 2],
@@ -254,7 +257,7 @@ impl Shared {
         let frames = if p.looping {
             n
         } else {
-            (((p.end - p.pos) / dt).max(0.0) as usize).min(n)
+            frames_left(p.end, p.pos, dt).min(n)
         };
         let chans = p.data.channels().max(1);
         p.tmp.resize(chans, vec![]);
@@ -284,9 +287,13 @@ impl Shared {
                 self.scratch[ch][i] = v;
             }
         }
-        if !p.looping && p.pos >= p.end - dt * 0.5 {
+        // a short block is the last one: with under a sample left it rendered nothing, the
+        // position never moved, and the preview played silence until stopped by hand
+        if !p.looping && (p.pos >= p.end - dt * 0.5 || frames < n) {
             self.files_preview = None;
-            frames < n
+            // the last block counts whenever it held audio, also when it ended exactly on the
+            // block's end (it was replaced by the normal render, usually silence)
+            frames > 0
         } else {
             true
         }
@@ -311,15 +318,17 @@ impl Shared {
         if self.files_preview.is_some() && !self.playing {
             let mut sounded = self.render_files_preview(n);
             if self.scrub.is_some() {
-                // if a scrub is still queued, it takes over once the preview ends
+                // if a scrub is still queued, it takes over once the preview ends; the block the
+                // preview just rendered is not played again under the scrub
                 sounded = false;
                 self.files_preview = None;
+                for c in self.scratch.iter_mut() {
+                    c.fill(0.0);
+                }
             }
             if sounded {
-                for c in 0..2 {
-                    let pk = self.scratch[c].iter().fold(0.0f32, |m, s| m.max(s.abs()));
-                    self.meter[c] = pk;
-                }
+                // the editor's level meters are not the preview's: they fall back as when idle
+                self.meter = [self.meter[0] * 0.85, self.meter[1] * 0.85];
                 for c in 0..2 {
                     for s in &mut self.scratch[c] {
                         *s *= self.master_gain;
@@ -332,6 +341,8 @@ impl Shared {
                 while self.scope.len() > 2048 {
                     self.scope.pop_front();
                 }
+                // input monitoring goes on under a preview
+                self.mix_monitors(n);
                 return;
             }
         }
@@ -372,7 +383,7 @@ impl Shared {
         let end = scrub_end.unwrap_or(self.end);
         let dt = 1.0 / rate as f64;
         let mut frames = n;
-        let remain = ((end - self.pos) / dt).max(0.0) as usize;
+        let remain = frames_left(end, self.pos, dt);
         if !looping && remain < frames {
             frames = remain;
         }
@@ -454,6 +465,8 @@ impl Shared {
             }
             Source::Mix(m) => {
                 let m = m.clone();
+                // tracks sent to an output pair the device lacks play through the Master
+                self.cache.out_channels = self.out_channels;
                 // from a new play position, the delayed effects first take the audio before it
                 self.cache.preroll(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters);
                 // Render in two parts when looping wraps inside the block.
@@ -520,7 +533,7 @@ impl Shared {
             self.scrub_fresh = frames < n;
         } else {
             self.scrub_fresh = true;
-            if !self.looping && self.pos >= self.end - dt * 0.5 && frames < n {
+            if !self.looping && frames < n {
                 self.playing = false;
             }
         }
@@ -564,6 +577,16 @@ impl Shared {
             self.scope.pop_front();
         }
     }
+}
+
+/// The frames left from `pos` to `end` at `dt` seconds a frame, a part frame counted whole (a
+/// hair of rounding error is not a frame). Rounded down, under one sample left gave 0 frames
+/// forever: the position never reached the end and playback never stopped.
+pub fn frames_left(end: f64, pos: f64, dt: f64) -> usize {
+    if dt <= 0.0 || !(end > pos) {
+        return 0;
+    }
+    ((end - pos) / dt - 1e-6).max(0.0).ceil() as usize
 }
 
 /// An independent player for the Files panel. It plays a file from the browser without
@@ -723,6 +746,13 @@ impl ExtraOut {
 /// The device format with the most channels at the default format's rate. Windows' shared mode
 /// lists only the system's mix format; other systems list every layout a multichannel interface
 /// has. The default format wins ties, and among the rest the default's sample type comes first.
+/// The numbered outputs the output callback mixes: every channel of the device (`chans`) and
+/// of the extra devices (`out_channels`), at most `MAX_CHANNELS`, at least one. A device whose
+/// default format has more than `MAX_CHANNELS` channels made `clamp` panic on the audio thread.
+pub fn out_total(out_channels: usize, chans: usize) -> usize {
+    out_channels.max(chans).clamp(1, MAX_CHANNELS)
+}
+
 pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>) -> cpal::SupportedStreamConfig {
     let rate = default.sample_rate();
     let fmt = default.sample_format();
@@ -993,7 +1023,7 @@ impl Engine {
                     // the Master plays on its mapped channels (Preferences > Audio Channel
                     // Mapping), tracks sent to a hardware pair on theirs
                     // every numbered output: this device's first, then the extra devices'
-                    let total = s.out_channels.clamp(chans, MAX_CHANNELS);
+                    let total = out_total(s.out_channels, chans);
                     let pick = |m: usize, fallback: usize| if m < total { m } else { fallback };
                     let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(total - 1)));
                     let cap = (s.out_rate as usize / 4).max(1024);
@@ -1014,8 +1044,10 @@ impl Engine {
                                 }
                             }
                         }
+                        // a device with more channels than AudioCraft mixes (MADI, Dante): the
+                        // ones past MAX_CHANNELS stay silent
                         for (c, smp) in fr.iter_mut().enumerate() {
-                            *smp = T::from_sample(frame[c]);
+                            *smp = T::from_sample(frame.get(c).copied().unwrap_or(0.0));
                         }
                         for e in s.extra_out.iter_mut() {
                             e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
@@ -1544,6 +1576,94 @@ mod multichannel_tests {
 mod preview_tests {
     use super::*;
     use crate::dsp::{Effect, EffectSlot};
+
+    /// Input monitoring goes on under a Files preview (the preview path returned before the
+    /// monitors were mixed), and the preview leaves the editor's level meters alone.
+    #[test]
+    fn a_preview_keeps_monitoring_and_leaves_the_meters() {
+        let mut s = Shared::new();
+        s.out_rate = 48000;
+        s.mon_stride = 2;
+        for _ in 0..256 {
+            s.mon_ring.push_back(0.25);
+            s.mon_ring.push_back(0.25);
+        }
+        s.monitors = vec![Monitor { chans: [0, 1], gain: 1.0, pan: 0.0 }];
+        let d = AudioData { rate: 48000, ch: vec![vec![0.5; 48000]] };
+        s.files_preview = Some(FilePreview::new(Arc::new(d), false));
+        s.render(256);
+        assert!(s.files_preview.is_some(), "the preview plays");
+        assert!(s.mon_ring.len() < 512, "the monitored input was mixed in");
+        assert!(peak_of(&s, 256) > 0.6, "preview and input together");
+        assert_eq!(s.meter, [0.0, 0.0], "the editor's meters are not the preview's");
+    }
+
+    /// A scrub that takes over a preview starts from silence: the preview's block was left in
+    /// the output and played once more.
+    #[test]
+    fn a_scrub_taking_over_a_preview_does_not_replay_it() {
+        let mut s = Shared::new();
+        s.out_rate = 48000;
+        let d = AudioData { rate: 48000, ch: vec![vec![0.5; 48000]] };
+        s.files_preview = Some(FilePreview::new(Arc::new(d), false));
+        s.scrub = Some(1.0);
+        s.render(256);
+        assert!(s.files_preview.is_none(), "the scrub took over");
+        assert_eq!(peak_of(&s, 256), 0.0, "nothing of the preview is heard");
+    }
+
+    /// With between half a sample and one sample left, the frame count rounded down to 0: the
+    /// position never moved, and the preview (or the transport) played silence forever.
+    #[test]
+    fn playback_ends_with_under_a_sample_left() {
+        let mut s = Shared::new();
+        s.out_rate = 48000;
+        let dt = 1.0 / 48000.0;
+        let d = Arc::new(AudioData { rate: 48000, ch: vec![vec![0.5; 4800]] });
+        let mut p = FilePreview::new(d.clone(), false);
+        p.pos = p.end - 0.7 * dt;
+        s.files_preview = Some(p);
+        s.render(256);
+        assert!(s.files_preview.is_none(), "the preview ended");
+        // the transport
+        s.source = Source::File(d.clone());
+        s.end = d.duration();
+        s.pos = s.end - 0.7 * dt;
+        s.playing = true;
+        s.render(256);
+        assert!(!s.playing, "playback stopped at the end");
+        assert_eq!(frames_left(1.0, 1.0 - 0.7 * dt, dt), 1);
+        assert_eq!(frames_left(1.0, 1.0 - 256.0 * dt, dt), 256, "a hair of rounding is not a frame");
+        assert_eq!(frames_left(1.0, 1.0, dt), 0);
+    }
+
+    /// A Files preview that ends exactly on a block's end keeps that last block: it was
+    /// reported as silent and replaced by the normal render.
+    #[test]
+    fn a_preview_ending_on_a_block_boundary_keeps_its_last_block() {
+        let mut s = Shared::new();
+        // exactly two blocks of 256 frames
+        // a power-of-two rate: the block times add up exactly, so the end falls on the boundary
+        s.out_rate = 32768;
+        let d = AudioData { rate: 32768, ch: vec![vec![0.5; 512]] };
+        s.files_preview = Some(FilePreview::new(Arc::new(d), false));
+        s.render(256);
+        assert!(peak_of(&s, 256) > 0.1, "the first block sounds");
+        s.render(256);
+        assert!(peak_of(&s, 256) > 0.1, "the last block sounds too");
+        assert!(s.files_preview.is_none(), "the preview has ended");
+    }
+
+    /// A device with more than MAX_CHANNELS outputs (MADI, Dante) made the output callback's
+    /// `clamp(chans, MAX_CHANNELS)` panic on the audio thread.
+    #[test]
+    fn the_output_count_never_passes_max_channels() {
+        assert_eq!(out_total(2, 2), 2);
+        assert_eq!(out_total(6, 2), 6, "extra devices' outputs count");
+        assert_eq!(out_total(2, 128), MAX_CHANNELS);
+        assert_eq!(out_total(200, 2), MAX_CHANNELS);
+        assert_eq!(out_total(0, 0), 1);
+    }
 
     fn peak_of(s: &Shared, n: usize) -> f32 {
         s.scratch.iter().flat_map(|c| c.iter().take(n)).fold(0.0f32, |m, v| m.max(v.abs()))

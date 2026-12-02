@@ -207,14 +207,14 @@ impl DeEsser {
             det: Biquad::new(
                 FilterKind::BandPass,
                 rate,
-                freq.clamp(2000.0, rate * 0.45),
+                crate::audio::fit(freq, 2000.0, rate * 0.45),
                 1.2,
                 0.0,
             ),
             split_lo: Biquad::new(
                 FilterKind::LowPass,
                 rate,
-                (freq * 0.75).clamp(1500.0, rate * 0.45),
+                crate::audio::fit(freq * 0.75, 1500.0, rate * 0.45),
                 0.707,
                 0.0,
             ),
@@ -335,8 +335,8 @@ impl Multiband {
         ratio: [f32; 3],
         makeup_db: f32,
     ) -> Self {
-        let x1 = x1.clamp(40.0, rate * 0.4);
-        let x2 = x2.clamp(x1 * 1.5, rate * 0.45);
+        let x1 = crate::audio::fit(x1, 40.0, rate * 0.4);
+        let x2 = crate::audio::fit(x2, x1 * 1.5, rate * 0.45);
         Multiband {
             lp1: Biquad::new(FilterKind::LowPass, rate, x1, 0.707, 0.0),
             lp2: Biquad::new(FilterKind::LowPass, rate, x2, 0.707, 0.0),
@@ -627,14 +627,14 @@ impl CenterChannel {
             bp_lo: Biquad::new(
                 FilterKind::HighPass,
                 rate,
-                lo_hz.clamp(20.0, rate * 0.4),
+                crate::audio::fit(lo_hz, 20.0, rate * 0.4),
                 0.707,
                 0.0,
             ),
             bp_hi: Biquad::new(
                 FilterKind::LowPass,
                 rate,
-                hi_hz.clamp(lo_hz + 50.0, rate * 0.45),
+                crate::audio::fit(hi_hz, lo_hz + 50.0, rate * 0.45),
                 0.707,
                 0.0,
             ),
@@ -681,7 +681,7 @@ impl PhaseShift {
     pub fn new(rate: f32, left_deg: f32, right_deg: f32, freq: f32) -> Self {
         let coef_for = |deg: f32| {
             let phi = (deg.clamp(-179.0, 179.0)).to_radians();
-            let w = 2.0 * PI * freq.clamp(20.0, rate * 0.45) / rate;
+            let w = 2.0 * PI * crate::audio::fit(freq, 20.0, rate * 0.45) / rate;
             // first-order all-pass phase: -2*atan(((1-a)/(1+a))*tan(w/2)); solve for a
             let t = (w / 2.0).tan();
             let k = (-phi / 2.0).tan() / t.max(1e-6);
@@ -807,8 +807,8 @@ fn butterworth_qs(order: u32) -> Vec<f32> {
 /// Scientific filter: Butterworth low/high/band pass or band stop of a given order.
 pub fn scientific_bank(rate: f32, kind: u8, order: u32, f1: f32, f2: f32, gain_db: f32) -> Bank {
     let qs = butterworth_qs(order);
-    let f1 = f1.clamp(10.0, rate * 0.45);
-    let f2 = f2.clamp(f1 + 10.0, rate * 0.46);
+    let f1 = crate::audio::fit(f1, 10.0, rate * 0.45);
+    let f2 = crate::audio::fit(f2, f1 + 10.0, rate * 0.46);
     let mut f = vec![];
     for q in &qs {
         match kind {

@@ -1,0 +1,38 @@
+name: macOS build
+
+# Builds AudioCraft on GitHub's Macs: Apple silicon (arm64) and Intel (x86_64), each a .dmg.
+# Free for public repositories. Download the .dmg files from the run's "Artifacts" section.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package
+        run: bash scripts/build-macos.sh
+
+      - name: Upload macOS ${{ matrix.arch }} build
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiocraft-macos-${{ matrix.arch }}
+          path: dist/macos/*.dmg
+          if-no-files-found: error

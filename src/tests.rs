@@ -49,6 +49,54 @@ fn every_effect_is_finite() {
     }
 }
 
+/// A file at a low sample rate (Interpret Sample Rate allows 1000 Hz, New Audio File offers
+/// 6000 Hz) crashed the De-Esser, Multiband Compressor, Guitar Suite, Center Channel Extractor
+/// and Scientific Filter: their frequency limits crossed, and `clamp` panics then.
+#[test]
+fn every_effect_runs_at_low_sample_rates() {
+    let mut fx = Effect::all_defaults();
+    // the knobs at the top of their ranges, where the limits cross soonest
+    fx.push(Effect::Multiband {
+        x1: 2000.0,
+        x2: 16000.0,
+        thr_low: -20.0,
+        thr_mid: -20.0,
+        thr_high: -20.0,
+        ratio: 4.0,
+        makeup: 0.0,
+    });
+    fx.push(Effect::CenterChannel { extract: false, level_db: -40.0, lo_hz: 2000.0, hi_hz: 1000.0 });
+    fx.push(Effect::GuitarSuite { comp: 0.5, drive: 0.5, tone_hz: 5000.0, cab_hz: 8000.0, mix: 1.0 });
+    fx.push(Effect::DeEsser { freq: 10000.0, threshold: -30.0, reduction: 12.0 });
+    fx.push(Effect::ScientificFilter { kind: 2, order: 8, f1: 20000.0, f2: 20000.0, gain_db: 0.0 });
+    for rate in [1000, 4000, 6000, 8000] {
+        let base = dsp::gen_noise(rate, 2, 0.5, NoiseColor::White, -6.0);
+        for e in &fx {
+            let mut d = base.clone();
+            let n = d.frames();
+            dsp::apply_chain(&mut d, 0, n, &[EffectSlot::new(e.clone())]);
+            assert!(
+                d.ch.iter().flat_map(|c| c.iter()).all(|v| v.is_finite()),
+                "{} produced NaN at {rate} Hz",
+                e.name()
+            );
+            assert_eq!(d.frames(), n);
+        }
+    }
+}
+
+/// `audio::fit` is `clamp` that never panics: crossed bounds give the upper one, NaN the lower.
+#[test]
+fn fit_keeps_a_value_in_range_even_when_the_bounds_cross() {
+    use crate::audio::fit;
+    assert_eq!(fit(5.0f32, 0.0, 10.0), 5.0);
+    assert_eq!(fit(-1.0f32, 0.0, 10.0), 0.0);
+    assert_eq!(fit(11.0f32, 0.0, 10.0), 10.0);
+    assert_eq!(fit(5.0f32, 10.0, 2.0), 2.0);
+    assert_eq!(fit(f32::NAN, 0.0, 10.0), 0.0);
+    assert_eq!(fit(7usize, 9, 3), 3);
+}
+
 #[test]
 fn edit_operations() {
     let d = dsp::gen_tone(48000, 1, 1.0, 100.0, Wave::Sine, 0.0);
@@ -538,6 +586,166 @@ fn clip_envelope_and_split() {
     let right = &s.tracks[t].clips[c];
     assert!((env_db(&right.env, 0.0) + 10.0).abs() < 1e-3);
     assert!((env_db(&right.env, 0.5) + 20.0).abs() < 1e-3);
+}
+
+/// Dragging a clip's stretch handles (either side) keeps the fades apart: each handle clamped
+/// only its own fade, and only to the whole clip, so the fades could overlap.
+#[test]
+fn a_stretched_clip_keeps_its_fades_apart() {
+    let h = crate::tests_app::Harness::new(true, true);
+    let s = h.app.session.as_ref().expect("the demo session");
+    let mut c = s.tracks.iter().flat_map(|t| t.clips.iter()).next().expect("a clip").clone();
+    c.len = 4.0;
+    c.fade_in = 2.0;
+    c.fade_out = 2.0;
+    c.len = 1.0; // stretched to a quarter
+    c.keep_fades_apart();
+    assert!(c.fade_in + c.fade_out <= c.len + 1e-12, "{} + {} within {}", c.fade_in, c.fade_out, c.len);
+    assert_eq!(c.fade_in, 0.5);
+    // fades that already fit are kept
+    c.len = 4.0;
+    c.fade_in = 0.3;
+    c.fade_out = 1.0;
+    c.keep_fades_apart();
+    assert_eq!((c.fade_in, c.fade_out), (0.3, 1.0));
+}
+
+/// The fades fit a clip as the fade drags allow: together no longer than the clip. A 3 s
+/// fade-in on a 4 s clip is fine (the half-clip cap cut it to 2 s at the first touch of a
+/// stretch handle), and a stretch fitted from the fades the drag began with gives them back
+/// when the clip grows again.
+#[test]
+fn fades_fit_the_clip_together() {
+    use crate::session::fit_fades;
+    assert_eq!(fit_fades(3.0, 0.0, 4.0), (3.0, 0.0));
+    assert_eq!(fit_fades(3.0, 1.0, 4.0), (3.0, 1.0));
+    assert_eq!(fit_fades(3.0, 1.0, 2.0), (1.5, 0.5), "both shrink in proportion");
+    // one drag: shrink to 1 s, grow back to 4 s
+    let orig = (3.0, 0.0);
+    let small = fit_fades(orig.0, orig.1, 1.0);
+    assert!(small.0 + small.1 <= 1.0 + 1e-12);
+    assert_eq!(fit_fades(orig.0, orig.1, 4.0), (3.0, 0.0), "the fade comes back");
+}
+
+/// Save All's status line names the session's save too.
+#[test]
+fn save_all_says_what_the_session_save_did() {
+    use crate::filecmds::{SessionSaved, save_all_summary};
+    assert_eq!(save_all_summary(0, 0, Some(SessionSaved::Yes)), "The session saved");
+    assert_eq!(save_all_summary(2, 2, Some(SessionSaved::Yes)), "Saved 2 files; the session saved");
+    assert_eq!(
+        save_all_summary(0, 0, Some(SessionSaved::Waiting)),
+        "The session waits for the compatibility question"
+    );
+    assert_eq!(save_all_summary(1, 2, Some(SessionSaved::No)), "Saved 1 of 2 files; 1 not saved; the session not saved");
+    assert_eq!(save_all_summary(1, 1, None), "Saved 1 file");
+}
+
+/// The track headers' resize zone ends where the lanes begin (over the tracks' meters), so a
+/// clip starting at zero keeps its left edge; where two clips touch, the clip the pointer is
+/// in is tried first, so its own edge is the one taken.
+#[test]
+fn clip_edges_are_not_taken_by_the_header_or_a_neighbour() {
+    use crate::ui_multi::{HEADER_EDGE_GRAB_W, header_edge_zone, hit_order, on_left_edge, on_right_edge};
+    use egui::{Rect, pos2};
+    let tracks = Rect::from_min_max(pos2(0.0, 100.0), pos2(1200.0, 500.0));
+    let z = header_edge_zone(300.0, tracks);
+    assert_eq!(z.right(), 300.0, "the zone stops where the lanes begin");
+    assert_eq!(z.width(), HEADER_EDGE_GRAB_W);
+    // A ends where B starts, at x = 500
+    let lanes = Rect::from_min_max(pos2(300.0, 100.0), pos2(1200.0, 500.0));
+    let a = Rect::from_min_max(pos2(300.0, 110.0), pos2(500.0, 190.0));
+    let b = Rect::from_min_max(pos2(500.0, 110.0), pos2(700.0, 190.0));
+    let hits = vec![(a, 1, 0), (b, 2, 0)];
+    let in_a = pos2(498.0, 170.0);
+    assert_eq!(hit_order(&hits, in_a)[0], 0, "the pointer in A tries A first");
+    assert!(on_right_edge(a, lanes, in_a), "and takes A's right edge: ]");
+    let in_b = pos2(502.0, 170.0);
+    assert_eq!(hit_order(&hits, in_b)[0], 1, "the pointer in B tries B first");
+    assert!(on_left_edge(b, lanes, in_b), "and takes B's left edge: [");
+    // a clip at zero: its left edge is reachable right where the lanes begin
+    assert!(on_left_edge(a, lanes, pos2(301.0, 170.0)));
+    assert!(!z.contains(pos2(301.0, 170.0)));
+}
+
+/// On a clip so narrow that both trim zones reach the pointer, the nearer edge is taken (the
+/// left one always won, so a drag near the right edge trimmed the left).
+#[test]
+fn a_narrow_clip_trims_the_nearer_edge() {
+    use crate::ui_multi::edge_at;
+    use egui::{Rect, pos2};
+    let lanes = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 400.0));
+    let clip = Rect::from_min_max(pos2(500.0, 10.0), pos2(510.0, 90.0));
+    assert_eq!(edge_at(clip, lanes, pos2(508.0, 50.0)), Some(true), "near the right edge: ]");
+    assert_eq!(edge_at(clip, lanes, pos2(502.0, 50.0)), Some(false), "near the left edge: [");
+    let wide = Rect::from_min_max(pos2(100.0, 10.0), pos2(400.0, 90.0));
+    assert_eq!(edge_at(wide, lanes, pos2(250.0, 50.0)), None);
+}
+
+/// Save All said "Saved N files" whatever happened; it counts the files really written.
+#[test]
+fn save_all_counts_only_the_files_written() {
+    use crate::filecmds::save_all_status;
+    assert_eq!(save_all_status(3, 3), "Saved 3 files");
+    assert_eq!(save_all_status(1, 1), "Saved 1 file");
+    assert_eq!(save_all_status(1, 3), "Saved 1 of 3 files; 2 not saved");
+    assert_eq!(save_all_status(0, 2), "Saved 0 of 2 files; 2 not saved");
+}
+
+/// Recent Files lists sessions only: never an audio file, an export or a mixdown.
+#[test]
+fn recent_files_hold_sessions_only() {
+    // a session by its content (Open Recent's check), never an audio file or an export
+    use crate::library::is_session_file as is_recent_kind;
+    use std::path::Path;
+    for p in ["a.sesx", "b.ACSESSION", "d.audiocraft"] {
+        assert!(is_recent_kind(Path::new(p)), "{p}");
+    }
+    for p in ["mix.wav", "export.mp3", "video.mp4", "take.flac", "noext"] {
+        assert!(!is_recent_kind(Path::new(p)), "{p}");
+    }
+    // an .xml counts only when it holds a session
+    let dir = std::env::temp_dir().join(format!("ac-recent-xml-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let (sesx, other) = (dir.join("mix.xml"), dir.join("feed.xml"));
+    std::fs::write(&sesx, "<?xml version=\"1.0\"?><sesx version=\"1.9\"></sesx>").unwrap();
+    std::fs::write(&other, "<?xml version=\"1.0\"?><rss></rss>").unwrap();
+    assert!(is_recent_kind(&sesx), "a session saved as .xml");
+    assert!(!is_recent_kind(&other), "another program's .xml");
+    let _ = std::fs::remove_file(&sesx);
+    let _ = std::fs::remove_file(&other);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+/// Gain, Save, Undo, Reverse: the new edit took the saved Gain state's place in the history,
+/// so the file looked saved (no Save prompt on close) while Reverse was not on disk.
+#[test]
+fn a_new_edit_after_undo_past_the_save_is_unsaved() {
+    use crate::app::AudioFile;
+    let d = dsp::gen_tone(48000, 1, 0.5, 440.0, Wave::Sine, -6.0);
+    let mut f = AudioFile::new(1, "t.wav".into(), None, d.clone(), 32, true, "Open");
+    let mut g = d.clone();
+    dsp::invert(&mut g, 0, 100);
+    f.push("Amplify", g);
+    f.saved_pos = Some(f.hist_pos); // saved with the gain
+    assert!(!f.dirty());
+    f.goto_history(0); // undo
+    assert!(f.dirty());
+    f.push("Reverse", d.clone());
+    assert!(f.dirty(), "the reversed file is not on disk");
+    assert_eq!(f.saved_pos, None, "no state in the history is the saved one");
+    // the same through fades: a saved fade undone, then the fade handles moved
+    let mut f = AudioFile::new(1, "t.wav".into(), None, d.clone(), 32, true, "Open");
+    f.set_fades([(0.1, 1.0), (0.0, 1.0)], "Fade In");
+    f.saved_pos = Some(f.hist_pos);
+    f.goto_history(0);
+    f.set_fades([(0.2, 1.0), (0.0, 1.0)], "Fade In");
+    assert!(f.dirty(), "the new fade is not on disk");
+    // the save still counts when it is not among the states cut away
+    let mut f = AudioFile::new(1, "t.wav".into(), None, d.clone(), 32, true, "Open");
+    f.saved_pos = Some(0);
+    f.push("Reverse", d);
+    assert_eq!(f.saved_pos, Some(0));
 }
 
 #[test]
@@ -1032,6 +1240,7 @@ fn master_automation_changes_within_one_block() {
     };
     let mix = Mix {
         tracks: vec![MixTrack {
+            id: 1,
             clips: vec![clip],
             gain_l: 1.0,
             gain_r: 1.0,
@@ -1050,6 +1259,7 @@ fn master_automation_changes_within_one_block() {
             bus: false,
             to_bus: None,
             send: None,
+            send_only: false,
         }],
         master: 1.0,
         master_env: vec![(0.0, 0.0), (0.1, -60.0)],
@@ -2970,42 +3180,9 @@ fn stretching_keeps_a_steady_sound_steady() {
 #[test]
 #[ignore]
 fn bench_effects() {
-    let rate = 48000.0f32;
-    let n = 480_000usize;
-    let src: Vec<Vec<f32>> = (0..2)
-        .map(|c| (0..n).map(|i| (i as f32 * (0.031 + c as f32 * 0.007)).sin() * 0.4 + ((i * 7919) % 1000) as f32 / 5000.0 - 0.1).collect())
-        .collect();
-    let mut effects: Vec<(String, String, crate::dsp::Effect)> = crate::dsp::Effect::all_defaults()
-        .into_iter()
-        .map(|e| (e.name().to_string(), "AudioCraft".to_string(), e))
-        .collect();
-    let rooms = ["Small Room", "Medium Hall", "Large Hall", "Plate", "Cathedral"];
-    for (kind, room) in rooms.iter().enumerate() {
-        effects.push((format!("Convolution Reverb: {room}"), "AudioCraft".into(), crate::dsp::Effect::ConvolutionReverb { kind: kind as u8, mix: 0.4 }));
-    }
-    for entry in crate::plugins::builtin_list() {
-        effects.push((entry.name.to_string(), format!("{} ({})", entry.vendor, entry.id), crate::plugins::effect_for(&entry)));
-    }
-    let mut rows = Vec::new();
-    for (name, from, e) in effects {
-        let (mut ran, mut built) = (f64::MAX, f64::MAX);
-        for _ in 0..3 {
-            let t0 = std::time::Instant::now();
-            let mut p = e.make(rate);
-            built = built.min(t0.elapsed().as_secs_f64() * 1000.0);
-            let t1 = std::time::Instant::now();
-            let mut at = 0;
-            while at < n {
-                let m = 512.min(n - at);
-                let mut b: Vec<Vec<f32>> = src.iter().map(|c| c[at..at + m].to_vec()).collect();
-                p.process(&mut b);
-                at += m;
-            }
-            ran = ran.min(t1.elapsed().as_secs_f64() * 1000.0);
-        }
-        rows.push((ran, built, name, from));
-    }
-    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // the same measurement `audiocraft --bench` makes (src/bench.rs)
+    let rows: Vec<(f64, f64, String, String)> =
+        crate::bench::effects().into_iter().map(|r| (r.ran_ms, r.built_ms, r.name, r.from)).collect();
     for (ran, built, name, from) in &rows {
         println!("{ran:9.1} ms per 10 s  (built in {built:7.1} ms)  {name}  [{from}]");
     }

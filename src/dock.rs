@@ -660,6 +660,16 @@ impl App {
     /// shows Files or Favorites, else opened as a drop on the main window opens them (a video
     /// goes to the Video panel, a session opens, audio opens as a file).
     pub fn drop_into_window(&mut self, id: u64, paths: Vec<std::path::PathBuf>) {
+        // as on the main window: a question up refuses it, a session opens with its audio
+        if self.close_queue.is_some()
+            || self.close_after.is_some()
+            || self.closing
+            || self.busy_with().is_some()
+            || paths.iter().any(|p| crate::library::is_session_file(p))
+        {
+            self.open_paths_asking(paths);
+            return;
+        }
         let paths = App::expand_folders(paths);
         if paths.is_empty() {
             self.status = "The dropped folder has no audio or video files.".into();
@@ -2587,7 +2597,7 @@ impl App {
         v
     }
 
-    fn item_unsaved(&self, it: CloseItem) -> bool {
+    pub(crate) fn item_unsaved(&self, it: CloseItem) -> bool {
         match it {
             CloseItem::File(id) => self
                 .file(id)
@@ -2604,7 +2614,20 @@ impl App {
     /// File > Close: a file with unsaved changes is asked about first; otherwise it closes.
     pub fn request_close_file(&mut self, id: u64) {
         if self.item_unsaved(CloseItem::File(id)) && self.screenshot.is_none() {
-            self.close_queue = Some((vec![CloseItem::File(id)], false));
+            // a question already up keeps its place: this file is asked about after it
+            match self.close_queue.as_mut() {
+                Some((q, _)) => {
+                    if !q.contains(&CloseItem::File(id)) {
+                        q.push(CloseItem::File(id));
+                    }
+                    // a close command is asking (Close Unused, Close Session): this file closes
+                    // too once answered, whatever that command itself closes
+                    if self.close_after.is_some() && !self.extra.close_also.contains(&id) {
+                        self.extra.close_also.push(id);
+                    }
+                }
+                None => self.close_queue = Some((vec![CloseItem::File(id)], false)),
+            }
         } else {
             self.close_file(id);
         }
@@ -2622,11 +2645,53 @@ impl App {
             let items = self.unsaved_items();
             if !items.is_empty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if self.close_queue.is_none() {
-                    self.close_queue = Some((items, true));
+                match self.close_queue.as_mut() {
+                    // a question already up (a file, a session to open): quitting joins it,
+                    // and nothing opens afterwards
+                    Some((q, quit)) => {
+                        for it in items {
+                            if !q.contains(&it) {
+                                q.push(it);
+                            }
+                        }
+                        *quit = true;
+                        self.pending = None;
+                    }
+                    None => self.close_queue = Some((items, true)),
                 }
             }
         }
+        // One thing on top at a time. When the question starts, a dialog the person opened gives
+        // way (cancelled); one AudioCraft raised stays on top. From then on, any dialog on screen
+        // (one the answer opened, "Could not save", a file-exists question) is on top and the
+        // question waits behind it, neither drawn nor answered, so only what is on top gets
+        // input.
+        if self.close_queue.is_some() {
+            if !self.extra.prompt_up {
+                self.extra.prompt_up = true;
+                if self.dialog.is_some() && !self.dialog_came_on_its_own() {
+                    self.cancel_dialog();
+                }
+                // Preferences and the command palette live outside the dialog slot: they close
+                // too (Preferences as its Cancel: nothing changed is kept)
+                self.prefs_edit = None;
+                self.palette = None;
+            }
+            if self.dialog.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+        } else if !self.extra.answering_close {
+            self.extra.prompt_up = false;
+        }
+        // while the answer is handled the question counts as on screen (see `screen_busy`)
+        self.extra.answering_close = true;
+        self.close_guard_answer(ctx);
+        self.extra.answering_close = false;
+    }
+
+    /// The Save Changes question itself: drawn, and its answer carried out.
+    fn close_guard_answer(&mut self, ctx: &egui::Context) {
         let Some((mut queue, quit)) = self.close_queue.take() else {
             return;
         };
@@ -2659,14 +2724,23 @@ impl App {
         if esc {
             choice = Some(5);
         }
+        if enter || esc {
+            // the question has used this key: every Enter and Esc press of this frame (with
+            // Ctrl, Shift or Alt too) is taken out, so a dialog drawn later in the frame (a
+            // "Could not save" the answer opens) never sees it
+            ctx.input_mut(|i| {
+                i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Escape, .. }))
+            });
+        }
         // dim the window behind; the dim layer never takes the pointer
+        // it takes the pointer, so nothing behind the question (a panel, a track) is clicked
         egui::Area::new(egui::Id::unique("close_dim"))
             .order(egui::Order::Middle)
-            .interactable(false)
             .fixed_pos(pos2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.painter()
-                    .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(110));
+                let r = ctx.content_rect();
+                ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(110));
+                ui.allocate_rect(r, Sense::click_and_drag());
             });
         // the same window style, buttons and hover as every other dialog
         let mut __shut = false;
@@ -2777,12 +2851,18 @@ impl App {
             }
             Some(3) => {
                 queue.remove(0);
+                if cur == CloseItem::Session {
+                    self.session_let_go = true;
+                }
                 if !quit {
                     self.discard_item(cur);
                 }
             }
             Some(4) => {
                 let rest: Vec<CloseItem> = queue.drain(..).collect();
+                if rest.contains(&CloseItem::Session) {
+                    self.session_let_go = true;
+                }
                 if !quit {
                     for it in rest {
                         self.discard_item(it);
@@ -2790,8 +2870,10 @@ impl App {
                 }
             }
             Some(5) => {
-                // Cancel: nothing more closes
+                // Cancel: nothing more closes, and a session waiting to open stays closed
                 self.close_after = None;
+                self.pending = None;
+                self.extra.close_also.clear();
                 return;
             }
             _ => {}
@@ -2805,8 +2887,23 @@ impl App {
 
     /// Closing a single file: after its question is answered, it closes.
     fn discard_item(&mut self, it: CloseItem) {
-        // Close All and the like close everything together once every question is answered
+        // Close All and the like close everything together once every question is answered;
+        // a file whose own close joined their question (Ctrl+W) closes as soon as it is
+        // answered (a Cancel later on does not undo that answer); one the session uses waits
+        // until the command has closed the session, so it is never "in use"
         if self.close_after.is_some() {
+            if let CloseItem::File(id) = it {
+                let in_session = self
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)));
+                if !in_session {
+                    if let Some(i) = self.extra.close_also.iter().position(|x| *x == id) {
+                        self.extra.close_also.remove(i);
+                        self.close_file(id);
+                    }
+                }
+            }
             return;
         }
         if let CloseItem::File(id) = it {
@@ -2817,6 +2914,44 @@ impl App {
     fn finish_close_queue(&mut self, ctx: &egui::Context, quit: bool) {
         if let (false, Some(after)) = (quit, self.close_after) {
             self.finish_close_after(after);
+        }
+        // files closed with Ctrl+W while that question was up (answered by Save All)
+        for id in std::mem::take(&mut self.extra.close_also) {
+            if !quit {
+                self.close_file(id);
+            }
+        }
+        // the one action waiting for this answer (there is never more than one), checked
+        // against what it works on now; still unsaved (the question was never answered), it is
+        // asked again
+        let let_go = self.session_let_go || !self.item_unsaved(CloseItem::Session);
+        self.session_let_go = false;
+        match self.pending.take() {
+            _ if quit => {}
+            None => {}
+            Some(crate::app::Pending::Insert { file }) => {
+                if self.file(file).is_none() {
+                    self.message(
+                        "Not inserted",
+                        "The file to insert was closed while the question was up, so nothing was inserted and the session was kept as it was.",
+                    );
+                } else if let_go {
+                    self.insert_into_session_now(file, true);
+                } else {
+                    self.pending = Some(crate::app::Pending::Insert { file });
+                    self.close_queue = Some((vec![CloseItem::Session], false));
+                }
+            }
+            Some(crate::app::Pending::Open { session, files }) => {
+                // the answer came: the load is tried (rule R3), nothing checked on disk before
+                // it; a session that did not open opens its files on their own and says so
+                if let_go {
+                    self.open_session_with(&session, files);
+                } else {
+                    self.pending = Some(crate::app::Pending::Open { session, files });
+                    self.close_queue = Some((vec![CloseItem::Session], false));
+                }
+            }
         }
         if quit {
             self.closing = true;

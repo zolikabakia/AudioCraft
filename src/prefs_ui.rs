@@ -1491,8 +1491,10 @@ impl App {
             });
             ui.horizontal(|ui| {
                 pref_label(ui, "Access token");
-                let shown = if p.mcp_token.len() > 8 {
-                    format!("{}\u{2026}", &p.mcp_token[..8])
+                let shown = if p.mcp_token.chars().count() > 8 {
+                    // by characters: a token edited by hand may hold any text, and a byte cut
+                    // inside a character panics
+                    format!("{}\u{2026}", p.mcp_token.chars().take(8).collect::<String>())
                 } else {
                     "(none yet)".to_string()
                 };
