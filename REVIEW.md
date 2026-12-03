@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-33 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-37 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -28,7 +28,7 @@ its findings are in the fix list.
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; the mix render in `session.rs` (`ChainCache`, `render_mix`, `track_signal`, `Delay`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Done (items 14-25) |
 | 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | Done (items 26-29) |
 | 3 | MCP | `mcp.rs` | Done (items 30-33) |
-| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | To do |
+| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | Done in part (items 32, 34-37): `sesx.rs`, the session loader, `library::resolve`, the video decode and export read in full; `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, `workspace.rs` only scanned for crash and write patterns: read them line by line before calling the area done |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | To do |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | To do |
 
@@ -101,6 +101,10 @@ The `tests*.rs` files are read only to check whether a finding is already covere
 | 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked |
 | 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program |
 | 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) |
+| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread |
+| 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials |
+| 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text |
+| 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -534,3 +538,60 @@ conversions saturate.
 
 **Fix:** reject (or clamp to) `TIME_MAX` in `seconds()` and in `key_spec`, and use the same constant
 in both places. Test: `set_playhead` with 1e300 is refused.
+
+### - [ ] 34. Effect settings from session files are not range-checked (Medium)
+
+A session's effects are deserialized straight into `Effect` values: the native session's tracks
+(`src/app.rs:4894`, `serde_json::from_value`) and a `.sesx` slot's `audiocraft` attribute
+(`src/sesx.rs:252-254`). Nothing clamps their numbers to the ranges the UI allows. The values then
+size buffers: `Effect::Delay`'s `time_ms` becomes `DelayFx.len` (`src/dsp.rs:3553`), and
+`DelayFx::process` (`:4573-4574`), on the audio thread, does `vec![0.0; self.len]`. A damaged or
+crafted session with a delay time of `1e15` ms aborts the program on the first block played. Other
+effects with sizes (reverb, FFT-based effects, look-ahead) are worth checking the same way.
+
+**Fix:** an `Effect::sanitized()` that clamps every numeric field to its range (`param_range` in
+`src/dsp.rs` already knows them, `set_auto_param` uses it) and maps non-finite values to defaults;
+call it wherever effects come from outside: the session loader, `.sesx`, presets, the clipboard.
+Make `DelayFx` (and any processor that sizes a buffer from a setting) cap the size too. Test: a
+session with `time_ms: 1e15` opens, plays a block, and the delay is at its maximum.
+
+### - [ ] 35. Opening a session contacts any server it names (Windows) (Medium)
+
+`src/library.rs` `resolve` (called for every media file of a session, `src/sesx.rs:586` and the
+native loader) runs `is_file()` on the session's paths: the absolute path, and the relative one
+joined to the session's folder (`join("//host/share/x.wav")` gives that UNC path). On Windows,
+touching `\\host\share` connects to that server and authenticates with the user's credentials
+(NTLM). Opening a session someone sent, or downloaded, sends them to a server of the sender's
+choosing, before anything is shown.
+
+**Fix:** when a session's media path is on a network share (UNC, `\\?\UNC\`, or a `file:`-style
+host) and the session did not come from that share, don't touch it while opening: mark those
+files offline and offer "Look for this session's media on \\host?" (remembered per host). Test:
+with a filesystem stand-in (make the existence check a parameter), resolving a session with a UNC
+path makes no call for it.
+
+### - [ ] 36. Video export writes over the target in place (Medium)
+
+`src/video.rs:949-1041` (`mux_audio_with`): FFmpeg writes straight to `out` (`-y`), and on a failure
+or a cancel the code removes `out` (`:1041`). If the person chose to replace an existing file, a
+failed or cancelled export leaves them with nothing. The guard against writing over the source
+video (`src/extras.rs:1144`, `if out == src`) compares the path text, so the same file named with
+other letter case (Windows), through a link or an 8.3 name passes, and FFmpeg overwrites the
+video it is reading, then deletes it if that fails. `docs/PATHS-AND-RECENT.md` asks for disk
+identity for anything that writes.
+
+**Fix:** write to a `.partial.<ext>` beside `out` and rename over `out` only on success (as the
+MP3/AAC export does, `src/audio.rs:971`); compare `out` and `src` by disk identity (the helper the
+P-rules use). Test: a cancelled export over an existing file leaves the old file; an export to
+the source under another letter case is refused.
+
+### - [ ] 37. A very tall video makes thumbnail frames gigabytes (Low)
+
+`src/video.rs:504-511`: `scaled_size` keeps the video's aspect with no limit, and `read_frames`
+(`:542`, `:549`) allocates `w * h * 4` bytes per frame. A video FFmpeg accepts at 2 x 60000 pixels
+gives a 256-wide thumbnail about 7.7 million pixels tall: about 7.8 GB per frame, and the program
+ends when the allocation fails.
+
+**Fix:** cap the scaled height (for example at four times the width, and 4096), and refuse a size
+whose frame would pass a few hundred MB. Test: `scaled_size` of a 2 x 60000 video stays within the
+cap.
