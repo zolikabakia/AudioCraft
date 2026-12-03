@@ -1,7 +1,7 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-62 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-77 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
 `session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
@@ -84,7 +84,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | # | Part | Files | Checklist | Status |
 |---|---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present) |
-| 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` not run yet |
+| 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` not run yet |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` not run yet |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` not run yet |
@@ -131,10 +131,10 @@ one stays as the record.
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | |
-| 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | |
-| 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | |
+| 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | 2026-12-03 |
+| 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | 2026-12-03 |
 | 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | |
-| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | |
+| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | 2026-12-03 |
 | 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
 | 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | 2026-12-03 |
@@ -149,10 +149,10 @@ one stays as the record.
 | 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 | | | 2026-12-03 |
 | 24 | Low | Audio engine | The multitrack render allocates on every block | Open | 2026-12-03 | | | 2026-12-03 |
 | 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback | Open | 2026-12-03 | | | 2026-12-03 |
-| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | |
-| 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | |
-| 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | |
-| 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | |
+| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | 2026-12-03 |
+| 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | 2026-12-03 |
+| 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | 2026-12-03 |
+| 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | 2026-12-03 |
 | 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 | | | |
 | 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | |
 | 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | 2026-12-03 |
@@ -186,6 +186,21 @@ one stays as the record.
 | 60 | Low | Audio engine | `build_out` does not guard a 0-channel config (hardening) | Open | 2026-12-03 | | | |
 | 61 | Low | Audio engine | `remap_channels` divides by zero for audio with no channels (hardening) | Open | 2026-12-03 | | | |
 | 62 | Low | Files | `has_bext` finds "bext" in sample data or text, not only as a chunk | Open | 2026-12-03 | | | |
+| 63 | High | Security | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Open | 2026-12-03 | | | |
+| 64 | Medium | Network | After Download a free decoder, Preferences > Video snaps back to it and rescans the disk every frame | Open | 2026-12-03 | | | |
+| 65 | Medium | Security | A relative or empty PATH entry makes the FFmpeg search look in the working folder | Open | 2026-12-03 | | | |
+| 66 | Low | Security | A new start trusts any program that answers "ok" on the port in `instance.json` | Open | 2026-12-03 | | | |
+| 67 | Low | Network | The new start reads the running instance's answer with no size limit | Open | 2026-12-03 | | | |
+| 68 | Low | Files | On Linux a non-UTF-8 file name double-clicked while AudioCraft runs never opens | Open | 2026-12-03 | | | |
+| 69 | Medium | Network | A stalled decoder download stays "Downloading..." forever; curl may follow redirects to http | Open | 2026-12-03 | | | |
+| 70 | Medium | Interface | Testing or detecting a decoder can freeze the window: `-version` runs with no time limit on the UI thread | Open | 2026-12-03 | | | |
+| 71 | Low | Files | `instance::forget` rewrites `instance.json` non-atomically, after a separate pid check | Open | 2026-12-03 | | | |
+| 72 | Low | Network | Opening and closing a second AudioCraft leaves the first one deaf to double-clicked files | Open | 2026-12-03 | | | |
+| 73 | Low | Network | Handing over more than 256 files drops the rest without a word | Open | 2026-12-03 | | | |
+| 74 | Low | Network | A file can open twice: the listener opens a request whose sender already gave up | Open | 2026-12-03 | | | |
+| 75 | Low | Network | The open-files thread spins at full CPU when `accept` keeps failing | Open | 2026-12-03 | | | |
+| 76 | Low | Security | The decoders folder can fall back to a relative path or the shared `/tmp` | Open | 2026-12-03 | | | |
+| 77 | Low | Tests | The hand-over listener has no test of its real code | Open | 2026-12-03 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -504,7 +519,8 @@ latency, the first `render` call renders no more than one block.
 folder **and the five folders above it**, under the **current working folder**, and under the
 build machine's source folder (`CARGO_MANIFEST_DIR`, compiled in). `find()` prefers it to the
 system copy, and the first use runs it: a video import, an MP3/AAC export, or opening
-Preferences > Video (`usable`/`version` run `-version`). `video.rs` calls `bundled()` directly too.
+Preferences > Video (`usable`/`version` run `-version`). `video.rs` reaches it through `installed()` in
+`detect_decoder` (`src/video.rs:293`). Items 63 and 65 are two more ways in.
 
 - **Linux AppImage:** it runs from `/tmp/.mount_XXXX/usr/bin/`, so `/tmp/vendor/ffmpeg/bin/ffmpeg`
   is searched; any account on the machine can create it, and the Linux build has no real copy
@@ -556,7 +572,8 @@ hand-over is answered.
 and its `ffmpeg` is run at once (`usable`). Nothing checks it; BtbN publishes a
 `checksums.sha256` beside its builds. A download into a folder that already holds an older build
 also mixes the two (nothing is cleared first), and a failed download leaves its partial
-archive.
+archive. Reinstall while that `ffmpeg.exe` is running fails partway on Windows and leaves old and new
+files mixed; and `exe_below` sorts folder names, so `ffmpeg-10...` loses to an older `ffmpeg-7...`.
 
 **Fix:** fetch the release's checksum file and compare (BtbN), or pin dated builds with their
 hashes as the Windows workflow now does; unpack into an empty staging folder and move it into
@@ -940,3 +957,159 @@ instead of walking the chunk headers; a plain WAV is then saved back as BWF.
 
 **Fix:** walk the RIFF chunk IDs inside the 4 KB. **Test:** a WAV whose INFO comment contains "bext"
 and has no bext chunk gives false.
+
+### 63. Guessed Unix folders let a planted decoder run on Windows (High)
+
+`src/video.rs:275`: `decoder_folders` adds `/usr/bin`, `/usr/local/bin`, `/opt/ffmpeg/bin` and
+`/opt/homebrew/bin` on every system; on Windows they become `C:\usr\bin` and so on, on the working
+folder's drive, where standard accounts may create folders. `detect_decoder` (`:288`) searches them
+two levels deep with `exe_below`, before the bundled and downloaded copies. With Preferences > Video
+on Automatic, a video import runs `C:\opt\ffmpeg\bin\x\ffmpeg.exe` planted by another account,
+and Detect saves it as the decoder for good.
+
+**Fix:** add the Unix folders only under `cfg(unix)`; search `bundled()` and the downloaded builds
+before guessed folders (as the Preferences label and `ffmpeg::find()` already do). **Test:** with the
+OS as a parameter, `decoder_folders` for "windows" has no path starting with `/`; with a bundled
+copy present, `detect_decoder` returns it first.
+
+### 64. A finished download keeps overriding the decoder choice (Medium)
+
+`src/prefs_ui.rs:1292`: `download_status` keeps "Installed ..." for good (nothing clears it,
+`src/extras.rs:957`), so on every frame this branch sets `decoder_list = None` (a rescan of the
+decoders folder three levels deep and every PATH folder, on the UI thread) and writes the downloaded
+exe back into `p.video_decoder_exe`. Picking Automatic or another decoder snaps back, and OK saves
+the downloaded one; a PATH with a network folder stalls each repaint.
+
+**Fix:** apply the status once (a one-time flag, or clear `download_status` after applying it).
+**Test:** with "Installed X" set and the Video page open, click Automatic and run two frames:
+`video_decoder_exe` stays empty and the list is scanned at most once.
+
+### 65. Relative PATH entries search the working folder (Medium)
+
+`src/ffmpeg.rs:111`: `on_path` joins `exe_name()` to every PATH entry without checking it is
+absolute; an empty entry (a trailing `;`, very common on Windows) gives the bare `ffmpeg.exe`, and
+`find()` runs it through `usable()` (`:137`). With no bundled copy and no decoder chosen, AudioCraft
+started from a folder holding a planted `ffmpeg.exe` runs it on an MP3 export or a video import:
+item 26's working-folder case through another door.
+
+**Fix:** skip entries where `!d.is_absolute()` in `system_dirs`. **Test:**
+`system_dirs("windows", Some("C:\\a;;.;rel"))` returns only `C:\a`.
+
+### 66. The hand-over trusts whoever answers on the port (Low)
+
+`src/instance.rs:97`: after a crash `forget()` never runs and `instance.json` keeps a dead port. A
+program of another local account listening there receives the token and the paths, answers "ok",
+and the double-clicked files never open: the server never proves it is AudioCraft.
+
+**Fix:** `listen()` writes a second, server-side secret and answers `ok <secret>`; `hand_over` accepts
+only that, and checks the pid in the file is alive first. **Test:** a fake listener answering a plain
+"ok" makes `hand_over` return false (info path as a parameter).
+
+### 67. Unbounded read of the hand-over answer (Low)
+
+`src/instance.rs:97`: `read_line` reads until a newline; the 6 s timeout limits each read, not the
+total. A program on a stale port that streams bytes without a newline grows the new start's memory
+until it aborts. The client-side twin of item 6.
+
+**Fix:** read through `.take(16)` (the answer is "ok" or "no"). **Test:** a fake listener writing 1 MB
+without a newline: `hand_over` returns false having read at most 16 bytes.
+
+### 68. Hand-over changes non-UTF-8 names (Low)
+
+`src/instance.rs:36`: `request_line` sends `to_string_lossy()`, so `take\xff.wav` arrives as
+`take\u{FFFD}.wav`, which does not exist; the new start has already closed on "ok". Item 11 in a new
+place.
+
+**Fix:** in `hand_over`, start normally when any path's `to_str()` is `None`, or send raw bytes (base64
+of `OsStrExt::as_bytes`). **Test (unix):** a request for `a\xff.wav` round-trips the same bytes, or
+`hand_over` refuses it.
+
+### 69. The decoder download has no time limit and no cancel (Medium)
+
+`src/ffmpeg.rs:285`: curl runs without `--connect-timeout`, `--max-time` or `--speed-limit`/
+`--speed-time`, and there is no Cancel; `decoder_download_start` returns early while a download is
+running, so after Wi-Fi drops or a captive portal holds the connection, no download can start until
+AudioCraft restarts. curl also follows redirects to any protocol, plain http included.
+
+**Fix:** `--connect-timeout 20 --speed-limit 1024 --speed-time 60 --proto =https --proto-redir =https`,
+and a Cancel that kills the child. **Test:** a local listener that accepts and never answers (URL as a
+parameter): `download` returns an error within the limit.
+
+### 70. Decoder probes can hang the window (Medium)
+
+`src/ffmpeg.rs:99`: `version()` and `usable()` run the program with `-version` and wait with no limit,
+on the UI thread for Test Selected (`src/prefs_ui.rs:1245`), Detect (`src/video.rs:311`) and
+`src/app.rs:2279`. Browsing to the wrong `.exe` (a GUI tool, a wrapper waiting for input) and
+clicking Test Selected hangs AudioCraft.
+
+**Fix:** spawn, wait with a deadline (`try_wait` loop for about 5 s, then kill), and run the probes on
+a worker. **Test:** `version()` of a helper that sleeps 60 s returns "does not run" in under 10 s.
+
+### 71. `forget()` is not atomic (Low)
+
+`src/instance.rs:153`: `fs::write` (not atomic), and the pid check and the write are separate
+steps: a second AudioCraft writing its own record in between has it wiped to `{}`. Same rule as
+item 8.
+
+**Fix:** `write_atomic`, or `remove_file`, with the pid re-checked just before. **Test:** `forget()` on a
+file whose pid is not ours leaves it unchanged.
+
+### 72. The newest instance takes and then clears the hand-over record (Low)
+
+`src/instance.rs:116`: every AudioCraft started without files overwrites `instance.json`; when the
+newest quits, `forget()` writes `{}` and the older one still open stops receiving files. The window
+opens before `listen()` runs (`src/app.rs:1124`), so a second double-click meanwhile starts a second
+AudioCraft.
+
+**Fix:** in `listen()`, don't write when `instance.json` names a live pid that answers on its port;
+write it earlier in startup, or hold a lock file or named mutex while starting. **Test:** with a fake
+live instance recorded, `listen()` leaves the file unchanged.
+
+### 73. The 257th handed-over file vanishes (Low)
+
+`src/instance.rs:53`: `parse_request` keeps the first `MAX_PATHS` and still answers "ok", so the new
+start exits and the rest never open.
+
+**Fix:** `hand_over` starts normally for more than `MAX_PATHS` files, or the listener answers "no".
+**Test:** a request with 300 paths is refused.
+
+### 74. A timed-out hand-over is opened anyway (Low)
+
+`src/instance.rs:129`: the paths are sent to the window even when writing "ok" fails because the
+client gave up. With a slow connection ahead (item 28), a start times out after 6 s, opens its own
+window, and the listener later reads its queued request and opens the file in the first window
+too.
+
+**Fix:** `tx.send` only when `write_all(b"ok\n")` succeeded, and drop requests accepted more than
+`ANSWER` ago. **Test:** a client that sends a valid line and closes at once: the listener sends
+nothing.
+
+### 75. The hand-over accept loop spins on errors (Low)
+
+`src/instance.rs:120`: `let Ok(mut s) = conn else { continue };` retries at once; a lasting error such
+as EMFILE (file-descriptor limit) runs one core at 100 %, competing with the audio thread.
+
+**Fix:** sleep about 100 ms on an error (and stop after a long run of them). **Test:** the loop as a
+function over an iterator of `Result`s: 1000 errors take at least the backoff time.
+
+### 76. Decoders folder outside the user's own space (Low)
+
+`src/ffmpeg.rs:142`: `install_root` accepts a relative `XDG_DATA_HOME`/`LOCALAPPDATA` (resolved
+against the working folder; XDG says to ignore relative values) and, without `HOME`, falls back to
+`temp_dir()`: `/tmp/AudioCraft/decoders`, shared by every account. Downloads are written and run
+there, `installed()`/`detect_decoder` take any `ffmpeg` under it, and a planted `download.tar.xz`
+symlink makes `curl -o` write over the victim's file.
+
+**Fix:** ignore non-absolute values; without a private base, refuse to download and list nothing.
+**Test:** with the environment as a parameter, a relative `XDG_DATA_HOME`, or no `HOME`/XDG, gives no
+folder (or a private one), never under `temp_dir`.
+
+### 77. No test reaches the real listener (Low)
+
+`src/instance.rs:175`: the test writes its own accept loop, and `hand_over`/`listen` return early under
+`cfg(test)`; the cap, timeout, "no" answer and channel send can break with the suite green, and the
+fixes for items 28 and 66-75 have nothing to test against.
+
+**Fix:** move the serving loop into a function taking a `TcpListener`, token, `Sender` and a repaint
+callback; call it from `listen()` and the test. **Test:** a wrong token gets "no" and nothing sent; the
+right one gets "ok" and the paths.
