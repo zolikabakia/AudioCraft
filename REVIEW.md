@@ -21,7 +21,7 @@ audio thread and a few edges.
 | 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback |
 | 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds |
 | 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string |
-| 4 | Medium | Tests | CI never runs the tests |
+| 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux |
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread |
 | 6 | Low | MCP | Request line and headers are read without a size bound |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) |
@@ -29,7 +29,8 @@ audio thread and a few edges.
 | 9 | Low | Security | Access tokens come from a hasher, not the system's random source |
 | 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option |
 | 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened |
-| 12 | Low | Lints | 440 clippy findings, 19 of them worth a look |
+| 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look |
+| 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -74,13 +75,27 @@ Better still, keep user text out of the script: pass it in an environment variab
 the UTF-16LE script) so no command-line quoting is involved. Add `don’t` and `‘a’` to the test at
 `:320`.
 
-### - [ ] 4. CI never runs the tests (Medium)
+### - [ ] 4. CI never ran the tests, and 4 fail on Linux (Medium)
 
-The workflows build the packages but never run `cargo test`, so the more than 13 000 lines of tests
-(`tests_app.rs`, the golden tests...) only run when someone remembers to.
+The workflows built the packages but never ran `cargo test`. The Review workflow now has a `tests`
+job (`cargo test --offline --locked -- --test-threads=1`, as AGENTS.md asks). Its first run:
+487 passed, 4 failed, all because they assume Windows path rules:
 
-**Fix:** done in this change: the Review workflow has a `tests` job running
-`cargo test --offline --locked -- --test-threads=1` (as AGENTS.md asks). Tick this when it passes.
+- `assoc::tests::the_open_commands_name_the_running_program` (`src/assoc.rs:261`): expects
+  `audiocraft.exe`; on Linux the program is `audiocraft`. The module is Windows-only.
+  **Fix:** `#[cfg(windows)]` on the test (and on the module's code, see item 12).
+- `tests_rules::p2_canonicalize_failing_falls_back_to_the_files_identity` (`src/tests_rules.rs:107`):
+  expects `Song.WAV` and `Song.wav` to be one file. On Linux they are two, and `same_path` stops
+  at the text (step 2 of `same_file_with`, `src/library.rs:443`). This is right for Linux (`normal_parts`
+  folds case only on Windows and macOS). **Fix:** limit the case part of the test to Windows and
+  macOS (`if cfg!(any(windows, target_os = "macos"))`).
+- `tests_rules::p2_copies_with_the_same_size_and_times_are_two_files` (`:139`) and
+  `p2_finds_the_open_file_by_identity` (`:154`): look up `a/x/../take.wav` where `x` does not
+  exist. Windows removes `x/..` from the text; Linux and macOS walk the real folders and fail.
+  **Fix:** create the `x` folder in the test, or limit that line to Windows.
+
+The tests job skips these four (`--skip` in `.github/workflows/review.yml`) so the check stays
+green; remove the skips with the fixes. Tick this when they are fixed.
 
 ### - [ ] 5. Effects rack dry/wet copies the block on the audio thread (Low)
 
@@ -145,7 +160,7 @@ for display.
 
 ### - [ ] 12. Clippy findings (Low)
 
-A clippy run on Linux finds 440 lints in the project's own code. Most are style
+The Review workflow's clippy run finds about 430 lints in the project's own code. Most are style
 (`collapsible_if` 201, `borrow_deref_ref` 86). Worth a look:
 
 - `clippy::neg_cmp_op_on_partial_ord` (8, e.g. `src/engine.rs:586`): `!(a < b)` is true when a
@@ -153,8 +168,26 @@ A clippy run on Linux finds 440 lints in the project's own code. Most are style
   `is_nan()` explicitly.
 - `dead_code` (8, `src/assoc.rs`): Windows-only code compiled on Linux. Put it under
   `#[cfg(windows)]` so the other builds don't carry it.
+- `clippy::approx_constant` at `src/tests.rs:950`: clippy treats it as an error. Use
+  `std::f32::consts::FRAC_1_SQRT_2` instead of the typed-out value.
+- `clippy::drop_non_drop` at `src/plugdock.rs:369`: a false alarm. `drop(embed)` matters on
+  Windows, where `embed` is the editor's container; on Linux it has nothing to drop. Add
+  `#[allow(clippy::drop_non_drop)]` with that comment.
 - `clippy::manual_clamp` (2), `clippy::int_plus_one`, `clippy::excessive_precision`: small, check
   each.
 
 The full list with locations is in the issue "Automated review: fix list".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
+
+### - [ ] 13. Dependencies: one advisory to fix, some to watch (Low)
+
+From cargo audit (the issue "Automated review: fix list" keeps this current):
+
+- **`url` 2.5.8, RUSTSEC-2026-0592:** a stack overflow in `Url::origin()` on nested `blob:` URLs.
+  It comes in through `eframe` -> `egui-winit` -> `webbrowser` (opening links), so AudioCraft
+  only meets it with URLs it opens itself. **Fix:** `cargo update -p url --precise 2.5.9`, then
+  re-vendor (`cargo vendor` into `vendor/crates`, as the vendoring notes describe) and build with
+  `--offline --locked`.
+- **`pin-project-lite` 0.2.17 is yanked:** `cargo update -p pin-project-lite` with the same re-vendor.
+- **Unmaintained** (`chrono`, `ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`): all come
+  in through other libraries. Nothing to do now; replace them if their parent crates do.

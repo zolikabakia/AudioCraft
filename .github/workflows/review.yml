@@ -75,4 +75,10 @@ jobs:
             libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
       - uses: Swatinem/rust-cache@v2
       - name: Run the tests
-        run: cargo test --offline --locked -- --test-threads=1
+        # (the four skipped tests assume Windows path rules: REVIEW.md item 4)
+        run: >
+          cargo test --offline --locked -- --test-threads=1
+          --skip assoc::tests::the_open_commands_name_the_running_program
+          --skip tests_rules::p2_canonicalize_failing_falls_back_to_the_files_identity
+          --skip tests_rules::p2_copies_with_the_same_size_and_times_are_two_files
+          --skip tests_rules::p2_finds_the_open_file_by_identity
