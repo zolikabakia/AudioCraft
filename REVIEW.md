@@ -1,7 +1,7 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-40 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-62 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
 `session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
@@ -83,7 +83,7 @@ Every part's prompt starts with the same opening, then its checklist:
 
 | # | Part | Files | Checklist | Status |
 |---|---|---|---|---|
-| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` not run yet |
+| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present) |
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` not run yet |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` not run yet |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` not run yet |
@@ -124,11 +124,11 @@ one stays as the record.
 
 | # | Priority | Area | Finding | Status | Found | Fixed | Verified | Re-checked |
 |---|---|---|---|---|---|---|---|---|
-| 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 | | | |
-| 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 | | | |
+| 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 | | | 2026-12-03 |
+| 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 | | | 2026-12-03 |
 | 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | |
 | 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | |
-| 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | |
+| 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | |
 | 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | |
@@ -137,33 +137,55 @@ one stays as the record.
 | 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | |
 | 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
-| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | |
-| 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 | | | |
-| 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 | | | |
-| 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB | Open | 2026-12-03 | | | |
-| 18 | Low | Audio engine | Monitored input piles up when no output stream drains it | Open | 2026-12-03 | | | |
-| 19 | Low | Audio engine | The input callback allocates on every buffer | Open | 2026-12-03 | | | |
-| 20 | Low | Audio engine | A loop shorter than one sample would hang the audio thread (hardening) | Open | 2026-12-03 | | | |
-| 21 | Low | Files | `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) | Open | 2026-12-03 | | | |
-| 22 | High | Audio engine | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 | | | |
-| 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 | | | |
-| 24 | Low | Audio engine | The multitrack render allocates on every block | Open | 2026-12-03 | | | |
-| 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback | Open | 2026-12-03 | | | |
+| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | 2026-12-03 |
+| 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 | | | 2026-12-03 |
+| 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 | | | 2026-12-03 |
+| 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB | Open | 2026-12-03 | | | 2026-12-03 |
+| 18 | Low | Audio engine | Monitored input piles up when no output stream drains it | Open | 2026-12-03 | | | 2026-12-03 |
+| 19 | Low | Audio engine | The input callback allocates on every buffer | Open | 2026-12-03 | | | 2026-12-03 |
+| 20 | Low | Audio engine | A loop shorter than one sample would hang the audio thread (hardening) | Open | 2026-12-03 | | | 2026-12-03 |
+| 21 | Low | Files | `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) | Open | 2026-12-03 | | | 2026-12-03 |
+| 22 | High | Audio engine | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 | | | 2026-12-03 |
+| 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 | | | 2026-12-03 |
+| 24 | Low | Audio engine | The multitrack render allocates on every block | Open | 2026-12-03 | | | 2026-12-03 |
+| 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback | Open | 2026-12-03 | | | 2026-12-03 |
 | 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | |
 | 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | |
 | 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | |
 | 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | |
 | 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 | | | |
 | 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | |
-| 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | |
+| 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | 2026-12-03 |
 | 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | |
-| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | |
+| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 | | | |
 | 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | |
 | 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes | Open | 2026-12-03 | | | |
 | 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 | | | |
 | 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 | | | |
 | 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 | | | |
+| 41 | High | Audio engine | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Open | 2026-12-03 | | | |
+| 42 | Medium | Audio engine | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 | | | |
+| 43 | Medium | Audio engine | Choosing another output device leaves every effect at the old sample rate | Open | 2026-12-03 | | | |
+| 44 | Low | Audio engine | A rate change keeps clip effect chains at the old rate | Open | 2026-12-03 | | | |
+| 45 | Medium | Audio engine | Input monitoring is pitch-shifted and broken up when input and output run at different rates | Open | 2026-12-03 | | | |
+| 46 | Medium | Audio engine | Looping in Multitrack plays audio from past the loop end when a track has latency | Open | 2026-12-03 | | | |
+| 47 | Medium | Audio engine | A rack Mix below 100 % with a latent effect comb-filters the sound | Open | 2026-12-03 | | | |
+| 48 | Medium | Audio engine | NaN and infinite samples reach the sound card when no effect runs | Open | 2026-12-03 | | | |
+| 49 | Medium | Audio engine | The audio callbacks take egui's context lock to ask for a repaint | Open | 2026-12-03 | | | |
+| 50 | Medium | Audio engine | Reverb and delay tails decay into denormals: CPU spikes when it goes quiet | Open | 2026-12-03 | | | |
+| 51 | Low | Audio engine | Automation is found by a linear scan per sample: dense lanes cost more and more | Open | 2026-12-03 | | | |
+| 52 | Low | Audio engine | A plug-in's latency change leaves a part-wet slot's dry part at the old delay | Open | 2026-12-03 | | | |
+| 53 | Low | Audio engine | An input device whose widest layout is 64-bit float cannot be opened | Open | 2026-12-03 | | | |
+| 54 | Low | Files | A WAV just under 4 GB with metadata gets a wrapped RIFF size | Open | 2026-12-03 | | | |
+| 55 | Medium | Files | On macOS a WAV or AIFF claiming a huge length ends the program instead of being refused | Open | 2026-12-03 | | | |
+| 56 | Low | Files | A damaged peak-cache file can make AudioCraft reserve gigabytes | Open | 2026-12-03 | | | |
+| 57 | Low | Audio engine | The Multitrack output callback allocates its render buffer every block | Open | 2026-12-03 | | | |
+| 58 | Low | Audio engine | A panicking `par::map` worker silently drops its results: uneven channels panic later | Open | 2026-12-03 | | | |
+| 59 | Low | Audio engine | Extra-device warnings in Preferences repeat or vanish | Open | 2026-12-03 | | | |
+| 60 | Low | Audio engine | `build_out` does not guard a 0-channel config (hardening) | Open | 2026-12-03 | | | |
+| 61 | Low | Audio engine | `remap_channels` divides by zero for audio with no channels (hardening) | Open | 2026-12-03 | | | |
+| 62 | Low | Files | `has_bext` finds "bext" in sample data or text, not only as a chunk | Open | 2026-12-03 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -681,3 +703,240 @@ crosses when the Nyquist frequency is below the display's floor. The WAV reader 
 rate of 0, and low-rate WAVs exist (sensor and scientific data). **Fix:** `audio::fit` at these
 places (its doc already names this case). Test: open a 50 Hz WAV, show the pitch display and
 zoom the frequency axis.
+
+### 41. A clip offset or speed from a session file panics `sample_at` (High)
+
+`src/session.rs:1731-1743`: `x as usize` saturates to `usize::MAX` once `t * rate` passes 2^64 (or
+is infinite); `i + 1` then overflows (a panic in the dev profile, out-of-bounds `c[i]` in release).
+The read time is `st = c.offset + rel * c.speed` (`track_signal`, `:2442`), and neither is checked
+when it comes from a file: `.sesx` gives `offset: sin / r` (`src/sesx.rs:793`), native sessions
+deserialize `speed` (`snapshot_with` only requires it finite and above 0). A zero-channel
+`AudioData` also underflows `d.channels() - 1` (`:1732`). A `.sesx` with `sourceInPoint="1e300"`, or
+a session with `"speed": 1e300`, then Play: the output callback panics and poisons the engine
+lock; Mixdown or Export panics on the UI thread and unsaved work is lost.
+
+**Fix:** in `sample_at`, return 0.0 when `!(x < c.len() as f64)` before the cast, and when `d.ch` is
+empty; clamp clip offset and speed on load (item 34). **Test:** `sample_at(&d, 0, 1e300)`, `INFINITY`
+and `4e14` return 0.0; a mix with a clip at offset 1e300 renders a block.
+
+### 42. A lost audio device is never noticed or reopened (Medium)
+
+`src/engine.rs:1062` (output), `:980` (extra output), `:1382` (input): the stream error callbacks only
+`eprintln!`. `out_stream` stays `Some`, so `ensure_output` (`:851`) never reopens, and nothing reaches
+`s.error`. Unplugging a USB interface while playing: the transport shows playing, nothing is
+heard, no message. A recording through it stops getting samples and `stop_recording` returns a
+short take with no warning. A changed system default device is never followed.
+
+**Fix:** the error callbacks set a flag in `Shared` (`device_lost`); the UI thread drops and reopens
+the stream (`restart_output` / the input) and shows the error; while recording, say the take was
+cut. **Test:** with a stand-in, set the flag; `ensure_output` rebuilds the stream and sets `error`.
+
+### 43. A device switch leaves effects at the old sample rate (Medium)
+
+`src/prefs_ui.rs:1382` and `:1446` (device change) call `restart_output`; `start_output`
+(`src/engine.rs:888`) overwrites `out_rate`, but only the startup path (`src/layout.rs:250-254`)
+compares the rate and calls `reset_chains` and resets `mix_key`. The same for a later
+`ensure_output` that succeeds after a failed start at the 48 kHz default. File rack, preview,
+track, master and clip chains keep coefficients and delay lengths for the old rate: a 500 ms
+delay heard at about 544 ms after switching from 48 to 44.1 kHz, filters about 9 % off,
+pre-renders and delay compensation out of step until every rack is edited or the app restarts.
+
+**Fix:** do the rate check in `Engine::start_output`: on a different rate, `reset_chains()` under the
+lock and have the app re-sync the mix (`mix_key`). **Test:** a rack built at 48000, restart at
+44100: the chain's rate (or a delay's length in frames) matches 44100.
+
+### 44. Clip effect chains keep the old rate after a rate change (Low)
+
+`src/session.rs:1889`: `ChainCache::sync` clears `chains` and `master` when the rate moves, not
+`clips`; an existing clip entry whose rack is unchanged is kept (`Some(e) if e.0 == c.rack => {}`),
+so `Chain::update`'s own rate check never runs. With item 43's path, clip delays, reverbs and EQs
+play at the wrong rate.
+
+**Fix:** `self.clips.clear()` in the rate-change branch (and size `path_delays` again). **Test:** sync a
+mix with a clip Delay at 48000, then at 44100: the clip chain's rate is 44100.
+
+### 45. Input monitoring at different input and output rates (Medium)
+
+`src/engine.rs:1359` pushes input frames at the input rate into `mon_ring`; `mix_monitors`
+(`:626-662`) takes one per output frame, with no resampling or drift correction. A USB mic at
+44.1 kHz with the output at 48 kHz (a common Windows default): the singer hears themself about
+1.5 semitones high with a gap every buffer (or chunks skipped the other way).
+
+**Fix:** compare `rec_rate` and `out_rate`; resample the monitored frames (linear is enough) or adjust
+the read step to hold the ring at a target fill; at least refuse monitoring and say why.
+**Test:** feed the ring at 44100 frames/s, render at 48000: the sine's frequency is unchanged and no
+block has a gap.
+
+### 46. A Multitrack loop with latency plays past its end (Medium)
+
+`src/engine.rs:481`: tracks are read `lead` frames ahead (`src/session.rs:2393`). Before the wrap the
+latent chains have taken input up to `end + lead`; the wrap only sets `pos = loop_start`, so the next
+`lead` frames out are the audio after the end and `loop_start..loop_start + lead` is never fed. The
+scrub jump (`:359`) moves `pos` the same way without re-priming. Loop 0:00-0:04 with a linear-phase
+EQ: every wrap plays a slice of what follows 0:04 and loses the downbeat.
+
+**Fix:** wrap the read-ahead time (`t + lead` past `end` reads `loop_start + (t + lead - end)`); for a
+scrub jump set `cache.primed = false`. **Test:** a 1000-frame-latency test processor and a click at
+`loop_start`, looping 0.5 s: after the first wrap the click is at the loop start and nothing past
+`end` is heard.
+
+### 47. A part-wet rack with latency comb-filters (Medium)
+
+`src/dsp.rs:5686` (`run_rack`) blends the undelayed dry copy with the chain's output, which comes
+`chain.latency()` frames late; `process_inner` delays the dry part per slot (`:4314-4328`), the rack
+Mix does not. The file rack (`src/engine.rs:429-447`, `rack_mix`) has the same mistake. A 512-frame
+plug-in at rack Mix 50 %: dry and wet 10 ms apart, a comb at multiples of about 94 Hz.
+
+**Fix:** hold the rack's dry copy back by `chain.latency()` frames (a ring kept with the rack, sized off
+the audio thread). **Test:** an impulse through a latent rack at Mix 50 % gives one peak at the
+latency, not two.
+
+### 48. NaN and infinite samples reach the sound card (Medium)
+
+`src/engine.rs:1050`: only `Chain::process` and `PluginProc::process` replace non-finite samples. A
+file with no rack (`render`, `:392-464`), Multitrack tracks without effects, and `run_rack`'s output
+gain after the clean (`src/dsp.rs:5684`; `out_db` from a file is unclamped) pass them on, and
+`build_out` converts them unchanged. A damaged float WAV (load does not clean it) played on an F32
+device: a full-scale blast, or the system output muted until the stream restarts.
+
+**Fix:** in the output callback, replace non-finite values with 0 and add a hard safety clip (about
+±4.0) before `from_sample`. **Test:** render a File source holding `INFINITY` and `NaN`: every output
+sample is finite.
+
+### 49. The audio callbacks wait on egui's lock (Medium)
+
+`src/engine.rs:1058` (output, every buffer while playing) and `:1378-1380` (input, every buffer) call
+`request_repaint`, which takes the context's write lock (`vendor/crates/egui/src/context.rs:2247`);
+`Context::tessellate` holds it for the whole frame's tessellation (`:3510`). A busy Multitrack view
+(several ms of tessellation) while recording or monitoring: the input callback waits each frame,
+input overruns. Adds to item 2.
+
+**Fix:** set an `AtomicBool` in the callback and wake the UI from a small helper thread or the UI's own
+`request_repaint_after` while playing. **Test:** hold egui's write lock on one thread and time the
+callback path on another: it does not wait.
+
+### 50. Denormals in reverb and delay tails (Medium)
+
+`src/dsp.rs:4597`: Freeverb's `Comb` (`store`, `buf`), the `Allpass` buffers and `DelayFx` feedback
+lines (`:4580`) are never flushed of subnormals, and the output callback (`src/engine.rs:1000`)
+does not set FTZ/DAZ (the vendored DSP crates flush their own state). On x86 subnormal maths is
+10-100x slower: after a long reverb the DSP load jumps while nothing plays.
+
+**Fix:** set FTZ/DAZ (MXCSR bits 15 and 6) at the start of each audio callback and restore it after,
+or flush the feedback state in these processors. **Test:** Freeverb on an impulse then 30 s of
+silence: no state value `is_subnormal`.
+
+### 51. Automation looked up by linear scan per sample (Low)
+
+`src/session.rs:2219`: `env_db` (`:216-236`) walks the envelope from its first key on every call;
+`render_mix` calls it per frame for volume (`:2138`, `:2496`), pan (`gains`, `:1679`), Mute (`:2143`)
+and the master envelope (`:2219`, inside the per-channel loop: twice per frame). Written automation
+with tens of thousands of points on several tracks: late in the session the load passes 100 %.
+
+**Fix:** binary search (`partition_point`) or a cursor kept across the block; the master gain once per
+frame. **Test:** `env_db` on 100 000 points matches the linear version; a 1-second render with
+50 000-point lanes stays in a time budget.
+
+### 52. Dry delay keeps the old latency (Low)
+
+`src/dsp.rs:4321`: a slot's dry delay queues are made once with `lat` zeros and reset only by
+`update`/`flush`; a latency change made in the plug-in's own window goes through `adopt_slot`, so the
+queues keep the old length: dry and wet drift apart until Stop.
+
+**Fix:** store the latency each queue was made for; on a change pad or trim it (off the audio thread
+if it needs memory). **Test:** a test processor going from 256 to 64 frames at mix 0.5: the dry
+impulse lines up with the wet one after the change.
+
+### 53. F64 inputs are chosen but cannot be opened (Low)
+
+`src/engine.rs:1222`: `widest` and `at_rate` accept `SampleFormat::F64` (`:760`, `:778`) but
+`open_input` (`:1217-1223`) and `open_extra_inputs` (`:1252-1258`) have no F64 arm: "unsupported input
+format f64", although the default format would have worked.
+
+**Fix:** add `build_in::<f64>` / `build_extra_in::<f64>`, or leave F64 out of `ours` for inputs.
+**Test:** `widest` with an F64-only wider range, then the input format match handles it.
+
+### 54. Metadata pushes a WAV over 4 GB unchecked (Low)
+
+`src/audio.rs:629`: the 4 GB check leaves 64 bytes of slack, but `add_bext` (about 610 bytes,
+`:705`), `add_info` (`:839`) and `add_ixml` (`:876`) are added after it and each writes
+`(wav.len() - 8) as u32` unchecked: other programs read the file as empty or damaged, no error.
+(Item 17 is the RF64 case of the same helpers.)
+
+**Fix:** work out the metadata chunks first and check the total, or `u32::try_from` with an error in
+the helpers. **Test:** the size arithmetic for `data_len = u32::MAX - 100` plus bext gives an error.
+
+### 55. A huge length in a header reserves memory unchecked (macOS) (Medium)
+
+`src/audio.rs:309`: `sysinfo::available_memory` returns `None` on macOS (`src/sysinfo.rs:245`), so
+`ensure_room` always passes and `reserve_exact(frames)` reserves whatever the header claims. A
+damaged AIFF with `numSampleFrames = 0xFFFFFFFF` and 64 channels asks for about 1 TB: capacity
+overflow or an allocation abort. Elsewhere, a header that overstates the length keeps the oversized
+capacity after `truncate`.
+
+**Fix:** cap the reservation by what the file can hold (file size / frame bytes), or skip it when
+memory is unknown; `shrink_to_fit` when the length is under half the capacity. Check whether
+craft-audio caps `info.frames` already. **Test:** that AIFF loads or errors without reserving more
+than the file can hold.
+
+### 56. A damaged peak-cache file reserves memory before reading (Low)
+
+`src/peakcache.rs:57`: for levels 1 and 2, `n` only has to be `<= frames + 1`, and
+`Vec::with_capacity(n)` (8 bytes each) runs before any byte is read: a garbled cache of a 6-hour file
+asks for about 8 GB.
+
+**Fix:** check `n * 8 <= r.b.len() - r.at` and that each level's `n` is the previous one's
+`div_ceil(16)` before allocating. **Test:** a cache claiming `n = frames` for level 1 with no data is
+refused without a large allocation.
+
+### 57. The Multitrack callback allocates `part` every block (Low)
+
+`src/engine.rs:475`: `let mut part = vec![]` on every callback, grown by `render_mix` to 2 x `len`
+(`src/session.rs:1957-1961`) and freed. Same family as item 24 (which lists `render_mix` only).
+
+**Fix:** keep `part` in `Shared`, as `scratch` and `tmp` are. **Test:** a counting allocator shows no
+allocation in `render` after the first block.
+
+### 58. `par::map` drops a failed worker's results (Low)
+
+`src/par.rs:68`: a worker that panics leaves its part empty and callers such as `resample`
+(`src/audio.rs:236`) don't check the count: a channel up to 65 536 frames short, and code that
+assumes equal channel lengths (`remap_channels` `copy_from_slice`, `wav_bytes`) panics later, far
+from the cause. With one thread the panic goes straight to the caller instead.
+
+**Fix:** return `Option`/`Result` from `map_min` when a join fails, and report it. **Test:** a `map`
+whose `f` panics for one index returns an error, not a shorter `Vec`.
+
+### 59. Extra-device notes repeat and vanish (Low)
+
+`src/engine.rs:1240`: `open_extra_inputs` adds to `extra_note` without clearing it (each input reopen
+adds the same warnings again), and `open_extra_outputs` (`:912`) clears the whole list, input notes
+included, on every output restart.
+
+**Fix:** separate output and input note lists, each cleared when its side reopens. **Test:** open the
+input twice with a missing extra device: the note appears once.
+
+### 60. `build_out` and a 0-channel config (hardening) (Low)
+
+`src/engine.rs:1030`: `chans = config.channels` without `.max(1)` (unlike `build_extra_out`, `:962`,
+and `build_in`, `:1331`): `data.chunks_mut(0)` panics on the audio thread for a driver reporting 0
+channels.
+
+**Fix:** `let chans = (config.channels as usize).max(1);`. **Test:** the frame-mapping loop, factored
+out, with 0 channels.
+
+### 61. `remap_channels` and empty audio (hardening) (Low)
+
+`src/audio.rs:167`: with `d.channels() == 0` and `channels >= 2`, `ci % d.channels()` panics
+(`AudioData::default()` has no channels; conforming an empty clipboard would reach it).
+
+**Fix:** return `AudioData::new(d.rate, channels, 0)` when `d.ch` is empty. **Test:**
+`remap_channels(&AudioData::default(), 2)` gives 2 empty channels.
+
+### 62. `has_bext` reports a chunk that isn't there (Low)
+
+`src/audio.rs:717`: it looks for the bytes `bext` anywhere in the first 4 KB (samples, INFO text)
+instead of walking the chunk headers; a plain WAV is then saved back as BWF.
+
+**Fix:** walk the RIFF chunk IDs inside the 4 KB. **Test:** a WAV whose INFO comment contains "bext"
+and has no bext chunk gives false.
