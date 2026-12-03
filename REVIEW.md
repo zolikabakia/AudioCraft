@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-25 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-29 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -26,7 +26,7 @@ its findings are in the fix list.
 | # | Area | Files | Status |
 |---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; the mix render in `session.rs` (`ChainCache`, `render_mix`, `track_signal`, `Delay`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Done (items 14-25) |
-| 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | To do |
+| 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | Done (items 26-29) |
 | 3 | MCP | `mcp.rs` | To do |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | To do |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | To do |
@@ -93,6 +93,10 @@ The `tests*.rs` files are read only to check whether a finding is already covere
 | 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) |
 | 24 | Low | Audio engine | The multitrack render allocates on every block |
 | 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback |
+| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs |
+| 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read |
+| 28 | Low | Network | One slow local connection holds the file hand-over listener |
+| 29 | Low | Network | Download a free decoder runs what it downloaded without checking it |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -404,3 +408,68 @@ rendered in a callback that has a few milliseconds: playback starts with a dropo
 **Fix:** run the pre-roll on the UI thread when playback starts (the flush happens there
 already), or spread it over the first blocks. Test: with a chain reporting 48 000 frames of
 latency, the first `render` call renders no more than one block.
+
+### - [ ] 26. A planted `ffmpeg` is taken for the bundled one (High)
+
+`src/ffmpeg.rs:65-84`: `bundled()` looks for `vendor/ffmpeg/bin/ffmpeg[.exe]` under the program's
+folder **and the five folders above it**, under the **current working folder**, and under the
+build machine's source folder (`CARGO_MANIFEST_DIR`, compiled in). `find()` prefers it to the
+system copy, and the first use runs it: a video import, an MP3/AAC export, or opening
+Preferences > Video (`usable`/`version` run `-version`). `video.rs` calls `bundled()` directly too.
+
+- **Linux AppImage:** it runs from `/tmp/.mount_XXXX/usr/bin/`, so `/tmp/vendor/ffmpeg/bin/ffmpeg`
+  is searched; any account on the machine can create it, and the Linux build has no real copy
+  that would be found first. Another user's program runs as the person using AudioCraft.
+- **Windows:** above `C:\Program Files\AudioCraft` the search reaches `C:\`, where standard accounts
+  may create folders. An install without its own FFmpeg (every CI build before 0.23.1) runs
+  `C:\vendor\ffmpeg\bin\ffmpeg.exe`.
+- **Any system:** the working folder: AudioCraft started from a terminal, or a shortcut, in a
+  folder unpacked from a download that carries `vendor/ffmpeg/bin/`.
+
+**Fix:** release builds look only beside the program in the layout the packages use (the
+program's folder; on macOS the bundle's `Resources`); the folders above it, the working folder
+and `CARGO_MANIFEST_DIR` only under `cfg(debug_assertions)` for development. On Unix, also refuse a
+file that is writable by others or not owned by the user or root. Test: with a planted copy in
+the working folder and in a parent folder, `bundled()` returns neither in a release-style
+search (make the search roots a parameter so the test can pass them).
+
+### - [ ] 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
+
+`src/instance.rs:116` writes `instance.json` (the hand-over port and token) and
+`src/prefs.rs` saves `preferences.json` (which holds `mcp_token`) with `write_atomic`. On Unix
+`craft-atomic` creates new files `0666` minus the umask, usually `0644`, in
+`~/.config/AudioCraft` made with `create_dir_all` (`0755`). Wherever the home folder can be read
+by others (macOS's default `0755`, several Linux distributions), another account reads the
+tokens; `127.0.0.1` is shared by every account, so it can hand AudioCraft files to open or drive
+it through MCP.
+
+**Fix:** create the folder `0700` and these files `0600` (`craft-atomic`'s `WriteOptions` has a
+private new-file policy), and tighten an existing file's mode on start. Test (Unix): after
+`listen` and a prefs save, both files are `0600`. Item 9 (where the tokens come from) applies to
+the hand-over token too: it is `mcp::new_token()`.
+
+### - [ ] 28. One slow connection holds the hand-over listener (Low)
+
+`src/instance.rs:119-139`: the listener answers one connection at a time, and the 2-second
+`set_read_timeout` limits each read, not the request: a local program that sends a byte every
+1.9 s holds the loop for as long as the 256 KB cap allows (days). Meanwhile every file opened from
+outside starts a second AudioCraft (the new start gives up after 6 s). A stale `instance.json`
+naming a port another program now uses also makes every start wait up to 6 s.
+
+**Fix:** a deadline for the whole request (check `Instant` between reads, or read on a
+short-lived thread per connection), and a smaller cap (a path list fits in far less than
+256 KB). Test: a client that trickles bytes is dropped after the deadline and the next
+hand-over is answered.
+
+### - [ ] 29. Download a free decoder runs what it downloaded unchecked (Low)
+
+`src/ffmpeg.rs:271-319`: the archive comes from a moving `latest` link over HTTPS, is unpacked,
+and its `ffmpeg` is run at once (`usable`). Nothing checks it; BtbN publishes a
+`checksums.sha256` beside its builds. A download into a folder that already holds an older build
+also mixes the two (nothing is cleared first), and a failed download leaves its partial
+archive.
+
+**Fix:** fetch the release's checksum file and compare (BtbN), or pin dated builds with their
+hashes as the Windows workflow now does; unpack into an empty staging folder and move it into
+place only when it checks out; remove the archive on every path. Test with a local file URL:
+a wrong hash installs nothing and leaves the previous build in place.
