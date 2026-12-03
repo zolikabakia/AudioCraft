@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-40 come from a second, part-by-part reading of `sr
 
 Two lists are kept:
 
-- **This file:** findings from reading the code, with a fix for each. Tick a box when the fix is in.
+- **This file:** findings from reading the code, with a fix for each, a status and dates (see "How a finding is tracked").
 - **The issues "Automated review: fix list (<branch>)":** one per branch, rewritten on every push
   to that branch by the Review workflow (`.github/workflows/review.yml`): clippy lints in the
   project's own code and known security holes in its dependencies (cargo audit). Branches never
@@ -18,98 +18,154 @@ Overall the code is careful: the MCP server checks Host, Origin and a token, sav
 atomic writes, and the never-crash rule shows. The findings below are mostly about the real-time
 audio thread and a few edges.
 
-## How the review of `src/` goes
+## How the review goes
 
-`src/` is reviewed by reading it, one area at a time, in this order. Mark an area done here when
-its findings are in the fix list.
+The review has three layers. Each one is written down here, because the reviewer reads this
+file **from `main`**: a change to this section takes effect for `/code-review` only once it is
+merged into `main`.
 
-| # | Area | Files | Status |
-|---|---|---|---|
-| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; the mix render in `session.rs` (`ChainCache`, `render_mix`, `track_signal`, `Delay`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Done (items 14-25) |
-| 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | Done (items 26-29) |
-| 3 | MCP | `mcp.rs` | Done (items 30-33) |
-| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | Done in part (items 32, 34-37): `sesx.rs`, the session loader, `library::resolve`, the video decode and export read in full; `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, `workspace.rs` only scanned for crash and write patterns: read them line by line before calling the area done |
-| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Scanned only (items 34, 38): allocations in `process()`, clamps with computed bounds, buffer sizes from settings, plug-in ids (class ids, not paths: safe). Read line by line before calling it done |
-| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | Scanned only (items 39-40): clamps with computed bounds. Read line by line before calling it done |
+### Layer 1: `/code-review`, one part at a time
 
-The `tests*.rs` files are read only to check whether a finding is already covered by a test.
+Each part below runs as its own background review:
 
-**How to review an area**
+```
+/code-review high --max-findings all <the part's files> — <the part's prompt>
+```
 
-- Read every line of the area's files, and follow a call into another file when it decides
-  whether something is a bug (what runs on the audio thread, which thread a callback runs on,
-  what a caller guarantees). Say in the finding which callers were checked.
-- Read the fix list first and don't report a finding that is already on it; add to the existing
-  item instead when the area shows more of the same.
-- Look for, in this order: crashes (panics, `unwrap` on outside data, slicing and indexing that
-  can go past the end, `clamp` with bounds that can cross: AGENTS.md "Never crash"); hangs and
-  unbounded growth; work on the audio thread that allocates, locks, waits or creates plug-ins;
-  data loss (writes that are not atomic, wrong sizes in file headers, temporary files that
-  collide); security (anything read from the network, a file or another process); then wrong
-  results. Style is left to clippy (item 12).
-- Check each finding before writing it down: find the caller or the input that makes it happen.
-  Something the code already prevents is not a finding; when it only holds because every
-  caller is careful today, write it as "(hardening)" at Low.
-- Priority: **High** a crash, data loss, or a dropout in normal use; **Medium** wrong results,
-  freezes or a security gap in a likely situation; **Low** rare cases, small costs, hardening.
+- `--max-findings all`: the default cap of 10 findings per run cuts real findings; never use it.
+- Each finding comes back with a file and line, a summary, a concrete failure case and a
+  severity: `important` (a bug), `pre_existing` (already there), `nit` (minor).
+- `/code-review` also checks the rules of a `CLAUDE.md`; this repository keeps its rules in
+  `AGENTS.md`, so name `AGENTS.md` in each prompt (below) until a `CLAUDE.md` points to it.
+- The review only reads. Fixes are separate changes, made when asked for (see "How a finding is
+  tracked").
 
-**How to write a finding**
+### Layer 2: what is reviewed and how findings are kept
 
-- One row in the fix list table (next number, priority, area, one line), and a section below,
-  `### - [ ] N. Title (Priority)`, with: the location (`src/file.rs:line`), what happens and
-  when, **Fix:** what to change, and the test that proves it (every crash fix ships with a
-  regression test, AGENTS.md).
-- Name the commit the area was read at in the paragraph at the top, and set the area's status in
-  the table above.
-- Don't change code during the review. Fixes are separate changes that tick the box, and follow
-  AGENTS.md (tests, CHANGELOG, version).
+- **Reviewed:** AudioCraft's own code: `src/`, `build.rs`, `installer/`, `scripts/`, `tools/`
+  (committed files only), `.github/`. **Not reviewed:** `vendor/` (CraftLibs, SoundCraft, the
+  crates), except to check what AudioCraft's code relies on.
+- **Two lists:** this file (findings from reading the code) and the issue "Automated review:
+  fix list (<branch>)" for each branch (clippy and cargo audit, rewritten on every push).
+- **Existing findings:** a review skips what the fix list already holds, but says whether each
+  one it meets is still present (that is its re-check, see below).
+
+**How a finding is tracked.** Every finding gets the next number and a row in the fix list with
+its status and dates, and a section below it (`### N. Title (Priority)`: location, what happens
+and when, **Fix:**, and the test that proves it; AGENTS.md: every crash fix ships with a
+regression test).
+
+| Status | Meaning |
+|---|---|
+| Open | Found, not fixed |
+| Fixed | A change fixing it is in (commit named in the section) |
+| Verified | The fix's test fails without the fix and passes with it, and a re-read confirms it |
+| Won't fix | Decided against (the reason in the section) |
+| Gone | No longer present (code removed or changed for another reason) |
+
+Dates (YYYY-MM-DD): **Found** when it was written down, **Fixed** when the fix went in, **Verified**
+when it was checked as above, **Re-checked** the last review that met it still present (or not).
+Priority: **High** a crash, data loss, or a dropout in normal use; **Medium** wrong results,
+freezes or a security gap in a likely situation; **Low** rare cases, small costs, hardening
+(something that cannot happen today because every caller is careful, marked "(hardening)").
+
+### Layer 3: the parts, their order and their focus
+
+Every part's prompt starts with the same opening, then its checklist:
+
+> Full-file review, not a diff: read every line of these files as they are on `main`. Follow a
+> call into another file when it decides whether something is a bug (which thread runs it, what
+> a caller guarantees). Skip findings already in REVIEW.md, but say for each one you meet whether
+> it is still present. Check the rules in AGENTS.md (never crash: no `unwrap` on outside data, no
+> `clamp` whose bounds can cross; atomic writes; paths per docs/PATHS-AND-RECENT.md). For each
+> finding give: file and line, what happens and when (the input or state that causes it), a
+> fix, and a test that would prove the fix.
+
+| # | Part | Files | Checklist | Status |
+|---|---|---|---|---|
+| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` not run yet |
+| 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` not run yet |
+| 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` not run yet |
+| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` not run yet |
+| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` not run yet |
+| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` not run yet |
+| 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | Not started |
+
+When a part's `/code-review` has run and its findings are in the fix list, write its date and
+item numbers in the Status column.
+
+### After every review: into the fix list
+
+A review is not done until what it found is written in this file, so it can be worked on later.
+The reviewer only reports; whoever ran it (Claude, or a person) writes it down, before the next
+part starts:
+
+1. **Each finding the review reports**, confirmed or not (a review's "plausible" ones too, marked
+   "(unconfirmed)" in the title), goes into the fix list:
+   - **Already listed:** don't add it again. Set its **Re-checked** date; if the review says it is
+     gone, set its status to Gone.
+   - **New:** the next number; a table row with its priority, area, one line, status **Open** and
+     today's **Found** date; and a section `### N. Title (Priority)` with the location, what
+     happens and when, **Fix:** and the test.
+   - **Priority** from what it does, not from the reviewer's label: `important` and
+     `pre_existing` are High or Medium by the rules above; `nit` is Low.
+2. **The part's Status** in the parts table: the date it ran and the item numbers it added.
+3. **One commit for the part** on a branch (never on `main`), message "REVIEW.md: <part>
+   findings N-M", pushed, with a pull request to `main`. A review that found nothing new is
+   written down too (the part's Status, the re-checked dates).
+
+**Working the list later:** take Open items by priority (High first). Each fix is its own change,
+made when it is asked for, following AGENTS.md (tests, CHANGELOG, version). The fix sets the item
+to **Fixed** with the date and its commit in the item's section; when its test is shown to fail
+without the fix and pass with it, the item becomes **Verified**. Items are never deleted: a fixed
+one stays as the record.
 
 ## Fix list
 
-| # | Priority | Area | Finding |
-|---|---|---|---|
-| 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback |
-| 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds |
-| 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string |
-| 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux |
-| 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread |
-| 6 | Low | MCP | Request line and headers are read without a size bound |
-| 7 | Low | MCP | The connection limit can be exceeded (check, then count) |
-| 8 | Low | Files | Recent files and workspaces are not written atomically |
-| 9 | Low | Security | Access tokens come from a hasher, not the system's random source |
-| 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option |
-| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened |
-| 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look |
-| 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked |
-| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata |
-| 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV |
-| 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning |
-| 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB |
-| 18 | Low | Audio engine | Monitored input piles up when no output stream drains it |
-| 19 | Low | Audio engine | The input callback allocates on every buffer |
-| 20 | Low | Audio engine | A loop shorter than one sample would hang the audio thread (hardening) |
-| 21 | Low | Files | `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) |
-| 22 | High | Audio engine | Effect automation rebuilds effects and copies the rack inside the audio callback |
-| 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) |
-| 24 | Low | Audio engine | The multitrack render allocates on every block |
-| 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback |
-| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs |
-| 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read |
-| 28 | Low | Network | One slow local connection holds the file hand-over listener |
-| 29 | Low | Network | Download a free decoder runs what it downloaded without checking it |
-| 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch |
-| 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked |
-| 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program |
-| 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) |
-| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread |
-| 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials |
-| 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text |
-| 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes |
-| 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread |
-| 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file |
-| 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays |
+| # | Priority | Area | Finding | Status | Found | Fixed | Verified | Re-checked |
+|---|---|---|---|---|---|---|---|---|
+| 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 | | | |
+| 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 | | | |
+| 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | |
+| 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | |
+| 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | |
+| 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | |
+| 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | |
+| 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | |
+| 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | |
+| 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | |
+| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | |
+| 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | |
+| 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
+| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | |
+| 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 | | | |
+| 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 | | | |
+| 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB | Open | 2026-12-03 | | | |
+| 18 | Low | Audio engine | Monitored input piles up when no output stream drains it | Open | 2026-12-03 | | | |
+| 19 | Low | Audio engine | The input callback allocates on every buffer | Open | 2026-12-03 | | | |
+| 20 | Low | Audio engine | A loop shorter than one sample would hang the audio thread (hardening) | Open | 2026-12-03 | | | |
+| 21 | Low | Files | `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) | Open | 2026-12-03 | | | |
+| 22 | High | Audio engine | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 | | | |
+| 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 | | | |
+| 24 | Low | Audio engine | The multitrack render allocates on every block | Open | 2026-12-03 | | | |
+| 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback | Open | 2026-12-03 | | | |
+| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | |
+| 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | |
+| 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | |
+| 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | |
+| 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 | | | |
+| 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | |
+| 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | |
+| 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | |
+| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | |
+| 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 | | | |
+| 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | |
+| 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes | Open | 2026-12-03 | | | |
+| 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 | | | |
+| 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 | | | |
+| 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 | | | |
 
-### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
+### 1. Recording grows a `Vec` inside the audio input callback (High)
 
 `src/engine.rs:1305` and `:1355`: every input sample is `ch.push(f)` onto `s.rec`, which starts
 empty (`:1184`, `:1539`). Each time a channel's `Vec` fills up it doubles: the whole recording is
@@ -125,7 +181,7 @@ a lock-free ring buffer to a writer thread that appends them (and can stream the
 also protects long takes from a crash). Test: record 30 minutes in a test with a simulated
 callback and assert no callback took longer than its buffer.
 
-### - [ ] 2. The audio callbacks wait on the interface's lock (Medium)
+### 2. The audio callbacks wait on the interface's lock (Medium)
 
 `src/engine.rs:1002` (`build_out`), `:967` (`build_extra_out`) and the input callbacks take
 `shared.lock()`, the same `Mutex<Shared>` the interface locks in about 135 places. While the UI
@@ -139,7 +195,7 @@ build new state on the UI thread and swap it in with a short lock or a message (
 `crossbeam` channel the callback drains). For `stop_recording`, `mem::take` the take under the
 lock and run `even_out` after dropping it.
 
-### - [ ] 3. Speech on Windows: curly quotes break out of the PowerShell string (Medium)
+### 3. Speech on Windows: curly quotes break out of the PowerShell string (Medium)
 
 `src/speech.rs:17`: `ps_quote` doubles `'`, but PowerShell also treats `‘ ’ ‚ ‛` (U+2018 to
 U+201B) as single quotes. Text such as `don’t` (the curly apostrophe phones and word processors
@@ -152,7 +208,7 @@ Better still, keep user text out of the script: pass it in an environment variab
 the UTF-16LE script) so no command-line quoting is involved. Add `don’t` and `‘a’` to the test at
 `:320`.
 
-### - [ ] 4. CI never ran the tests, and 4 fail on Linux (Medium)
+### 4. CI never ran the tests, and 4 fail on Linux (Medium)
 
 The workflows built the packages but never ran `cargo test`. The Review workflow now has a `tests`
 job (`cargo test --offline --locked -- --test-threads=1`, as AGENTS.md asks). Its first run:
@@ -174,7 +230,7 @@ job (`cargo test --offline --locked -- --test-threads=1`, as AGENTS.md asks). It
 The tests job skips these four (`--skip` in `.github/workflows/review.yml`) so the check stays
 green; remove the skips with the fixes. Tick this when they are fixed.
 
-### - [ ] 5. Effects rack dry/wet copies the block on the audio thread (Low)
+### 5. Effects rack dry/wet copies the block on the audio thread (Low)
 
 `src/engine.rs:431`: with Mix below 100 %, `Some(self.tmp.clone())` allocates new `Vec`s every
 audio block.
@@ -182,7 +238,7 @@ audio block.
 **Fix:** keep a `dry: Vec<Vec<f32>>` in `Shared`, `resize` it once per block (no allocation once
 it is big enough) and `copy_from_slice` into it.
 
-### - [ ] 6. MCP: request line and headers read without a size bound (Low)
+### 6. MCP: request line and headers read without a size bound (Low)
 
 `src/mcp.rs:262` and `:272`: `read_line` reads until a newline however long the line is;
 `MAX_HEAD` is checked only after the line is in memory. A local program can send one endless line
@@ -191,7 +247,7 @@ and the app's memory grows until it runs out. (AbleCraft's copy of this code alr
 **Fix:** read through `reader.by_ref().take((MAX_HEAD - head) as u64 + 1)`, as
 `ablecraft/src/mcp_live.rs:321` does, and answer 431 when the bound is reached.
 
-### - [ ] 7. MCP: connection limit checked, then counted (Low)
+### 7. MCP: connection limit checked, then counted (Low)
 
 `src/mcp.rs:178`: `active.load(...) >= MAX_CONNECTIONS` and the later `fetch_add` are two steps,
 and a connection thread that panics never runs `fetch_sub`, so the count can drift.
@@ -199,7 +255,7 @@ and a connection thread that panics never runs `fetch_sub`, so the count can dri
 **Fix:** a guard type that does `fetch_add` with a compare-and-swap loop (refusing above the
 limit) and `fetch_sub` in `Drop`, like AbleCraft's connection slot (`mcp_live.rs:199`).
 
-### - [ ] 8. Recent files and workspaces are not written atomically (Low)
+### 8. Recent files and workspaces are not written atomically (Low)
 
 `src/app.rs:5484` (Open Recent list) and `src/workspace.rs:675` (workspaces) use `fs::write`. A
 crash or power cut during the write leaves a cut-off JSON file, and the list or the layouts are
@@ -207,7 +263,7 @@ lost at the next start. Preferences already use `audio::write_atomic` (`src/pref
 
 **Fix:** use `crate::audio::write_atomic` in both places.
 
-### - [ ] 9. Access tokens do not come from the system's random source (Low)
+### 9. Access tokens do not come from the system's random source (Low)
 
 `src/mcp.rs:422` (`new_token`, also used by `instance.rs` and for session ids) builds tokens from
 `RandomState` hashes of the time and the process id. `RandomState`'s keys are random, so this is
@@ -217,7 +273,7 @@ one.
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it (`getrandom` is already in
 `vendor/crates`).
 
-### - [ ] 10. Speech on Linux and macOS: text starting with `-` is read as an option (Low)
+### 10. Speech on Linux and macOS: text starting with `-` is read as an option (Low)
 
 `src/speech.rs:163`: `cmd.args(flags).arg(out).arg(text)`. Text such as `-w /some/file` or
 `--help` is taken by the speech program as an option.
@@ -225,7 +281,7 @@ one.
 **Fix:** put `"--"` before the text (`.arg("--").arg(text)`), or pass the text on stdin
 (`espeak-ng --stdin`, `say -f -`).
 
-### - [ ] 11. Paths with non-UTF-8 names change when saved (Low)
+### 11. Paths with non-UTF-8 names change when saved (Low)
 
 `src/app.rs:5482` saves the recent list with `to_string_lossy()`, and `src/sysui.rs:50` and
 `:60` pass `display()` strings to the system opener. On Linux a file name that is not valid UTF-8
@@ -235,7 +291,7 @@ comes back with `�` and no longer opens.
 (`std::os::unix::ffi::OsStrExt::as_bytes`, base64) or skip them, and keep `to_string_lossy` only
 for display.
 
-### - [ ] 12. Clippy findings (Low)
+### 12. Clippy findings (Low)
 
 The Review workflow's clippy run finds about 430 lints in the project's own code. Most are style
 (`collapsible_if` 201, `borrow_deref_ref` 86). Worth a look:
@@ -256,7 +312,7 @@ The Review workflow's clippy run finds about 430 lints in the project's own code
 The full list with locations is in the issue "Automated review: fix list (main)".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
 
-### - [ ] 13. Dependencies: one advisory to fix, some to watch (Low)
+### 13. Dependencies: one advisory to fix, some to watch (Low)
 
 From cargo audit (the issue "Automated review: fix list (main)" keeps this current):
 
@@ -269,7 +325,7 @@ From cargo audit (the issue "Automated review: fix list (main)" keeps this curre
 - **Unmaintained** (`chrono`, `ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`): all come
   in through other libraries. Nothing to do now; replace them if their parent crates do.
 
-### - [ ] 14. Opening a WAV reads the whole file again on the UI thread (Medium)
+### 14. Opening a WAV reads the whole file again on the UI thread (Medium)
 
 `src/app.rs:2057`: when a decoded WAV arrives, `tick_imports` (UI thread) calls
 `audio::read_wav_meta` (`src/audio.rs:884`), which does `std::fs::read(path)`: the whole file,
@@ -282,7 +338,7 @@ the LIST body, and do it on the import worker next to the decode, sending the ma
 `has_bext` (first 4 KB) can move there too. Test: a WAV with a large `data` chunk and INFO after
 it gives the fields, and the reader never reads more than the header bytes (count the reads).
 
-### - [ ] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
+### 15. Every MP3/AAC export uses the same temporary WAV (Medium)
 
 `src/audio.rs:968`: the FFmpeg input is `temp_dir()/audiocraft-export-<pid>.wav`, the same name
 for every export of the process. A background export to MP3 (`src/export.rs:521`/`:535`) and a
@@ -295,7 +351,7 @@ encodes the wrong audio.
 not take over an existing file of that name. Test: two saves on two threads at once, each output
 decodes to its own audio.
 
-### - [ ] 16. AIFF files over 4 GB are written with wrong sizes (Low)
+### 16. AIFF files over 4 GB are written with wrong sizes (Low)
 
 `src/audio.rs:746-758`: `data_len`, the FORM size, the SSND size and the frame count are cast to
 `u32` unchecked. Past 4 GB they wrap and the file is broken, with no message. `wav_bytes` checks
@@ -305,7 +361,7 @@ the same limit (`:629`) and says to save as float or split.
 `AudioData` whose computed size passes `u32::MAX` (check the size arithmetic, not a real 4 GB
 write).
 
-### - [ ] 17. iXML metadata breaks a float WAV over 4 GB (Low)
+### 17. iXML metadata breaks a float WAV over 4 GB (Low)
 
 `src/audio.rs:866`: `add_ixml` checks only `wav.len() < 12`, then writes `(len - 8) as u32` into
 bytes 4..8. A float WAV over 4 GB is written as RF64 (craft-audio), where those bytes must stay
@@ -315,7 +371,7 @@ check for `RIFF` first and skip RF64.
 **Fix:** the same `RIFF` check (or update `ds64` for RF64). Test: `add_ixml` on bytes that start
 with `RF64` leaves bytes 4..8 alone.
 
-### - [ ] 18. Monitored input piles up with no output stream (Low)
+### 18. Monitored input piles up with no output stream (Low)
 
 `src/engine.rs:1364`: the input callback pushes every monitored frame onto `mon_ring`; only the
 output callback trims it (`mix_monitors`, `:632`). With the output device failed or closed while
@@ -324,13 +380,13 @@ a track's input is monitored, the ring grows for as long as the input runs.
 **Fix:** trim in the input callback too (drop the oldest frames past the same cap). Test: push
 frames through the input path with no `render` call; the ring stays under its cap.
 
-### - [ ] 19. The input callback allocates on every buffer (Low)
+### 19. The input callback allocates on every buffer (Low)
 
 `src/engine.rs:1346`: `let mut per = vec![0.0f32; chans];` on each input callback. Same kind as
 item 1 (smaller): use a fixed `[f32; MAX_CHANNELS]` as `build_extra_in` does (`:1298`). Fix it with
 item 1.
 
-### - [ ] 20. A loop shorter than one sample would hang the audio thread (Low, hardening)
+### 20. A loop shorter than one sample would hang the audio thread (Low, hardening)
 
 `src/engine.rs:476-485`: when looping, `to_end == 0` sets `pos = loop_start` and `continue`s. If
 `end - loop_start` were under one sample (or `loop_start >= end`), the `while` would never end, in
@@ -340,7 +396,7 @@ the output callback. Today every caller keeps the range at least about 24 sample
 **Fix:** after the reset, if `(end - loop_start) / dt < 1`, stop looping (or play silence) instead
 of `continue`. Test: `render` with `looping`, `loop_start == end` returns.
 
-### - [ ] 21. `load` trusts the decoder's sample rate (Low, hardening)
+### 21. `load` trusts the decoder's sample rate (Low, hardening)
 
 `src/audio.rs:357`: the rate from `dec.info()` goes into `AudioData` unchecked. With 0, `resample`
 computes `ratio = inf` and asks for `usize::MAX` samples, and other code divides by it. The native
@@ -350,7 +406,7 @@ paths (the FFmpeg pipe).
 **Fix:** `if info.sample_rate == 0 { return Err(...) }` in `load`, and the same guard where audio
 arrives from FFmpeg. Test with a hand-made WAV header of rate 0.
 
-### - [ ] 22. Effect automation rebuilds effects inside the audio callback (High)
+### 22. Effect automation rebuilds effects inside the audio callback (High)
 
 `src/session.rs:2503-2517` (`track_signal`, run by the output callback through `render_mix`):
 a track with an automated effect or Track EQ setting (`fx.<slot>.<param>`, `eq.<param>` lanes)
@@ -383,7 +439,7 @@ UI thread already). Test: a render with an automated delay time and reverb size 
 to `Effect::make` after the first block (a test counter in `make`), and its output matches the
 current one within a tolerance.
 
-### - [ ] 23. Every chain update resets the dry delay of part-wet effects (Medium)
+### 23. Every chain update resets the dry delay of part-wet effects (Medium)
 
 `src/dsp.rs:4164`: `Chain::update` starts with `self.dry_delay.clear()`. For a slot mixed below
 100 % whose effect has latency, `process_inner` (`:4316-4328`) then rebuilds the dry line with
@@ -396,7 +452,7 @@ the slots that were rebuilt, or whose latency changed). Test: process a sine thr
 latent effect, call `update` with an equal-latency change between blocks; the dry part has no
 gap.
 
-### - [ ] 24. The multitrack render allocates on every block (Low)
+### 24. The multitrack render allocates on every block (Low)
 
 `src/session.rs:1980-2035` and `:2082`: each `render_mix` call (every output callback in
 Multitrack) builds `leads()` and `path_offsets()` vectors, `order`, `plain`, `slot_of`, `sigs`,
@@ -409,7 +465,7 @@ them in the cache; keep the per-block vectors in the cache and `clear()` them; k
 per track (a `Vec` indexed like the tracks) instead of moving them through a `HashMap`; read the
 bus input by reference. Same family as items 1, 5 and 19.
 
-### - [ ] 25. The delay-compensation read-ahead renders in one callback (Low)
+### 25. The delay-compensation read-ahead renders in one callback (Low)
 
 `src/session.rs:1858-1872`: after a flush (every play start and seek), `preroll` renders the
 whole read-ahead (`max_lead`, the sum of the latencies on the slowest path) in the first output
@@ -420,7 +476,7 @@ rendered in a callback that has a few milliseconds: playback starts with a dropo
 already), or spread it over the first blocks. Test: with a chain reporting 48 000 frames of
 latency, the first `render` call renders no more than one block.
 
-### - [ ] 26. A planted `ffmpeg` is taken for the bundled one (High)
+### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
 `src/ffmpeg.rs:65-84`: `bundled()` looks for `vendor/ffmpeg/bin/ffmpeg[.exe]` under the program's
 folder **and the five folders above it**, under the **current working folder**, and under the
@@ -444,7 +500,7 @@ file that is writable by others or not owned by the user or root. Test: with a p
 the working folder and in a parent folder, `bundled()` returns neither in a release-style
 search (make the search roots a parameter so the test can pass them).
 
-### - [ ] 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
+### 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
 
 `src/instance.rs:116` writes `instance.json` (the hand-over port and token) and
 `src/prefs.rs` saves `preferences.json` (which holds `mcp_token`) with `write_atomic`. On Unix
@@ -459,7 +515,7 @@ private new-file policy), and tighten an existing file's mode on start. Test (Un
 `listen` and a prefs save, both files are `0600`. Item 9 (where the tokens come from) applies to
 the hand-over token too: it is `mcp::new_token()`.
 
-### - [ ] 28. One slow connection holds the hand-over listener (Low)
+### 28. One slow connection holds the hand-over listener (Low)
 
 `src/instance.rs:119-139`: the listener answers one connection at a time, and the 2-second
 `set_read_timeout` limits each read, not the request: a local program that sends a byte every
@@ -472,7 +528,7 @@ short-lived thread per connection), and a smaller cap (a path list fits in far l
 256 KB). Test: a client that trickles bytes is dropped after the deadline and the next
 hand-over is answered.
 
-### - [ ] 29. Download a free decoder runs what it downloaded unchecked (Low)
+### 29. Download a free decoder runs what it downloaded unchecked (Low)
 
 `src/ffmpeg.rs:271-319`: the archive comes from a moving `latest` link over HTTPS, is unpacked,
 and its `ffmpeg` is run at once (`usable`). Nothing checks it; BtbN publishes a
@@ -485,7 +541,7 @@ hashes as the Windows workflow now does; unpack into an empty staging folder and
 place only when it checks out; remove the archive on every path. Test with a local file URL:
 a wrong hash installs nothing and leaves the previous build in place.
 
-### - [ ] 30. A confirmed batch runs more than the person saw (Medium)
+### 30. A confirmed batch runs more than the person saw (Medium)
 
 `src/mcp.rs:935-955` and `:1031-1041`: with "Ask me before each change" on,
 `mcp_waits_for_person` stops at the **first** edit in a JSON-RPC batch and describes only that
@@ -502,7 +558,7 @@ on ("send edits one at a time"). Test: with confirmation on, a batch of one mark
 `remove_track` shows two changes (or is refused), and Allow on the first does not remove the
 track.
 
-### - [ ] 31. "Navigate & play" may start recording, unasked (Medium)
+### 31. "Navigate & play" may start recording, unasked (Medium)
 
 `src/mcp.rs:624-630`: `command_level` gives every command in the `transport` group level 1
 (Navigate & play), so `run_command transport.record` is allowed at the lowest level that does
@@ -517,7 +573,7 @@ other command that starts the input) at level 2 and always confirmed when confir
 `window.workspace_*` at level 2; `edit.preferences` never. Test: `command_level` for these ids, and
 a `run_command transport.record` at level 1 is refused.
 
-### - [ ] 32. Mixdown and export grow with no memory check (Medium)
+### 32. Mixdown and export grow with no memory check (Medium)
 
 `src/session.rs:2620-2662`: `MixRender` renders `(b - a) * rate` frames and appends each block to
 its result with `extend_from_slice`; nothing checks the memory first (`audio::ensure_room` is
@@ -532,7 +588,7 @@ result once it fits, so the check covers what is really used; the callers show t
 Test: a mix with a clip at 1e7 s gives an error, not an allocation. (Area 4 checks the other
 render paths.)
 
-### - [ ] 33. Times from assistants have no upper limit (Low)
+### 33. Times from assistants have no upper limit (Low)
 
 `src/mcp.rs:2048`: `seconds()` accepts any finite value of 0 or more, used for the playhead, the
 selection, clip starts, markers and keyframes. The UI's time fields stop at `TIME_MAX` (1e7 s,
@@ -542,7 +598,7 @@ conversions saturate.
 **Fix:** reject (or clamp to) `TIME_MAX` in `seconds()` and in `key_spec`, and use the same constant
 in both places. Test: `set_playhead` with 1e300 is refused.
 
-### - [ ] 34. Effect settings from session files are not range-checked (Medium)
+### 34. Effect settings from session files are not range-checked (Medium)
 
 A session's effects are deserialized straight into `Effect` values: the native session's tracks
 (`src/app.rs:4894`, `serde_json::from_value`) and a `.sesx` slot's `audiocraft` attribute
@@ -558,7 +614,7 @@ call it wherever effects come from outside: the session loader, `.sesx`, presets
 Make `DelayFx` (and any processor that sizes a buffer from a setting) cap the size too. Test: a
 session with `time_ms: 1e15` opens, plays a block, and the delay is at its maximum.
 
-### - [ ] 35. Opening a session contacts any server it names (Windows) (Medium)
+### 35. Opening a session contacts any server it names (Windows) (Medium)
 
 `src/library.rs` `resolve` (called for every media file of a session, `src/sesx.rs:586` and the
 native loader) runs `is_file()` on the session's paths: the absolute path, and the relative one
@@ -573,7 +629,7 @@ files offline and offer "Look for this session's media on \\host?" (remembered p
 with a filesystem stand-in (make the existence check a parameter), resolving a session with a UNC
 path makes no call for it.
 
-### - [ ] 36. Video export writes over the target in place (Medium)
+### 36. Video export writes over the target in place (Medium)
 
 `src/video.rs:949-1041` (`mux_audio_with`): FFmpeg writes straight to `out` (`-y`), and on a failure
 or a cancel the code removes `out` (`:1041`). If the person chose to replace an existing file, a
@@ -588,7 +644,7 @@ MP3/AAC export does, `src/audio.rs:971`); compare `out` and `src` by disk identi
 P-rules use). Test: a cancelled export over an existing file leaves the old file; an export to
 the source under another letter case is refused.
 
-### - [ ] 37. A very tall video makes thumbnail frames gigabytes (Low)
+### 37. A very tall video makes thumbnail frames gigabytes (Low)
 
 `src/video.rs:504-511`: `scaled_size` keeps the video's aspect with no limit, and `read_frames`
 (`:542`, `:549`) allocates `w * h * 4` bytes per frame. A video FFmpeg accepts at 2 x 60000 pixels
@@ -599,7 +655,7 @@ ends when the allocation fails.
 whose frame would pass a few hundred MB. Test: `scaled_size` of a 2 x 60000 video stays within the
 cap.
 
-### - [ ] 38. Some effects allocate on the audio thread every block (Low)
+### 38. Some effects allocate on the audio thread every block (Low)
 
 `src/fx2.rs:1709-1715` (`ClickRemover::process`): per channel and block, `self.hist[ci].clone()`
 plus `extend_from_slice`, then `tmp[keep..].to_vec()`. `src/fx3.rs:600` (the FFT filter): a new
@@ -608,7 +664,7 @@ for more than two channels. Same family as items 1, 19 and 24: keep the buffers 
 and reuse them. (The other allocations in `process()` happen once, on the first block or when the
 channel count changes.)
 
-### - [ ] 39. The Leveler graph panics for a negative maximum gain (Low)
+### 39. The Leveler graph panics for a negative maximum gain (Low)
 
 `src/dsp.rs:2343`: the Leveler's response graph (UI thread) does
 `(target - x).clamp(-*max_gain_db, *max_gain_db)`. The UI keeps `max_gain_db` positive, but a value
@@ -617,7 +673,7 @@ program panics when the effect's window draws. AGENTS.md: no `clamp` with bounds
 **Fix:** `audio::fit` (or `.abs()` the bound), plus item 34. Test: the graph function with
 `max_gain_db = -6` returns.
 
-### - [ ] 40. A very low sample rate panics the spectral and pitch displays (Low)
+### 40. A very low sample rate panics the spectral and pitch displays (Low)
 
 `src/ui_wave.rs:1462-1463`: `pitch_min_hz.clamp(16.0, nyq * 0.5)` and `pitch_max_hz.clamp(40.0, nyq)`
 cross for a file below 64 Hz / 80 Hz; `src/ui_wave.rs:180-182` (`zoomed`): `clamp(1.06f32.ln(), full)`
