@@ -1,7 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+at commit `76a2b79`. Items 14-25 come from a second, part-by-part reading of `src/` at `a09fb33`
+(audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -15,6 +17,52 @@ Two lists are kept:
 Overall the code is careful: the MCP server checks Host, Origin and a token, saving goes through
 atomic writes, and the never-crash rule shows. The findings below are mostly about the real-time
 audio thread and a few edges.
+
+## How the review of `src/` goes
+
+`src/` is reviewed by reading it, one area at a time, in this order. Mark an area done here when
+its findings are in the fix list.
+
+| # | Area | Files | Status |
+|---|---|---|---|
+| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; the mix render in `session.rs` (`ChainCache`, `render_mix`, `track_signal`, `Delay`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Done (items 14-25) |
+| 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | To do |
+| 3 | MCP | `mcp.rs` | To do |
+| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | To do |
+| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | To do |
+| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | To do |
+
+The `tests*.rs` files are read only to check whether a finding is already covered by a test.
+
+**How to review an area**
+
+- Read every line of the area's files, and follow a call into another file when it decides
+  whether something is a bug (what runs on the audio thread, which thread a callback runs on,
+  what a caller guarantees). Say in the finding which callers were checked.
+- Read the fix list first and don't report a finding that is already on it; add to the existing
+  item instead when the area shows more of the same.
+- Look for, in this order: crashes (panics, `unwrap` on outside data, slicing and indexing that
+  can go past the end, `clamp` with bounds that can cross: AGENTS.md "Never crash"); hangs and
+  unbounded growth; work on the audio thread that allocates, locks, waits or creates plug-ins;
+  data loss (writes that are not atomic, wrong sizes in file headers, temporary files that
+  collide); security (anything read from the network, a file or another process); then wrong
+  results. Style is left to clippy (item 12).
+- Check each finding before writing it down: find the caller or the input that makes it happen.
+  Something the code already prevents is not a finding; when it only holds because every
+  caller is careful today, write it as "(hardening)" at Low.
+- Priority: **High** a crash, data loss, or a dropout in normal use; **Medium** wrong results,
+  freezes or a security gap in a likely situation; **Low** rare cases, small costs, hardening.
+
+**How to write a finding**
+
+- One row in the fix list table (next number, priority, area, one line), and a section below,
+  `### - [ ] N. Title (Priority)`, with: the location (`src/file.rs:line`), what happens and
+  when, **Fix:** what to change, and the test that proves it (every crash fix ships with a
+  regression test, AGENTS.md).
+- Name the commit the area was read at in the paragraph at the top, and set the area's status in
+  the table above.
+- Don't change code during the review. Fixes are separate changes that tick the box, and follow
+  AGENTS.md (tests, CHANGELOG, version).
 
 ## Fix list
 
@@ -33,6 +81,18 @@ audio thread and a few edges.
 | 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened |
 | 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked |
+| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata |
+| 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV |
+| 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning |
+| 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB |
+| 18 | Low | Audio engine | Monitored input piles up when no output stream drains it |
+| 19 | Low | Audio engine | The input callback allocates on every buffer |
+| 20 | Low | Audio engine | A loop shorter than one sample would hang the audio thread (hardening) |
+| 21 | Low | Files | `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) |
+| 22 | High | Audio engine | Effect automation rebuilds effects and copies the rack inside the audio callback |
+| 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) |
+| 24 | Low | Audio engine | The multitrack render allocates on every block |
+| 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -193,3 +253,154 @@ From cargo audit (the issue "Automated review: fix list (main)" keeps this curre
 - **`pin-project-lite` 0.2.17 is yanked:** `cargo update -p pin-project-lite` with the same re-vendor.
 - **Unmaintained** (`chrono`, `ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`): all come
   in through other libraries. Nothing to do now; replace them if their parent crates do.
+
+### - [ ] 14. Opening a WAV reads the whole file again on the UI thread (Medium)
+
+`src/app.rs:2057`: when a decoded WAV arrives, `tick_imports` (UI thread) calls
+`audio::read_wav_meta` (`src/audio.rs:884`), which does `std::fs::read(path)`: the whole file,
+just to find the LIST/INFO chunk. A 2 GB WAV freezes the window for seconds and needs 2 GB more
+memory at once; that read bypasses `ensure_room`, so on a machine low on memory the program can
+be killed instead of reporting it (the never-crash rule).
+
+**Fix:** walk the chunk headers with `File` + `seek` (read 8 bytes, skip `len + pad`), reading only
+the LIST body, and do it on the import worker next to the decode, sending the map with the audio.
+`has_bext` (first 4 KB) can move there too. Test: a WAV with a large `data` chunk and INFO after
+it gives the fields, and the reader never reads more than the header bytes (count the reads).
+
+### - [ ] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
+
+`src/audio.rs:968`: the FFmpeg input is `temp_dir()/audiocraft-export-<pid>.wav`, the same name
+for every export of the process. A background export to MP3 (`src/export.rs:521`/`:535`) and a
+foreground Save As MP3 (`src/app.rs:2514`, used while `export_job` is busy) overlap: the second
+overwrites the file the first FFmpeg is reading, then deletes it. The first export fails or
+encodes the wrong audio.
+
+**Fix:** a unique name per call (pid plus an `AtomicU64` counter, or a file created with
+`create_new`), removed on every path. The `.partial.<ext>` output next to the target should also
+not take over an existing file of that name. Test: two saves on two threads at once, each output
+decodes to its own audio.
+
+### - [ ] 16. AIFF files over 4 GB are written with wrong sizes (Low)
+
+`src/audio.rs:746-758`: `data_len`, the FORM size, the SSND size and the frame count are cast to
+`u32` unchecked. Past 4 GB they wrap and the file is broken, with no message. `wav_bytes` checks
+the same limit (`:629`) and says to save as float or split.
+
+**Fix:** the same check, returning an error (make `aiff_bytes` return `Result`). Test with a
+`AudioData` whose computed size passes `u32::MAX` (check the size arithmetic, not a real 4 GB
+write).
+
+### - [ ] 17. iXML metadata breaks a float WAV over 4 GB (Low)
+
+`src/audio.rs:866`: `add_ixml` checks only `wav.len() < 12`, then writes `(len - 8) as u32` into
+bytes 4..8. A float WAV over 4 GB is written as RF64 (craft-audio), where those bytes must stay
+`0xFFFFFFFF` and the sizes live in the `ds64` chunk; the file is damaged. `add_bext` and `add_info`
+check for `RIFF` first and skip RF64.
+
+**Fix:** the same `RIFF` check (or update `ds64` for RF64). Test: `add_ixml` on bytes that start
+with `RF64` leaves bytes 4..8 alone.
+
+### - [ ] 18. Monitored input piles up with no output stream (Low)
+
+`src/engine.rs:1364`: the input callback pushes every monitored frame onto `mon_ring`; only the
+output callback trims it (`mix_monitors`, `:632`). With the output device failed or closed while
+a track's input is monitored, the ring grows for as long as the input runs.
+
+**Fix:** trim in the input callback too (drop the oldest frames past the same cap). Test: push
+frames through the input path with no `render` call; the ring stays under its cap.
+
+### - [ ] 19. The input callback allocates on every buffer (Low)
+
+`src/engine.rs:1346`: `let mut per = vec![0.0f32; chans];` on each input callback. Same kind as
+item 1 (smaller): use a fixed `[f32; MAX_CHANNELS]` as `build_extra_in` does (`:1298`). Fix it with
+item 1.
+
+### - [ ] 20. A loop shorter than one sample would hang the audio thread (Low, hardening)
+
+`src/engine.rs:476-485`: when looping, `to_end == 0` sets `pos = loop_start` and `continue`s. If
+`end - loop_start` were under one sample (or `loop_start >= end`), the `while` would never end, in
+the output callback. Today every caller keeps the range at least about 24 samples long
+(`app.rs:3265`, `:3316`, `commands.rs:1698`), so it cannot happen yet.
+
+**Fix:** after the reset, if `(end - loop_start) / dt < 1`, stop looping (or play silence) instead
+of `continue`. Test: `render` with `looping`, `loop_start == end` returns.
+
+### - [ ] 21. `load` trusts the decoder's sample rate (Low, hardening)
+
+`src/audio.rs:357`: the rate from `dec.info()` goes into `AudioData` unchecked. With 0, `resample`
+computes `ratio = inf` and asks for `usize::MAX` samples, and other code divides by it. The native
+decoders refuse 0 today (`craft-audio` `read/native.rs:537`), but `AudioData` also comes from other
+paths (the FFmpeg pipe).
+
+**Fix:** `if info.sample_rate == 0 { return Err(...) }` in `load`, and the same guard where audio
+arrives from FFmpeg. Test with a hand-made WAV header of rate 0.
+
+### - [ ] 22. Effect automation rebuilds effects inside the audio callback (High)
+
+`src/session.rs:2503-2517` (`track_signal`, run by the output callback through `render_mix`):
+a track with an automated effect or Track EQ setting (`fx.<slot>.<param>`, `eq.<param>` lanes)
+does, on every block:
+
+- `let mut rack = t.rack.clone();`: the whole rack, including each plug-in's saved state blob
+  (often hundreds of KB), copied about 375 times a second;
+- `entry.1.update(&rack, rate)` whenever the automated value moved since the last block, which is
+  every block of a ramp. `Chain::update` (`src/dsp.rs:4205-4218`) asks the processor to
+  `update()`; the built-in effects don't have one (only `retune`), so it calls
+  `s.effect.make(rate)` and builds a **complete new processor** (delay lines, reverb combs, FFT
+  plans) in the callback, copies its settings over with `retune`, and drops it (freeing in the
+  callback too);
+- for a plug-in, `PluginProc::update` (`src/plugins.rs:469`) runs `set_param` (and `load_state`
+  when the state differs) on the audio thread. Its own comment says "Live changes (UI thread)",
+  and `Chain::new` says hosted plug-ins must be created there. VST3 in particular wants parameter
+  changes from the audio thread to come through `process()`'s parameter queue, not the
+  controller.
+
+Under automation the callback allocates and frees large blocks continuously: dropouts that
+grow with the rack, and threading rules broken for hosted plug-ins.
+
+**Fix:** a non-allocating path for automation. Give `Processor` an `automate(path, value)` (default
+false) that sets a value in place; implement it for the built-ins whose settings are
+automatable (most are a few coefficients: recompute them, never reallocate buffers); for
+`PluginProc`, queue the change and hand it to the plug-in inside `process()` (the host's
+parameter queue). `track_signal` then calls `automate` per automated lane, no `rack.clone()`, no
+`Chain::update`. Keep `Chain::update` for UI edits only (it runs under the engine lock from the
+UI thread already). Test: a render with an automated delay time and reverb size makes no call
+to `Effect::make` after the first block (a test counter in `make`), and its output matches the
+current one within a tolerance.
+
+### - [ ] 23. Every chain update resets the dry delay of part-wet effects (Medium)
+
+`src/dsp.rs:4164`: `Chain::update` starts with `self.dry_delay.clear()`. For a slot mixed below
+100 % whose effect has latency, `process_inner` (`:4316-4328`) then rebuilds the dry line with
+`lat` frames of silence. With item 22, that is every block of an automation ramp: the dry part
+gets a gap of `lat` frames per block, heard as crackle, and the `VecDeque`s are reallocated in
+the callback. A UI edit while playing causes one gap.
+
+**Fix:** keep the held dry frames when a slot's processor and latency are unchanged (clear only
+the slots that were rebuilt, or whose latency changed). Test: process a sine through a part-wet
+latent effect, call `update` with an equal-latency change between blocks; the dry part has no
+gap.
+
+### - [ ] 24. The multitrack render allocates on every block (Low)
+
+`src/session.rs:1980-2035` and `:2082`: each `render_mix` call (every output callback in
+Multitrack) builds `leads()` and `path_offsets()` vectors, `order`, `plain`, `slot_of`, `sigs`,
+`chains`, `slots` and `work`, a `HashMap` of clip chains per track (removing them from
+`cache.clips` and inserting them back), and clones each bus's input. Small, but allocator calls
+in the callback can wait on a lock under memory pressure.
+
+**Fix:** compute leads, offsets and the render order in `ChainCache::sync` (UI thread) and keep
+them in the cache; keep the per-block vectors in the cache and `clear()` them; keep clip chains
+per track (a `Vec` indexed like the tracks) instead of moving them through a `HashMap`; read the
+bus input by reference. Same family as items 1, 5 and 19.
+
+### - [ ] 25. The delay-compensation read-ahead renders in one callback (Low)
+
+`src/session.rs:1858-1872`: after a flush (every play start and seek), `preroll` renders the
+whole read-ahead (`max_lead`, the sum of the latencies on the slowest path) in the first output
+callback. With a linear-phase EQ or a look-ahead plug-in that can be tens of thousands of frames,
+rendered in a callback that has a few milliseconds: playback starts with a dropout.
+
+**Fix:** run the pre-roll on the UI thread when playback starts (the flush happens there
+already), or spread it over the first blocks. Test: with a chain reporting 48 000 frames of
+latency, the first `render` call renders no more than one block.
