@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-29 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-33 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -27,7 +27,7 @@ its findings are in the fix list.
 |---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; the mix render in `session.rs` (`ChainCache`, `render_mix`, `track_signal`, `Delay`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Done (items 14-25) |
 | 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | Done (items 26-29) |
-| 3 | MCP | `mcp.rs` | To do |
+| 3 | MCP | `mcp.rs` | Done (items 30-33) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | To do |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | To do |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | To do |
@@ -97,6 +97,10 @@ The `tests*.rs` files are read only to check whether a finding is already covere
 | 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read |
 | 28 | Low | Network | One slow local connection holds the file hand-over listener |
 | 29 | Low | Network | Download a free decoder runs what it downloaded without checking it |
+| 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch |
+| 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked |
+| 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program |
+| 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -473,3 +477,60 @@ archive.
 hashes as the Windows workflow now does; unpack into an empty staging folder and move it into
 place only when it checks out; remove the archive on every path. Test with a local file URL:
 a wrong hash installs nothing and leaves the previous build in place.
+
+### - [ ] 30. A confirmed batch runs more than the person saw (Medium)
+
+`src/mcp.rs:935-955` and `:1031-1041`: with "Ask me before each change" on,
+`mcp_waits_for_person` stops at the **first** edit in a JSON-RPC batch and describes only that
+one; Allow then hands the whole batch to `mcp_handle`, which runs every message in it. Batches
+are accepted whenever the client says its protocol is 2025-03-26 or older, and the client picks
+that. One harmless-looking change ("Add marker") can carry `remove_track` calls and, at Full,
+`run_command file.save`, all approved by one click. (Each tool still checks the permission level;
+what is bypassed is the person's per-change approval.)
+
+**Fix:** ask about each edit of a batch on its own (queue one pending entry per message and answer
+the batch when all are decided), or list every change of the batch in the window. Simplest: run
+a batch's read-only messages at once and refuse a batch that holds an edit while confirmation is
+on ("send edits one at a time"). Test: with confirmation on, a batch of one marker and one
+`remove_track` shows two changes (or is refused), and Allow on the first does not remove the
+track.
+
+### - [ ] 31. "Navigate & play" may start recording, unasked (Medium)
+
+`src/mcp.rs:624-630`: `command_level` gives every command in the `transport` group level 1
+(Navigate & play), so `run_command transport.record` is allowed at the lowest level that does
+anything, and `mcp_waits_for_person` (`:951`) only asks about level 2 and up: the microphone
+starts with no question, even with "Ask me before each change" on. The level's own description
+says "play or stop". In the same way `window.workspace_save` (group `window`) writes a file at level
+1, and `edit.preferences` (title "Preferences", no "...") opens a window although commands that
+open one are never offered.
+
+**Fix:** a short list of exceptions checked before the group rules: `transport.record` (and any
+other command that starts the input) at level 2 and always confirmed when confirmation is on;
+`window.workspace_*` at level 2; `edit.preferences` never. Test: `command_level` for these ids, and
+a `run_command transport.record` at level 1 is refused.
+
+### - [ ] 32. Mixdown and export grow with no memory check (Medium)
+
+`src/session.rs:2620-2662`: `MixRender` renders `(b - a) * rate` frames and appends each block to
+its result with `extend_from_slice`; nothing checks the memory first (`audio::ensure_room` is
+only used when opening files). A session whose last clip or keyframe sits far out (the UI's time
+fields go to 1e7 s, about 115 days; MCP has no limit at all, item 33) makes Mixdown Session to New
+File (`clip.mixdown_new`, also reachable over MCP), Export Multitrack Mixdown (`src/export.rs:468`)
+or Bounce (`src/extras.rs:1072`, `src/filecmds.rs:1267`) grow until an allocation fails, and Rust
+then ends the program: unsaved work is lost (AGENTS.md "Never crash").
+
+**Fix:** `ensure_room(total * 2 * 4)` in `MixRender::new` (return `Result`), and `reserve_exact` the
+result once it fits, so the check covers what is really used; the callers show the message.
+Test: a mix with a clip at 1e7 s gives an error, not an allocation. (Area 4 checks the other
+render paths.)
+
+### - [ ] 33. Times from assistants have no upper limit (Low)
+
+`src/mcp.rs:2048`: `seconds()` accepts any finite value of 0 or more, used for the playhead, the
+selection, clip starts, markers and keyframes. The UI's time fields stop at `TIME_MAX` (1e7 s,
+`src/panels.rs:170`). A clip at `1e300` s makes the session that long (item 32), and time-to-frame
+conversions saturate.
+
+**Fix:** reject (or clamp to) `TIME_MAX` in `seconds()` and in `key_spec`, and use the same constant
+in both places. Test: `set_playhead` with 1e300 is refused.
