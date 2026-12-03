@@ -1,7 +1,7 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-37 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-40 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
 `session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
@@ -29,8 +29,8 @@ its findings are in the fix list.
 | 2 | Network | `instance.rs` (the local hand-over between two starts), the decoder download in `ffmpeg.rs` | Done (items 26-29) |
 | 3 | MCP | `mcp.rs` | Done (items 30-33) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, and the rest of `ffmpeg.rs` | Done in part (items 32, 34-37): `sesx.rs`, the session loader, `library::resolve`, the video decode and export read in full; `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, `workspace.rs` only scanned for crash and write patterns: read them line by line before calling the area done |
-| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | To do |
-| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | To do |
+| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Scanned only (items 34, 38): allocations in `process()`, clamps with computed bounds, buffer sizes from settings, plug-in ids (class ids, not paths: safe). Read line by line before calling it done |
+| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs`, `main.rs` | Scanned only (items 39-40): clamps with computed bounds. Read line by line before calling it done |
 
 The `tests*.rs` files are read only to check whether a finding is already covered by a test.
 
@@ -105,6 +105,9 @@ The `tests*.rs` files are read only to check whether a finding is already covere
 | 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials |
 | 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text |
 | 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes |
+| 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread |
+| 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file |
+| 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays |
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -595,3 +598,30 @@ ends when the allocation fails.
 **Fix:** cap the scaled height (for example at four times the width, and 4096), and refuse a size
 whose frame would pass a few hundred MB. Test: `scaled_size` of a 2 x 60000 video stays within the
 cap.
+
+### - [ ] 38. Some effects allocate on the audio thread every block (Low)
+
+`src/fx2.rs:1709-1715` (`ClickRemover::process`): per channel and block, `self.hist[ci].clone()`
+plus `extend_from_slice`, then `tmp[keep..].to_vec()`. `src/fx3.rs:600` (the FFT filter): a new
+`Vec<Complex>` for every FFT frame. `src/craftfx.rs:209-215`: a `Vec` of channel slices per block
+for more than two channels. Same family as items 1, 19 and 24: keep the buffers in the processor
+and reuse them. (The other allocations in `process()` happen once, on the first block or when the
+channel count changes.)
+
+### - [ ] 39. The Leveler graph panics for a negative maximum gain (Low)
+
+`src/dsp.rs:2343`: the Leveler's response graph (UI thread) does
+`(target - x).clamp(-*max_gain_db, *max_gain_db)`. The UI keeps `max_gain_db` positive, but a value
+from a session file is not checked (item 34): a negative one makes `clamp`'s bounds cross and the
+program panics when the effect's window draws. AGENTS.md: no `clamp` with bounds that can cross.
+**Fix:** `audio::fit` (or `.abs()` the bound), plus item 34. Test: the graph function with
+`max_gain_db = -6` returns.
+
+### - [ ] 40. A very low sample rate panics the spectral and pitch displays (Low)
+
+`src/ui_wave.rs:1462-1463`: `pitch_min_hz.clamp(16.0, nyq * 0.5)` and `pitch_max_hz.clamp(40.0, nyq)`
+cross for a file below 64 Hz / 80 Hz; `src/ui_wave.rs:180-182` (`zoomed`): `clamp(1.06f32.ln(), full)`
+crosses when the Nyquist frequency is below the display's floor. The WAV reader refuses only a
+rate of 0, and low-rate WAVs exist (sensor and scientific data). **Fix:** `audio::fit` at these
+places (its doc already names this case). Test: open a 50 Hz WAV, show the pitch display and
+zoom the frequency axis.
