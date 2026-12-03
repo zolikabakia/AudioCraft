@@ -1,7 +1,7 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-77 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-91 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
 `session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
@@ -85,7 +85,7 @@ Every part's prompt starts with the same opening, then its checklist:
 |---|---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present) |
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present) |
-| 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` not run yet |
+| 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` not run yet |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` not run yet |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` not run yet |
@@ -129,8 +129,8 @@ one stays as the record.
 | 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | |
 | 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | |
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
-| 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | |
-| 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | |
+| 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | 2026-12-03 |
+| 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | 2026-12-03 |
 | 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | 2026-12-03 |
 | 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | 2026-12-03 |
 | 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | |
@@ -153,10 +153,10 @@ one stays as the record.
 | 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | 2026-12-03 |
 | 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | 2026-12-03 |
 | 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | 2026-12-03 |
-| 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 | | | |
-| 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | |
+| 30 | Medium | MCP | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 | | | 2026-12-03 |
+| 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | 2026-12-03 |
 | 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | 2026-12-03 |
-| 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | |
+| 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | 2026-12-03 |
 | 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 | | | |
 | 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | |
@@ -201,6 +201,20 @@ one stays as the record.
 | 75 | Low | Network | The open-files thread spins at full CPU when `accept` keeps failing | Open | 2026-12-03 | | | |
 | 76 | Low | Security | The decoders folder can fall back to a relative path or the shared `/tmp` | Open | 2026-12-03 | | | |
 | 77 | Low | Tests | The hand-over listener has no test of its real code | Open | 2026-12-03 | | | |
+| 78 | Medium | MCP | After "New token" (or any MCP setting change) on a fixed port, the server does not start again and never retries | Open | 2026-12-03 | | | |
+| 79 | Medium | MCP | While the mouse stays down, an assistant's edit is held for ever, then may run twice | Open | 2026-12-03 | | | |
+| 80 | Medium | MCP | A request whose HTTP connection gave up (504) still runs later | Open | 2026-12-03 | | | |
+| 81 | Medium | MCP | An assistant edit that changes nothing renames the person's last History step | Open | 2026-12-03 | | | |
+| 82 | Medium | MCP | `set_routing` answers "refused" after it has already changed the routing | Open | 2026-12-03 | | | |
+| 83 | Medium | MCP | `add_clip` places a file of another sample rate without asking: it plays at the wrong speed and pitch | Open | 2026-12-03 | | | |
+| 84 | Medium | MCP | Deleting a track above the selected one moves the person's selection to another track | Open | 2026-12-03 | | | |
+| 85 | Medium | MCP | Some assistant edits cannot be undone although the Allow window promises Ctrl+Z | Open | 2026-12-03 | | | |
+| 86 | Low | MCP | More commands at "Navigate & play" open windows or rewrite preferences than item 31 lists | Open | 2026-12-03 | | | |
+| 87 | Low | MCP | Eight slow local connections block MCP for everyone, no token needed | Open | 2026-12-03 | | | |
+| 88 | Low | MCP | A `clip` argument is ignored with track "master" or "file": another rack or envelope is edited | Open | 2026-12-03 | | | |
+| 89 | Low | MCP | The `--mcp-stdio` bridge never answers a batch whose HTTP request fails | Open | 2026-12-03 | | | |
+| 90 | Low | MCP | A wrong token is answered before the body is read: on Windows the client may lose the answer | Open | 2026-12-03 | | | |
+| 91 | Low | MCP | A `tools/call` notification (no id) is put before the person but can never run | Open | 2026-12-03 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -1113,3 +1127,154 @@ fixes for items 28 and 66-75 have nothing to test against.
 **Fix:** move the serving loop into a function taking a `TcpListener`, token, `Sender` and a repaint
 callback; call it from `listen()` and the test. **Test:** a wrong token gets "no" and nothing sent; the
 right one gets "ok" and the paths.
+
+### 78. MCP does not restart after a settings change (Medium)
+
+`src/mcp.rs:847`: `mcp_service` drops the old server (only a stop flag) and calls
+`McpServer::start` on the same port in the same call, while the old accept thread still holds the
+listener for up to 25 ms: the bind fails with AddrInUse, the status says "Could not listen", and
+`running_with` is set to the new settings anyway, so it never retries. On the default port 17345,
+Preferences > MCP > New token leaves MCP dead until the port changes or AudioCraft restarts. The
+tests use port 0 and never see it.
+
+**Fix:** keep the listener thread's `JoinHandle` and join it in `Drop` (or reuse the listener), and
+leave `running_with` unset when `start` fails so the next frame retries. **Test:** start MCP on a fixed
+free port, change only the token, run `mcp_service` twice: "Listening", and a `post` with the new
+token gets 200.
+
+### 79. Edits held while dragging are held again and again (Medium)
+
+`src/mcp.rs:875`: once the oldest held edit passes `HOLD_WHILE_DRAGGING`, `held` is drained into
+`incoming`, but the loop below holds them again (`held` is empty, so the freshness check passes) with
+a new `Instant::now()`. A 30 s drag holds the edit until the mouse comes up; past 75 s the HTTP side
+answers 504, the edit still runs later, and an assistant that retries gets it applied twice.
+
+**Fix:** send the edits released for timing out straight to `ready` (run the hold check over new
+requests only). **Test:** with `primary_down` for more than 5 s, one `set_track` is answered (or
+pending) after `HOLD_WHILE_DRAGGING` and `held` is empty.
+
+### 80. Requests run after their client gave up (Medium)
+
+`src/mcp.rs:868`: `serve` answers 504 after 75 s, but the `McpRequest` stays in the channel (or
+`held`) and `mcp_service` runs it without checking its age. With the app's frames stalled (a long
+load; possibly while minimised, unconfirmed), an assistant that sends `remove_track 2` twice after
+two 504s gets tracks 2 and 3 deleted when the window comes back.
+
+**Fix:** an `arrived: Instant` (or deadline) in `McpRequest`; refuse, without running, a request older
+than the server's wait, held ones included. **Test:** an `McpRequest` stamped 80 s ago is not run and
+the session is unchanged.
+
+### 81. No-op assistant edits take over the person's undo step (Medium)
+
+`src/mcp.rs:1253`: `session_push` (`src/app.rs:2733-2744`) names the current step when the session is
+unchanged instead of adding one, and every MCP tool calls it even for a no-op: `set_track` (here),
+`set_clip` (`:1383`), `set_routing` (`:1641`), `set_automation` (`:1712`), `set_curve` (`:1743`), and
+`set_effect`/`remove_effect`/`move_effect` via `rack_set` (`:1500`, `:1516`, `:1546`). The person
+moves a clip; the assistant mutes an already-muted track; History now says "Assistant: Track",
+`get_changes` credits the assistant, and Ctrl+Z on it undoes the person's move.
+
+**Fix:** compare `hist_state()` before and after in the tools; on no change add no step and answer
+"nothing changed". **Test:** after a person's step, `set_track` with the current values leaves the
+History label and length unchanged.
+
+### 82. `set_routing` changes things and then refuses (Medium)
+
+`src/mcp.rs:1609`: `io.output` (`:1609`) and `send.target`/`send.on` (`:1616-1617`) are written
+before checks that can fail (`route_named` for `send_to`, `:1613`; `send_on` without a target, `:1623`);
+those errors return without `touch()` or an undo step and the change stays.
+`set_routing {track:1, output:"Bus A", send_to:"NoSuchBus"}` routes track 1 to Bus A and answers an
+error; the change is later recorded as "Edit" by "you".
+
+**Fix:** check every argument first, then apply them all (or restore a copy of the track on error).
+**Test:** that call returns Err and track 1's output is still "Master".
+
+### 83. `add_clip` skips the sample-rate question (Medium)
+
+`src/mcp.rs:1297`: the tool calls `add_clip_at` directly; the UI goes through `place_file`
+(`src/app.rs:5119-5145`), which shows the Sample Rate Mismatch dialog. A 44.1 kHz file in a 48 kHz
+session plays about 8.8 % fast and sharp, the "keep it as it is" choice nobody made.
+
+**Fix:** convert to the session's rate as the dialog's default does (as an undoable "Convert Sample
+Rate" step), or refuse; say in the answer what was done. **Test:** adding a 44.1 kHz file to a 48 kHz
+session through `mcp_call` gives a 48 kHz clip file (or a refusal).
+
+### 84. `remove_track` leaves the selection on the wrong track (Medium)
+
+`src/mcp.rs:1570`: `remove_track` only clamps `selected_track` to the new length. The person selects
+track 3, the assistant removes track 0, and `selected_track` 3 is now the old track 4: Delete Track or
+a rack change then acts on the wrong track.
+
+**Fix:** `if i < s.selected_track { s.selected_track -= 1 }` before the clamp; check other index-keyed
+views (an open Track EQ or rack on `RackTarget::Track(i)`). **Test:** select track 3, remove track 0
+over MCP: `selected_track == 2` and the same track id.
+
+### 85. Assistant edits without Undo (Medium)
+
+`src/mcp.rs:1780`: effect changes on the open file's rack (`mcp_rack_set` passes no history for
+`RackTarget::File`), `add_marker` in both editors (`:1410-1419`), and `run_command file.save` at Full,
+whose Allow window (`:980`) also says "It can be undone with Ctrl+Z". Allowing
+`remove_effect {track:"file", slot:0}`: Ctrl+Z does not bring it back; `file.save` overwrites the file
+on disk.
+
+**Fix:** record an undo step for these (or keep them out of the Edit level), and word the Allow window
+per call ("This saves over the file on disk and cannot be undone"). **Test:** these edits each leave a
+History step Ctrl+Z restores exactly; the window text for `file.save` promises no Undo.
+
+### 86. More level-1 commands that open windows or write preferences (Low)
+
+`src/mcp.rs:624`: all of `window.*` and `view.*` get level 1, so `window.plugin_manager` opens the
+Plug-In Manager (`src/commands.rs:1566`, its Scan button scans plug-ins), `window.command_palette`
+opens the palette, and `view.theme_toggle` / `view.spectral_log` rewrite `preferences.json`
+(`src/commands.rs:1343`, `:1406`), with no question asked.
+
+**Fix:** add them to item 31's exception list (plug-in manager and palette never; the preference
+writers at level 2 or never). **Test:** `command_level` of the first two is `None`, of
+`view.theme_toggle` not `Some(1)`.
+
+### 87. Slow connections fill every MCP slot (Low)
+
+`src/mcp.rs:254`: each connection has a 5 s timeout per read but no deadline for the request, and
+at most 8 are served; more are dropped without an answer. Eight connections sending a byte every 4 s
+keep every real request out. Separate from items 6 (size) and 7 (counting).
+
+**Fix:** a deadline for the head and body (about 10 s) checked between reads, and a 503 for a
+connection over the limit instead of a silent drop. **Test:** with 8 trickling connections, a 9th
+`post` is answered within the deadline after they are cut off.
+
+### 88. `clip` with a named track edits the wrong target (Low)
+
+`src/mcp.rs:1756`: `mcp_rack` returns the Master or file rack without looking at `clip`, and
+`env_target` (`:2247`) does the same for `set_automation`/`set_curve`:
+`set_effect {track:"master", clip:0, ...}` changes the Master's first effect.
+
+**Fix:** refuse `clip` with a string `track` ("clips belong to tracks: give a track index"). **Test:**
+both calls return Err and leave the Master unchanged.
+
+### 89. The stdio bridge drops failed batches (Low)
+
+`src/mcp.rs:510`: `id` is read from a single object only (`None` for an array), so for a non-RPC
+reply (401, 403, 413, 415, 503) or a connection error nothing is written and the client waits for
+ever (for example a batch from a 2025-03-26 client after the token changed).
+
+**Fix:** for an array, write one error per element with an id (as `refuse` does). **Test:** the bridge's
+answer logic for a batch against a 401 gives an array with an error per id.
+
+### 90. 401 and 413 sent before reading the body (Low)
+
+`src/mcp.rs:311`: the comment at `:341` says answering before the body can reset the connection on
+Windows. After "New token", a client with the old token sending a 3 KB POST sees "connection reset"
+and the bridge reports "is AudioCraft running with MCP on?" instead of the token message.
+
+**Fix:** read and discard up to `MAX_BODY` of a declared body before 401 or 413 (or shut down the write
+side and drain briefly). **Test (Windows):** a large POST with a bad token reads back the 401 status
+line.
+
+### 91. Notifications reach the Allow window (Low)
+
+`src/mcp.rs:943`: `mcp_one` returns `None` for messages without an id before calling the tool, yet
+`mcp_waits_for_person` queues such an edit for Allow; Allow does nothing, and Deny or a timeout
+answers it through `refuse` with `id: null`, which a notification must never get.
+
+**Fix:** skip messages without an `id` in `mcp_waits_for_person` and `is_edit`; `refuse` returns `None`
+for a single message without an id. **Test:** that message with confirmation on adds no pending entry
+and is answered 202.
