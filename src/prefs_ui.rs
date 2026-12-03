@@ -1265,6 +1265,12 @@ impl App {
                     "Free FFmpeg builds from their maintainers. Each one is installed into AudioCraft's own decoders folder and selected when it finishes.",
                 );
                 let busy = self.extra.download.is_some();
+                if crate::ffmpeg::catalogue().is_empty() {
+                    note(
+                        ui,
+                        "No download is offered on this system. Install FFmpeg with Homebrew (brew install ffmpeg), then pick it in the list above.",
+                    );
+                }
                 for d in crate::ffmpeg::catalogue() {
                     ui.horizontal(|ui| {
                         let installed = list.iter().any(|i| i.label.starts_with(d.name));

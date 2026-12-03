@@ -9,6 +9,28 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.23.1 (2026-12-03)
+
+### Fixed
+- **The release installer bundles FFmpeg again.** `vendor/ffmpeg/bin` is not in git (the exe is
+  138 MB), so builds from a clean checkout went without it. The Windows build workflow now
+  downloads the pinned BtbN build named in `vendor/ffmpeg/NOTICE.md` and checks the archive's and
+  the executable's SHA-256 before building the installer. Because BtbN prunes old daily releases,
+  the first run keeps a copy in this repo's pre-release `ffmpeg-N-129166-gae9f4540cb`, and later
+  runs download it from there.
+- **macOS: no more Linux decoders on offer.** Preferences > Video > Download a free decoder
+  listed the Linux FFmpeg builds on macOS, which cannot run there. macOS now offers no download
+  and points to Homebrew, and the decoder search also looks in Homebrew's folders
+  (`/opt/homebrew/bin`, `/usr/local/bin`), which a Finder-started app does not have on its PATH.
+- Corrected the ffmpeg.exe size noted in `build-files.txt`.
+- README: the bundled FFmpeg is Windows-only; macOS and Linux users install it themselves.
+
+### Changed
+- **Per-branch review:** the Review workflow runs on every branch. Each branch gets its own
+  fix-list issue, "Automated review: fix list (<branch>)", so other branches cannot overwrite
+  main's. The existing issue is renamed to "... (main)" on main's next run. When a branch is
+  deleted, its issue is closed but kept.
+
 ## 0.23.0 (2026-12-02)
 
 ### Changed

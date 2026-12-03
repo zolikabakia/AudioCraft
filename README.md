@@ -185,9 +185,13 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   decoded at a sharper size. The decoder never opens a console window. A picture that is not
   standard Rec.709 8-bit (HDR, BT.2020, 10-bit) brings up a **Video Color Space** window that can
   convert the preview to Rec.709. The file is labelled as video (with its real
-  container in the status bar), never presented as a WAV. A free FFmpeg decoder is **bundled**
-  (`vendor/ffmpeg/bin`), so decoding works all the time without installing anything; if the Video
-  panel shows an error slate, that copy is missing from the installation. To use a different build,
+  container in the status bar), never presented as a WAV. On **Windows** a free FFmpeg decoder
+  is **bundled** with the installer (`vendor/ffmpeg/bin`; the release build downloads a pinned
+  copy, and a local build needs it placed there, see `vendor/ffmpeg/NOTICE.md`), so decoding
+  works without installing anything; if the Video panel shows an error slate, that copy is
+  missing from the installation. The **macOS** and **Linux** builds do not bundle FFmpeg: on
+  macOS install it with Homebrew (`brew install ffmpeg`); on Linux install your distribution's
+  `ffmpeg` package or use **Download a free decoder** below. To use a different build,
   pick it in **Preferences > Video**: the list shows every decoder found (bundled, downloaded, the
   system's) and which one is used. **Download a free decoder** fetches a free FFmpeg build (BtbN
   LGPL or GPL, gyan.dev essentials) with the system's `curl`/`tar` into AudioCraft's decoders folder

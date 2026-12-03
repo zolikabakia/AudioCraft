@@ -38,7 +38,7 @@ tests/golden/*.json
 # (vendor/craft-libs: Cargo.toml reads it from there), craft-audio-dsp, egui, winit, vectorcraft,
 # soundcraft, ffmpeg glue.
 vendor/
-# The 89 MB ffmpeg.exe is not part of the repo
+# The 138 MB ffmpeg.exe is not part of the repo (CI downloads it; see vendor/ffmpeg/NOTICE.md)
 !vendor/ffmpeg/bin/
 # Never package build output (named folders only: vendor/crates/cc/src/target is source code)
 !target/

@@ -68,10 +68,48 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write # keeps the pinned FFmpeg archive in a release of this repo
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Fetch the bundled FFmpeg
+        shell: bash
+        # vendor/ffmpeg/bin is not in git (the exe is 138 MB). The build is the pinned BtbN one that
+        # vendor/ffmpeg/NOTICE.md describes. BtbN prunes old daily releases, so the first run copies
+        # the checked archive to this repo's pre-release "ffmpeg-N-129166-gae9f4540cb" and later
+        # runs download it from there. Both hashes are checked whichever source is used.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=ffmpeg-N-129166-gae9f4540cb-win64-lgpl.zip
+          mirror=ffmpeg-N-129166-gae9f4540cb
+          upstream=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-21-12-37/$zip
+          ws=$(pwd)
+          dl=$(mktemp -d)
+          cd "$dl"
+          fresh=0
+          if gh release download "$mirror" -R "$GITHUB_REPOSITORY" -p "$zip" 2>/dev/null; then
+            echo "FFmpeg from this repo's release $mirror"
+          else
+            echo "FFmpeg from BtbN (not mirrored yet)"
+            curl -sSfL --retry 3 -o "$zip" "$upstream"
+            fresh=1
+          fi
+          echo "4a365a84e0be66214a65bd2d4406bd9ffa9c9260e20a993f385d14ed9a0a8c66  $zip" | sha256sum -c -
+          if [ "$fresh" = 1 ]; then
+            gh release create "$mirror" "$zip" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "FFmpeg $mirror (build input)" \
+              --notes "Unmodified BtbN LGPL build bundled in the Windows installer; see vendor/ffmpeg/NOTICE.md. Source: $upstream" \
+              || gh release upload "$mirror" "$zip" -R "$GITHUB_REPOSITORY" --clobber \
+              || echo "::warning::could not keep a copy of FFmpeg in release $mirror"
+          fi
+          mkdir -p "$ws/vendor/ffmpeg/bin"
+          unzip -o -q -j "$zip" '*/bin/ffmpeg.exe' -d "$ws/vendor/ffmpeg/bin"
+          cd "$ws"
+          echo "674099b77826e5619ad4d953d910e4ad0cc693eae4c881c1a5a7fe97917c0bb2  vendor/ffmpeg/bin/ffmpeg.exe" | sha256sum -c -
       - name: Build installer
         shell: bash
         run: |

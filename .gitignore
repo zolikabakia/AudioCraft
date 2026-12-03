@@ -9,3 +9,23 @@
 /dist
 /target-legacy
 /tools/craftui-compare/target
+# local agent/session state and logs
+/agent-session.jsonl
+/build-activity.log
+/usage.json
+/feed.json
+/craft.json
+/inbox/
+/pinned/
+/capture/
+/investigation.cany/
+# scratch scripts, patches and backups in tools/ (names start with _)
+/tools/_*
+# tools that read the reference screenshots of another editor stay local (AGENTS.md: clean room)
+/tools/ocr_ref.py
+/tools/ocr_words.py
+/tools/ref_words.txt
+/tools/match_strip.py
+__pycache__/
+# ffmpeg binary (138 MB, over GitHub's 100 MB limit)
+/vendor/ffmpeg/bin/

@@ -108,10 +108,25 @@ pub fn version(exe: &Path) -> String {
 }
 
 fn on_path() -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths)
+    system_dirs(std::env::consts::OS, std::env::var_os("PATH").as_deref())
+        .into_iter()
         .map(|d| d.join(exe_name()))
         .find(|c| c.is_file())
+}
+
+/// Folders searched for a system FFmpeg: PATH, then on macOS Homebrew's folders (Apple silicon
+/// and Intel), because an app started from Finder gets a PATH without them.
+fn system_dirs(os: &str, path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    if os == "macos" {
+        for d in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let d = PathBuf::from(d);
+            if !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+    }
+    dirs
 }
 
 /// The decoder for export and import: the person's choice, then the bundled copy, then PATH.
@@ -140,9 +155,19 @@ pub struct Download {
     pub url: &'static str,
 }
 
-/// Free FFmpeg builds published by their maintainers. LGPL builds first (the default family).
+/// Free FFmpeg builds published by their maintainers for this system. LGPL builds first (the
+/// default family). Empty on macOS: there are no builds there that this downloader can use, so
+/// Preferences points to Homebrew instead.
 pub fn catalogue() -> &'static [Download] {
-    if cfg!(windows) {
+    catalogue_for(std::env::consts::OS)
+}
+
+/// The catalogue for an operating system as `std::env::consts::OS` names it.
+pub fn catalogue_for(os: &str) -> &'static [Download] {
+    if os == "macos" {
+        // BtbN publishes Windows and Linux builds only; the Linux ones do not run on macOS
+        &[]
+    } else if os == "windows" {
         &[
             Download {
                 id: "btbn-lgpl",
@@ -351,10 +376,38 @@ mod tests {
 
     #[test]
     fn the_catalogue_only_lists_free_builds() {
-        assert!(!catalogue().is_empty());
-        for d in catalogue() {
-            assert!(d.url.starts_with("https://"));
-            assert!(d.licence.contains("GPL"));
+        for os in ["windows", "linux"] {
+            assert!(!catalogue_for(os).is_empty());
+            for d in catalogue_for(os) {
+                assert!(d.url.starts_with("https://"));
+                assert!(d.licence.contains("GPL"));
+            }
         }
+    }
+
+    // Regression: a Finder-started macOS app has no Homebrew folders on PATH, so a Homebrew
+    // FFmpeg was never found.
+    #[test]
+    fn macos_also_looks_in_the_homebrew_folders() {
+        let dirs = system_dirs("macos", Some(std::ffi::OsStr::new("/usr/bin")));
+        assert_eq!(dirs[0], PathBuf::from("/usr/bin"));
+        assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
+        assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+        assert!(system_dirs("macos", None).contains(&PathBuf::from("/opt/homebrew/bin")));
+        assert!(system_dirs("linux", None).is_empty());
+        assert!(system_dirs("windows", None).is_empty());
+    }
+
+    // Regression: macOS was offered the Linux builds, which cannot run there.
+    #[test]
+    fn each_system_is_offered_only_builds_that_run_on_it() {
+        assert!(catalogue_for("macos").is_empty());
+        for d in catalogue_for("linux") {
+            assert!(d.url.contains("linux"), "{}", d.url);
+        }
+        for d in catalogue_for("windows") {
+            assert!(!d.url.contains("linux"), "{}", d.url);
+        }
+        assert_eq!(catalogue().len(), catalogue_for(std::env::consts::OS).len());
     }
 }

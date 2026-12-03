@@ -6,9 +6,11 @@ at commit `76a2b79`. The vendored libraries (`vendor/`, CraftLibs and the crates
 Two lists are kept:
 
 - **This file:** findings from reading the code, with a fix for each. Tick a box when the fix is in.
-- **The issue "Automated review: fix list":** rewritten on every push to `main` by the Review
-  workflow (`.github/workflows/review.yml`): clippy lints in the project's own code and known
-  security holes in its dependencies (cargo audit). The same report is on each run's summary page.
+- **The issues "Automated review: fix list (<branch>)":** one per branch, rewritten on every push
+  to that branch by the Review workflow (`.github/workflows/review.yml`): clippy lints in the
+  project's own code and known security holes in its dependencies (cargo audit). Branches never
+  overwrite each other's list; a deleted branch's issue is closed and kept. The same report is on
+  each run's summary page.
 
 Overall the code is careful: the MCP server checks Host, Origin and a token, saving goes through
 atomic writes, and the never-crash rule shows. The findings below are mostly about the real-time
@@ -176,12 +178,12 @@ The Review workflow's clippy run finds about 430 lints in the project's own code
 - `clippy::manual_clamp` (2), `clippy::int_plus_one`, `clippy::excessive_precision`: small, check
   each.
 
-The full list with locations is in the issue "Automated review: fix list".
+The full list with locations is in the issue "Automated review: fix list (main)".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
 
 ### - [ ] 13. Dependencies: one advisory to fix, some to watch (Low)
 
-From cargo audit (the issue "Automated review: fix list" keeps this current):
+From cargo audit (the issue "Automated review: fix list (main)" keeps this current):
 
 - **`url` 2.5.8, RUSTSEC-2026-0592:** a stack overflow in `Url::origin()` on nested `blob:` URLs.
   It comes in through `eframe` -> `egui-winit` -> `webbrowser` (opening links), so AudioCraft
