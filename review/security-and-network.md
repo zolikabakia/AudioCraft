@@ -105,7 +105,7 @@ a wrong hash installs nothing and leaves the previous build in place.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
 `src/library.rs` `resolve` (called for every media file of a session, `src/sesx.rs:586` and the
 native loader) runs `is_file()` on the session's paths: the absolute path, and the relative one
@@ -440,3 +440,17 @@ started in.
 
 **Fix:** keep only `Path::is_absolute()` entries and answer "no" if none are left. **Test:**
 `parse_request` with `["x.sesx", "/abs/y.sesx"]` keeps only the second.
+
+### - [ ] 229. Backups are named from the session's inner name (path traversal) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+
+`src/app.rs:5932`: `stem = bare_name(&s.name)` keeps separators, `..` and a drive letter, and
+`dir.join(format!("{prefix}{stamp}.acsession"))` follows them. A `.sesx` `<name>` of
+`..\..\Desktop\pwn` gets `Desktop\pwn_backup_<stamp>.acsession` written after the first edit
+(auto-save is on by default); a name with `:` makes an NTFS alternate stream the clean-up never sees.
+
+**Fix:** name backups from the session file's own stem, or replace separators, `:` and forbidden
+characters and refuse `.`/`..`. **Test:** `write_backup` with `s.name = "../../x"` writes only inside
+`<session dir>/Backups`.

@@ -109,7 +109,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 182-190 added; fixes in `e1bd92e8`: 15, 41, 98, 101, 122, 123 complete, 1, 34, 120 in part; items 2, 5, 18-20, 22-25, 42-53, 57-61 re-checked (still present) |
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 191-200 added; fixes in `e1bd92e8`: 63 complete, 26, 65, 76 in part; items 9, 27-29, 64, 66-75, 77, 135, 178 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 201-217 added; MCP side of `e1bd92e8` checked (123 holds; 120, 184, 185 still open there); items 6, 7, 9, 30-33, 78-91, 124, 129, 141, 153, 184, 185 re-checked (still present) |
-| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
+| 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 218-237 added; fixes in `e1bd92e8`: 8, 99 complete, 92-94, 104, 106, 107, 111, 117, 150 in part; items 11, 14, 32, 35-37, 95-97, 100, 102, 103, 105, 108-110, 112-116, 195 re-checked (still present); 16, 17, 21, 54, 55, 62 (in `audio.rs`) not re-checked |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
@@ -151,7 +151,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 open.
+holds 15 High, 106 Medium and 116 Low findings: 9 fixed, 15 fixed in part, 213 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -201,6 +201,7 @@ holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 ope
 | 191 | Security and network | Medium | The new FFmpeg `trusted()` check takes the uid from `$HOME`, follows links and refuses the bundled copy for a second account (macOS) | Open | 2026-12-04 |  |  |
 | 192 | Security and network | Medium | The dev build (`cargo build`, the everyday build) still searches the working folder and five folders up for FFmpeg, unchecked | Open | 2026-12-04 |  |  |
 | 193 | Security and network | Medium | Download a free decoder runs `curl` and `tar` by bare name: a planted copy beside the program or a relative PATH entry runs | Open | 2026-12-04 |  |  |
+| 229 | Security and network | Medium | The automatic backup uses the session's inner name as a file name: a hostile .sesx writes outside the Backups folder | Open | 2026-12-04 |  |  |
 | 9 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 |  |  |
 | 28 | Security and network | Low | One slow local connection holds the file hand-over listener | Open | 2026-12-03 |  |  |
 | 29 | Security and network | Low | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 |  |  |
@@ -251,33 +252,45 @@ holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 ope
 | 215 | MCP | Low | `add_marker` and `set_selection` (Waveform) answer the time asked for, not the time used | Open | 2026-12-04 |  |  |
 | 216 | MCP | Low | `add_effect` refuses a 17th effect though racks hold 64 | Open | 2026-12-04 |  |  |
 | 217 | MCP | Low | A lower-case "bearer" auth scheme is refused with 401 | Open | 2026-12-04 |  |  |
-| 92 | Files: open, import, export | High | A session with one field this build can't read opens empty, counts as saved, and Ctrl+S writes over it | Open | 2026-12-03 |  |  |
-| 94 | Files: open, import, export | High | Saving as .sesx silently loses the Master's effects, every Track EQ, Master mute, the metronome and clip groups | Open | 2026-12-03 |  |  |
-| 106 | Files: open, import, export | High | Export can write over an open file, its own source by default, and the editor still says it is saved | Open | 2026-12-03 |  |  |
-| 107 | Files: open, import, export | High | Save Selection As can write over the open file and leave it marked saved: closing it loses the rest | Open | 2026-12-03 |  |  |
+| 92 | Files: open, import, export | High | A session with one field this build can't read opens empty, counts as saved, and Ctrl+S writes over it | Fixed in part, see #222 | 2026-12-03 | 2026-12-04 |  |
+| 94 | Files: open, import, export | High | Saving as .sesx silently loses the Master's effects, every Track EQ, Master mute, the metronome and clip groups | Fixed in part, see #218 | 2026-12-03 | 2026-12-04 |  |
+| 106 | Files: open, import, export | High | Export can write over an open file, its own source by default, and the editor still says it is saved | Fixed in part, see #221 | 2026-12-03 | 2026-12-04 |  |
+| 107 | Files: open, import, export | High | Save Selection As can write over the open file and leave it marked saved: closing it loses the rest | Fixed in part, see #221 | 2026-12-03 | 2026-12-04 |  |
+| 218 | Files: open, import, export | High | Saving a .sesx with Track EQ, the metronome or clip groups opens the compatibility window on every save, with no way through | Open | 2026-12-04 |  |  |
+| 234 | Files: open, import, export | High | Save As can write over another open file, which still counts as saved | Open | 2026-12-04 |  |  |
 | 14 | Files: open, import, export | Medium | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 |  |  |
 | 15 | Files: open, import, export | Medium | Every MP3/AAC export uses the same temporary WAV | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 32 | Files: open, import, export | Medium | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 |  |  |
 | 34 | Files: open, import, export | Medium | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Fixed in part, see #184 | 2026-12-03 | 2026-12-04 |  |
 | 36 | Files: open, import, export | Medium | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 |  |  |
 | 55 | Files: open, import, export | Medium | On macOS a WAV or AIFF claiming a huge length ends the program instead of being refused | Open | 2026-12-03 |  |  |
-| 93 | Files: open, import, export | Medium | A track or clip id of `u64::MAX` in a session file crashes AudioCraft on open | Open | 2026-12-03 |  |  |
+| 93 | Files: open, import, export | Medium | A track or clip id of `u64::MAX` in a session file crashes AudioCraft on open | Fixed in part, see #227 | 2026-12-03 | 2026-12-04 |  |
 | 95 | Files: open, import, export | Medium | A copied .acsession project opens the original drive's media (rule P3) | Open | 2026-12-03 |  |  |
 | 96 | Files: open, import, export | Medium | A video whose header states an absurd duration ends the program | Open | 2026-12-03 |  |  |
 | 97 | Files: open, import, export | Medium | A video's sound is imported with no memory check, holding two full copies | Open | 2026-12-03 |  |  |
 | 98 | Files: open, import, export | Medium | The MP3/AAC bit rate chosen in Export is ignored: every file is 256 kbit/s | Fixed | 2026-12-03 | 2026-12-04 |  |
-| 99 | Files: open, import, export | Medium | Export cuts the last dotted part of a name: "take.2" is written as "take.wav", over another file | Open | 2026-12-03 |  |  |
+| 99 | Files: open, import, export | Medium | Export cuts the last dotted part of a name: "take.2" is written as "take.wav", over another file | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 100 | Files: open, import, export | Medium | Bounce to New Track bakes the Master into the track; a track routed to a bus bounces as silence | Open | 2026-12-03 |  |  |
 | 101 | Files: open, import, export | Medium | Exports and mixdowns include the metronome clicks when the metronome is on | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 103 | Files: open, import, export | Medium | Opening many files at once decodes them all in parallel and defeats the memory check | Open | 2026-12-03 |  |  |
-| 104 | Files: open, import, export | Medium | The native session loader trusts the file's sample rate, bit depth and track heights | Open | 2026-12-03 |  |  |
+| 104 | Files: open, import, export | Medium | The native session loader trusts the file's sample rate, bit depth and track heights | Fixed in part, see #225 | 2026-12-03 | 2026-12-04 |  |
 | 105 | Files: open, import, export | Medium | Opening a session decodes all its media on the interface thread: frozen window, no cancel | Open | 2026-12-03 |  |  |
 | 108 | Files: open, import, export | Medium | Import Application Settings is undone by the running app; the export bundles the MCP token | Open | 2026-12-03 |  |  |
-| 111 | Files: open, import, export | Medium | One unreadable entry in workspaces.json throws away all saved workspaces, for good at the next save | Open | 2026-12-03 |  |  |
-| 117 | Files: open, import, export | Medium | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Open | 2026-12-03 |  |  |
-| 150 | Files: open, import, export | Medium | One unreadable value in preferences.json resets every preference, for good at the next save | Open | 2026-12-04 |  |  |
+| 111 | Files: open, import, export | Medium | One unreadable entry in workspaces.json throws away all saved workspaces, for good at the next save | Fixed in part, see #220 | 2026-12-03 | 2026-12-04 |  |
+| 117 | Files: open, import, export | Medium | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Fixed in part, see #219 | 2026-12-03 | 2026-12-04 |  |
+| 150 | Files: open, import, export | Medium | One unreadable value in preferences.json resets every preference, for good at the next save | Fixed in part, see #220 | 2026-12-04 | 2026-12-04 |  |
 | 195 | Files: open, import, export | Medium | On Automatic, MP3/AAC export ignores downloaded decoders and chosen folders that video import uses | Open | 2026-12-04 |  |  |
-| 8 | Files: open, import, export | Low | Recent files and workspaces are not written atomically | Open | 2026-12-03 |  |  |
+| 220 | Files: open, import, export | Medium | A preferences or workspaces file that cannot be read at start-up is still thrown away for good | Open | 2026-12-04 |  |  |
+| 221 | Files: open, import, export | Medium | Export and Save Selection As miss the open file when its path is spelled another way (mapped drive, UNC, link, 8.3) | Open | 2026-12-04 |  |  |
+| 222 | Files: open, import, export | Medium | A native session with an unknown field or a wrongly typed value (e.g. `"rate": 44100.0`) loses it silently and counts as saved | Open | 2026-12-04 |  |  |
+| 224 | Files: open, import, export | Medium | Every missing file a session lists gets a one-second placeholder: a small hostile session asks for gigabytes | Open | 2026-12-04 |  |  |
+| 225 | Files: open, import, export | Medium | Gains in a native session are not limited: `"master_db": 1e39` makes the whole mix infinite | Open | 2026-12-04 |  |  |
+| 226 | Files: open, import, export | Medium | Saving as .sesx loses each effect slot's Mix: a 30 % reverb comes back fully wet | Open | 2026-12-04 |  |  |
+| 227 | Files: open, import, export | Medium | After reopening a session a new clip group can reuse an existing group's id and merge with it | Open | 2026-12-04 |  |  |
+| 228 | Files: open, import, export | Medium | Multitrack > Insert Files places zero-length clips for files that aren't open yet | Open | 2026-12-04 |  |  |
+| 230 | Files: open, import, export | Medium | A video whose audio stream claims an absurd sample rate ends the program | Open | 2026-12-04 |  |  |
+| 236 | Files: open, import, export | Medium | Bounce to New Track renders on the UI thread with no progress or Cancel | Open | 2026-12-04 |  |  |
+| 8 | Files: open, import, export | Low | Recent files and workspaces are not written atomically | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 11 | Files: open, import, export | Low | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 |  |  |
 | 16 | Files: open, import, export | Low | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 |  |  |
 | 17 | Files: open, import, export | Low | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB | Open | 2026-12-03 |  |  |
@@ -296,6 +309,13 @@ holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 ope
 | 114 | Files: open, import, export | Low | "Include markers and other metadata" never writes markers | Open | 2026-12-03 |  |  |
 | 115 | Files: open, import, export | Low | Close All asks about the session differently from other closes; a session with no clips is never asked about | Open | 2026-12-03 |  |  |
 | 116 | Files: open, import, export | Low | Cancel during a background Save or "opening it in the editor" does nothing | Open | 2026-12-03 |  |  |
+| 219 | Files: open, import, export | Low | New Session whose folder cannot be created still leaves the old session's media open (item 117's fix) | Open | 2026-12-04 |  |  |
+| 223 | Files: open, import, export | Low | One panel this build doesn't know resets the whole live layout to Default | Open | 2026-12-04 |  |  |
+| 231 | Files: open, import, export | Low | Open Append decodes on the UI thread and copies the growing result for each file, with no memory check for the total | Open | 2026-12-04 |  |  |
+| 232 | Files: open, import, export | Low | A cancelled video import can drop the cancel flag of the import that replaced it, and its late frames mix in | Open | 2026-12-04 |  |  |
+| 233 | Files: open, import, export | Low | Open Recent is emptied for good when recent.json can't be read or holds one non-string entry | Open | 2026-12-04 |  |  |
+| 235 | Files: open, import, export | Low | A float or window id of `u64::MAX` in workspaces.json panics when a panel is undocked | Open | 2026-12-04 |  |  |
+| 237 | Files: open, import, export | Low | Starting many imports at once panics when the system refuses a new thread | Open | 2026-12-04 |  |  |
 | 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Open | 2026-12-04 |  |  |
 | 3 | Effects and plug-ins | Medium | Speech Windows: curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 |  |  |
 | 119 | Effects and plug-ins | Medium | Moving, removing or pasting effects in the panel leaves their automation on the wrong slot | Open | 2026-12-04 |  |  |
@@ -376,9 +396,9 @@ holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 ope
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (33)
-- [Security and network](review/security-and-network.md) (27)
+- [Security and network](review/security-and-network.md) (28)
 - [MCP](review/mcp.md) (36)
-- [Files: open, import, export](review/files.md) (45)
+- [Files: open, import, export](review/files.md) (64)
 - [Effects and plug-ins](review/effects-and-plug-ins.md) (23)
 - [Interface](review/interface.md) (24)
 - [Tests and startup](review/tests-and-startup.md) (15)
