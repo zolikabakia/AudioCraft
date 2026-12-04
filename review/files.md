@@ -621,6 +621,7 @@ view offers no cancel.
 - **Status:** Fixed in part, see #219
 - **Found:** 2026-12-03, commit `60a7cea5` (reported by the user; cause found by reading the code)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. A replaced session's media close, except on New Session's failed-folder branch (#219). Round 2, part 4.
+- **Re-checked:** 2026-12-04, round 2, part 6: the fix also closes files the user opened and is editing, see #259
 
 Reported by the user on 2026-12-03; the cause was found by reading the code (the part 4 review did not
 report it). When a session replaces another, `try_load_session` (`src/app.rs:4914`), `load_sesx`
@@ -920,3 +921,62 @@ the system refuses a thread; a dropped folder of up to 2000 files starts 2000 th
 
 **Fix:** `thread::Builder::spawn` with an error event on failure, ideally with item 103's bounded pool.
 **Test:** a failing spawner gives an Err event for that file and no panic.
+
+### - [ ] 259. Opening a session closes files you are editing, with their undo history (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/app.rs:4823`: `release_session_media` (item 117's fix in `e1bd92e8`, called from `load_sesx`, the
+native loader, New Session and insert-into-new-session) closes every file the old session's clips
+used unless it is dirty or used by the new session. It cannot tell a file that came in with the
+session from one you opened yourself and then added to it. Open take.wav, edit and save it (undo
+history kept, not dirty), insert it into session A and keep editing it in the Waveform editor; open
+session B from Open Recent: take.wav leaves Files, the editor switches to another file and the undo
+history is gone.
+
+**Fix:** close only files the old session brought in (a set recorded at load time); never close
+`self.current` or a file with undo steps without asking. **Test:** open a file, push and save an edit,
+use it in session A, load session B: the file is still open with `history.len() > 1`.
+
+### - [ ] 262. The Batch Processor overwrites inputs and its own outputs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/commands.rs:2453`, `workflows::batch_output`: the output is `stem + suffix + ".wav"` in the output
+folder, with no check. Two inputs with the same file name (a/take.wav, b/take.wav) write the same
+output, and both rows say Done. With an empty suffix and the output folder set to the inputs'
+folder ("Add Open Files" adds open files), the originals are replaced on disk while the open copies
+still count as saved. Breaks docs/PATHS-AND-RECENT.md P2 (disk identity for anything that writes).
+
+**Fix:** refuse or rename ("take (2).wav") when the output exists, is the same file as an input
+(`library::same_file`), is open (`file_at`), or was written earlier in the run. **Test:** `run_files`
+with two inputs of the same stem writes two files; with an empty suffix into the input folder it
+returns an error for that file.
+
+### - [ ] 265. An imported marker CSV can give a marker an infinite length (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/workflows.rs:78`: `markers_from_csv` checks that `time` is finite and not negative but takes the
+duration as parsed: "inf" or "1e999" gives `f64::INFINITY`, and `max(0.0)` keeps it. A row
+`Chorus,10,inf` makes a region to infinity: drawing, Select Marker Range and marker-region export
+then work with an infinite end (infinite or NaN pixel positions).
+
+**Fix:** keep a duration only when finite (otherwise 0) and cap it. **Test:**
+`markers_from_csv("A,1,inf\nB,2,1e999")` gives two markers with finite durations.
+
+### - [ ] 267. Marker CSV export and import lose some marker names (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/workflows.rs:63`: `csv_field` quotes names that contain newlines, but `markers_from_csv` splits
+the text with `lines()` before parsing quotes, so a quoted multi-line name becomes broken rows; and
+any line starting with "Name," is skipped as the header, so a marker called "Name" is dropped. Export
+["Intro\nquiet" at 1 s, "Name" at 2 s] and import them again: both are lost.
+
+**Fix:** parse quoted fields across lines and skip only an exact header on the first line. **Test:**
+`markers_from_csv(&markers_to_csv(&ms))` equals `ms` for those two names.
