@@ -110,7 +110,7 @@ arrives from FFmpeg. Test with a hand-made WAV header of rate 0.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); now reachable at the "Navigate & play" level (#204)
 
 `src/session.rs:2620-2662`: `MixRender` renders `(b - a) * rate` frames and appends each block to
 its result with `extend_from_slice`; nothing checks the memory first (`audio::ensure_room` is

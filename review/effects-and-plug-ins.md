@@ -169,6 +169,7 @@ level after 10 s is below -40 dB.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); list entries end in a number, so `safe_value` never matches them either
 
 `src/dsp.rs:276`: `param_range` looks only at the last path segment, which for list items is a number:
 Graphic EQ `gains.N`, NotchFilter `freqs.N`, FFT Filter and Phase Shifter `points.N.0` / `points.N.1`
@@ -239,6 +240,7 @@ band-drag frequency helper with rate 16.0 returns a value without panicking.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `get_effects` → `knobs()` → `plugins::info` at Read only
 
 `src/plugins.rs:53`: the first `allow_hosting()` runs `configure()`, which calls
 `set_scan_folds(&prefs::load().vst_scan_folders)`; with any user-added folder that runs
@@ -324,6 +326,7 @@ leaves an `audiocraft-speech-<pid>-<n>.wav` in the temp folder.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); MCP can never set a negative Phaser feedback (`param_range` 0..1, `safe_value` 0..0.95)
 
 `src/dsp.rs:325` (item 34's fix): the new `safe_value` limits every `feedback` to 0..0.95. The Phaser's
 knob runs -0.9..0.9 (`src/dsp.rs:1771-1778`) and its processor accepts -0.95..0.95
@@ -340,6 +343,7 @@ an Analog Delay at 0.97 survive `Effect::sanitized()` and `set_auto_param` uncha
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); for a lane already in the file, MCP `env_target` (`src/mcp.rs:2287`) limits values to the min and max stored in that file
 
 `src/session.rs:1417`: `track_mix_auto` passes the lane's keyframes from the file unchanged, without
 limiting them to the `AutoParam`'s min and max; `set_auto_param` (`src/dsp.rs:840`) limits only `_ms`,

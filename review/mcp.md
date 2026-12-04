@@ -7,7 +7,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:262` and `:272`: `read_line` reads until a newline however long the line is;
 `MAX_HEAD` is checked only after the line is in memory. A local program can send one endless line
@@ -20,7 +20,7 @@ and the app's memory grows until it runs out. (AbleCraft's copy of this code alr
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:178`: `active.load(...) >= MAX_CONNECTIONS` and the later `fetch_add` are two steps,
 and a connection thread that panics never runs `fetch_sub`, so the count can drift.
@@ -32,7 +32,7 @@ limit) and `fetch_sub` in `Drop`, like AbleCraft's connection slot (`mcp_live.rs
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:935-955` and `:1031-1041`: with "Ask me before each change" on,
 `mcp_waits_for_person` stops at the **first** edit in a JSON-RPC batch and describes only that
@@ -53,7 +53,7 @@ track.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:624-630`: `command_level` gives every command in the `transport` group level 1
 (Navigate & play), so `run_command transport.record` is allowed at the lowest level that does
@@ -72,7 +72,7 @@ a `run_command transport.record` at level 1 is refused.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:2048`: `seconds()` accepts any finite value of 0 or more, used for the playhead, the
 selection, clip starts, markers and keyframes. The UI's time fields stop at `TIME_MAX` (1e7 s,
@@ -86,6 +86,7 @@ in both places. Test: `set_playhead` with 1e300 is refused.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:847`: `mcp_service` drops the old server (only a stop flag) and calls
 `McpServer::start` on the same port in the same call, while the old accept thread still holds the
@@ -103,6 +104,7 @@ token gets 200.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:875`: once the oldest held edit passes `HOLD_WHILE_DRAGGING`, `held` is drained into
 `incoming`, but the loop below holds them again (`held` is empty, so the freshness check passes) with
@@ -117,6 +119,7 @@ pending) after `HOLD_WHILE_DRAGGING` and `held` is empty.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:868`: `serve` answers 504 after 75 s, but the `McpRequest` stays in the channel (or
 `held`) and `mcp_service` runs it without checking its age. With the app's frames stalled (a long
@@ -131,6 +134,7 @@ the session is unchanged.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1253`: `session_push` (`src/app.rs:2733-2744`) names the current step when the session is
 unchanged instead of adding one, and every MCP tool calls it even for a no-op: `set_track` (here),
@@ -147,6 +151,7 @@ History label and length unchanged.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1609`: `io.output` (`:1609`) and `send.target`/`send.on` (`:1616-1617`) are written
 before checks that can fail (`route_named` for `send_to`, `:1613`; `send_on` without a target, `:1623`);
@@ -161,6 +166,7 @@ error; the change is later recorded as "Edit" by "you".
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1297`: the tool calls `add_clip_at` directly; the UI goes through `place_file`
 (`src/app.rs:5119-5145`), which shows the Sample Rate Mismatch dialog. A 44.1 kHz file in a 48 kHz
@@ -174,6 +180,7 @@ session through `mcp_call` gives a 48 kHz clip file (or a refusal).
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1570`: `remove_track` only clamps `selected_track` to the new length. The person selects
 track 3, the assistant removes track 0, and `selected_track` 3 is now the old track 4: Delete Track or
@@ -187,6 +194,7 @@ over MCP: `selected_track == 2` and the same track id.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1780`: effect changes on the open file's rack (`mcp_rack_set` passes no history for
 `RackTarget::File`), `add_marker` in both editors (`:1410-1419`), and `run_command file.save` at Full,
@@ -202,6 +210,7 @@ History step Ctrl+Z restores exactly; the window text for `file.save` promises n
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:624`: all of `window.*` and `view.*` get level 1, so `window.plugin_manager` opens the
 Plug-In Manager (`src/commands.rs:1566`, its Scan button scans plug-ins), `window.command_palette`
@@ -216,6 +225,7 @@ writers at level 2 or never). **Test:** `command_level` of the first two is `Non
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:254`: each connection has a 5 s timeout per read but no deadline for the request, and
 at most 8 are served; more are dropped without an answer. Eight connections sending a byte every 4 s
@@ -229,6 +239,7 @@ connection over the limit instead of a silent drop. **Test:** with 8 trickling c
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:1756`: `mcp_rack` returns the Master or file rack without looking at `clip`, and
 `env_target` (`:2247`) does the same for `set_automation`/`set_curve`:
@@ -241,6 +252,7 @@ both calls return Err and leave the Master unchanged.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); also when MCP is off: `stdio_bridge` reads `id` as `None` for an array, so nothing is written back
 
 `src/mcp.rs:510`: `id` is read from a single object only (`None` for an array), so for a non-RPC
 reply (401, 403, 413, 415, 503) or a connection error nothing is written and the client waits for
@@ -253,6 +265,7 @@ answer logic for a batch against a 401 gives an array with an error per id.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); the 403, 404, 405 and 411 answers are also sent before the body is read
 
 `src/mcp.rs:311`: the comment at `:341` says answering before the body can reset the connection on
 Windows. After "New token", a client with the old token sending a 3 KB POST sees "connection reset"
@@ -266,6 +279,7 @@ line.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:943`: `mcp_one` returns `None` for messages without an id before calling the tool, yet
 `mcp_waits_for_person` queues such an edit for Allow; Allow does nothing, and Deny or a timeout
@@ -274,3 +288,237 @@ answers it through `refuse` with `id: null`, which a notification must never get
 **Fix:** skip messages without an `id` in `mcp_waits_for_person` and `is_edit`; `refuse` returns `None`
 for a single message without an id. **Test:** that message with confirmation on adds no pending entry
 and is answered 202.
+
+### - [ ] 201. `set_effect` and `get_effects` disagree with the new safe limits (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1480` (after `e1bd92e8`): the tool limits the value to the knob range from `param_range`
+(feedback 0..1, every `_ms` 0..2000), then `set_auto_param` silently applies `safe_value` (feedback
+0.95, `depth_ms` 20); the answer (`:1484`) repeats the pre-limit value. `set_effect` Chorus `depth_ms`
+50 answers 50 while 20 is stored, and `get_effects` reports max 2000; an Echo `delay_ms` of 3000 (the UI
+allows 5000) is cut to 2000.
+
+**Fix:** read the stored value back with `auto_params()` and report it; one shared table for knob
+min/max narrowed by `safe_value`, used by `get_effects` and `automatable()` too. **Test:** `depth_ms` 50
+answers 20, `get_effects` reports max 20, Echo `delay_ms` 3000 is stored as 3000.
+
+### - [ ] 202. `remove_track` retargets open plug-in editors to the next track (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1555`: item 118's fix (`follow_plugin`, `src/plugdock.rs:265`, `:524`) follows a plug-in
+across slots, but `PlugWin.target` stays `RackTarget::Track(i)` by index. When a track above is removed
+the editor points at the next track, and if that track has the same plug-in in the same slot the check
+passes: tracks 1 and 2 hold the same VST3 compressor, track 1's editor is open, the assistant runs
+`remove_track {track:0}`, and the editor's knob edits and its state on close (`src/plugdock.rs:408-420`)
+overwrite the other track's plug-in. The UI's Delete Track has the same gap (item 141).
+
+**Fix:** in `remove_track` and the UI's Delete Track, remap or close `plug_dock.wins`, `rack_window` and
+`rack_generic` with `RackTarget::Track(j)`, j >= i, or key editors by track id. **Test:** two tracks with
+the same plug-in id, an editor on Track(1), MCP removes track 0: the editor is closed or retargeted and
+track 2's plug-in state is unchanged.
+
+### - [ ] 203. Automation curve handles overshoot the range unlimited (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2315`: `handles_for` lets each Bezier handle reach 4× the envelope's range (`reach`), and
+nothing limits the curve: `curves::bake` and `automation_gain` → `undb(env_db)` (`src/session.rs:244`)
+play the overshoot. The tool description promises "Values are kept in the parameter's range".
+`set_automation {param:"volume", keyframes:[{seconds:0, value:15, curve:"broken", out:[10, 444]}, [10,
+15]]}` peaks near 207 dB: full-scale clipping at the speakers. On an effect lane (ratio 1..30) the curve
+dips below 1: item 185's case.
+
+**Fix:** clamp the baked or evaluated envelope to [lo, hi] where it is played (`curves::bake` callers,
+`src/session.rs:1333`, `:1335`, `:1368`, `:1390`; clip `baked_env`), or keep handles inside the range.
+**Test:** after that call every value of the baked volume lane is at most `TRACK_DB_MAX`.
+
+### - [ ] 204. Level 1 lets `clip.trim_selection` and `multitrack.bounce_selection` through (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:625`: `command_level` gives level 1 to any id containing "select", so `clip.trim_selection`
+(cuts the selected clips) and `multitrack.bounce_selection` (a full mixdown on the UI thread, a new file
+and track) count as navigation: never confirmed (`mcp_waits_for_person` asks at level 2+), not held
+during a drag (`is_edit`), and credited to "you" by `get_changes`. `set_selection {start:0, end:1e9}`
+(item 33) then `bounce_selection` ends the program (item 32).
+
+**Fix:** match whole id parts (`edit.select_*`, `*.deselect`, `marker.next/previous`) or an explicit
+level-1 allow-list; give these two level 2. **Test:** `command_level` is Some(2) for both, and level 1
+refuses them.
+
+### - [ ] 205. `clip.edit_original` launches another program at the Edit level (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:630`: `clip.edit_original` runs `sysui::open_external` (`src/filecmds.rs:1347`), handing the
+source path to explorer, open or xdg-open (the default application), but its title has no "..." and its
+group isn't excluded, so `command_level` returns Some(2). The module's guardrail says commands that
+"launch other programs ... are never available". With confirmation off, `run_command clip.edit_original`
+opens the file in whatever program the system associates, unasked.
+
+**Fix:** an exclusion list in `command_level` for every command that calls `open_external`, `reveal` or
+starts a process. **Test:** `command_level("clip.edit_original")` is None, and so for every such id.
+
+### - [ ] 206. Assistant commands replace an open dialog (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1185`: `run_command` refuses only during the Save Changes question; commands that set
+`self.dialog` unconditionally (every `effect.*`, `edit.convert`, `generate.*`, `edit.insert_silence`,
+`edit.interpret_sample_rate`) overwrite it, and the answer just says "ran X". With the Sample Rate
+Mismatch dialog up after a drop, `run_command effect.echo` replaces it and the placement is lost; a
+half-filled New File or Generate dialog goes the same way.
+
+**Fix:** refuse level ≥ 1 calls (at least those opening a dialog) while `self.screen_busy()` or
+`self.dialog.is_some()`, saying why. **Test:** with `Dialog::RateMismatch` open, `run_command
+effect.echo` returns Err and the dialog is unchanged.
+
+### - [ ] 207. `remove_effect`/`move_effect` leave the rack window and picks on the wrong slots (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1510`: `remove_effect` and `move_effect` change slot indices but leave `rack_window`,
+`rack_selected` and `extra.rack_picked` as they were; the UI's remove path (`src/rack.rs:382-384`)
+clears them. With slots 1 and 2 picked (or the Rack Effect window on slot 1), the assistant removes
+slot 0: the window edits what was slot 2, and the person's Delete removes the wrong effects.
+
+**Fix:** clear or remap them when the target matches, as `mcp_remap_automation` does for automation.
+**Test:** with `rack_window = (Track(0), 1)`, `remove_effect` slot 0 leaves it None or `(Track(0), 0)`.
+
+### - [ ] 208. "Allow all" survives later permission changes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:846`: `allow_all` is reset only when the (port, token) pair changes (`running_with`), though
+its doc says "or MCP settings change". After Allow all at Edit level, raising the level to Full and
+re-ticking "Ask me before each change", `run_command file.save` overwrites the file on disk unasked.
+
+**Fix:** reset `allow_all` (and answer `pending`) when `mcp_level` or `mcp_confirm` change. **Test:** set
+`allow_all`, change the level 2→3, run `mcp_service`: `allow_all` is false and `file.save` goes to
+`pending`.
+
+### - [ ] 209. Held edits run after MCP is disabled (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:875`: when the settings change, `mcp_service` answers `pending` but not `held`; held requests
+are drained into `incoming` whatever `self.mcp.server` is and run through `mcp_handle`, and `mcp_call`
+never checks `prefs.mcp_enabled`. A `remove_track` held while the person presses Preferences' MCP Enable
+checkbox runs after the release unticks MCP.
+
+**Fix:** answer every `held` request with `refuse(.., "MCP settings changed")` in that branch, and have
+`mcp_call` refuse when MCP is off. **Test:** a held request, `mcp_enabled = false`, `mcp_service`: it is
+answered with an error and the session is unchanged.
+
+### - [ ] 210. `set_automation` reuses a lane naming another effect (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2274`: an existing `AutoParam` is reused by key without checking its `fx_name` still names
+the effect in that slot; the panel's reorder, remove and replace don't remap automation (item 119), and
+playback skips a lane whose name doesn't match (`src/session.rs:2547`); the stored min/max are the old
+effect's. After replacing slot 0's Echo with a Delay, `set_automation fx.0.feedback` answers "2
+keyframes" and nothing changes when playing.
+
+**Fix:** if `a.fx_name` differs from the slot's effect, replace the param from `automatable` or refuse
+clearly. **Test:** with a stale `AutoParam`, `set_automation` refreshes it or returns Err.
+
+### - [ ] 211. `add_clip` and `move_clip` change the person's selection (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1297`: `add_clip` goes through `add_clip_at`, which selects the new clip and its track
+(`src/app.rs:5286-5287`); `move_clip` moves the selected clip to another track without updating
+`selected_track` (the UI drag does, `src/ui_multi.rs:4426`). With track 3 selected, an assistant's
+`add_clip` on track 0 switches the rack panel to track 0, and the person's next Delete Clip deletes the
+assistant's clip. Same family as item 84-style selection shifts.
+
+**Fix:** save and restore `selected_track`/`selected_clip` around `add_clip_at` in the tool; set
+`selected_track = to` when the moved clip is the selected one. **Test:** select track 3 / clip X,
+`add_clip` on track 0 over MCP: the selection is unchanged.
+
+### - [ ] 212. The Allow window's description can be padded or go stale (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2500`: `describe_call` shows `args.to_string()` cut at 80 characters, and unknown argument
+keys are accepted though the schemas say `additionalProperties: false`; a key such as "aaa" sorts first
+and fills the 80 characters: `remove_track {"aaa":"tidying, nothing important ....","track":0}` hides
+which track goes. Tracks are named by index, and the call runs on whatever holds that index when Allow
+is pressed: delete track 1 while `remove_track {track:2}` waits, and Allow deletes what was track 3.
+
+**Fix:** refuse unknown argument keys in `mcp_call`; describe calls from their known arguments with
+track and clip names resolved at queue time, and refuse at Allow time if the name changed. **Test:** an
+unknown key gives Err; the description of `set_routing` names the track.
+
+### - [ ] 213. A full held queue runs the next edit immediately (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:882`: `self.mcp.held.len() < 64` sends the 65th edit straight to `ready`: it runs during the
+drag and before the 64 earlier ones (an `add_track` followed by calls that assume it exists runs out of
+order).
+
+**Fix:** answer it "busy, try again" instead of running it. **Test:** with `primary_down`, 65 edits:
+none runs and the 65th is refused.
+
+### - [ ] 214. `set_effect` `clamp` panics on NaN plug-in ranges (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1480`: `.clamp(k.min.min(k.max), k.max.max(k.min))` gets NaN for both bounds when a hosted
+plug-in reports min = max = NaN, and `f32::clamp` panics on the UI thread. AGENTS.md: avoid `clamp`
+whose bounds can cross (NaN bounds panic too).
+
+**Fix:** in `knobs()`, fall back to the `auto_params` range when the plug-in's ends aren't finite, or use
+`crate::audio::fit`. **Test:** a `Knob {min: NaN, max: NaN}` through the `set_effect` path returns Err
+instead of panicking.
+
+### - [ ] 215. `add_marker`/`set_selection` report times they didn't use (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1422`: `add_marker` limits `t` to the file's length in an inner scope (`:1417`) but answers
+with the outer `t`; `set_selection` stores `(a.min(d), b.min(d))` but answers "selected a-b" and accepts
+a start past the end. On a 10 s file `add_marker {seconds:500}` answers 500 s (stored at 10 s);
+`set_selection {start:20, end:30}` answers 20-30 and stores (10, 10).
+
+**Fix:** answer with the stored values; refuse a start at or past the end. **Test:** both answers name
+the stored times and the second call returns Err.
+
+### - [ ] 216. `add_effect` uses 16 instead of `rack::MAX_SLOTS` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1436`: "that rack is full (16 effects)", while a rack holds `rack::MAX_SLOTS` = 64 in the UI.
+
+**Fix:** use `crate::rack::MAX_SLOTS`. **Test:** `add_effect` succeeds up to `MAX_SLOTS`.
+
+### - [ ] 217. The Bearer scheme is matched case-sensitively (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+
+`src/mcp.rs:309`: `strip_prefix("Bearer ")` matches only that case, though RFC 7235 makes the scheme
+case-insensitive: `Authorization: bearer <correct token>` gets "missing or wrong access token".
+
+**Fix:** split off the scheme and compare with `eq_ignore_ascii_case("bearer")`. **Test:** a post with
+a lower-case scheme gets 200.

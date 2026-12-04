@@ -7,7 +7,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
 `src/mcp.rs:422` (`new_token`, also used by `instance.rs` and for session ids) builds tokens from
 `RandomState` hashes of the time and the process id. `RandomState`'s keys are random, so this is

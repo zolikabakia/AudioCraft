@@ -117,6 +117,7 @@ exactly one.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
 
 `src/ui_multi.rs:2999`: the Rack Effect window, the rack's picked effects and `rack_generic` are keyed
 by `RackTarget::Track(ti)`, and deleting, moving or undoing tracks never updates them (track.delete,
@@ -257,6 +258,7 @@ track is stereo, not a bus, not armed, with no automation.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
 
 `src/ui_multi.rs:2899`: it sets `selected_track = 0` instead of the neighbouring track and leaves
 `picked_tracks`, `selected_clip` and `selected_clips` naming the removed track's ids, so a following

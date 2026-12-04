@@ -108,7 +108,7 @@ Every part's prompt starts with the same opening, then its checklist:
 |---|---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 182-190 added; fixes in `e1bd92e8`: 15, 41, 98, 101, 122, 123 complete, 1, 34, 120 in part; items 2, 5, 18-20, 22-25, 42-53, 57-61 re-checked (still present) |
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 191-200 added; fixes in `e1bd92e8`: 63 complete, 26, 65, 76 in part; items 9, 27-29, 64, 66-75, 77, 135, 178 re-checked (still present) |
-| 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
+| 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 201-217 added; MCP side of `e1bd92e8` checked (123 holds; 120, 184, 185 still open there); items 6, 7, 9, 30-33, 78-91, 124, 129, 141, 153, 184, 185 re-checked (still present) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
@@ -151,7 +151,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 open.
+holds 13 High, 95 Medium and 109 Low findings: 7 fixed, 6 fixed in part, 204 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -215,6 +215,7 @@ holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 ope
 | 196 | Security and network | Low | macOS release builds add `../Resources` for a program outside a .app bundle | Open | 2026-12-04 |  |  |
 | 197 | Security and network | Low | A relative decoder path in the preferences is checked against the working folder but run through the search order | Open | 2026-12-04 |  |  |
 | 198 | Security and network | Low | The hand-over listener opens relative paths against the running instance's working folder | Open | 2026-12-04 |  |  |
+| 202 | MCP | High | An assistant's `remove_track` makes an open plug-in editor write into another track's plug-in (item 118 by track index) | Open | 2026-12-04 |  |  |
 | 30 | MCP | Medium | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 |  |  |
 | 31 | MCP | Medium | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 |  |  |
 | 78 | MCP | Medium | After "New token" (or any MCP setting change) on a fixed port, the server does not start again and never retries | Open | 2026-12-03 |  |  |
@@ -225,6 +226,16 @@ holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 ope
 | 83 | MCP | Medium | `add_clip` places a file of another sample rate without asking: it plays at the wrong speed and pitch | Open | 2026-12-03 |  |  |
 | 84 | MCP | Medium | Deleting a track above the selected one moves the person's selection to another track | Open | 2026-12-03 |  |  |
 | 85 | MCP | Medium | Some assistant edits cannot be undone although the Allow window promises Ctrl+Z | Open | 2026-12-03 |  |  |
+| 201 | MCP | Medium | `set_effect` answers a value it did not store, `get_effects` shows ranges that disagree, and Echo delays over 2000 ms are refused | Open | 2026-12-04 |  |  |
+| 203 | MCP | Medium | `set_automation`/`set_curve` handles let an envelope play far outside its range (a volume curve near +200 dB) | Open | 2026-12-04 |  |  |
+| 204 | MCP | Medium | At "Navigate & play" an assistant can trim clips and bounce the session (any id containing "select" is level 1) | Open | 2026-12-04 |  |  |
+| 205 | MCP | Medium | At the Edit level `clip.edit_original` opens the clip's file in another program, against the "never launch programs" rule | Open | 2026-12-04 |  |  |
+| 206 | MCP | Medium | `run_command` silently replaces a dialog the person is filling in | Open | 2026-12-04 |  |  |
+| 207 | MCP | Medium | After `remove_effect`/`move_effect` the person's effect window and picked effects point at other effects | Open | 2026-12-04 |  |  |
+| 208 | MCP | Medium | "Allow all until AudioCraft closes" survives raising the level or turning confirmation back on | Open | 2026-12-04 |  |  |
+| 209 | MCP | Medium | Edits held during a drag still run after MCP is turned off | Open | 2026-12-04 |  |  |
+| 211 | MCP | Medium | Assistant `add_clip` and `move_clip` move the person's selected track and clip | Open | 2026-12-04 |  |  |
+| 212 | MCP | Medium | The Allow window can hide which track a change affects (80-character cut, unknown keys accepted, tracks by index) | Open | 2026-12-04 |  |  |
 | 6 | MCP | Low | Request line and headers are read without a size bound | Open | 2026-12-03 |  |  |
 | 7 | MCP | Low | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 |  |  |
 | 33 | MCP | Low | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 |  |  |
@@ -234,6 +245,12 @@ holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 ope
 | 89 | MCP | Low | The `--mcp-stdio` bridge never answers a batch whose HTTP request fails | Open | 2026-12-03 |  |  |
 | 90 | MCP | Low | A wrong token is answered before the body is read: on Windows the client may lose the answer | Open | 2026-12-03 |  |  |
 | 91 | MCP | Low | A `tools/call` notification (no id) is put before the person but can never run | Open | 2026-12-03 |  |  |
+| 210 | MCP | Low | `set_automation` reports success for a stale lane whose effect was replaced, which never plays | Open | 2026-12-04 |  |  |
+| 213 | MCP | Low | The 65th edit held during a drag runs at once, before the 64 sent earlier | Open | 2026-12-04 |  |  |
+| 214 | MCP | Low | `set_effect` panics for a plug-in parameter whose range is NaN (`clamp` with NaN bounds) | Open | 2026-12-04 |  |  |
+| 215 | MCP | Low | `add_marker` and `set_selection` (Waveform) answer the time asked for, not the time used | Open | 2026-12-04 |  |  |
+| 216 | MCP | Low | `add_effect` refuses a 17th effect though racks hold 64 | Open | 2026-12-04 |  |  |
+| 217 | MCP | Low | A lower-case "bearer" auth scheme is refused with 401 | Open | 2026-12-04 |  |  |
 | 92 | Files: open, import, export | High | A session with one field this build can't read opens empty, counts as saved, and Ctrl+S writes over it | Open | 2026-12-03 |  |  |
 | 94 | Files: open, import, export | High | Saving as .sesx silently loses the Master's effects, every Track EQ, Master mute, the metronome and clip groups | Open | 2026-12-03 |  |  |
 | 106 | Files: open, import, export | High | Export can write over an open file, its own source by default, and the editor still says it is saved | Open | 2026-12-03 |  |  |
@@ -360,7 +377,7 @@ holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 ope
 
 - [Audio engine](review/audio-engine.md) (33)
 - [Security and network](review/security-and-network.md) (27)
-- [MCP](review/mcp.md) (19)
+- [MCP](review/mcp.md) (36)
 - [Files: open, import, export](review/files.md) (45)
 - [Effects and plug-ins](review/effects-and-plug-ins.md) (23)
 - [Interface](review/interface.md) (24)
