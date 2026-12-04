@@ -33,6 +33,7 @@ green; remove the skips with the fixes. Tick this when they are fixed.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
 `src/instance.rs:175`: the test writes its own accept loop, and `hand_over`/`listen` return early under
 `cfg(test)`; the cap, timeout, "no" answer and channel send can break with the suite green, and the
@@ -192,6 +193,7 @@ is dropped and the window opens (a script with an empty input variable hangs unt
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
 `src/tests.rs:1008`: items 1, 41, 92, 106, 107 and 118 have no test at all; item 94 is half covered
 (`sesx_export_round_trips_effect_racks` checks track racks only, not the Master rack, Track EQ, Master
@@ -215,3 +217,17 @@ meaningless.
 
 **Fix:** one value per golden file (`AUDIOCRAFT_WRITE_GOLDEN=sesx` / `=dsp`), and say on stderr when a
 file was written. **Test:** with the variable naming only dsp, the sesx test still compares.
+
+### - [ ] 199. Item 63's test misses the fixed code (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+
+`src/video.rs:259`: `item63_no_unix_folders_on_windows` checks `decoder_folders_for`, which exists only
+under `#[cfg(test)]`, not the order or the `trusted` filter in `detect_decoder`; the planned second half
+(with a bundled copy present, `detect_decoder` returns it first) is missing. Moving the guessed-folder
+loop back before `installed()`, or dropping `.filter(trusted)`, keeps the suite green.
+
+**Fix:** make the guessed folders a parameter of `detect_decoder` (or a `detect_decoder_in`) and test
+that a copy in a guessed folder loses to the bundled or downloaded one. **Test:** that test, failing
+when the order is reversed.
