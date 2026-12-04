@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-157 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files, effects and interface: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files, effects, interface, and tests, build and startup: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -89,7 +89,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
-| 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | Not started |
+| 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
 
 When a part's `/code-review` has run and its findings are in the fix list, write its date and
 item numbers in the Status column.
@@ -127,7 +127,7 @@ one stays as the record.
 | 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 | | | 2026-12-03 |
 | 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 | | | 2026-12-03 |
 | 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | 2026-12-04 |
-| 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | 2026-12-03 |
+| 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | 2026-12-04 |
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | 2026-12-03 |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | 2026-12-03 |
@@ -135,7 +135,7 @@ one stays as the record.
 | 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | 2026-12-03 |
 | 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | 2026-12-04 |
 | 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | 2026-12-04 |
-| 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | 2026-12-03 |
+| 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | 2026-12-04 |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
 | 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | 2026-12-04 |
 | 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 | | | 2026-12-03 |
@@ -149,7 +149,7 @@ one stays as the record.
 | 23 | Medium | Audio engine | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 | | | 2026-12-03 |
 | 24 | Low | Audio engine | The multitrack render allocates on every block | Open | 2026-12-03 | | | 2026-12-03 |
 | 25 | Low | Audio engine | The read-ahead for delay compensation renders in one callback | Open | 2026-12-03 | | | 2026-12-03 |
-| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | 2026-12-03 |
+| 26 | High | Security | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 | | | 2026-12-04 |
 | 27 | Medium | Security | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 | | | 2026-12-03 |
 | 28 | Low | Network | One slow local connection holds the file hand-over listener | Open | 2026-12-03 | | | 2026-12-03 |
 | 29 | Low | Network | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 | | | 2026-12-03 |
@@ -281,6 +281,30 @@ one stays as the record.
 | 155 | Low | Interface | The Media Browser lists the current drive twice (Windows) | Open | 2026-12-04 | | | |
 | 156 | Low | Interface | Session commands create an empty session when none is open, even when they fail | Open | 2026-12-04 | | | |
 | 157 | Low | Interface | Track header and Diagnostics actions are not registered commands (AGENTS.md) | Open | 2026-12-04 | | | |
+| 158 | Medium | Tests | `tests_auto.rs` is never compiled: the automation tests can never fail | Open | 2026-12-04 | | | |
+| 159 | High | CI | Every push to main replaces a published release's downloads with builds of later code | Open | 2026-12-04 | | | |
+| 160 | Medium | Installer | Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) | Open | 2026-12-04 | | | |
+| 161 | Medium | Installer | A `--dir` install uninstalls the wrong folder; uninstall deletes user files in the folder | Open | 2026-12-04 | | | |
+| 162 | Medium | Security | The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Windows) | Open | 2026-12-04 | | | |
+| 163 | Medium | Startup | Command-line options print nothing in a Windows console; `--batch` errors are lost | Open | 2026-12-04 | | | |
+| 164 | Medium | Startup | macOS Finder opens probably start AudioCraft with no file (to confirm) | Open | 2026-12-04 | | | |
+| 165 | Medium | Security | CI runs unpinned actions and toolchain while holding write tokens | Open | 2026-12-04 | | | |
+| 166 | Medium | Build | The Windows installer script can pack an old AudioCraft (ignores `CARGO_TARGET_DIR`) | Open | 2026-12-04 | | | |
+| 167 | Low | Installer | An unreadable payload file is packed as an empty file | Open | 2026-12-04 | | | |
+| 168 | Medium | Licensing | Packages ship without third-party licence notices (Apache NOTICE, ISC, crate licences) | Open | 2026-12-04 | | | |
+| 169 | Low | Build | The Linux cross build fails on a clean machine (reads alsa-sys from the cargo registry) | Open | 2026-12-04 | | | |
+| 170 | Low | Tests | Tests that time things or wait fixed budgets fail at random on a busy machine | Open | 2026-12-04 | | | |
+| 171 | Low | Tests | A test empties PATH while workers run and restores it without a guard | Open | 2026-12-04 | | | |
+| 172 | Low | Tests | Tests share fixed temporary folders between runs and never clean up | Open | 2026-12-04 | | | |
+| 173 | Low | Tests | Some tests cannot fail on the systems CI runs (return early, or check nothing) | Open | 2026-12-04 | | | |
+| 174 | Low | Tests | A test reaches out to the network on Windows (UNC name lookup, SMB) | Open | 2026-12-04 | | | |
+| 175 | Low | CI | A clippy run that cannot build reports "0 lint findings" | Open | 2026-12-04 | | | |
+| 176 | Low | Startup | `--probe-plugin` skips the plug-in shutdown and, with no name, runs any plug-in | Open | 2026-12-04 | | | |
+| 177 | Low | Startup | Command-line mistakes are never reported (unknown options become files, exit 0) | Open | 2026-12-04 | | | |
+| 178 | Low | Tests | Most High items have no test; the FFmpeg search test depends on the unsafe search | Open | 2026-12-04 | | | |
+| 179 | Medium | Licensing | The AppImage tools have no recorded source or hash, and the runtime's LGPL parts are not noted | Open | 2026-12-04 | | | |
+| 180 | Low | Build | `build.rs` can keep a stale FFmpeg (wrong rerun name, size-only compare) | Open | 2026-12-04 | | | |
+| 181 | Low | Tests | `AUDIOCRAFT_WRITE_GOLDEN` rewrites every golden file, so a regression becomes the reference | Open | 2026-12-04 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -2057,3 +2081,280 @@ AGENTS.md: every feature is a command runnable through `App::exec`.
 **Fix:** register them (e.g. `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/
 `_large`), route the menu through `exec`, regenerate docs/COMMANDS.md. **Test:**
 `commands::find("track.add_below")` is Some and `exec` runs it.
+
+### 158. `tests_auto.rs` is never compiled (Medium)
+
+`src/main.rs:67` declares `tests`, `tests_app`, `tests_codec`, `tests_dsp_golden`, `tests_rules` and
+`tests_sesx_golden`, but not `tests_auto`, and nothing includes it. Its tests are the only ones for
+effect-parameter automation (`fx.0.gain_db`, rack.out, mute lanes), the area of item 22, and can never
+fail: a regression such as `set_auto_param` no longer setting a value passes `cargo test`.
+
+**Fix:** add `#[cfg(test)] mod tests_auto;` and repair what no longer compiles; make
+`scripts/check-case.py` report `.rs` files no `mod` names. **Test:** after the change
+`every_effect_lists_settable_parameters`, `mute_rack_and_effect_automation_are_heard` and
+`hold_and_interpolation_choices` appear in `cargo test -- --list`; the check script fails today.
+
+### 159. Published release downloads are replaced by builds of later code (High)
+
+`.github/workflows/build.yml:153`: every push to main runs the release job, and when `v<version>`
+already exists `gh release upload --clobber` overwrites its files, while the tag stays on the first
+commit. After v0.23.1 is released, a later merge without a version bump (even one changing only
+REVIEW.md) rebuilds and replaces the setup and the AppImage: the downloads no longer match the tagged
+source (nor FFmpeg's LGPL corresponding-source note). With `if: !cancelled()` a release is also
+published when a platform failed, and no tests run before publishing.
+
+**Fix:** publish only when the tag does not exist yet (or only from a pushed `v*` tag), require every
+build job and the tests job to succeed, never `--clobber` a published release. **Test:** dry-run the
+workflow (act, or a fork) with an existing release `v$V`: the job skips the upload.
+
+### 160. Uninstall probably leaves the AudioCraft folder (Medium, to confirm)
+
+`installer/src/main.rs:192`: `Command::new("cmd").args(["/C", ... rmdir /S /Q \"{target}\"])` goes
+through Rust's argument quoting, which escapes the inner quotes as `\"`; cmd does not understand that,
+so `rmdir` gets a bad path and fails, unnoticed because the result is not checked. Uninstall reports
+"AudioCraft was removed." while `%LOCALAPPDATA%\Programs\AudioCraft` stays with the program and FFmpeg.
+Not confirmed by running an uninstall.
+
+**Fix:** build the line with `CommandExt::raw_arg` (or delete the files from Rust and leave only the
+final `rmdir` of the empty folder to the shell) and check the result. **Test:** assert the exact line
+handed to cmd from a factored-out function; or, on Windows, uninstall a `--files-only` install in a temp
+folder and check the folder is gone.
+
+### 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
+
+`installer/src/main.rs:165`: UninstallString is `"uninstall.exe" --uninstall` without `--dir`, so an
+install made with `--dir D:\AudioCraft` is uninstalled from `%LOCALAPPDATA%\Programs\AudioCraft` (or
+removes a default install instead) and leaves the custom folder. `rmdir /S /Q` removes the whole folder,
+user files included, whenever its path contains "audiocraft", although the prompt promises audio files
+and sessions stay: `uninstall.exe --uninstall --dir D:\AudioCraft` deletes the sessions saved there.
+
+**Fix:** register `--dir "<dir>"` in UninstallString or use `current_exe()`'s folder; delete only the
+installed files (a manifest) and remove the folder only if empty. **Test:** a manifest-based remover in
+a temp folder leaves an extra `my.sesx`; the registered UninstallString contains the `--dir` path.
+
+### 162. The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Medium)
+
+`installer/src/main.rs:89` (and `:107`, `:182`, `:192`) start `powershell`, `reg` and `cmd` by bare name;
+the Windows search looks in the running program's folder first. The setup usually runs from Downloads,
+where a drive-by download can leave a `powershell.exe` that then runs as the user. Same as item 135, for
+the installer.
+
+**Fix:** run them from the system folder (`GetSystemDirectoryW`), or make the shortcut through
+`IShellLinkW` and write the registry through windows-sys. **Test:** the helper-path function returns
+absolute paths under the system folder.
+
+### 163. Command-line options print nothing in a Windows console (Medium)
+
+`src/main.rs:1`: release builds use `windows_subsystem = "windows"` and never call `AttachConsole`, so
+`--help`, `--version`, `--list-commands`, `--inspect-session` and `--batch`'s success or error are lost,
+and cmd doesn't wait for a GUI program: `audiocraft --batch in.wav --do nosuch.step` prints nothing and
+returns at once. Output works only when redirected to a file or pipe.
+
+**Fix:** with any CLI option, `AttachConsole(ATTACH_PARENT_PROCESS)` before printing (or ship a
+console-subsystem `audiocraft-cli.exe`); document `start /wait` for exit codes. **Test:** Windows CI runs
+the built exe with `--version` through a console host and expects "AudioCraft 0." on stdout.
+
+### 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
+
+`scripts/build-macos.sh:66`: Info.plist declares `CFBundleDocumentTypes`, so Finder offers AudioCraft for
+audio files and `.sesx`, but Finder hands files over as Apple Events (`application:openFiles:`), not in
+argv, and `main.rs` reads only argv. No handler was found in `src/` (the vendored winit/eframe code was
+not checked). Open With > AudioCraft opens an empty editor, and nothing happens when it is running.
+
+**Fix:** handle the open-files event and pass the paths to the same opener as argv and
+`instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
+into the open queue, plus a manual check on macOS.
+
+### 165. CI runs unpinned code while holding write tokens (Medium)
+
+`.github/workflows/build.yml:74`: actions are referenced by moving tags (`actions/checkout@v4`,
+`dtolnay/rust-toolchain@stable`, `Swatinem/rust-cache@v2`, `taiki-e/install-action@v2`) and the toolchain
+is whatever `stable` is that day (no `rust-toolchain.toml`), so release builds can't be reproduced. The
+Windows job has `contents: write` and checkout leaves the token in `.git/config` while every vendored
+crate's build script runs; `review.yml`'s jobs hold `issues: write`. A retagged action or any `build.rs`
+can read the token and replace release assets or the FFmpeg mirror.
+
+**Fix:** pin actions by commit SHA, pin the toolchain, `persist-credentials: false`, and move the mirror
+upload into a small job that alone has `contents: write`. **Test:** actionlint/zizmor in the Review
+workflow fails on unpinned `uses:` and persisted credentials in a job with write permissions.
+
+### 166. The Windows installer script can pack an old AudioCraft (Medium)
+
+`scripts/build-windows-installer.py:20`: `REL` is fixed at `target/release`, but `cargo build --release`
+writes to `$CARGO_TARGET_DIR` when set (the Linux and macOS scripts honour it); the script then packs
+whatever older `audiocraft.exe` is in `target/release` and prints "Windows installer ready". The local
+`vendor/ffmpeg/bin/ffmpeg.exe` is packed without checking its hash against NOTICE.md.
+
+**Fix:** take the target folder from `CARGO_TARGET_DIR` (or `cargo metadata`'s `target_directory`);
+check the FFmpeg hash before packing. **Test:** `main()` with `CARGO_TARGET_DIR` at a temp folder holding
+a fake exe copies the payload from there.
+
+### 167. An unreadable payload file is packed empty (Low)
+
+`installer/build.rs:72`: `fs::read(&p).unwrap_or_default()` turns any read error (antivirus lock,
+permissions) into an empty file with a recorded size of 0, so the installer installs a 0-byte
+`audiocraft.exe` that Windows refuses to start.
+
+**Fix:** fail the build with the path; refuse a payload without `audiocraft.exe`. **Test:** packing,
+moved into a function returning Result, gives Err for a folder with an unreadable entry.
+
+### 168. Packages ship without third-party licence notices (Medium)
+
+`scripts/build-linux.sh:203`, `scripts/build-appimage.sh:52`, `scripts/build-macos.sh:48` and
+`scripts/build-linux-cross.py:117` copy only README, LICENSE and CHANGELOG: SOUNDCRAFT-NOTICE
+(Apache-2.0 §4(d) requires it), SOUNDCRAFT-LICENSE-*, LICENSE-lucide.txt (ISC) and the MIT/Apache
+licences of the statically linked crates in `vendor/crates` and craft-libs are missing. The Windows
+installer (`scripts/build-windows-installer.py:66`) copies only the top-level `vendor/` files, so the
+crate licences are missing there too.
+
+**Fix:** generate one THIRD-PARTY-LICENSES file (cargo-about, or a script over
+`vendor/crates/*/LICENSE*`) plus the vendor notices, and copy it into every package. **Test:** a test
+reading each build script asserts it copies that file, and that the file names every crate in
+Cargo.lock.
+
+### 169. The Linux cross build fails on a clean machine (Low)
+
+`scripts/build-linux-cross.py:44` reads ALSA function names from
+`~/.cargo/registry/src/*/alsa-sys-*`, but this repository replaces crates.io with `vendor/crates`, so the
+registry never holds alsa-sys: a fresh clone stops with "run `cargo fetch` first", which doesn't help;
+a machine with another project's alsa-sys uses that version's list. It also reads from outside the
+folder, against build-files.txt.
+
+**Fix:** glob `vendor/crates/alsa-sys*/src/generated.rs`; add `--offline` to the zigbuild call.
+**Test:** `alsa_functions()` with `CARGO_HOME` at an empty temp folder returns a non-empty list.
+
+### 170. Tests that time things or wait fixed budgets fail at random (Low)
+
+`src/tests_rules.rs:48` (`p1_never_touches_the_disk`) asserts `same_path` took under 50 ms, its only
+evidence of "no disk"; `r3_the_open_session_check_compares_text` (`:464`) allows 2 s. Waits for workers
+have fixed budgets: `wait_clear_missing` (`:254`, 5 s), `wait_relinks` (`:669` and
+`src/tests_app.rs:3444`, 5 s), the video export (`src/tests_app.rs:803`, 12 s); `wait_for`
+(`src/tests_app.rs:8856`) returns silently when its budget runs out. A loaded runner or Defender makes
+them fail with no code change.
+
+**Fix:** replace timing checks with injected path checks that panic when called (as the p2 tests do);
+give waits a generous deadline (60 s) and make `wait_for` panic at it. **Test:** the suite stays green
+under `stress-ng --cpu N`, or with a 100 ms sleep injected into the worker.
+
+### 171. A test empties PATH while workers run, and restores it without a guard (Low)
+
+`src/tests_app.rs:629` (`dropping_a_video_without_decoder_is_refused_cleanly`) sets PATH to "" while the
+App's worker threads are alive (`set_var` beside a concurrent `getenv` is undefined behaviour on glibc),
+and puts it back in straight-line code: a panic in `open_path` leaves PATH empty (and the FFmpeg switch
+set) for every later test, giving dozens of unrelated failures. The theme tests in `src/tests.rs`
+(`set_theme` then `set_theme(0)`) restore after asserting the same way.
+
+**Fix:** a guard that restores in Drop; better, give `ffmpeg::find` a search-path parameter. **Test:** a
+guard unit test that panics inside the scope and checks PATH is restored.
+
+### 172. Tests share fixed temporary folders and never clean up (Low)
+
+`src/tests.rs:17` (`audiocraft_test`), `:439` (`audiocraft_meta_test`), `:826`, `:842`, `:1008`, `:2231`
+(the `audiocraft_sesx*` folders), `src/tests_app.rs:4895` (`audiocraft_mcp_mix`) and commands.rs's
+`audiocraft_batch` are the same for every run on the machine; `src/tests_app.rs:7618` points `out_dir` at
+the temp root itself. Two runs at once (target and target-alt, two worktrees) overwrite each other's
+files mid-test. The per-run `audiocraft-test-config-<pid>`, `audiocraft-no-plugins-<pid>` and screenshot
+folders pile up in temp.
+
+**Fix:** one helper that makes a per-process, per-test folder (pid, test name, counter) and removes it in
+Drop. **Test:** two test processes at once, filtered to these tests, 50 times: no failures.
+
+### 173. Some tests cannot fail on the systems CI runs (Low)
+
+`src/tests_app.rs:9806` (`recent_json_keeps_one_entry_per_session`) asserts only under `cfg!(windows)`,
+though macOS is case-insensitive too. `bundled_ffmpeg_writes_mp3_and_aac_exports` (`src/tests.rs:456`)
+and `a_video_export_from_its_window_writes_the_file_and_says_where` (`src/tests_app.rs:774`) return early
+(reported as passed) off Windows or without the 138 MB FFmpeg, as in the only CI test job (Linux). The
+installer's `installing_writes_the_files_into_the_folder` writes files itself and never calls
+`install()`, and CI does not run the installer crate's tests.
+
+**Fix:** `cfg!(any(windows, target_os = "macos"))` in the recent test; mark FFmpeg tests `#[ignore]` with
+a reason or fail when the expected FFmpeg is missing; make the installer's file loop a function that
+`install()` calls and the test tests. **Test:** `cargo test -- --list --ignored` shows the FFmpeg tests;
+the recent test fails on macOS without the de-duplication.
+
+### 174. A test reaches out to the network on Windows (Low)
+
+`src/tests_rules.rs:276` (`r2_clear_missing_lists_only_files_gone_from_their_folders`) calls
+`confirmed_missing` on `\\offline-server-x9\share\Mix.sesx`, which resolves the name and tries SMB:
+tens of seconds on a slow resolver (near AGENTS.md's 120 s limit), and on a hostile LAN NTLM
+credentials go to whoever answers (item 35).
+
+**Fix:** an injectable "read folder" function and a stand-in for the offline share, as in the p2 tests.
+**Test:** with the stand-in, zero real file-system calls for UNC paths.
+
+### 175. A clippy that cannot build reports an all-clear (Low)
+
+`.github/workflows/review.yml:44`: `cargo clippy ... > clippy.json || true` drops the exit status; when
+cargo fails before compiling (Cargo.lock out of date under `--locked`, a vendored crate missing)
+`review-report.py` writes "0 lint findings (0 errors)", and the branch's fix-list issue hides the ~430
+lints still there.
+
+**Fix:** keep cargo's exit status; with a failure and no compiler messages write "clippy did not run" (as
+the audit part does) and fail the step. **Test:** `review-report.py` on an empty `clippy.json` says "did
+not run".
+
+### 176. `--probe-plugin` skips the shutdown and picks any plug-in without a name (Low)
+
+`src/main.rs:186`: after `probe()` loads a VST3, main calls `plugins::finish_without_teardown()` without
+`plugins::shutdown_hosting()` first, whose doc says it must come first; AGENTS.md: on exit the app runs
+the VST3 module exits on the main thread. With no name, `unwrap_or_default()` gives "", which `contains`
+matches, so the first installed plug-in is loaded and run.
+
+**Fix:** `shutdown_hosting()` before `finish_without_teardown()`; exit 2 with a message when the name is
+missing or empty. **Test:** factored-out argument handling given `["--probe-plugin"]` returns a usage
+error without scanning.
+
+### 177. Command-line mistakes are never reported (Low)
+
+`src/main.rs:319`: any unknown option becomes a file to open (`other => files.push`), so `--scrennshot
+out.png` hands both words to the running AudioCraft; `--batch`, `--out` or `--screenshot` with no value
+is dropped and the window opens (a script with an empty input variable hangs until a person closes it);
+`--do` and `--out` without `--batch` are ignored. Exit code 0 in every case.
+
+**Fix:** parse in a function returning Result; refuse unknown `--` options, missing values, and
+`--do`/`--out` without `--batch`, with a usage error and exit code 2. **Test:** the parser gives Err for
+`["--batch"]`, `["--bogus"]` and `["--out", "x.wav"]`.
+
+### 178. Most High items have no test (Low)
+
+`src/tests.rs:1008`: items 1, 41, 92, 106, 107 and 118 have no test at all; item 94 is half covered
+(`sesx_export_round_trips_effect_racks` checks track racks only, not the Master rack, Track EQ, Master
+mute, metronome or groups); item 22 relies on `tests_auto.rs`, which is never compiled (item 158). Items
+26 and 63 the other way round: `ffmpeg::tests::bundled_decoder_is_found_and_runs` passes only because of
+the parent-folder and working-folder search their fix removes, so that test must change with the fix.
+
+**Fix:** add the test each section names when the item is fixed; extend the .sesx round trip to a
+session with a Master rack, Track EQ and clip groups now. **Test:** that round trip fails today, proving
+it would catch item 94.
+
+### 179. The AppImage tools have no recorded source, hash or full licence (Medium)
+
+`tools/appimage/runtime-x86_64` and `appimagetool-x86_64.AppImage` are committed without a version,
+download URL or SHA-256, so nobody can check they are the official release, and `build-appimage.sh` uses
+them unchecked. README.md:429 calls both MIT, but the type-2 runtime, which starts every shipped
+AppImage, embeds libfuse (LGPL-2.1) and squashfuse/zstd/zlib, which need their notices. AGENTS.md: any
+added asset needs a clear licence and an attribution in README.md.
+
+**Fix:** `tools/appimage/SOURCE.md` with release tag, URLs and hashes; `build-appimage.sh` checks the
+hashes; list the runtime's components and licences in README and in the AppImage. **Test:**
+`build-appimage.sh` fails when `sha256sum -c tools/appimage/SHA256SUMS` fails.
+
+### 180. `build.rs` can keep a stale FFmpeg (Low)
+
+`build.rs:69` asks to rerun only for `vendor/ffmpeg/bin/ffmpeg.exe`, but on Linux and macOS copies
+`vendor/ffmpeg/bin/ffmpeg`; `copy_if_changed` compares sizes only, so a new build of the same size never
+replaces the old one in the build folder, and dev runs and tests keep the old FFmpeg.
+
+**Fix:** rerun-if-changed for the name actually used; compare modification time or a hash as well.
+**Test:** `copy_if_changed` with two equal-size files of different content updates the target.
+
+### 181. `AUDIOCRAFT_WRITE_GOLDEN` rewrites every golden file (Low)
+
+`src/tests_sesx_golden.rs:32`: with the variable set, both golden tests rewrite their reference files and
+pass without comparing. Refreshing the DSP golden on a full run also rewrites `rich-sesx.json`, so a
+`.sesx` reader regression becomes the new reference; a variable left in the shell makes the golden checks
+meaningless.
+
+**Fix:** one value per golden file (`AUDIOCRAFT_WRITE_GOLDEN=sesx` / `=dsp`), and say on stderr when a
+file was written. **Test:** with the variable naming only dsp, the sesx test still compares.
