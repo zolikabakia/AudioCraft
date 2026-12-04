@@ -444,7 +444,7 @@ clearly. **Test:** with a stale `AutoParam`, `set_automation` refreshes it or re
 (`src/app.rs:5286-5287`); `move_clip` moves the selected clip to another track without updating
 `selected_track` (the UI drag does, `src/ui_multi.rs:4426`). With track 3 selected, an assistant's
 `add_clip` on track 0 switches the rack panel to track 0, and the person's next Delete Clip deletes the
-assistant's clip. Same family as item 84-style selection shifts.
+assistant's clip.
 
 **Fix:** save and restore `selected_track`/`selected_clip` around `add_clip_at` in the tool; set
 `selected_track = to` when the moved clip is the selected one. **Test:** select track 3 / clip X,
