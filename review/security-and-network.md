@@ -288,7 +288,7 @@ folder (or a private one), never under `temp_dir`.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5), `src/speech.rs:81`, `:202`; `ffmpeg::command` also runs a bare `powershell.exe`
 
 `src/speech.rs:191` (and `installed_voices`, `:70`) start `powershell.exe` by bare name. The search
 starts with AudioCraft's own folder; the real copy, in `System32\WindowsPowerShell\v1.0`, is reached

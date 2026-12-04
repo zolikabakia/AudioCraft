@@ -7,7 +7,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:2343`: the Leveler's response graph (UI thread) does
 `(target - x).clamp(-*max_gain_db, *max_gain_db)`. The UI keeps `max_gain_db` positive, but a value
