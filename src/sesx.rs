@@ -211,6 +211,15 @@ fn read_params(n: &El) -> Params {
     p
 }
 
+/// A track's Track EQ as AudioCraft writes it (`<audiocraftTrackEq on master bands/>`, an
+/// element other programs ignore): (on, bands, master gain in dB).
+fn read_track_eq(n: &El) -> Option<(bool, Vec<crate::dsp::EqBand>, f32)> {
+    let e = child(n, "audiocraftTrackEq")?;
+    let bands: Vec<crate::dsp::EqBand> = serde_json::from_str(e.attr("bands")?).ok()?;
+    let master = attr_f64(e, &["master"]).unwrap_or(0.0).clamp(-48.0, 24.0) as f32;
+    Some((e.attr("on") == Some("true"), bands, master))
+}
+
 /// Read the `<effectsRack>` of a track or clip: its slots and its rack controls.
 fn read_rack(n: &El) -> (Vec<EffectSlot>, RackOpts) {
     let mut opts = RackOpts::default();
@@ -594,6 +603,12 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     }
     let r = rate as f64;
     let mut s = Session::new(&name, rate, 0);
+    if let Some(m) = child(sess_node, "audiocraftMetronome")
+        .and_then(|e| e.attr("settings"))
+        .and_then(|j| serde_json::from_str::<crate::session::Metronome>(j).ok())
+    {
+        s.metronome = m;
+    }
     let tracks_node = child(sess_node, "tracks").ok_or("the session has no <tracks>")?;
     let mut next_id = 100u64;
     // routing is resolved once every track is read: (track index, output, send) by file ids
@@ -606,6 +621,11 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             if let Some(v) = p.volume {
                 s.master_db = volume_db(v);
             }
+            // its effects and mute (REVIEW item 94: a save had dropped them)
+            let (rack, fx) = read_rack(tn);
+            s.master.rack = rack;
+            s.master.fx = fx;
+            s.master.mute = p.mute.unwrap_or(false);
             s.master.vol_env = p.keys.iter().map(|(t, v)| (t / r, env_key_db(*v))).collect();
             s.master.vol_h = vec![Default::default(); s.master.vol_env.len()];
             continue;
@@ -647,6 +667,7 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             tp.pan_keys = direct.pan_keys;
         }
         let (rack, fx) = read_rack(tn);
+        let track_eq = read_track_eq(tn);
         next_id += 1;
         let is_bus = tag == "bustrack";
         if let Some(id) = tn.attr("id") {
@@ -705,9 +726,9 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             },
             minimized: false,
             send: Default::default(),
-            eq_on: false,
-            eq: crate::equi::standard_bands(),
-            eq_master: 0.0,
+            eq_on: track_eq.as_ref().is_some_and(|e| e.0),
+            eq: track_eq.as_ref().map(|e| e.1.clone()).unwrap_or_else(crate::equi::standard_bands),
+            eq_master: track_eq.as_ref().map(|e| e.2).unwrap_or(0.0),
             hidden: false,
             show_vol_env: false,
             auto: crate::session::TrackAuto {
@@ -880,6 +901,8 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     s.break_bus_loops();
     s.next_id = next_id + 1;
     s.path = Some(path.to_path_buf());
+    // every effect setting, clip time and speed at safe values (REVIEW item 34)
+    s.sanitize_loaded();
     Ok((s, files))
 }
 
@@ -1032,6 +1055,15 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
         }
         x.push_str("        </trackAudioParameters>\n");
         write_rack(&mut x, "        ", &t.rack, &t.fx);
+        // the Track EQ in AudioCraft's own element (other programs ignore it)
+        if t.eq_on || t.eq != crate::equi::standard_bands() || t.eq_master != 0.0 {
+            x.push_str(&format!(
+                "        <audiocraftTrackEq on=\"{}\" master=\"{}\" bands=\"{}\"/>\n",
+                t.eq_on,
+                t.eq_master,
+                esc(&serde_json::to_string(&t.eq).unwrap_or_default())
+            ));
+        }
         let eff = crate::session::effective_fades(t);
         for (ci, c) in t.clips.iter().enumerate() {
             let (fin, fout, _, _) = eff
@@ -1132,8 +1164,20 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
     ));
     let mvol = crate::curves::bake(&s.master.vol_env, &s.master.vol_h, false, 0.05);
     write_keys(&mut x, &mvol, r, env_key_value);
+    x.push_str(&format!(
+        "        <component componentID=\"Audition.Mute\" id=\"trackMute\" name=\"Mute\" powered=\"true\">\n          <parameter index=\"0\" name=\"mute\" parameterValue=\"{}\"/>\n        </component>\n",
+        if s.master.mute { 1 } else { 0 }
+    ));
+    write_rack(&mut x, "        ", &s.master.rack, &s.master.fx);
     x.push_str("      </masterTrack>\n");
     x.push_str("    </tracks>\n");
+    // the metronome in AudioCraft's own element (other programs ignore it)
+    if s.metronome != crate::session::Metronome::default() {
+        x.push_str(&format!(
+            "    <audiocraftMetronome settings=\"{}\"/>\n",
+            esc(&serde_json::to_string(&s.metronome).unwrap_or_default())
+        ));
+    }
     if !s.markers.is_empty() {
         x.push_str("    <markers>\n");
         for m in &s.markers {

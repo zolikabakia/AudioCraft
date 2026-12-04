@@ -57,10 +57,13 @@ impl ExportOpts {
         FORMATS.get(self.format).map(|f| f.1).unwrap_or("wav")
     }
     pub fn path(&self) -> PathBuf {
-        let stem = Path::new(self.name.trim())
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
+        // only a known audio extension is taken off: "take.2" stays "take.2" (REVIEW item 99),
+        // "take.wav" (or ".mp3"...) gives "take"
+        let name = self.name.trim();
+        let stem = match name.rsplit_once('.') {
+            Some((s, e)) if FORMATS.iter().any(|f| f.1.eq_ignore_ascii_case(e)) => s.to_string(),
+            _ => name.to_string(),
+        };
         Path::new(&self.folder).join(format!(
             "{}.{}",
             if stem.is_empty() { "Untitled" } else { &stem },
@@ -290,6 +293,8 @@ pub(crate) enum JobTarget {
         bits: u16,
         float: bool,
         meta: std::collections::BTreeMap<String, String>,
+        /// MP3/AAC bit rate, kbit/s.
+        kbps: u32,
     },
     Editor {
         name: String,
@@ -427,6 +432,17 @@ impl App {
             self.message("Export", "Choose a folder that exists (Browse...).");
             return;
         }
+        // never over a file open in AudioCraft (its own source by default): the editor would
+        // still say it is saved while the disk holds the export (REVIEW item 106; rule P2)
+        let target = o.path();
+        if let Some(f) = self.file_at(&target).and_then(|id| self.file(id)) {
+            let name = f.name.clone();
+            self.message(
+                "Export",
+                &format!("{} is open in AudioCraft ({name}). Export to another name, or close that file first.", target.display()),
+            );
+            return;
+        }
         let source = match o.src {
             ExportSource::File(id) => match self.file(id) {
                 Some(f) => JobSource::Audio(f.data.clone()),
@@ -455,7 +471,7 @@ impl App {
             _ => Default::default(),
         };
         let (bits, float) = o.bits_float();
-        let target = JobTarget::File { path: o.path(), rate: o.rate, channels: o.channels, bits, float, meta };
+        let target = JobTarget::File { path: o.path(), rate: o.rate, channels: o.channels, bits, float, meta, kbps: o.kbps };
         self.start_render_job(source, target);
     }
 
@@ -464,7 +480,9 @@ impl App {
     pub(crate) fn mix_job_source(&self, a: f64, b: f64) -> Option<JobSource> {
         let s = self.session.as_ref()?;
         let files = &self.files;
-        let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+        let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+        // the metronome is for playing along, never part of a delivered mix (REVIEW item 101)
+        mix.metronome = None;
         let mut render = crate::session::MixRender::new(&mix, s.rate, a, b);
         render.set_parallel(crate::par::threads() > 1);
         Some(JobSource::Mix(Box::new((render, mix))))
@@ -522,7 +540,7 @@ impl App {
                     set(1.0);
                     let _ = tx.send((r, back));
                 }
-                JobTarget::File { path, rate, channels, bits, float, meta } => {
+                JobTarget::File { path, rate, channels, bits, float, meta, kbps } => {
                     st.store(STAGE_CONVERT, Relaxed);
                     set(0.87);
                     let data = data.conform(rate, channels);
@@ -532,7 +550,7 @@ impl App {
                     }
                     st.store(STAGE_WRITE, Relaxed);
                     set(0.9);
-                    let r = audio::save_with_meta(&path, &data, bits, float, false, &meta).map(|()| None);
+                    let r = audio::save_with_meta_kbps(&path, &data, bits, float, false, &meta, kbps).map(|()| None);
                     set(1.0);
                     let _ = tx.send((r, back));
                 }

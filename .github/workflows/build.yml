@@ -128,9 +128,12 @@ jobs:
           if-no-files-found: error
 
   release:
-    # puts every file that built on the Releases page (v<version> from Cargo.toml)
+    # puts the builds on the Releases page as v<version> (from Cargo.toml), once, and only when
+    # every build succeeded. A version already released is never touched again: a later push
+    # without a version bump would otherwise replace its downloads with builds of later code
+    # while the tag stays on the first commit (REVIEW item 159)
     needs: [macos, linux, windows]
-    if: ${{ !cancelled() }}
+    if: ${{ success() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,5 +152,8 @@ jobs:
         run: |
           ls out/* >/dev/null 2>&1 || { echo "nothing was built"; exit 1; }
           V=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-          gh release view "v$V" >/dev/null 2>&1 || gh release create "v$V" --target "$GITHUB_SHA" --title "AudioCraft $V" --notes "Windows, macOS (Apple silicon and Intel) and Linux builds."
-          gh release upload "v$V" out/* --clobber
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "v$V is already released; its downloads stay as published (raise the version to publish again)"
+            exit 0
+          fi
+          gh release create "v$V" out/* --target "$GITHUB_SHA" --title "AudioCraft $V" --notes "Windows, macOS (Apple silicon and Intel) and Linux builds."

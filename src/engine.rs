@@ -58,8 +58,10 @@ pub struct Shared {
     pub meter: [f32; 2],
     pub track_meters: Vec<[f32; 2]>,
     pub recording: bool,
-    pub rec: Vec<Vec<f32>>,
+    pub rec: RecBuf,
     pub rec_rate: u32,
+    /// The last take lost samples (the interface did not keep its chunk pool filled).
+    pub rec_overrun: bool,
     pub in_meter: [f32; 2],
     /// Peak of every input channel (decaying), measured whenever the input is open: armed
     /// tracks show these on their meters before and during recording.
@@ -119,8 +121,9 @@ impl Shared {
             meter: [0.0; 2],
             track_meters: vec![],
             recording: false,
-            rec: vec![],
+            rec: RecBuf::default(),
             rec_rate: 48000,
+            rec_overrun: false,
             in_meter: [0.0; 2],
             in_peaks: vec![],
             in_channels: 0,
@@ -786,6 +789,135 @@ pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange
 }
 
 /// Gives every channel of a take the first channel's length: cut, or padded with silence.
+/// Samples per chunk of a take (about 1.4 s of one channel at 48 kHz).
+pub const REC_CHUNK: usize = 1 << 16;
+
+/// A recording take that the input callbacks fill without ever allocating (REVIEW item 1).
+/// Each channel is a list of fixed-size chunks; a full chunk is followed by one taken from a
+/// pool that the interface keeps filled (`Engine::top_up_recording`, every frame). The chunk
+/// lists keep spare capacity too, so a push never grows a `Vec` inside the callback. When the
+/// pool runs dry (the interface froze for seconds), samples are dropped and `overrun` says so,
+/// never an allocation on the audio thread.
+#[derive(Default)]
+pub struct RecBuf {
+    chans: Vec<RecChannel>,
+    pool: Vec<Box<[f32]>>,
+    /// Samples were dropped because no chunk was ready.
+    pub overrun: bool,
+}
+
+#[derive(Default)]
+struct RecChannel {
+    chunks: Vec<Box<[f32]>>,
+    /// How much of the last chunk is filled.
+    fill: usize,
+}
+
+impl RecBuf {
+    /// Chunks kept ready per channel (about 11 s at 48 kHz).
+    pub const AHEAD: usize = 8;
+
+    /// A take for `n` channels, its pool already filled.
+    pub fn new(n: usize) -> RecBuf {
+        let mut r = RecBuf {
+            chans: (0..n).map(|_| RecChannel::default()).collect(),
+            pool: vec![],
+            overrun: false,
+        };
+        let want = r.chunks_wanted();
+        r.pool.extend((0..want).map(|_| RecBuf::chunk()));
+        r.reserve_lists();
+        r
+    }
+
+    fn chunk() -> Box<[f32]> {
+        vec![0.0f32; REC_CHUNK].into_boxed_slice()
+    }
+
+    /// How many more chunks the pool should get (none while it holds enough).
+    pub fn chunks_wanted(&self) -> usize {
+        (self.chans.len() * RecBuf::AHEAD).saturating_sub(self.pool.len())
+    }
+
+    /// Hand in chunks made outside the lock, and keep spare room in every chunk list.
+    pub fn give(&mut self, chunks: Vec<Box<[f32]>>) {
+        self.pool.extend(chunks);
+        self.reserve_lists();
+    }
+
+    fn reserve_lists(&mut self) {
+        for c in self.chans.iter_mut() {
+            if c.chunks.capacity() - c.chunks.len() < RecBuf::AHEAD * 2 {
+                c.chunks.reserve(RecBuf::AHEAD * 4);
+            }
+        }
+    }
+
+    /// Append one sample to channel `c` (from an input callback: never allocates).
+    pub fn push(&mut self, c: usize, v: f32) {
+        let Some(ch) = self.chans.get_mut(c) else { return };
+        let full = ch.chunks.last().is_none_or(|_| ch.fill >= REC_CHUNK);
+        if full {
+            // a list with no spare room, or no chunk ready: drop it rather than allocate
+            if ch.chunks.len() == ch.chunks.capacity() {
+                self.overrun = true;
+                return;
+            }
+            let Some(next) = self.pool.pop() else {
+                self.overrun = true;
+                return;
+            };
+            ch.chunks.push(next);
+            ch.fill = 0;
+        }
+        if let Some(last) = ch.chunks.last_mut() {
+            last[ch.fill] = v;
+            ch.fill += 1;
+        }
+    }
+
+    pub fn channels(&self) -> usize {
+        self.chans.len()
+    }
+
+    /// Frames recorded so far on the shortest channel.
+    pub fn frames(&self) -> usize {
+        self.chans
+            .iter()
+            .map(|c| c.chunks.len().saturating_sub(1) * REC_CHUNK + if c.chunks.is_empty() { 0 } else { c.fill })
+            .min()
+            .unwrap_or(0)
+    }
+
+    /// The lowest and highest sample of channel `c` in frames `a..b` (the live overview).
+    pub fn min_max(&self, c: usize, a: usize, b: usize) -> (f32, f32) {
+        let Some(ch) = self.chans.get(c) else { return (0.0, 0.0) };
+        let mut mm = (f32::MAX, f32::MIN);
+        for i in a..b {
+            let Some(k) = ch.chunks.get(i / REC_CHUNK) else { break };
+            let v = k[i % REC_CHUNK];
+            mm = (mm.0.min(v), mm.1.max(v));
+        }
+        mm
+    }
+
+    /// The take as plain channels (each as long as it was filled).
+    pub fn take(self) -> Vec<Vec<f32>> {
+        self.chans
+            .into_iter()
+            .map(|c| {
+                let n = c.chunks.len();
+                let mut out = Vec::with_capacity(n.saturating_sub(1) * REC_CHUNK + c.fill);
+                for (i, k) in c.chunks.iter().enumerate() {
+                    let len = if i + 1 == n { c.fill } else { REC_CHUNK };
+                    out.extend_from_slice(&k[..len.min(k.len())]);
+                }
+                out
+            })
+            .collect()
+    }
+}
+
 pub fn even_out(rec: &mut [Vec<f32>]) {
     let Some(n) = rec.first().map(|c| c.len()) else {
         return;
@@ -1180,10 +1312,30 @@ impl Engine {
             self.in_failed = false;
             self.open_input()?;
         }
+        let n = self.lock().in_channels.max(1);
+        // the take's chunks are made here, on the interface thread, never in the callback
+        let take = RecBuf::new(n);
         let mut s = self.lock();
-        s.rec = vec![vec![]; s.in_channels.max(1)];
+        s.rec = take;
         s.recording = true;
         Ok(())
+    }
+
+    /// Keep a recording's chunk pool filled (call every frame while recording): the chunks
+    /// are made outside the engine lock, then handed in.
+    pub fn top_up_recording(&self) {
+        let want = {
+            let s = self.lock();
+            if !s.recording {
+                return;
+            }
+            s.rec.chunks_wanted()
+        };
+        if want == 0 {
+            return;
+        }
+        let chunks: Vec<Box<[f32]>> = (0..want).map(|_| vec![0.0f32; REC_CHUNK].into_boxed_slice()).collect();
+        self.lock().rec.give(chunks);
     }
 
     fn open_input(&mut self) -> Result<(), String> {
@@ -1301,9 +1453,7 @@ impl Engine {
                             let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
                             per[c.min(MAX_CHANNELS - 1)] = per[c.min(MAX_CHANNELS - 1)].max(f.abs());
                             if s.recording {
-                                if let Some(ch) = s.rec.get_mut(first + c) {
-                                    ch.push(f);
-                                }
+                                s.rec.push(first + c, f);
                             }
                         }
                     }
@@ -1351,9 +1501,7 @@ impl Engine {
                             pk[c.min(1)] = pk[c.min(1)].max(f.abs());
                             per[c] = per[c].max(f.abs());
                             if s.recording {
-                                if let Some(ch) = s.rec.get_mut(c) {
-                                    ch.push(f);
-                                }
+                                s.rec.push(c, f);
                             }
                         }
                         if monitoring {
@@ -1404,7 +1552,9 @@ impl Engine {
             return None;
         }
         s.recording = false;
-        let mut rec = std::mem::take(&mut s.rec);
+        let buf = std::mem::take(&mut s.rec);
+        s.rec_overrun = buf.overrun;
+        let mut rec = buf.take();
         // the extra devices run on clocks of their own: their channels take the main device's
         // length (cut, or padded with silence)
         even_out(&mut rec);
@@ -1536,7 +1686,7 @@ mod multichannel_tests {
         println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note);
         {
             let mut s = e.lock();
-            s.rec = vec![vec![]; n];
+            s.rec = RecBuf::new(n);
             s.recording = true;
         }
         std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -1544,6 +1694,45 @@ mod multichannel_tests {
         println!("take: {} channels, {} frames", take.ch.len(), take.frames());
         assert!(take.ch.len() == n && n > 1);
         assert!(take.ch.iter().all(|c| c.len() == take.ch[0].len()));
+    }
+
+    #[test]
+    fn a_take_fills_chunk_after_chunk_without_allocating() {
+        // REVIEW item 1: the callback only takes chunks from the pool and pushes them into
+        // lists with spare room; the samples come back in order across chunk boundaries
+        let mut r = RecBuf::new(2);
+        let caps: Vec<usize> = r.chans.iter().map(|c| c.chunks.capacity()).collect();
+        let n = REC_CHUNK * 3 + 17;
+        for i in 0..n {
+            r.push(0, i as f32);
+            r.push(1, -(i as f32));
+        }
+        assert!(!r.overrun);
+        assert_eq!(caps, r.chans.iter().map(|c| c.chunks.capacity()).collect::<Vec<_>>(), "no list grew");
+        let ch = r.take();
+        assert_eq!(ch[0].len(), n);
+        assert_eq!(ch[0][REC_CHUNK], REC_CHUNK as f32, "in order across a chunk boundary");
+        assert_eq!(ch[1][n - 1], -((n - 1) as f32));
+    }
+
+    #[test]
+    fn a_take_whose_pool_ran_dry_drops_samples_never_allocates() {
+        let mut r = RecBuf::new(1);
+        for i in 0..(REC_CHUNK * (RecBuf::AHEAD + 2)) {
+            r.push(0, i as f32);
+        }
+        assert!(r.overrun, "the pool ran dry: samples dropped and said");
+        assert_eq!(r.take()[0].len(), REC_CHUNK * RecBuf::AHEAD, "what fitted is kept");
+        // topped up in time, nothing is lost
+        let mut r = RecBuf::new(1);
+        for i in 0..(REC_CHUNK * (RecBuf::AHEAD + 2)) {
+            if r.chunks_wanted() > 2 {
+                let want = r.chunks_wanted();
+                r.give((0..want).map(|_| vec![0.0f32; REC_CHUNK].into_boxed_slice()).collect());
+            }
+            r.push(0, i as f32);
+        }
+        assert!(!r.overrun);
     }
 
     /// A take from several devices comes out with every channel as long as the first.

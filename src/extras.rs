@@ -446,19 +446,16 @@ impl App {
         if !s.recording {
             return;
         }
-        let chans = s.rec.len();
-        let avail = s.rec.iter().map(|c| c.len()).min().unwrap_or(0);
+        let chans = s.rec.channels();
+        let avail = s.rec.frames();
         let live = &mut self.extra.live;
         live.rate = s.rec_rate;
         if live.peaks.len() != chans {
             live.peaks = vec![vec![]; chans];
         }
         while live.frames + LIVE_BLOCK <= avail {
-            for (c, ch) in s.rec.iter().enumerate() {
-                let b = &ch[live.frames..live.frames + LIVE_BLOCK];
-                let mm = b
-                    .iter()
-                    .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+            for c in 0..chans {
+                let mm = s.rec.min_max(c, live.frames, live.frames + LIVE_BLOCK);
                 live.peaks[c].push(mm);
             }
             live.frames += LIVE_BLOCK;
@@ -1068,7 +1065,8 @@ impl App {
             crate::app::Mode::Multitrack => {
                 let s = self.session.as_ref()?;
                 let files = &self.files;
-                let mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+                let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+                mix.metronome = None;
                 Some(crate::session::mixdown(&mix, s.rate, a, b))
             }
             crate::app::Mode::Waveform => {

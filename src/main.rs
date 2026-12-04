@@ -64,6 +64,8 @@ mod tests_dsp_golden;
 #[cfg(test)]
 mod tests_rules;
 #[cfg(test)]
+mod tests_review;
+#[cfg(test)]
 mod tests_sesx_golden;
 mod theme;
 mod tract;

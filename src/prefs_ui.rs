@@ -1298,7 +1298,9 @@ impl App {
                     ui,
                     &format!(
                         "Decoders folder: {}",
-                        crate::ffmpeg::install_root().display()
+                        crate::ffmpeg::install_root()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "none (no private data folder)".into())
                     ),
                 );
                 section(ui, "More places to look");

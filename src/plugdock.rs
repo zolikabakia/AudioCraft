@@ -22,6 +22,10 @@ use egui::{Rect, Sense, vec2};
 pub struct PlugWin {
     pub target: RackTarget,
     pub slot: usize,
+    /// The plug-in this editor belongs to (`Effect::Plugin::id`). Its state is only ever
+    /// written to a slot holding this plug-in, and `slot` follows it when the rack changes
+    /// (REVIEW item 118).
+    pub plugin_id: String,
     pub name: String,
     pub ed: OpenEditor,
     /// The docked window; `None` when the editor floats in its own window.
@@ -247,6 +251,35 @@ impl App {
         .unwrap_or(0)
     }
 
+    /// The id of the hosted plug-in in rack `t`'s slot `slot`, if it holds one.
+    pub fn plugin_id_at(&self, t: RackTarget, slot: usize) -> Option<String> {
+        let (_, slots, _) = self.rack_get(t)?;
+        match slots.get(slot).map(|s| &s.effect) {
+            Some(Effect::Plugin { id, .. }) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Where an editor's plug-in (`id`) is now in rack `t`: its old `slot` when that still
+    /// holds it, else the one slot holding it. None when it is gone, or when two or more slots
+    /// hold that plug-in and the old slot doesn't (they can't be told apart).
+    pub fn follow_plugin(&self, t: RackTarget, slot: usize, id: &str) -> Option<usize> {
+        if self.plugin_id_at(t, slot).as_deref() == Some(id) {
+            return Some(slot);
+        }
+        let (_, slots, _) = self.rack_get(t)?;
+        let mut at = slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(&s.effect, Effect::Plugin { id: pid, .. } if pid == id))
+            .map(|(i, _)| i);
+        let first = at.next()?;
+        if at.next().is_some() {
+            return None;
+        }
+        Some(first)
+    }
+
     /// Editors whose playing instance was replaced, or that drive a separate copy while the
     /// effect now runs: reopen them on the instance that plays (their settings carry over).
     fn plug_reattach(&mut self) {
@@ -328,9 +361,11 @@ impl App {
         } else {
             0
         };
+        let plugin_id = id.clone();
         self.plug_dock.wins.push(PlugWin {
             target: t,
             slot,
+            plugin_id,
             name: name.clone(),
             ed,
             embed,
@@ -357,6 +392,7 @@ impl App {
         let PlugWin {
             target,
             slot,
+            plugin_id,
             ed,
             embed,
             shield,
@@ -367,6 +403,9 @@ impl App {
         let live = ed.is_live();
         let st = ed.close();
         drop(embed);
+        // only into the slot that still holds this editor's plug-in: never another one's
+        // (a reorder, a remove or a paste moved it)
+        let st = st.filter(|_| self.plugin_id_at(target, slot).as_deref() == Some(plugin_id.as_str()));
         if let (Some(st), true) = (&st, live) {
             // read from the playing instance itself: storing it in the slot must not reload it
             let _ = self.with_live_proc(target, slot, false, |p| p.adopt_state(st));
@@ -473,6 +512,24 @@ impl App {
         // person closing the editors
         if native::minimized(self.plug_dock.main) {
             return;
+        }
+        // each editor follows its plug-in when the rack changed; one whose plug-in can't be
+        // told apart (gone, or two copies of it) closes without writing anything
+        let mut lost: Vec<usize> = vec![];
+        for i in 0..self.plug_dock.wins.len() {
+            let (t, slot, id) = {
+                let w = &self.plug_dock.wins[i];
+                (w.target, w.slot, w.plugin_id.clone())
+            };
+            match self.follow_plugin(t, slot, &id) {
+                Some(now) => self.plug_dock.wins[i].slot = now,
+                None => lost.push(i),
+            }
+        }
+        for i in lost.into_iter().rev() {
+            // its plug-in is no longer where the editor can find it: dropped, not saved
+            self.plug_dock.wins[i].slot = usize::MAX;
+            self.plug_close(i);
         }
         if !self.plug_dock.wins.is_empty() {
             self.plug_reattach();

@@ -857,8 +857,44 @@ impl Session {
     }
 
     pub fn id(&mut self) -> u64 {
-        self.next_id += 1;
+        // never an overflow, whatever id a file held (REVIEW item 93)
+        self.next_id = self.next_id.saturating_add(1);
         self.next_id
+    }
+
+    /// Make a session read from a file safe to play and edit (REVIEW items 34, 104, 143): a
+    /// sample rate and bit depth AudioCraft supports, track heights in range, clips with a
+    /// finite positive length (others are left out), sane clip times and speeds, and every
+    /// effect setting at its safe value.
+    pub fn sanitize_loaded(&mut self) {
+        if !(1000..=768_000).contains(&self.rate) {
+            self.rate = 48000;
+        }
+        if !matches!(self.bits, 8 | 16 | 24 | 32) {
+            self.bits = 32;
+        }
+        fn fix(slots: &mut [EffectSlot]) {
+            for s in slots.iter_mut() {
+                s.effect = s.effect.sanitized();
+                s.mix = crate::audio::fit(s.mix, 0.0, 1.0);
+            }
+        }
+        let t_ok = |x: f64, hi: f64| if x.is_finite() { x.max(0.0).min(hi) } else { 0.0 };
+        fix(&mut self.master.rack);
+        for t in self.tracks.iter_mut() {
+            fix(&mut t.rack);
+            t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
+            t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
+            for c in t.clips.iter_mut() {
+                c.start = t_ok(c.start, 1e7);
+                c.offset = t_ok(c.offset, 1e7);
+                c.len = c.len.min(1e7);
+                c.speed = if c.speed.is_finite() && c.speed > 0.0 { c.speed.clamp(0.1, 10.0) } else { 1.0 };
+                c.fade_in = t_ok(c.fade_in, c.len);
+                c.fade_out = t_ok(c.fade_out, c.len);
+                fix(&mut c.rack);
+            }
+        }
     }
 
     /// A fingerprint of everything a save writes (selection, view and other UI state left out).
@@ -1729,9 +1765,13 @@ impl Click {
 
 #[inline]
 pub fn sample_at(d: &AudioData, ch: usize, t: f64) -> f32 {
-    let c = &d.ch[ch.min(d.channels() - 1)];
+    // no channels (a damaged file), or a time past the end, infinite or NaN (an offset or
+    // speed from a session file, REVIEW item 41): silence, never a cast that saturates
+    let Some(c) = d.ch.get(ch.min(d.channels().saturating_sub(1))) else {
+        return 0.0;
+    };
     let x = t * d.rate as f64;
-    if x < 0.0 {
+    if !(x >= 0.0 && x < c.len() as f64) {
         return 0.0;
     }
     let i = x as usize;

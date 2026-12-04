@@ -170,6 +170,46 @@ fn rename_retrying(from: &std::path::Path, to: &std::path::Path) -> std::io::Res
     craft_atomic::retry_rename(craft_atomic::RenameRetry::platform(), || std::fs::rename(from, to))
 }
 
+/// Whether every part of a native session file that is there reads as this build knows it: its
+/// tracks, files, markers, master track, metronome and clip groups. The error names the parts
+/// left out, with serde's reason.
+pub fn check_session_parts(v: &serde_json::Value) -> Result<(), String> {
+    fn part<T: serde::de::DeserializeOwned>(v: &serde_json::Value, key: &str, bad: &mut Vec<String>) {
+        let x = &v[key];
+        if !x.is_null() {
+            if let Err(e) = serde_json::from_value::<T>(x.clone()) {
+                bad.push(format!("{key} ({e})"));
+            }
+        }
+    }
+    let mut bad = vec![];
+    part::<Vec<Track>>(v, "tracks", &mut bad);
+    part::<Vec<String>>(v, "files", &mut bad);
+    part::<Vec<Option<String>>>(v, "relative_files", &mut bad);
+    part::<Vec<crate::session::Marker>>(v, "markers", &mut bad);
+    part::<crate::session::MasterTrack>(v, "master", &mut bad);
+    part::<crate::session::Metronome>(v, "metronome", &mut bad);
+    part::<std::collections::BTreeMap<u64, u64>>(v, "groups", &mut bad);
+    // ids past 2^53 (a damaged or crafted file): the next id would overflow (REVIEW item 93)
+    const MAX_ID: u64 = 1 << 53;
+    if let Ok(tracks) = serde_json::from_value::<Vec<Track>>(v["tracks"].clone()) {
+        let big = tracks
+            .iter()
+            .any(|t| t.id > MAX_ID || t.clips.iter().any(|c| c.id > MAX_ID));
+        if big {
+            bad.push("tracks (ids out of range)".into());
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "This session holds parts this version of AudioCraft cannot read, so it was not opened (saving it would lose them): {}",
+            bad.join("; ")
+        ))
+    }
+}
+
 /// A changed source a session save writes to a WAV. Its audio and history position are taken
 /// when the save is planned (an edit made while the .sesx question waits is not in this save,
 /// and is not marked saved). It is staged beside its target, moved into place only once the
@@ -3449,6 +3489,12 @@ The take is still open; save it with File > Save As."
         let Some(rec) = self.engine.stop_recording() else {
             return;
         };
+        if self.engine.lock().rec_overrun {
+            self.message(
+                "Recording",
+                "Some input was lost from this take: AudioCraft was too busy to keep up. The take is kept as recorded.",
+            );
+        }
         let Some((mut at, track)) = self.recording_at.take() else {
             return;
         };
@@ -4092,6 +4138,10 @@ The take is still open; save it with File > Save As."
             let s = self.engine.lock();
             (s.playing, s.pos, s.recording)
         };
+        // a take's chunks are made here, never in the input callback
+        if rec {
+            self.engine.top_up_recording();
+        }
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position
         // pull the visible playhead backwards: if the UI cursor has moved, move the engine to it.
@@ -4712,10 +4762,13 @@ The take is still open; save it with File > Save As."
         s.name = crate::library::bare_name(&s.name);
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
+        let old_media = self.session_media();
         self.forget_session_work();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
+        // the replaced session's media close (REVIEW item 117)
+        self.release_session_media(old_media, &[]);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
@@ -4746,6 +4799,36 @@ The take is still open; save it with File > Save As."
             }
             msg.push_str("Their clips are kept (silent, marked Offline) until you relink them.");
             self.open_relink(&msg);
+        }
+    }
+
+    /// The files the open session's clips use (its media), each once.
+    pub fn session_media(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self
+            .session
+            .as_ref()
+            .map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).collect())
+            .unwrap_or_default();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Another session has taken the place of the one that used `old_media`: close that
+    /// session's media, as Close Session and Its Media does, so the Files panel holds the new
+    /// session's files and not the last one's too (REVIEW item 117). Kept open: files the new
+    /// session uses (opening a session reuses files already open), files with unsaved edits
+    /// (never closed without asking), and `keep` (a file on its way into the new session).
+    pub fn release_session_media(&mut self, old_media: Vec<u64>, keep: &[u64]) {
+        let now = self.session_media();
+        let gone: Vec<u64> = old_media
+            .into_iter()
+            .filter(|id| !now.contains(id) && !keep.contains(id))
+            .filter(|id| self.file(*id).is_some_and(|f| !f.dirty()))
+            .collect();
+        for id in &gone {
+            self.close_file(*id);
+            self.offline.remove(id);
         }
     }
 
@@ -4825,7 +4908,15 @@ The take is still open; save it with File > Save As."
             Ok(v) => v,
             Err(e) => return Err(self.unopened(path, None, e.to_string())),
         };
-        let rate = v["rate"].as_u64().unwrap_or(48000) as u32;
+        // every part that is there must read (REVIEW item 92): a session from a newer
+        // AudioCraft (an effect this build doesn't know) is refused, never opened empty and
+        // marked saved for Ctrl+S to write over. Open Recent keeps the entry (it is a session).
+        if let Err(why) = check_session_parts(&v) {
+            let keep = std::io::Error::other(why.clone());
+            return Err(self.unopened(path, Some(&keep), why));
+        }
+        // a rate AudioCraft supports (REVIEW item 104): 0 or 4e9 sized every buffer wrong
+        let rate = v["rate"].as_u64().filter(|r| (1000..=768_000).contains(r)).unwrap_or(48000) as u32;
         let mut s = Session::new(
             &crate::library::bare_name(v["name"].as_str().unwrap_or("Session")),
             rate,
@@ -4902,16 +4993,21 @@ The take is still open; save it with File > Save As."
             t.clips.retain(|c| c.file_id != 0);
         }
         s.tracks = tracks;
+        // rate, bits, heights, clip times and every effect setting at safe values
+        s.sanitize_loaded();
         // busses that route into each other in a loop: one goes to the Master, as it plays
         s.break_bus_loops();
-        s.next_id = maxid + 1;
+        s.next_id = maxid.saturating_add(1);
         s.path = Some(path.to_path_buf());
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
+        let old_media = self.session_media();
         self.forget_session_work();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
+        // the replaced session's media close (REVIEW item 117)
+        self.release_session_media(old_media, &[]);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
@@ -4939,7 +5035,7 @@ The take is still open; save it with File > Save As."
             else {
                 return;
             };
-            crate::export::JobTarget::File { path, rate, channels: 2, bits: 24, float: false, meta: Default::default() }
+            crate::export::JobTarget::File { path, rate, channels: 2, bits: 24, float: false, meta: Default::default(), kbps: 256 }
         } else {
             crate::export::JobTarget::Editor { name }
         };
@@ -5069,6 +5165,7 @@ The take is still open; save it with File > Save As."
         self.current = Some(fid);
         let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000);
         if new_session || self.session.is_none() {
+            let old_media = self.session_media();
             if self.session.is_some() {
                 self.forget_session_work();
             }
@@ -5076,6 +5173,7 @@ The take is still open; save it with File > Save As."
             self.session_hist = vec![("New Session".into(), s.hist_state())];
             self.session_hist_pos = 0;
             self.session = Some(s);
+            self.release_session_media(old_media, &[fid]);
         }
         let (track, at) = self
             .session
@@ -5481,7 +5579,8 @@ impl App {
                 .iter()
                 .map(|p| p.to_string_lossy().to_string())
                 .collect();
-            let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+            // atomically: a crash mid-write never empties the list (REVIEW item 8)
+            let _ = crate::audio::write_atomic(&path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
         }
     }
 }

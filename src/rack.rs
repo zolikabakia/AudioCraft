@@ -688,7 +688,13 @@ impl App {
     pub fn apply_rack(&mut self, id: u64) {
         let entire = self.rack_entire;
         let Some(f) = self.file(id) else { return };
-        let slots = f.rack.clone();
+        // a rack switched off is heard as nothing: Apply bakes nothing in either (REVIEW item
+        // 125); and only the slots that are on, as playback runs them
+        if !f.rack_power {
+            self.status = "The Effects Rack is switched off: nothing to apply".into();
+            return;
+        }
+        let slots: Vec<EffectSlot> = f.rack.iter().filter(|s| s.enabled).cloned().collect();
         let (gi, go, mix) = (
             audio::undb(f.rack_in_db),
             audio::undb(f.rack_out_db),

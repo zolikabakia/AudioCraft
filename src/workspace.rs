@@ -657,10 +657,40 @@ impl Workspaces {
         if cfg!(test) {
             return Workspaces::default();
         }
-        store_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str::<Workspaces>(&t).ok())
-            .unwrap_or_default()
+        let Some(p) = store_path() else { return Workspaces::default() };
+        let Ok(text) = std::fs::read_to_string(&p) else { return Workspaces::default() };
+        let (w, dropped) = Workspaces::parse_lenient(&text);
+        if dropped {
+            // the file as it was is kept beside it before a save writes over what was left out
+            let _ = crate::audio::write_atomic(&p.with_extension("json.bad"), text.as_bytes());
+        }
+        w
+    }
+
+    /// Workspaces from `text`, entry by entry (REVIEW item 111): a layout this build can't read
+    /// (a panel from a newer AudioCraft) is left out, every other workspace is kept. True when
+    /// something was left out.
+    pub fn parse_lenient(text: &str) -> (Workspaces, bool) {
+        if let Ok(w) = serde_json::from_str::<Workspaces>(text) {
+            return (w, false);
+        }
+        let Ok(mut v) = serde_json::from_str::<serde_json::Value>(text) else {
+            return (Workspaces::default(), true);
+        };
+        for key in ["saved", "edited"] {
+            if let Some(a) = v.get_mut(key).and_then(|x| x.as_array_mut()) {
+                a.retain(|e| serde_json::from_value::<(String, Layout)>(e.clone()).is_ok());
+            }
+        }
+        if serde_json::from_value::<Layout>(v["layout"].clone()).is_err() {
+            if let Ok(l) = serde_json::to_value(preset("Default")) {
+                v["layout"] = l;
+            }
+        }
+        match serde_json::from_value::<Workspaces>(v) {
+            Ok(w) => (w, true),
+            Err(_) => (Workspaces::default(), true),
+        }
     }
 
     pub fn persist(&self) {
@@ -672,7 +702,8 @@ impl Workspaces {
                 let _ = std::fs::create_dir_all(dir);
             }
             if let Ok(t) = serde_json::to_string_pretty(self) {
-                let _ = std::fs::write(p, t);
+                // atomically: a crash mid-write never leaves half a file (REVIEW item 8)
+                let _ = crate::audio::write_atomic(&p, t.as_bytes());
             }
         }
     }

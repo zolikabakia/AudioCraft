@@ -927,6 +927,20 @@ pub fn save_any(
     save_with_meta(path, d, bits, float, bwf, &Default::default())
 }
 
+/// `save_with_meta` at a bit rate (kbit/s) for MP3/AAC (REVIEW item 98: the Export dialog's
+/// choice was ignored and every file was 256 kbit/s).
+pub fn save_with_meta_kbps(
+    path: &Path,
+    d: &AudioData,
+    bits: u16,
+    float: bool,
+    bwf: bool,
+    meta: &std::collections::BTreeMap<String, String>,
+    kbps: u32,
+) -> Result<(), String> {
+    save_encoded(path, d, bits, float, bwf, meta, kbps)
+}
+
 /// Like [`save_any`], writing the file's metadata too (WAV: bext, LIST/INFO and iXML; MP3/AAC:
 /// title, artist, album, genre, comment, date).
 pub fn save_with_meta(
@@ -936,6 +950,18 @@ pub fn save_with_meta(
     float: bool,
     bwf: bool,
     meta: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    save_encoded(path, d, bits, float, bwf, meta, 256)
+}
+
+fn save_encoded(
+    path: &Path,
+    d: &AudioData,
+    bits: u16,
+    float: bool,
+    bwf: bool,
+    meta: &std::collections::BTreeMap<String, String>,
+    kbps: u32,
 ) -> Result<(), String> {
     if d.ch.iter().flat_map(|c| c.iter()).any(|v| !v.is_finite()) {
         return Err("the audio contains invalid samples (NaN); nothing was written".into());
@@ -965,17 +991,22 @@ pub fn save_with_meta(
         SaveFormat::Flac => write_atomic(path, &flac_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Mp3 | SaveFormat::Aac => {
             let exe = ffmpeg().ok_or("MP3 and AAC export use FFmpeg, which was not found beside the app or on PATH. Reinstall AudioCraft with vendor/ffmpeg, or save as WAV, AIFF or FLAC.")?;
-            let tmp =
-                crate::prefs::temp_dir().join(format!("audiocraft-export-{}.wav", std::process::id()));
+            // a name of its own for every export (REVIEW item 15): two exports at once never
+            // share, overwrite or delete each other's input
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp = crate::prefs::temp_dir()
+                .join(format!("audiocraft-export-{}-{n}.wav", std::process::id()));
             std::fs::write(&tmp, wav_bytes(d, 24, false)?).map_err(|e| e.to_string())?;
             let out_tmp = path.with_extension(format!(
                 "partial.{}",
                 path.extension().and_then(|e| e.to_str()).unwrap_or("mp3")
             ));
-            let codec: &[&str] = if fmt == SaveFormat::Mp3 {
-                &["-c:a", "libmp3lame", "-b:a", "256k"]
+            let rate = format!("{}k", kbps.clamp(32, 512));
+            let codec: Vec<&str> = if fmt == SaveFormat::Mp3 {
+                vec!["-c:a", "libmp3lame", "-b:a", &rate]
             } else {
-                &["-c:a", "aac", "-b:a", "256k"]
+                vec!["-c:a", "aac", "-b:a", &rate]
             };
             // ID3 / iTunes-style tags from the metadata
             let mut tags: Vec<String> = vec![];

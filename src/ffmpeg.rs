@@ -60,27 +60,68 @@ fn relative_path() -> PathBuf {
 
 /// The copy of FFmpeg shipped with this build, if it is present.
 ///
-/// A normal build can find it next to the executable (including after the app folder is moved)
-/// or in the source folder. `AUDIOCRAFT_NO_BUNDLED_FFMPEG=1` skips it for diagnostics/tests.
+/// A release build looks only where the packages put it: beside the program
+/// (`<program folder>/vendor/ffmpeg/bin`, and a macOS bundle's `Resources`). The folders above
+/// the program, the working folder and the source folder are searched only by a development
+/// (debug) build: in a release any account able to create `C:\vendor` or `/tmp/vendor`, or a
+/// downloaded folder holding `vendor/ffmpeg/bin`, would otherwise have its program run (REVIEW
+/// item 26). `AUDIOCRAFT_NO_BUNDLED_FFMPEG=1` skips it for diagnostics/tests.
 pub fn bundled() -> Option<PathBuf> {
     if std::env::var_os(DISABLE_ENV).is_some() {
         return None;
     }
-    let rel = relative_path();
+    let exe = std::env::current_exe().ok();
+    let cwd = std::env::current_dir().ok();
+    let roots = bundled_roots(
+        exe.as_deref(),
+        cwd.as_deref(),
+        Some(Path::new(env!("CARGO_MANIFEST_DIR"))),
+        cfg!(debug_assertions),
+    );
+    bundled_in(&roots)
+}
+
+/// The folders `bundled()` searches: the program's own folder (and a macOS bundle's
+/// `Resources`); with `dev` (a debug build) also the folders above it, the working folder and
+/// the source folder.
+pub fn bundled_roots(exe: Option<&Path>, cwd: Option<&Path>, manifest: Option<&Path>, dev: bool) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        for folder in exe.ancestors().take(6) {
-            roots.push(folder.to_path_buf());
+    if let Some(dir) = exe.and_then(|e| e.parent()) {
+        roots.push(dir.to_path_buf());
+        if let Some(contents) = dir.parent().filter(|_| cfg!(target_os = "macos")) {
+            roots.push(contents.join("Resources"));
+        }
+        if dev {
+            roots.extend(dir.ancestors().skip(1).take(5).map(Path::to_path_buf));
         }
     }
-    if let Ok(dir) = std::env::current_dir() {
-        roots.push(dir);
+    if dev {
+        roots.extend(cwd.map(Path::to_path_buf));
+        roots.extend(manifest.map(Path::to_path_buf));
     }
-    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     roots
-        .into_iter()
-        .map(|r| r.join(&rel))
-        .find(|c| c.is_file())
+}
+
+/// The first `vendor/ffmpeg/bin/ffmpeg` under `roots` that is a file AudioCraft trusts.
+pub fn bundled_in(roots: &[PathBuf]) -> Option<PathBuf> {
+    let rel = relative_path();
+    roots.iter().map(|r| r.join(&rel)).find(|c| c.is_file() && trusted(c))
+}
+
+/// On Unix, a program to run must belong to the person or to root and not be writable by
+/// others (one planted by another account is refused). Elsewhere: any file.
+#[cfg(unix)]
+pub fn trusted(p: &Path) -> bool {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let me = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok()).map(|h| h.uid());
+    let owner_ok = m.uid() == 0 || Some(m.uid()) == me;
+    owner_ok && m.permissions().mode() & 0o022 == 0
+}
+
+#[cfg(not(unix))]
+pub fn trusted(_: &Path) -> bool {
+    true
 }
 
 /// Confirm that an executable is a real FFmpeg we can run, not just a file with the right name.
@@ -117,7 +158,13 @@ fn on_path() -> Option<PathBuf> {
 /// Folders searched for a system FFmpeg: PATH, then on macOS Homebrew's folders (Apple silicon
 /// and Intel), because an app started from Finder gets a PATH without them.
 fn system_dirs(os: &str, path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    // only absolute entries: an empty or relative one (a trailing ';') would be the working
+    // folder, where a planted ffmpeg would run (REVIEW item 65)
+    // (on Windows a drive or share is needed; elsewhere a path from the root)
+    let rooted = |d: &PathBuf| if os == "windows" { d.is_absolute() } else { d.is_absolute() || d.has_root() };
+    let mut dirs: Vec<PathBuf> = path
+        .map(|p| std::env::split_paths(p).filter(|d| rooted(d)).collect())
+        .unwrap_or_default();
     if os == "macos" {
         for d in ["/opt/homebrew/bin", "/usr/local/bin"] {
             let d = PathBuf::from(d);
@@ -129,6 +176,12 @@ fn system_dirs(os: &str, path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     dirs
 }
 
+/// `system_dirs` for the tests, with PATH given as text.
+#[cfg(test)]
+pub fn system_dirs_for_test(os: &str, path: &str) -> Vec<PathBuf> {
+    system_dirs(os, Some(std::ffi::OsStr::new(path)))
+}
+
 /// The decoder for export and import: the person's choice, then the bundled copy, then PATH.
 /// No probe process is started for the common case, so finding it costs nothing.
 pub fn find() -> Option<PathBuf> {
@@ -137,14 +190,21 @@ pub fn find() -> Option<PathBuf> {
         .or_else(|| on_path().filter(|p| usable(p)))
 }
 
-/// Where downloaded decoders are installed (one sub-folder per build).
-pub fn install_root() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("AudioCraft").join("decoders")
+/// Where downloaded decoders are installed (one sub-folder per build), in the person's own
+/// data folder. None without one: a relative `XDG_DATA_HOME`/`LOCALAPPDATA` (resolved against
+/// the working folder) is ignored, and there is no fallback to the shared temporary folder,
+/// where another account could plant a decoder (REVIEW item 76).
+pub fn install_root() -> Option<PathBuf> {
+    install_root_from(&|k| std::env::var_os(k))
+}
+
+/// `install_root` with the environment given (the tests give their own).
+pub fn install_root_from(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let abs = |v: Option<std::ffi::OsString>| v.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = abs(env("LOCALAPPDATA"))
+        .or_else(|| abs(env("XDG_DATA_HOME")))
+        .or_else(|| abs(env("HOME")).map(|h| h.join(".local").join("share")))?;
+    Some(base.join("AudioCraft").join("decoders"))
 }
 
 /// A free decoder build that can be downloaded from inside the app.
@@ -243,13 +303,13 @@ pub fn installed() -> Vec<Installed> {
     if let Some(p) = bundled() {
         push("Bundled FFmpeg (LGPL)".into(), p);
     }
-    let root = install_root();
-    for d in catalogue() {
+    let root = install_root().unwrap_or_default();
+    for d in catalogue().iter().filter(|_| !root.as_os_str().is_empty()) {
         if let Some(p) = exe_below(&root.join(d.id), 3) {
             push(format!("{} — downloaded", d.name), p);
         }
     }
-    if let Ok(entries) = std::fs::read_dir(&root) {
+    if let Ok(entries) = std::fs::read_dir(&root).map_err(|_| ()).and_then(|r| if root.as_os_str().is_empty() { Err(()) } else { Ok(r) }) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if catalogue().iter().any(|d| d.id == name) {
@@ -273,7 +333,9 @@ pub fn download(id: &str) -> Result<PathBuf, String> {
         .iter()
         .find(|d| d.id == id)
         .ok_or("unknown decoder")?;
-    let dest = install_root().join(d.id);
+    let dest = install_root()
+        .ok_or("AudioCraft has no private folder to keep decoders in (no HOME or local application data folder)")?
+        .join(d.id);
     std::fs::create_dir_all(&dest)
         .map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
     let archive = dest.join(if d.url.ends_with(".zip") {

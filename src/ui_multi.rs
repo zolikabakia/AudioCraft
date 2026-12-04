@@ -4158,7 +4158,7 @@ impl App {
                         });
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
-                                let rel = (t - c.start).clamp(0.0, c.len);
+                                let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                                 let idx = curves::insert_key(
                                     &mut c.pan_env,
                                     &mut c.curves.pan_h,
@@ -4179,7 +4179,7 @@ impl App {
                         });
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
-                                let rel = (t - c.start).clamp(0.0, c.len);
+                                let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                                 let d = env_db_at(body, pp.y) - c.gain_db;
                                 let idx =
                                     curves::insert_key(&mut c.env, &mut c.curves.env_h, rel, d);
@@ -4776,7 +4776,7 @@ impl App {
                             Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
                         });
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            let rel = (t - c.start).clamp(0.0, c.len);
+                            let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                             let d = env_db_at(body, pp.y) - c.gain_db;
                             let idx = curves::insert_key(&mut c.env, &mut c.curves.env_h, rel, d);
                             self.multi_drag.key_sel.only(EnvTarget::ClipVol(id), idx);
@@ -4794,7 +4794,7 @@ impl App {
                             Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
                         });
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            let rel = (t - c.start).clamp(0.0, c.len);
+                            let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                             let idx = curves::insert_key(
                                 &mut c.pan_env,
                                 &mut c.curves.pan_h,

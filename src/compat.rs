@@ -31,6 +31,18 @@ pub struct Pending {
 /// What in `s` a `.sesx` file cannot hold, in words.
 pub fn issues(s: &Session) -> Vec<String> {
     let mut out = vec![];
+    // kept for AudioCraft in elements of its own, but Audition ignores them (REVIEW item 94)
+    let eq: Vec<&str> = s.tracks.iter().filter(|t| t.eq_on).map(|t| t.name.as_str()).collect();
+    if !eq.is_empty() {
+        out.push(format!("Track EQ on {} (kept for AudioCraft; Audition ignores it)", eq.join(", ")));
+    }
+    if s.metronome.on {
+        out.push("the metronome (kept for AudioCraft; Audition ignores it)".into());
+    }
+    // lost in a .sesx: clip ids are new on every load
+    if !s.groups.is_empty() {
+        out.push("clip groups (a .sesx cannot keep them)".into());
+    }
     for t in &s.tracks {
         for c in &t.clips {
             let k = &c.curves;

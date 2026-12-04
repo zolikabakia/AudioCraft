@@ -9862,3 +9862,63 @@ fn a_recent_session_that_fails_to_open_stays_and_offers_removal() {
         "the load says so, with Remove from List"
     );
 }
+
+/// Opening another session (Open, Open Recent) or starting a new one closes the media of the
+/// session it replaces: the Files panel held every session's files opened in this run. Kept:
+/// files the new session uses (one copy), files with unsaved edits, and the file going into a
+/// new session.
+#[test]
+fn a_new_or_opened_session_closes_the_last_sessions_media() {
+    let base = std::env::temp_dir().join(format!("ac-swap-media-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let wav = |name: &str| {
+        let p = base.join(name);
+        let d = crate::dsp::gen_tone(8000, 1, 0.25, 440.0, crate::dsp::Wave::Sine, -12.0);
+        crate::audio::save_wav(&p, &d, 16, false).unwrap();
+        p
+    };
+    let (a, shared, edited, b, c) = (wav("a.wav"), wav("shared.wav"), wav("edited.wav"), wav("b.wav"), wav("c.wav"));
+    let add = |h: &mut Harness, p: &std::path::Path| {
+        let lf = crate::audio::load(p).unwrap();
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        h.app.add_file(name, Some(p.to_path_buf()), lf.data, 16, false, "test")
+    };
+    // session B (b.wav and shared.wav), saved
+    let mut hb = Harness::new(false, false);
+    for p in [&b, &shared] {
+        let id = add(&mut hb, p);
+        hb.app.insert_into_multitrack(id);
+    }
+    let sess_b = base.join("B.acsession");
+    hb.app.session.as_mut().unwrap().path = Some(sess_b.clone());
+    hb.app.save_session(false);
+    // session A (a.wav, shared.wav, edited.wav) is open, edited.wav has unsaved edits
+    let mut h = Harness::new(false, false);
+    for p in [&a, &shared, &edited] {
+        let id = add(&mut h, p);
+        h.app.insert_into_multitrack(id);
+    }
+    h.app.session.as_mut().unwrap().path = Some(base.join("A.acsession"));
+    h.app.save_session(false);
+    if let Some(f) = h.app.files.iter_mut().find(|f| f.name == "edited.wav") {
+        f.saved_pos = None;
+    }
+    let names = |h: &Harness| {
+        let mut v: Vec<String> = h.app.files.iter().map(|f| f.name.clone()).collect();
+        v.sort();
+        v
+    };
+    h.app.load_session(&sess_b);
+    assert_eq!(
+        names(&h),
+        vec!["b.wav", "edited.wav", "shared.wav"],
+        "A's a.wav closed; shared.wav kept once (B uses it); edited.wav kept (unsaved edits)"
+    );
+    // a new session from a file: B's media closes, the file going in stays
+    let cid = add(&mut h, &c);
+    h.app.insert_into_session_now(cid, true);
+    assert_eq!(names(&h), vec!["c.wav", "edited.wav"], "B's media closed, c.wav in the new session");
+    assert!(h.app.session_media().contains(&cid));
+    let _ = std::fs::remove_dir_all(&base);
+}

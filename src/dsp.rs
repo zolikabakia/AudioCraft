@@ -311,6 +311,71 @@ pub fn param_range(path: &str, v: f32) -> (f32, f32) {
     (lo.min(v), hi.max(v))
 }
 
+/// The safe value of an effect setting by its field name (REVIEW items 34, 120, 122, 123):
+/// what sizes a buffer or can make an effect unstable, whatever a session file, a preset, an
+/// assistant or an automation lane asks for. Times at most 5 s (the Echo's own maximum; a
+/// modulation depth at most 20 ms), feedback below 0.95 (echoes always die away), reverb room
+/// and decay 0..1, 1..10 DeHummer harmonics and 1..32 phaser stages, frequencies above 1 Hz.
+/// Every other setting is left as it is.
+pub fn safe_value(leaf: &str, v: f64) -> f64 {
+    let fit = |lo: f64, hi: f64| if v.is_finite() { v.max(lo).min(hi) } else { lo };
+    match leaf {
+        "depth_ms" => fit(0.0, 20.0),
+        l if l.ends_with("_ms") => fit(0.0, 5000.0),
+        "feedback" => fit(0.0, 0.95),
+        "room" | "decay" => fit(0.0, 1.0),
+        "harmonics" => fit(1.0, 10.0),
+        "stages" => fit(1.0, 32.0),
+        l if l == "freq" || l.ends_with("_hz") => fit(1.0, 100_000.0),
+        _ => v,
+    }
+}
+
+impl Effect {
+    /// This effect with every setting kept to its safe value (`safe_value`), for effects that
+    /// come from outside: session files, `.sesx`, presets, the clipboard (REVIEW item 34). A
+    /// notch filter keeps at most 6 frequencies. Hosted and imported plug-ins keep their own
+    /// parameters (the plug-in itself defines them).
+    pub fn sanitized(&self) -> Effect {
+        if matches!(self, Effect::Plugin { .. } | Effect::Imported { .. }) {
+            return self.clone();
+        }
+        fn walk(key: &str, v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Number(n) => {
+                    if let Some(x) = n.as_f64() {
+                        let y = safe_value(key, x);
+                        if y != x {
+                            *v = if n.is_f64() {
+                                serde_json::Number::from_f64(y).map(serde_json::Value::Number).unwrap_or(serde_json::Value::from(0))
+                            } else {
+                                serde_json::Value::from(y.round() as u64)
+                            };
+                        }
+                    }
+                }
+                serde_json::Value::Array(a) => {
+                    if key == "freqs" {
+                        a.truncate(6);
+                    }
+                    for x in a.iter_mut() {
+                        walk(key, x);
+                    }
+                }
+                serde_json::Value::Object(m) => {
+                    for (k, x) in m.iter_mut() {
+                        walk(k, x);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Ok(mut top) = serde_json::to_value(self) else { return self.clone() };
+        walk("", &mut top);
+        serde_json::from_value(top).unwrap_or_else(|_| self.clone())
+    }
+}
+
 pub fn default_eq_bands() -> Vec<EqBand> {
     crate::equi::standard_bands()
 }
@@ -769,8 +834,10 @@ impl Effect {
         if !cur.is_f64() {
             return false;
         }
-        let (lo, hi) = param_range(path, v);
-        let Some(num) = serde_json::Number::from_f64(v.clamp(lo, hi.max(lo)) as f64) else {
+        // the safe value for that setting (REVIEW item 120: `param_range` widens its range to
+        // take `v` in, so it never limited anything here)
+        let leaf = path.rsplit('.').next().unwrap_or(path);
+        let Some(num) = serde_json::Number::from_f64(safe_value(leaf, v as f64)) else {
             return false;
         };
         *cur = serde_json::Value::Number(num);

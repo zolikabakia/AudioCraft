@@ -15,7 +15,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// backslashes stay literal, so text from the UI can never be interpreted as script code.
 #[cfg(any(test, windows))]
 pub fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    // PowerShell also takes the curly single quotes (U+2018 to U+201B) for `'`: each is doubled
+    // too, so "don’t" can never end the string early (REVIEW item 3)
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
 }
 
 fn temporary_wav() -> PathBuf {

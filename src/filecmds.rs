@@ -1025,6 +1025,15 @@ impl App {
                 let Some(p) = dlg.ask_save() else {
                     return Ok(true);
                 };
+                // never over a file open in AudioCraft (the current one included): it would keep
+                // its saved mark while the disk holds only the selection (REVIEW item 107)
+                if let Some(open) = self.file_at(&p).and_then(|id| self.file(id)) {
+                    return Err(format!(
+                        "{} is open in AudioCraft ({}). Save the selection under another name, or close that file first.",
+                        p.display(),
+                        open.name
+                    ));
+                }
                 audio::save_wav(&p, &d, if float { 32 } else { bits }, float)
                     .map_err(|e| format!("Could not save: {e}"))?;
                 self.note_saved(&p);
@@ -1262,8 +1271,10 @@ impl App {
                     (a, b, format!("{} Bounce.wav", s.name))
                 };
                 let files = &self.files;
-                let mix = copy
+                let mut mix = copy
                     .snapshot(&|fid| files.iter().find(|f| f.id == fid).map(|f| f.data.clone()));
+                // a bounce holds the tracks, never the metronome's clicks (REVIEW item 101)
+                mix.metronome = None;
                 let d = crate::session::mixdown(&mix, copy.rate, a, b);
                 let stereo = d.channels() > 1;
                 let fid = self.add_file(name, None, d, 32, true, "Bounce");

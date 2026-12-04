@@ -636,10 +636,42 @@ pub fn load() -> Prefs {
     if cfg!(test) {
         return Prefs::default();
     }
-    path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let Some(p) = path() else { return Prefs::default() };
+    let Ok(text) = std::fs::read_to_string(&p) else { return Prefs::default() };
+    let (prefs, bad) = parse_lenient(&text);
+    if !bad.is_empty() {
+        // the file as it was is kept beside it before any save writes over the bad fields
+        let _ = crate::audio::write_atomic(&p.with_extension("json.bad"), text.as_bytes());
+    }
+    prefs
+}
+
+/// Preferences from `text`, field by field (REVIEW item 150): a field this build can't read
+/// (its type changed between versions, a hand edit) gets its default, and every other field is
+/// kept. Returns the names of the fields left at their default.
+pub fn parse_lenient(text: &str) -> (Prefs, Vec<String>) {
+    if let Ok(p) = serde_json::from_str::<Prefs>(text) {
+        return (p, vec![]);
+    }
+    let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text) else {
+        return (Prefs::default(), vec!["(the whole file)".into()]);
+    };
+    let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Prefs::default()) else {
+        return (Prefs::default(), vec!["(the whole file)".into()]);
+    };
+    let base = merged.clone();
+    let mut bad = vec![];
+    for (k, v) in file {
+        let mut one = base.clone();
+        one.insert(k.clone(), v.clone());
+        if serde_json::from_value::<Prefs>(serde_json::Value::Object(one)).is_ok() {
+            merged.insert(k, v);
+        } else {
+            bad.push(k);
+        }
+    }
+    let p = serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default();
+    (p, bad)
 }
 
 pub fn save(p: &Prefs) {

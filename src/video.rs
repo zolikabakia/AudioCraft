@@ -256,7 +256,28 @@ impl VideoQueue {
 }
 
 /// Folders the person listed in Preferences, then standard install places.
+#[cfg(test)]
 pub fn decoder_folders(prefs: &Prefs) -> Vec<PathBuf> {
+    decoder_folders_for(prefs, std::env::consts::OS)
+}
+
+/// `decoder_folders` for an operating system as `std::env::consts::OS` names it. The Unix
+/// folders are guessed only on Unix: on Windows `/usr/bin` would be `C:\usr\bin` on the working
+/// folder's drive, where any account may create folders (REVIEW item 63).
+#[cfg(test)]
+pub fn decoder_folders_for(prefs: &Prefs, os: &str) -> Vec<PathBuf> {
+    let mut out = chosen_folders(prefs);
+    for g in guessed_folders(os) {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
+}
+
+/// The folders the person named in Preferences > Video (the decoder folder, then the extra
+/// places to look).
+pub fn chosen_folders(prefs: &Prefs) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut push = |p: PathBuf| {
         if !p.as_os_str().is_empty() && !out.contains(&p) {
@@ -267,31 +288,51 @@ pub fn decoder_folders(prefs: &Prefs) -> Vec<PathBuf> {
     for line in prefs.video_decoder_repos.lines() {
         push(PathBuf::from(line.trim()));
     }
+    out
+}
+
+/// Folders where a decoder is commonly installed, guessed for an operating system.
+pub fn guessed_folders(os: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !p.as_os_str().is_empty() && !out.contains(&p) {
+            out.push(p);
+        }
+    };
     for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
         if let Some(root) = std::env::var_os(var) {
             push(PathBuf::from(root).join("ffmpeg"));
         }
     }
-    for s in [
-        "/usr/bin",
-        "/usr/local/bin",
-        "/opt/ffmpeg/bin",
-        "/opt/homebrew/bin",
-    ] {
-        push(PathBuf::from(s));
+    if os != "windows" {
+        for s in [
+            "/usr/bin",
+            "/usr/local/bin",
+            "/opt/ffmpeg/bin",
+            "/opt/homebrew/bin",
+        ] {
+            push(PathBuf::from(s));
+        }
     }
     out
 }
 
 /// Search the person's choice, their folders, the bundled copy, downloaded builds and PATH.
 pub fn detect_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
-    for f in decoder_folders(prefs) {
+    // the folders the person named first, then the bundled and downloaded copies, and the
+    // guessed folders last (a planted copy there never wins over them, REVIEW item 63)
+    for f in chosen_folders(prefs) {
         if let Some(exe) = crate::ffmpeg::exe_below(&f, 2) {
             return Ok(exe);
         }
     }
     if let Some(i) = crate::ffmpeg::installed().into_iter().next() {
         return Ok(i.path);
+    }
+    for f in guessed_folders(std::env::consts::OS) {
+        if let Some(exe) = crate::ffmpeg::exe_below(&f, 2).filter(|e| crate::ffmpeg::trusted(e)) {
+            return Ok(exe);
+        }
     }
     Err("No video decoder was found. Keep the bundled FFmpeg in vendor/ffmpeg beside AudioCraft, or download or choose a decoder in Edit > Preferences > Video. The video was not imported.".into())
 }
