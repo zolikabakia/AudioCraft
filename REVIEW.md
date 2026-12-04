@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-117 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-135 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files and effects: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -87,7 +87,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
-| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` not run yet |
+| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` not run yet |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | Not started |
 
@@ -126,14 +126,14 @@ one stays as the record.
 |---|---|---|---|---|---|---|---|---|
 | 1 | High | Recording | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 | | | 2026-12-03 |
 | 2 | Medium | Audio engine | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 | | | 2026-12-03 |
-| 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | |
+| 3 | Medium | Speech (Windows) | Curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 | | | 2026-12-04 |
 | 4 | Medium | Tests | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 | | | 2026-12-03 |
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | 2026-12-03 |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | 2026-12-03 |
 | 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | 2026-12-03 |
 | 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | 2026-12-03 |
-| 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | |
+| 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | 2026-12-04 |
 | 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | 2026-12-03 |
 | 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | 2026-12-03 |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
@@ -157,12 +157,12 @@ one stays as the record.
 | 31 | Medium | MCP | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 | | | 2026-12-03 |
 | 32 | Medium | Files | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 | | | 2026-12-03 |
 | 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | 2026-12-03 |
-| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
+| 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | 2026-12-04 |
 | 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 | | | 2026-12-03 |
 | 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | 2026-12-03 |
 | 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes | Open | 2026-12-03 | | | 2026-12-03 |
-| 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 | | | |
-| 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 | | | |
+| 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 | | | 2026-12-04 |
+| 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 | | | 2026-12-04 |
 | 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 | | | |
 | 41 | High | Audio engine | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Open | 2026-12-03 | | | 2026-12-03 |
 | 42 | Medium | Audio engine | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 | | | |
@@ -170,10 +170,10 @@ one stays as the record.
 | 44 | Low | Audio engine | A rate change keeps clip effect chains at the old rate | Open | 2026-12-03 | | | |
 | 45 | Medium | Audio engine | Input monitoring is pitch-shifted and broken up when input and output run at different rates | Open | 2026-12-03 | | | |
 | 46 | Medium | Audio engine | Looping in Multitrack plays audio from past the loop end when a track has latency | Open | 2026-12-03 | | | |
-| 47 | Medium | Audio engine | A rack Mix below 100 % with a latent effect comb-filters the sound | Open | 2026-12-03 | | | |
-| 48 | Medium | Audio engine | NaN and infinite samples reach the sound card when no effect runs | Open | 2026-12-03 | | | |
+| 47 | Medium | Audio engine | A rack Mix below 100 % with a latent effect comb-filters the sound | Open | 2026-12-03 | | | 2026-12-04 |
+| 48 | Medium | Audio engine | NaN and infinite samples reach the sound card when no effect runs | Open | 2026-12-03 | | | 2026-12-04 |
 | 49 | Medium | Audio engine | The audio callbacks take egui's context lock to ask for a repaint | Open | 2026-12-03 | | | |
-| 50 | Medium | Audio engine | Reverb and delay tails decay into denormals: CPU spikes when it goes quiet | Open | 2026-12-03 | | | |
+| 50 | Medium | Audio engine | Reverb and delay tails decay into denormals: CPU spikes when it goes quiet | Open | 2026-12-03 | | | 2026-12-04 |
 | 51 | Low | Audio engine | Automation is found by a linear scan per sample: dense lanes cost more and more | Open | 2026-12-03 | | | |
 | 52 | Low | Audio engine | A plug-in's latency change leaves a part-wet slot's dry part at the old delay | Open | 2026-12-03 | | | |
 | 53 | Low | Audio engine | An input device whose widest layout is 64-bit float cannot be opened | Open | 2026-12-03 | | | |
@@ -241,6 +241,24 @@ one stays as the record.
 | 115 | Low | Files | Close All asks about the session differently from other closes; a session with no clips is never asked about | Open | 2026-12-03 | | | |
 | 116 | Low | Export | Cancel during a background Save or "opening it in the editor" does nothing | Open | 2026-12-03 | | | |
 | 117 | Medium | Files | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Open | 2026-12-03 | | | |
+| 118 | High | Effects | A plug-in editor can save its state into another plug-in's slot after the rack changes | Open | 2026-12-04 | | | |
+| 119 | Medium | Effects | Moving, removing or pasting effects in the panel leaves their automation on the wrong slot | Open | 2026-12-04 | | | |
+| 120 | Medium | Effects | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Open | 2026-12-04 | | | |
+| 121 | Low | Effects | An FFT Filter with an empty curve from a file panics when its editor opens | Open | 2026-12-04 | | | |
+| 122 | Medium | Effects | DeHummer harmonics from a file have no limit: freeze, or the program ends | Open | 2026-12-04 | | | |
+| 123 | Medium | Effects | Delay and Flanger feedback can reach 1.0 through MCP or automation: echoes never die | Open | 2026-12-04 | | | |
+| 124 | Medium | Effects | List settings (Graphic EQ bands, notch frequencies, curve points) get a 0..1 range in MCP and automation | Open | 2026-12-04 | | | |
+| 125 | Medium | Effects | Apply writes the rack's effects into the file when the rack's power is off | Open | 2026-12-04 | | | |
+| 126 | Medium | Effects | A spectral edit holds the whole selection's spectrum in memory, with no memory check | Open | 2026-12-04 | | | |
+| 127 | Low | Effects | A large pitch shift or stretch (e.g. `--batch --do process.pitch=-500`) asks for enormous memory | Open | 2026-12-04 | | | |
+| 128 | Low | Effects | Dragging a Parametric EQ band panics on a file below about 20 Hz (`clamp` bounds cross) | Open | 2026-12-04 | | | |
+| 129 | Low | Plug-ins | The first touch of a hosted plug-in scans and loads every VST3 when a user folder is set | Open | 2026-12-04 | | | |
+| 130 | Low | Effects | Loudness Meter and Auto Pitch windows show whichever instance ran last | Open | 2026-12-04 | | | |
+| 131 | Low | Plug-ins | Space cannot be typed into a plug-in editor's text fields (Windows) | Open | 2026-12-04 | | | |
+| 132 | Low | Plug-ins | Reattaching a background plug-in editor brings it to the front | Open | 2026-12-04 | | | |
+| 133 | Low | Plug-ins | With editors open, every frame clones each rack and takes the engine lock | Open | 2026-12-04 | | | |
+| 134 | Low | Speech | A failed speech generation leaves its temporary WAV behind | Open | 2026-12-04 | | | |
+| 135 | Medium | Security | Speech runs the first `powershell.exe` found, starting in AudioCraft's own folder (Windows) | Open | 2026-12-04 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -689,11 +707,22 @@ effects with sizes (reverb, FFT-based effects, look-ahead) are worth checking th
 `map_effect` leaves `predelay_ms` (`v * 200`), Delay `time_ms` (`v * 2000`) and Chorus `depth_ms`
 unclamped (`src/sesx.rs:376-378`, `:418-419`, `:433-435`).
 
+The part 5 review (2026-12-04) found more of the same: AnalogDelay and Echo size their lines from
+`time_ms` and `spread_ms` (`src/fx2.rs:122-123`), allocated in `process` on the audio thread (`:160`);
+ModDelay (Chorus, Flanger) computes `(base + depth + 4.0) as usize + 1` (`src/dsp.rs:4747`, `:4755`),
+which overflows and panics in the dev build for a huge `depth_ms`; StudioReverb's `*d + self.taps[0].0`
+(`src/fx2.rs:1029`) overflows for a huge `decay` (the tap reaches `usize::MAX` at `:968`); a Freeverb
+`room` above about 1.07 makes `fb = 0.7 + room*0.28` (`src/dsp.rs:4654`) reach 1, so the reverb grows
+until it is non-finite and the track goes silent. Caps: time and spread at most 2000 ms, depth at most
+20 ms, room and decay 0..1. Automation is a third way in (item 120), DeHummer a fourth (item 122).
+
 **Fix:** an `Effect::sanitized()` that clamps every numeric field to its range (`param_range` in
 `src/dsp.rs` already knows them, `set_auto_param` uses it) and maps non-finite values to defaults;
 call it wherever effects come from outside: the session loader, `.sesx`, presets, the clipboard.
 Make `DelayFx` (and any processor that sizes a buffer from a setting) cap the size too. Test: a
-session with `time_ms: 1e15` opens, plays a block, and the delay is at its maximum.
+session with `time_ms: 1e15` opens, plays a block, and the delay is at its maximum; for each effect
+above with extreme values, `make(48000.0)` then `process` of a 512-frame block gives finite output and
+allocates at most a few MB.
 
 ### 35. Opening a session contacts any server it names (Windows) (Medium)
 
@@ -742,8 +771,17 @@ cap.
 plus `extend_from_slice`, then `tmp[keep..].to_vec()`. `src/fx3.rs:600` (the FFT filter): a new
 `Vec<Complex>` for every FFT frame. `src/craftfx.rs:209-215`: a `Vec` of channel slices per block
 for more than two channels. Same family as items 1, 19 and 24: keep the buffers in the processor
-and reuse them. (The other allocations in `process()` happen once, on the first block or when the
-channel count changes.)
+and reuse them.
+
+The part 5 review (2026-12-04) found more, and the earlier note that the other allocations happen only
+once is wrong: Convolver (Convolution Reverb, and the FFT Filter through `Fir`) clones the whole
+transform (`let spec = work.clone()`, `src/fx2.rs:1300`) and allocates two `bins` Vecs per channel in
+`accumulate` (`:1267`) every block; Spectral (DeNoise, Adaptive NR, Hiss, DeReverb) allocates `y0`/`y1`
+(`:1534-1535`) and `c.acc.drain().collect()` (`:1561`) every 512-sample hop; AutoPitch's `detect` →
+`difference_fn` allocates `d`, `z`, `cross_spectrum` and `total` every hop (`src/fx3.rs:184-207`);
+PhaseCorrection's `best_lag` builds two FFT plans and buffers every 4096 samples (`:673-683`); the
+paired PhaseCurve path does the same as `:603` (`:521`). **Test:** run each processor for 10 s of
+blocks under a counting `#[global_allocator]` and assert no allocations after the first block.
 
 ### 39. The Leveler graph panics for a negative maximum gain (Low)
 
@@ -1565,3 +1603,215 @@ changelog entry) is kept in `git stash` ("session media fix"), not applied: it w
 asked for. **Test:** open session A (a.wav, shared.wav, an edited file), then B (b.wav, shared.wav):
 Files holds b.wav, shared.wav once, and the edited file; a new session from c.wav then holds c.wav and
 the edited file.
+
+### 118. A plug-in editor saves its state into another slot (High)
+
+`src/plugdock.rs:356`: open plug-in editors are tracked only by slot number, and nothing updates them
+when the rack changes: reorder, remove, cut, paste, a preset, a replaced effect (`src/rack.rs:1338`,
+`:1345-1350`, `:374-386`, `:406-411`, `:1124-1128`, `:508-509`). When the editor closes, or
+`plug_reattach` reopens it (`src/plugdock.rs:259-268`), `plug_close` writes plug-in A's state (and,
+through `adopt_state`, the polled edits) into whatever `Effect::Plugin` now holds that number. Rack
+[VST A, VST B] with A's editor open; remove A: slot 0 is now B, the editor is reattached, and A's state
+blob is stored in B. After save and reopen B loads A's state: wrong settings, or a crash inside B.
+
+**Fix:** give each slot a stable id (or plug-in id plus instance) and look editors up by it; close or
+move editors when slots are removed, reordered or replaced; in `plug_close` write state only if the
+slot's plug-in id matches the editor's. **Test:** two `Effect::Plugin` slots with different ids, a
+`PlugWin` on slot 0 whose stand-in editor returns state "A"; `remove_picked_effects` on slot 0, then
+`plug_service`: slot 0's `state` is not "A" and its params are unchanged.
+
+### 119. Rack edits in the panel leave automation on the wrong slot (Medium)
+
+Automation lanes are keyed `fx.<slot>.<path>`, and only MCP (`mcp_remap_automation`) calls
+`Track::remap_fx_automation`. The panel's drag-to-move (`move_slot`, `src/rack.rs:1338`), Remove Effect
+(`:1345`), Delete/Cut (`remove_picked_effects`, `:374`), Paste (`:406`, which shifts later slots) and
+presets never remap. `track_signal` (`src/session.rs:2507`) skips a lane whose effect name no longer
+matches, so a moved effect's automation goes silent; with two effects of the same kind they swap
+automation.
+
+**Fix:** call `remap_fx_automation` with the right index map in each of these paths, as the MCP tools
+do. **Test:** two Delays, an envelope on `fx.0.time_ms`, the panel's move path (`move_slot` then
+`rack_set`): the key is now `fx.1.time_ms` (as the MCP test at `src/tests_app.rs:4858`).
+
+### 120. `set_auto_param` does not clamp (Medium)
+
+`src/dsp.rs:772`: `Effect::set_auto_param` says it clamps the value to the parameter's range, but
+`param_range(path, v)` widens the range to include `v`, so `v.clamp(lo, hi)` does nothing. The audio
+thread calls it with envelope values straight from the session file (`src/session.rs:2508`,
+`env_db(env, t0)`), which also gets around item 34's `sanitized()`. A keyframe `fx.0.time_ms = 1e12` on a
+Delay: on play `DelayFx.len` becomes huge and the allocation on the audio thread ends the program; a
+`feedback` keyframe of 5.0 makes the echo grow to infinity.
+
+**Fix:** clamp against a fixed range (a `param_range` that does not widen) or the `AutoParam`'s
+min/max; clamp envelope values when a session loads too. **Test:** `set_auto_param("time_ms", 1e12)` on
+a Delay leaves `time_ms <= 2000`, and a render of a session with that keyframe finishes one block.
+
+### 121. An FFT Filter with an empty curve panics its editor (Low)
+
+`src/dsp.rs:5782`: `curve_editor` indexes `sorted[0]` and `sorted[sorted.len() - 1]` without a check.
+The UI keeps at least two points, but `{"FftFilter":{"points":[]}}` from a session, a `.sesx`
+`audiocraft` attribute or a preset arrives unchecked; the Graphic Phase Shifter refills empty curves
+(`src/dsp.rs:3333`, `src/equi.rs:302`), the FFT Filter does not. Opening the effect's editor panics the
+UI thread with unsaved work open.
+
+**Fix:** with fewer than two points, reset to the flat default before drawing; sanitize on load (item
+34). **Test:** `curve_editor` in an egui test harness with an empty list returns without panicking and
+leaves two points.
+
+### 122. DeHummer harmonics have no limit (Medium)
+
+`src/dsp.rs:3497`: `(1..=harmonics)` runs once per harmonic for the `u32` from the file (the UI caps it
+at 10, `:1631`). The `f < rate * 0.45` filter skips filters but does not end the loop, so
+`harmonics = 4294967295` spins about 4e9 times in `make`, on the UI thread and, under automation, on the
+audio thread. A `freq` of 0 or below passes every filter and collects about 80 GB of `Biquad`s, ending
+the program. NotchFilter `freqs` (`:3703`) has no length limit either.
+
+**Fix:** `(1..=harmonics.min(10))` with `take_while(|f| *f < rate * 0.45)`, require `freq > 10` as the
+UI preview does, cap NotchFilter at 6 frequencies. **Test:**
+`Effect::DeHum{freq: 0.0, harmonics: u32::MAX, q: 30.0}.make(48000.0)` returns quickly and processes a
+block unchanged.
+
+### 123. Delay and Flanger feedback can reach 1.0 (Medium)
+
+`param_range` gives `feedback` the default 0..1, MCP `set_effect` clamps only to that, and automation
+uses it, while the UI stops at 0.95. `DelayFx` (`src/dsp.rs:4582`) and `ModDelay` (`:4771`) use `fb`
+unclamped, unlike AnalogDelay (0.97) and Phaser (0.95). With `feedback = 1.0` echoes never decay; a
+sustained input builds until it clips.
+
+**Fix:** clamp `fb` to 0..0.95 in `DelayFx` and `ModDelay` (`make` and `retune`) and give `feedback` a
+0..0.95 entry in `param_range`. **Test:** Delay with feedback 1.0, an impulse, then 30 s of silence: the
+level after 10 s is below -40 dB.
+
+### 124. List settings get a 0..1 range (Medium)
+
+`src/dsp.rs:276`: `param_range` looks only at the last path segment, which for list items is a number:
+Graphic EQ `gains.N`, NotchFilter `freqs.N`, FFT Filter and Phase Shifter `points.N.0` / `points.N.1`
+all fall to the default (0, 1), widened only to the current value. MCP `set_effect` clamps to it
+(`src/mcp.rs:1480`) and automation uses it: an assistant cannot cut a Graphic EQ band (a flat band is
+held to 0..1 dB), and a notch can only move down.
+
+**Fix:** when the last segment is a number, decide the range from the parent field (gains -20..20 dB;
+freqs and `points.N.0` 20..20000 Hz; `points.N.1` the curve's dB or degree range). **Test:** a default
+Graphic EQ's `auto_params()` gives `gains.5` a min of -20 or less; `param_range("freqs.0", 1000.0)` is
+(20, 20000).
+
+### 125. Apply bakes in a powered-off rack (Medium)
+
+`src/rack.rs:688`: `apply_rack` never checks `f.rack_power`, and Apply is enabled whenever slots exist
+(`:1439`). Playback treats a powered-off rack as neutral (`RackOpts::is_neutral`), so the person hears
+no effects, presses Apply, and the file gets them anyway; the rack is then cleared.
+
+**Fix:** with `!f.rack_power`, do nothing (or disable Apply with a tooltip); skip disabled slots as
+`Chain::new` does. **Test:** `apply_rack` on a file with `rack_power = false` leaves `f.data` identical.
+
+### 126. Spectral edits hold the whole spectrum in memory (Medium)
+
+`src/spectral.rs:431`: per channel `spec` keeps 2048 complex values every 512 samples (about 32 bytes
+per audio sample, 8 times the audio), plus `weights` and `mask` of frames × 1025 cells. Silence or Heal
+over an hour of 48 kHz stereo needs about 7 GB; a failed allocation ends the program with unsaved edits.
+Same family as item 32.
+
+**Fix:** process frames in a streaming overlap-add (only the frames Heal's neighbour search needs), or
+call `audio::ensure_room` first and refuse with a message. **Test:** with a stand-in memory limit,
+`apply` on a 1-hour selection returns an error instead of allocating.
+
+### 127. Huge pitch shifts and stretches ask for enormous memory (Low)
+
+`src/dsp.rs:5612`: in `pitch_range` a large negative shift makes f = 2^(semis/12) go to 0,
+`pv_stretch` returns the input unchanged, `tmp.rate = (rate*f).round().max(1.0)` becomes 1 Hz, and
+resampling 1 Hz to 48 kHz asks for frames × 48000 samples. `stretch_range` sizes `n_out + n + hs`
+without a limit for a huge ratio (`:5436`). Reachable from
+`audiocraft --batch in.wav --do process.pitch=-500` (`src/commands.rs:2317`, no range check): the
+process aborts instead of printing an error.
+
+**Fix:** limit semis to ±48 and the stretch ratio to about 0.1..10 in `pitch_range`, `stretch_range`
+and `apply_step`, returning an error outside. **Test:** `apply_step(&mut d, "process.pitch=-500")`
+returns Err and leaves `d` unchanged.
+
+### 128. Parametric EQ drag panics at a very low sample rate (Low)
+
+`src/equi.rs:547`: `ax.f(q.x).clamp(10.0, rate * 0.49)` has crossing bounds when `rate * 0.49 < 10`
+(a file below about 20.4 Hz, which the WAV reader accepts; see item 40). Dragging a band panics.
+AGENTS.md: avoid `clamp` with bounds that can cross.
+
+**Fix:** `crate::audio::fit(ax.f(q.x), 10.0, rate * 0.49)`, as `Biquad::new` does. **Test:** the
+band-drag frequency helper with rate 16.0 returns a value without panicking.
+
+### 129. The first plug-in touch scans every VST3 (Low)
+
+`src/plugins.rs:53`: the first `allow_hosting()` runs `configure()`, which calls
+`set_scan_folds(&prefs::load().vst_scan_folders)`; with any user-added folder that runs
+`soundcraft_vst3_host::scan()` on the UI thread. It happens when a session with one VST3 opens or a
+plug-in's Generic Controls draw (`params_ui` → `info`), freezing the window while every VST3 binary
+loads; it undoes the saved-list start-up shortcut, and every loaded module then runs its exit at
+shutdown. It also re-reads preferences from disk instead of the app's in-memory copy.
+
+**Fix:** register user folders as search paths without scanning in `configure`; scan only on an
+explicit Scan or Rescan. **Test:** with a stand-in host counting scans, `create("vst3:...")` after
+`configure()` with one user folder triggers no full scan.
+
+### 130. Meter windows show whichever instance ran last (Low)
+
+`src/fx3.rs:15`: the Loudness Meter and Auto Pitch readings are process-wide statics
+(`LOUD_M/S/I/PK`, `PITCH_CENTS`) written by every running instance and by offline renders (Apply,
+Export, Bounce, pre-render). Two meters, or a meter on the Master and on a track, flicker between each
+other's values; the integrated loudness is meaningless.
+
+**Fix:** keep readings per instance (an `Arc<Atomic…>` handed to the UI through `with_live_proc`) and
+don't publish from offline renders. **Test:** two `LoudnessMeter` instances fed different levels each
+report their own reading.
+
+### 131. Space can't be typed into plug-in text fields (Low)
+
+`src/plugdock.rs:963`: the thread keyboard hook returns 1 for `VK_SPACE` whenever focus is inside a
+plug-in window, so the key never reaches the editor: "My Preset" becomes "MyPreset", and playback
+toggles instead.
+
+**Fix:** pass Space through when the focused child is a text control (its class, or `WM_GETDLGCODE`).
+**Test:** a unit test of a helper that decides "swallow" from the window class; a manual check with a
+plug-in that has a text field.
+
+### 132. Reattaching a background editor brings it to the front (Low)
+
+`src/plugdock.rs:269`: `plug_open` sets `active` to the new last index and
+`self.plug_dock.active.min(len - 1)` keeps it there, against the comment ("keep the editor that was in
+front there"). When a background editor's instance is replaced (rate change, rack rebuild), it jumps in
+front.
+
+**Fix:** remember the front editor by target and slot before the close and reopen, and restore `active`
+to its new index. **Test:** with stand-in windows, `plug_reattach` on a non-front editor leaves
+`front()` on the same (target, slot).
+
+### 133. Open editors clone racks and lock the engine every frame (Low)
+
+`src/plugdock.rs:478`: `plug_reattach` → `live_addr` → `live_place` → `rack_get` clones every slot
+(plug-in state blobs included), `with_live_proc` takes the engine lock, and `slot_is_hosted` clones the
+rack again, at least every 50 ms per open editor. Three editors with 500 KB of state each copy about
+3 MB per frame and add three engine-lock takes competing with the output callback (item 2).
+
+**Fix:** borrow the slots instead of cloning; check for a replaced instance only when the chain was
+rebuilt (a generation counter in the engine). **Test:** count `rack_get` clones in one `plug_service`
+with two open editors and nothing changed: none.
+
+### 134. Failed speech leaves its temporary WAV (Low)
+
+`src/speech.rs:199`: on Windows SAPI's `$fs.Open` creates the file before `Speak` can fail, and the
+error return (`:206`) skips `remove_file`, against the doc comment ("removed even when loading fails");
+the other platforms leave a partial espeak file when returning "No speech engine". Each failed try
+leaves an `audiocraft-speech-<pid>-<n>.wav` in the temp folder.
+
+**Fix:** remove the file in a guard (a `Drop` type around `out`) so every return path cleans up.
+**Test:** with the engine command as a parameter, a stand-in that creates `out` and exits 1 leaves no
+`out`.
+
+### 135. Speech runs a `powershell.exe` from AudioCraft's folder (Windows) (Medium)
+
+`src/speech.rs:191` (and `installed_voices`, `:70`) start `powershell.exe` by bare name. The search
+starts with AudioCraft's own folder; the real copy, in `System32\WindowsPowerShell\v1.0`, is reached
+only through PATH. A portable AudioCraft unpacked into Downloads next to a planted `powershell.exe` runs
+it, with the user's text on its command line, as soon as Generate Speech lists voices. Same family as
+items 26 and 63.
+
+**Fix:** build the absolute path from the system folder (`GetSystemDirectoryW` +
+`WindowsPowerShell\v1.0\powershell.exe`). **Test:** a `powershell_path()` helper returns an absolute
+path under the system root.
