@@ -122,6 +122,7 @@ replaces the old one in the build folder, and dev runs and tests keep the old FF
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, still present: the second fix batch (`ff4c6c64`) also left 0.23.1 and no CHANGELOG entry
 
 `Cargo.toml:3`: `e1bd92e8` changed some 24 files but `version` is still 0.23.1 and CHANGELOG.md's newest
 entry is 0.23.1. AGENTS.md: "a round of fixes raises PATCH. Add an entry to `CHANGELOG.md` in the same

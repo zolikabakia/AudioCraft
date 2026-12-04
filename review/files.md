@@ -667,11 +667,12 @@ works but MP3 export fails.
 **Fix:** one shared search in the same order (chosen folders, bundled, downloaded, PATH, guessed) for
 both. **Test:** with only a downloaded build in a stand-in decoders folder, `find()` returns it.
 
-### - [x] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
+### - [ ] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
+- **Status:** Fixed in part, see #273
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #273
 
 `src/compat.rs:35`: item 94's fix added Track EQ, the metronome and clip groups to `issues()`, and
 `save_session` (`src/app.rs:4663`) treats any entry as a reason to ask; Convert does not remove them, so
@@ -714,7 +715,7 @@ UTF-8 byte keeps every other field, or leaves a `.bad` copy and the original unc
 ### - [x] 221. The open-file guards compare path text (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): write guards use `library::may_be_same_file` (disk identity when the target exists). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: write guards use `library::may_be_same_file` (disk identity when the target exists). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/library.rs:443`: the guards for items 106 and 107 go through `file_at` → `same_file`, which answers
@@ -875,11 +876,12 @@ file. The pattern of items 111 and 150, not covered by item 8's fix.
 **Fix:** read the array entry by entry keeping strings; on a read error, don't save over the file until
 it has been read. **Test:** `["a.sesx", 5, "b.sesx"]` loads a.sesx and b.sesx.
 
-### - [x] 234. Save As over another open file (High)
+### - [ ] 234. Save As over another open file (High)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
+- **Status:** Fixed in part, see #277
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #277
 
 `src/app.rs:2523`: `save_file` asks Replace only because the path exists; it does not check `file_at`,
 so A's audio replaces open file B on disk while B keeps `saved_pos`, and two Files entries point at one
@@ -983,3 +985,56 @@ any line starting with "Name," is skipped as the header, so a marker called "Nam
 
 **Fix:** parse quoted fields across lines and skip only an exact header on the first line. **Test:**
 `markers_from_csv(&markers_to_csv(&ms))` equals `ms` for those two names.
+
+### - [ ] 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/compat.rs:123`: Save with Convert runs `convert` only on `pend.copy`, so the open session keeps
+its groups and `issues()` asks again at every save. Preview Conversion and the
+`session.convert_for_audition` command run `convert` on the open session, and it now calls
+`s.groups.clear()`: every clip in AudioCraft is ungrouped, with only Undo to bring them back.
+
+**Fix:** list clip groups as a note that does not open the window, and leave them out only in the
+copy written; never clear them in the open session. **Test:** a session with a clip group saves as
+.sesx twice without the window, and Preview Conversion leaves `groups` unchanged.
+
+### - [ ] 277. Ctrl+S refused when a file is open under two spellings (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/app.rs:2538`: `open_file_at_write_except(&path, Some(id))` runs for Save as well as Save As, and
+`may_be_same_file` matches the other entry by disk identity. P2 allows two entries whose text differs
+(a mapped drive and its UNC path). Open `Z:\take.wav` and `\\srv\share\take.wav`, edit the first,
+Ctrl+S: "is open in AudioCraft" and nothing is saved; "Save changes?" on close fails the same way.
+Same kind of over-reach as item 259.
+
+**Fix:** refuse only when the target is not this file's own path, or offer to close or reload the
+other entry. **Test:** two entries for one disk file: Save on the first succeeds.
+
+### - [ ] 280. Write guards query the disk for every open file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/library.rs:435`: `open_file_at_write_except` calls `may_be_same_file` for every open file, and
+it calls `exists()`, `canonicalize` and `file_id` on both paths. Fifty files open, one from a NAS
+that went offline: every Save As or Export waits for the SMB timeout.
+
+**Fix:** find the target's identity once and compare it with identities saved when each file was
+opened, or look them up off the UI thread with a time limit. **Test:** with a stand-in identity
+lookup that sleeps, the guard calls it once per write, not once per open file.
+
+### - [ ] 282. The write guards' same-file rule is not documented or tested (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/library.rs:435`: `may_be_same_file` asks the disk when the text differs, against P2 ("Different
+even as normalized text: no"; "when P2 can't tell, the answer is different"). Neither
+`docs/PATHS-AND-RECENT.md` nor `src/tests_rules.rs` changed; AGENTS.md says a change there starts with
+the rule and its test.
+
+**Fix:** add the write-guard rule to P2 and its test in `tests_rules.rs`. **Test:** the new rule test.

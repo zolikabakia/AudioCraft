@@ -434,11 +434,12 @@ out, with 0 channels.
 **Fix:** return `AudioData::new(d.rate, channels, 0)` when `d.ch` is empty. **Test:**
 `remap_channels(&AudioData::default(), 2)` gives 2 empty channels.
 
-### - [x] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
+### - [ ] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): a helper thread keeps the pool filled; input that found no room is written as silence, so the take keeps its timing. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing`
+- **Status:** Fixed in part, see #268
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: a helper thread keeps the pool filled; input that found no room is written as silence, so the take keeps its timing. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #268
 
 `src/engine.rs:866` (item 1's fix): the input callback can only take a chunk from a pool of 8 per
 channel (`RecBuf::AHEAD`, `:818`), and only `sync_engine` refills it, once per UI frame
@@ -458,7 +459,7 @@ given chunks, holds a take of the full length with N zeros where the gap was, on
 ### - [x] 183. Stop copies the whole take under the engine lock (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): the take is joined after the engine lock is let go. Test: none (timing)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: the take is joined after the engine lock is let go. Test: none (timing)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1557` (item 1's fix): `stop_recording` calls `buf.take()`, which joins every 256 KB
@@ -526,7 +527,7 @@ with an extra output and 8 monitored inputs allocate nothing after the first blo
 ### - [x] 189. Recording chunks page-fault inside the input callback (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): new chunks have every page written once before they are handed in (`RecBuf::chunk`). Test: none (page faults)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: new chunks have every page written once before they are handed in (`RecBuf::chunk`). Test: none (page faults)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1337` (item 1's fix): `top_up_recording` makes chunks with `vec![0.0; REC_CHUNK]`, which
@@ -539,11 +540,12 @@ possible input overruns on a busy system.
 takes). **Test:** hard to test directly; a test that `top_up_recording`'s chunks have been written to
 (e.g. filled through a helper that writes every page) documents it.
 
-### - [x] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
+### - [ ] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): the pool is refilled by a helper thread that runs whether the window draws or not. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing` (the refill itself needs a real device)
+- **Status:** Fixed in part, see #268
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: the pool is refilled by a helper thread that runs whether the window draws or not. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing` (the refill itself needs a real device)
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #268
 
 `src/app.rs:4143`: the recording pool (item 182) is refilled only from `sync_engine`, which runs inside
 `eframe::App::ui` (`src/layout.rs:297`). eframe 0.37 does not run `ui` for a viewport that is not
@@ -556,3 +558,47 @@ after the gap lands early on the timeline (item 182's damage, from an ordinary m
 `App::logic` override, which eframe still calls for hidden windows, or refill from a helper thread.
 **Test:** a harness that calls only `App::logic` (skipping `ui`) for longer than `AHEAD` chunks of input
 still gives a take with every frame.
+
+### - [ ] 268. After a gap, the input callback writes all owed silence at once (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/engine.rs:896` (item 182's fix): once the pool has chunks again, `RecBuf::push` runs
+`while left > 0 && put(0.0)` until all the silence owed is written or the pool is used up. After a
+30 s gap on 8 channels at 48 kHz, channel 0 writes about 7.8 M zeros in one callback (well over
+10 ms): the callback overruns and more input is dropped; channel 0 also takes every pooled chunk, so
+channels 1-7 stay dry and owe more.
+
+**Fix:** new chunks are already zero, so pay the debt by moving `fill` on (whole chunks at a time),
+and limit the work per callback. **Test:** a `RecBuf` owing 10 chunks' worth of samples pays it in
+O(chunks) steps and every channel ends at the same length.
+
+### - [ ] 269. The recording pool can reserve about 1 GB at Record (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/engine.rs:829`: `ahead = ceil(rate * 20 / REC_CHUNK)` chunks per input channel, allocated and
+touched on the UI thread when Record is pressed. 64 channels at 192 kHz: 64 × 59 chunks of 256 KiB,
+about 944 MiB (128 MiB before). The helper thread and `sync_engine`'s `top_up_recording` both read
+`chunks_wanted()` and then call `give()`, so the pool can reach twice that; with less free memory
+`vec!` aborts the process.
+
+**Fix:** cap the pool's total bytes, not seconds per channel; keep one filler (or recheck
+`chunks_wanted` under the lock in `give`); refuse the recording if allocation fails. **Test:** a
+pool for 64 channels at 192 kHz stays under the byte cap, and two fillers never exceed `ahead`.
+
+### - [ ] 270. The recording helper thread: unchecked spawn, old helpers live on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/engine.rs:1359`: `start_recording` starts its pool helper with `std::thread::spawn`, which
+panics if the system refuses a thread (AGENTS.md: never crash), and starts a new helper on every
+start. Stop and Record within the helper's 100 ms sleep leave the old helper running (it sees
+`recording == true` again), so several helpers fill one pool past `ahead` (item 269).
+
+**Fix:** `thread::Builder::spawn` with an error (or the UI top-up as fallback); give each take a
+number the helper checks, so an old helper exits. **Test:** start/stop/start within 100 ms leaves one
+live helper; a failing spawner gives an error, not a panic.
