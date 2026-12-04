@@ -1,9 +1,9 @@
 # AudioCraft code review
 
 Review of AudioCraft's own code (`src/`, `build.rs`, `installer/`, `scripts/`), 3 December 2026,
-at commit `76a2b79`. Items 14-135 come from a second, part-by-part reading of `src/` at `a09fb33`
+at commit `76a2b79`. Items 14-157 come from a second, part-by-part reading of `src/` at `a09fb33`
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
-`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files and effects: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
+`session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files, effects and interface: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Two lists are kept:
 
@@ -88,7 +88,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
-| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` not run yet |
+| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | Not started |
 
 When a part's `/code-review` has run and its findings are in the fix list, write its date and
@@ -131,13 +131,13 @@ one stays as the record.
 | 5 | Low | Effects rack | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 | | | 2026-12-03 |
 | 6 | Low | MCP | Request line and headers are read without a size bound | Open | 2026-12-03 | | | 2026-12-03 |
 | 7 | Low | MCP | The connection limit can be exceeded (check, then count) | Open | 2026-12-03 | | | 2026-12-03 |
-| 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | 2026-12-03 |
+| 8 | Low | Files | Recent files and workspaces are not written atomically | Open | 2026-12-03 | | | 2026-12-04 |
 | 9 | Low | Security | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 | | | 2026-12-03 |
 | 10 | Low | Speech (Linux/macOS) | Text that starts with `-` is read as an option | Open | 2026-12-03 | | | 2026-12-04 |
-| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | 2026-12-03 |
+| 11 | Low | Files | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 | | | 2026-12-04 |
 | 12 | Low | Lints | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 | | | 2026-12-03 |
 | 13 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 | | | |
-| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | 2026-12-03 |
+| 14 | Medium | Files | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 | | | 2026-12-04 |
 | 15 | Medium | Export | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 | | | 2026-12-03 |
 | 16 | Low | Files | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 | | | 2026-12-03 |
 | 17 | Low | Files | iXML metadata overwrites the RF64 size marker of a float WAV over 4 GB | Open | 2026-12-03 | | | 2026-12-03 |
@@ -159,11 +159,11 @@ one stays as the record.
 | 33 | Low | MCP | Times from assistants have no upper limit (the UI's time fields stop at 1e7 s) | Open | 2026-12-03 | | | 2026-12-03 |
 | 34 | Medium | Files | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 | | | 2026-12-04 |
 | 35 | Medium | Security | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 | | | 2026-12-03 |
-| 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | 2026-12-03 |
+| 36 | Medium | Files | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 | | | 2026-12-04 |
 | 37 | Low | Files | A very tall video makes each thumbnail frame gigabytes | Open | 2026-12-03 | | | 2026-12-03 |
 | 38 | Low | Effects | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 | | | 2026-12-04 |
 | 39 | Low | Interface | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 | | | 2026-12-04 |
-| 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 | | | |
+| 40 | Low | Interface | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 | | | 2026-12-04 |
 | 41 | High | Audio engine | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Open | 2026-12-03 | | | 2026-12-03 |
 | 42 | Medium | Audio engine | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 | | | |
 | 43 | Medium | Audio engine | Choosing another output device leaves every effect at the old sample rate | Open | 2026-12-03 | | | |
@@ -259,6 +259,28 @@ one stays as the record.
 | 133 | Low | Plug-ins | With editors open, every frame clones each rack and takes the engine lock | Open | 2026-12-04 | | | |
 | 134 | Low | Speech | A failed speech generation leaves its temporary WAV behind | Open | 2026-12-04 | | | |
 | 135 | Medium | Security | Speech runs the first `powershell.exe` found, starting in AudioCraft's own folder (Windows) | Open | 2026-12-04 | | | |
+| 136 | Medium | Interface | Diagnostics keeps scan results across files and edits: Delete All cuts another file's ranges | Open | 2026-12-04 | | | |
+| 137 | Medium | Interface | Markers panel edits in Multitrack never mark the session changed: closing loses them | Open | 2026-12-04 | | | |
+| 138 | Medium | Interface | Marker and metronome edits are outside Undo: Ctrl+Z undoes an earlier, unrelated edit | Open | 2026-12-04 | | | |
+| 139 | Medium | Interface | Showing the Properties panel changes the selected track's height and clip's gain | Open | 2026-12-04 | | | |
+| 140 | Low | Interface | Dragging a clip below the last track adds several tracks | Open | 2026-12-04 | | | |
+| 141 | Medium | Interface | The Rack Effect window follows a track index: after a delete it edits another track | Open | 2026-12-04 | | | |
+| 142 | Medium | Interface | Undo keeps the keyframe selection by index: Delete then removes other keyframes | Open | 2026-12-04 | | | |
+| 143 | Medium | Interface | A clip with a negative length from a file panics when its envelope is clicked | Open | 2026-12-04 | | | |
+| 144 | Medium | Interface | Delete Silence copies the whole file once per pause on the UI thread | Open | 2026-12-04 | | | |
+| 145 | Medium | Interface | Fade and Gain Envelope sort the curve for every sample on the UI thread | Open | 2026-12-04 | | | |
+| 146 | Low | Interface | The Properties panel scans every sample of the file every frame | Open | 2026-12-04 | | | |
+| 147 | Low | Interface | `sync_engine` clones and compares the file rack every frame under the engine lock | Open | 2026-12-04 | | | |
+| 148 | Low | Interface | Statistics and Frequency Analysis rescan the selection every frame while it is dragged | Open | 2026-12-04 | | | |
+| 149 | Low | Interface | The Diagnostics click scan can freeze the window on loud noisy audio | Open | 2026-12-04 | | | |
+| 150 | Medium | Files | One unreadable value in preferences.json resets every preference, for good at the next save | Open | 2026-12-04 | | | |
+| 151 | Low | Interface | Free disk space is queried on the UI thread every second (freezes on a dropped share) | Open | 2026-12-04 | | | |
+| 152 | Low | Interface | "Add Stereo Track Below" clones the clicked track (mono, armed, bus...) | Open | 2026-12-04 | | | |
+| 153 | Low | Interface | The header menu's Delete Track leaves selections naming the removed track | Open | 2026-12-04 | | | |
+| 154 | Low | Interface | Middle ellipsis lays out one string per character, every row, every frame | Open | 2026-12-04 | | | |
+| 155 | Low | Interface | The Media Browser lists the current drive twice (Windows) | Open | 2026-12-04 | | | |
+| 156 | Low | Interface | Session commands create an empty session when none is open, even when they fail | Open | 2026-12-04 | | | |
+| 157 | Low | Interface | Track header and Diagnostics actions are not registered commands (AGENTS.md) | Open | 2026-12-04 | | | |
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -1815,3 +1837,223 @@ items 26 and 63.
 **Fix:** build the absolute path from the system folder (`GetSystemDirectoryW` +
 `WindowsPowerShell\v1.0\powershell.exe`). **Test:** a `powershell_path()` helper returns an absolute
 path under the system root.
+
+### 136. Diagnostics repairs or deletes in the wrong file (Medium)
+
+`src/dock.rs:2096`: the Diagnostics panel keeps its scan results (`diag_found`, frame ranges) in egui
+memory, and only changing the Effect picker clears them; switching files or editing the scanned file
+does not. Scan file A for silence, switch to file B, click Delete All: A's frame ranges are cut out of B
+(in one undo step). The same happens after scanning A and then trimming its start. Mark All also
+appends markers without sorting, so next/previous marker jump in the wrong order.
+
+**Fix:** store the file id and the `data` pointer with the results; clear them (or disable
+Repair/Delete/Mark All) when either changes; sort markers after Mark All. **Test:** scan a file, make
+another file current, run the repair path: B is unchanged and the results list is empty.
+
+### 137. Markers panel edits in Multitrack are never saved (Medium)
+
+`src/panels.rs:852`: removing (`markers.remove(i)`), renaming or retiming a marker writes into
+`s.markers` without `s.touch()`, and `Session::unsaved()` is false unless `dirty` is set. Delete a marker
+in a saved session and close AudioCraft: no Save Changes question, and the file still has the marker.
+
+**Fix:** call `s.touch()` (and record an undo step, item 138) whenever a marker row changes or is
+removed. **Test:** open a session, remove a marker through `markers_panel`'s path: `unsaved()` is true.
+
+### 138. Marker and metronome edits are outside Undo (Medium)
+
+`src/session.rs:784`: `HistState` holds only tracks, master, master_db and groups. Session markers (Add
+Marker, the Markers panel) and the metronome (`metronome.*` commands, its volume/pan knobs) change
+without a step, and Waveform markers (ruler drag, right-click delete at `src/ui_wave.rs:962`, Mark Audio,
+Diagnostics Mark All) are outside the file history too. Move a clip, then Tempo Up, then Ctrl+Z: the
+clip jumps back and the tempo stays.
+
+**Fix:** add `markers` and `metronome` to `HistState`; give marker edits in both editors an undo step
+(for files, keep markers with each history entry). **Test:** push a clip move, run
+`metronome.tempo_up`, `undo()`: the bpm is back and the clip has not moved.
+
+### 139. Showing the Properties panel changes the selected track and clip (Medium)
+
+`src/panels.rs:967`: Track Height is written back every frame as `h.clamp(50, 220)`, while drag-resize
+allows 40..600 (`src/ui_multi.rs:3718`); Clip Gain goes through `prop_number(.., -60..=24)`, which
+writes back a clamped value even when nothing was typed, while gain dragging allows -96 dB and Clip Gain
+Up +48 dB. A 400 px track snaps to 220 px (not marked changed); a clip at -80 dB jumps to -60 dB, 20 dB
+louder, which the undo safety net records as an "Edit".
+
+**Fix:** write back only when the field really changed, with the same ranges as the other controls.
+**Test:** with height 400 and gain -80 dB, one run of the properties panel leaves both unchanged.
+
+### 140. Dragging a clip below the last track adds several tracks (Low)
+
+`src/ui_multi.rs:4400`: every drag frame with the pointer below the last row runs
+`s.add_track(stereo)` again; each new track is one default height, so a pointer further down stays below
+the last row and the next frame adds another. Dragging 300 px below and wiggling leaves three tracks,
+two empty, even after dragging back up.
+
+**Fix:** create at most one track per drag (remember it in `multi_drag`, reuse it, remove it if the clip
+leaves it before release). **Test:** two drag frames 300 px below the last lane raise the track count by
+exactly one.
+
+### 141. The Rack Effect window follows a track index, not a track (Medium)
+
+`src/ui_multi.rs:2999`: the Rack Effect window, the rack's picked effects and `rack_generic` are keyed
+by `RackTarget::Track(ti)`, and deleting, moving or undoing tracks never updates them (track.delete,
+`src/commands.rs:1918`; the header menu, `src/ui_multi.rs:2899`; `delete_picked_tracks`, `:388`; a track
+move, `:2966`; Undo). Open slot 0 of track 2, delete track 1: the window now edits slot 0 of the old
+track 3.
+
+**Fix:** key them by track id (as `track_eq_window` already is), or clear them in every path that
+removes or reorders tracks and in `restore_session_hist`. **Test:** open `rack_window` on Track(2),
+remove track 1, run `rack_windows`: the window is closed or still edits the original track.
+
+### 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
+
+`src/app.rs:2623`: `multi_drag.key_sel` holds (target, index list); `end_session_drags` and
+`restore_session_hist` neither clear nor remap it, and `delete_selected_keys` (`src/keys.rs:1139`)
+removes whatever sits at those indices. Select keyframes C and D, undo the step that added B, press
+Delete: the wrong points go.
+
+**Fix:** clear `key_sel` (or rebuild it by keyframe time) in undo, redo and `restore_session_hist`.
+**Test:** select indices 2 and 3, undo, `delete_selected_keys`: the keyframes equal the state before
+the undo.
+
+### 143. A clip with a negative length panics when its envelope is clicked (Medium)
+
+`src/ui_multi.rs:4161` (and `:4182`, `:4779`, `:4797`): `(t - c.start).clamp(0.0, c.len)` panics when
+`c.len < 0`. The native loader (`src/app.rs:4893`) takes clips unchecked, and the hit rect gives such a
+clip a 2 px target (`x1.max(x0 + 2.0)`, `:3068`). A session with `"len": -1.0`: show envelopes, click
+the clip's line, the UI thread panics. AGENTS.md: no `clamp` whose bounds can cross.
+
+**Fix:** `audio::fit` or `.clamp(0.0, c.len.max(0.0))` here; refuse or repair a non-finite or
+non-positive `len` on load (with item 41). **Test:** a session with `len = -1` opens, and adding an
+envelope point to that clip does not panic (or the clip is refused at load).
+
+### 144. Delete Silence copies the whole file once per pause (Medium)
+
+`src/procs.rs:101`: `delete_silence` runs `out = out.without(cs, ce)` once per quiet span, each copying
+the whole file, on the UI thread (`src/dialogs.rs:2601`); Diagnostics' Delete All (`src/dock.rs:2156`)
+loops the same way. A 1-hour stereo podcast with 2000 pauses copies terabytes; the window hangs.
+
+**Fix:** build the result in one pass, copying the kept ranges into one new buffer per channel.
+**Test:** `delete_silence` with N spans makes one copy per channel, with the same output as today.
+
+### 145. Fade and Gain Envelope sort the curve for every sample (Medium)
+
+`src/procs.rs:7`: `curve_at` does `points.to_vec()` and `sort_by` on every call, and `envelope` calls
+it for every sample of every channel (`src/dialogs.rs:2588`, via `App::process`), on the UI thread. A
+10-minute stereo file costs about 57 million allocations and sorts; the window freezes for many seconds.
+
+**Fix:** sort once in `envelope` and walk the points with a moving index (or binary search). **Test:**
+`envelope` over 1 M frames with 5 points makes no allocation per sample and gives the same output.
+
+### 146. The Properties panel scans the whole file every frame (Low)
+
+`src/panels.rs:1007`: in the Waveform editor `prop_text(.., audio::db(f.data.peak()))` folds over every
+sample once per frame; with a 1-hour file and playback (60 fps) the playhead and meters stutter.
+
+**Fix:** cache the peak per `data` pointer, or take it from the peak pyramid's top level. **Test:** two
+frames with unchanged data make at most one `peak()` call.
+
+### 147. `sync_engine` clones and compares the file rack every frame under the engine lock (Low)
+
+`src/app.rs:4110`: in the Waveform editor `sync_engine` copies the file's rack every frame (plug-in
+state blobs included) and compares it with the engine's copy while holding the lock the audio callback
+needs (item 2). Two VST3s with 500 KB of state: about 1 MB cloned and compared per frame under
+`shared.lock()`. Same family as item 133.
+
+**Fix:** a rack revision counter on `AudioFile`; call `set_rack` only when it changes, never clone or
+compare under the lock. **Test:** two `sync_engine` calls with an unchanged rack do no `rack.clone()`.
+
+### 148. Statistics and Frequency Analysis rescan while a selection is dragged (Low)
+
+`src/dialogs.rs:2786`: `dsp::stats(&data, a, b)` and `average_spectrum` run over the whole selection on
+the UI thread whenever (data, a, b) changes, so every frame of a drag. Dragging over 30 minutes of
+stereo freezes the window.
+
+**Fix:** compute on a worker keyed by the latest selection (drop stale results), or wait for the drag to
+end. **Test:** two frames with different selection ends start at most one background job and never
+block the UI thread.
+
+### 149. The Diagnostics click scan can freeze on loud noisy audio (Low)
+
+`src/dock.rs:3005`: for every sample whose prediction error is above 0.2, `diagnose` (kind 0) computes an
+RMS over 512 samples: O(n × 512) on the UI thread when most samples pass, as in distorted guitar or
+noise.
+
+**Fix:** a running sum of squares over the window, and the scan on a worker with progress. **Test:**
+`diagnose` on 1 M samples of full-scale white noise finishes within a fixed time.
+
+### 150. One unreadable value in preferences.json resets every preference (Medium)
+
+`src/prefs.rs:648`: `serde_json::from_str(&s).ok().unwrap_or_default()` drops the whole file on any type
+error (a field whose type changed between versions, a hand edit), and the next save writes defaults over
+it: shortcuts, devices and the MCP token are lost. Same pattern as items 92 and 111.
+
+**Fix:** read into a `serde_json::Value` and deserialize field by field (defaults only for bad fields),
+or keep a `.bak` and warn before saving over it. **Test:** text with one wrongly typed field
+(`"undo_steps": "80"`) loads with every other field kept.
+
+### 151. Free disk space is queried on the UI thread every second (Low)
+
+`src/sysinfo.rs:46`: the status bar asks for free space on the current file's folder once a second
+(`src/layout.rs:2318`, `GetDiskFreeSpaceExW`/`statvfs`). For a file on a network share that dropped
+(VPN, sleeping NAS) each call can block for seconds: the window freezes again and again.
+
+**Fix:** query on a background thread and show the last value, or skip network paths. **Test:** with a
+disk-free stand-in that sleeps 2 s, `tick` returns at once with the previous value.
+
+### 152. "Add Stereo Track Below" clones the clicked track (Low)
+
+`src/ui_multi.rs:2887`: it keeps the source's mono/stereo and bus flags, arm and solo, input, sends,
+automation and EQ, clearing only clips and rack. Below an armed mono vocal it adds an armed mono track
+on the same input; below a bus, a second bus.
+
+**Fix:** `Session::add_track(true)` for fresh defaults, then move it to `ti + 1`. **Test:** the added
+track is stereo, not a bus, not armed, with no automation.
+
+### 153. The header menu's Delete Track differs from Edit > Delete Track (Low)
+
+`src/ui_multi.rs:2899`: it sets `selected_track = 0` instead of the neighbouring track and leaves
+`picked_tracks`, `selected_clip` and `selected_clips` naming the removed track's ids, so a following
+rack action or Delete acts on track 1.
+
+**Fix:** share track.delete's logic (keep the index nearby, clear picks, clip selection and the rack
+window of item 141). **Test:** delete through the menu path: `selected_track` is the old index clamped
+and `picked_tracks` no longer holds the removed id.
+
+### 154. Middle ellipsis measures one string per character (Low)
+
+`src/panels.rs:1527`: `middle_ellipsis_by` shortens a name a character at a time, laying out a fresh
+string each step, for every row, every frame, and fills egui's galley cache with one-off strings. Fifty
+clips with 200-character names: about 10 000 layouts per frame.
+
+**Fix:** binary-search `keep`, or cache per (text, width). **Test:** a 200-character name takes at most
+about 10 measure calls.
+
+### 155. The Media Browser lists the current drive twice (Low)
+
+`src/panels.rs:704`: entries hold `"C:\\"` but `drive` is the prefix `"C:"`, so the current drive is
+never found and is added again; picking a drive then goes to `"D:\\" + "\\"`.
+
+**Fix:** compare with the backslash added (or store values without it) and build the path from the
+value as it is. **Test:** with drives [C:\, D:\] and dir C:\x, the list holds one C:.
+
+### 156. Session commands create a session when none is open (Low)
+
+`src/commands.rs:1913`: many session commands (track.delete, clip.duplicate, clip.fade_in,
+clip.crossfade, track.rename, metronome.*) call `ensure_session()` before any check. Run from the
+palette, a shortcut or MCP with no session, they create an "Untitled Session 1" at 48 kHz, even when the
+command then fails, and later Mixer or Multitrack actions use it.
+
+**Fix:** return "Open a multitrack session first." and create sessions only in commands meant to.
+**Test:** `exec("track.delete")` with no session returns Err and `session` stays None.
+
+### 157. Track header and Diagnostics actions are not commands (Low)
+
+`src/ui_multi.rs:2886`: Add Stereo Track Below, Minimize/Restore Track and Height Small/Medium/Large in
+the track header's menu, and Diagnostics' Scan and Repair All, are not registered in
+`src/commands.rs`, so the palette, MCP, `--list-commands` and docs/COMMANDS.md don't have them.
+AGENTS.md: every feature is a command runnable through `App::exec`.
+
+**Fix:** register them (e.g. `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/
+`_large`), route the menu through `exec`, regenerate docs/COMMANDS.md. **Test:**
+`commands::find("track.add_below")` is Some and `exec` runs it.
