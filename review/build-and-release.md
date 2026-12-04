@@ -1,0 +1,119 @@
+# Code review findings: Build and release
+
+Each finding in this category, in full. The method, the review's progress and the Work list
+of every finding are in [`REVIEW.md`](../REVIEW.md).
+
+### - [ ] 160. Uninstall probably leaves the AudioCraft folder (Medium, to confirm)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`installer/src/main.rs:192`: `Command::new("cmd").args(["/C", ... rmdir /S /Q \"{target}\"])` goes
+through Rust's argument quoting, which escapes the inner quotes as `\"`; cmd does not understand that,
+so `rmdir` gets a bad path and fails, unnoticed because the result is not checked. Uninstall reports
+"AudioCraft was removed." while `%LOCALAPPDATA%\Programs\AudioCraft` stays with the program and FFmpeg.
+Not confirmed by running an uninstall.
+
+**Fix:** build the line with `CommandExt::raw_arg` (or delete the files from Rust and leave only the
+final `rmdir` of the empty folder to the shell) and check the result. **Test:** assert the exact line
+handed to cmd from a factored-out function; or, on Windows, uninstall a `--files-only` install in a temp
+folder and check the folder is gone.
+
+### - [ ] 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`installer/src/main.rs:165`: UninstallString is `"uninstall.exe" --uninstall` without `--dir`, so an
+install made with `--dir D:\AudioCraft` is uninstalled from `%LOCALAPPDATA%\Programs\AudioCraft` (or
+removes a default install instead) and leaves the custom folder. `rmdir /S /Q` removes the whole folder,
+user files included, whenever its path contains "audiocraft", although the prompt promises audio files
+and sessions stay: `uninstall.exe --uninstall --dir D:\AudioCraft` deletes the sessions saved there.
+
+**Fix:** register `--dir "<dir>"` in UninstallString or use `current_exe()`'s folder; delete only the
+installed files (a manifest) and remove the folder only if empty. **Test:** a manifest-based remover in
+a temp folder leaves an extra `my.sesx`; the registered UninstallString contains the `--dir` path.
+
+### - [ ] 166. The Windows installer script can pack an old AudioCraft (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`scripts/build-windows-installer.py:20`: `REL` is fixed at `target/release`, but `cargo build --release`
+writes to `$CARGO_TARGET_DIR` when set (the Linux and macOS scripts honour it); the script then packs
+whatever older `audiocraft.exe` is in `target/release` and prints "Windows installer ready". The local
+`vendor/ffmpeg/bin/ffmpeg.exe` is packed without checking its hash against NOTICE.md.
+
+**Fix:** take the target folder from `CARGO_TARGET_DIR` (or `cargo metadata`'s `target_directory`);
+check the FFmpeg hash before packing. **Test:** `main()` with `CARGO_TARGET_DIR` at a temp folder holding
+a fake exe copies the payload from there.
+
+### - [ ] 167. An unreadable payload file is packed empty (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`installer/build.rs:72`: `fs::read(&p).unwrap_or_default()` turns any read error (antivirus lock,
+permissions) into an empty file with a recorded size of 0, so the installer installs a 0-byte
+`audiocraft.exe` that Windows refuses to start.
+
+**Fix:** fail the build with the path; refuse a payload without `audiocraft.exe`. **Test:** packing,
+moved into a function returning Result, gives Err for a folder with an unreadable entry.
+
+### - [ ] 168. Packages ship without third-party licence notices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`scripts/build-linux.sh:203`, `scripts/build-appimage.sh:52`, `scripts/build-macos.sh:48` and
+`scripts/build-linux-cross.py:117` copy only README, LICENSE and CHANGELOG: SOUNDCRAFT-NOTICE
+(Apache-2.0 §4(d) requires it), SOUNDCRAFT-LICENSE-*, LICENSE-lucide.txt (ISC) and the MIT/Apache
+licences of the statically linked crates in `vendor/crates` and craft-libs are missing. The Windows
+installer (`scripts/build-windows-installer.py:66`) copies only the top-level `vendor/` files, so the
+crate licences are missing there too.
+
+**Fix:** generate one THIRD-PARTY-LICENSES file (cargo-about, or a script over
+`vendor/crates/*/LICENSE*`) plus the vendor notices, and copy it into every package. **Test:** a test
+reading each build script asserts it copies that file, and that the file names every crate in
+Cargo.lock.
+
+### - [ ] 169. The Linux cross build fails on a clean machine (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`scripts/build-linux-cross.py:44` reads ALSA function names from
+`~/.cargo/registry/src/*/alsa-sys-*`, but this repository replaces crates.io with `vendor/crates`, so the
+registry never holds alsa-sys: a fresh clone stops with "run `cargo fetch` first", which doesn't help;
+a machine with another project's alsa-sys uses that version's list. It also reads from outside the
+folder, against build-files.txt.
+
+**Fix:** glob `vendor/crates/alsa-sys*/src/generated.rs`; add `--offline` to the zigbuild call.
+**Test:** `alsa_functions()` with `CARGO_HOME` at an empty temp folder returns a non-empty list.
+
+### - [ ] 179. The AppImage tools have no recorded source, hash or full licence (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`tools/appimage/runtime-x86_64` and `appimagetool-x86_64.AppImage` are committed without a version,
+download URL or SHA-256, so nobody can check they are the official release, and `build-appimage.sh` uses
+them unchecked. README.md:429 calls both MIT, but the type-2 runtime, which starts every shipped
+AppImage, embeds libfuse (LGPL-2.1) and squashfuse/zstd/zlib, which need their notices. AGENTS.md: any
+added asset needs a clear licence and an attribution in README.md.
+
+**Fix:** `tools/appimage/SOURCE.md` with release tag, URLs and hashes; `build-appimage.sh` checks the
+hashes; list the runtime's components and licences in README and in the AppImage. **Test:**
+`build-appimage.sh` fails when `sha256sum -c tools/appimage/SHA256SUMS` fails.
+
+### - [ ] 180. `build.rs` can keep a stale FFmpeg (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`build.rs:69` asks to rerun only for `vendor/ffmpeg/bin/ffmpeg.exe`, but on Linux and macOS copies
+`vendor/ffmpeg/bin/ffmpeg`; `copy_if_changed` compares sizes only, so a new build of the same size never
+replaces the old one in the build folder, and dev runs and tests keep the old FFmpeg.
+
+**Fix:** rerun-if-changed for the name actually used; compare modification time or a hash as well.
+**Test:** `copy_if_changed` with two equal-size files of different content updates the target.

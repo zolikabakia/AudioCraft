@@ -1,0 +1,217 @@
+# Code review findings: Tests and startup
+
+Each finding in this category, in full. The method, the review's progress and the Work list
+of every finding are in [`REVIEW.md`](../REVIEW.md).
+
+### - [ ] 4. CI never ran the tests, and 4 fail on Linux (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Re-checked:** 2026-12-04, still present
+
+The workflows built the packages but never ran `cargo test`. The Review workflow now has a `tests`
+job (`cargo test --offline --locked -- --test-threads=1`, as AGENTS.md asks). Its first run:
+487 passed, 4 failed, all because they assume Windows path rules:
+
+- `assoc::tests::the_open_commands_name_the_running_program` (`src/assoc.rs:261`): expects
+  `audiocraft.exe`; on Linux the program is `audiocraft`. The module is Windows-only.
+  **Fix:** `#[cfg(windows)]` on the test (and on the module's code, see item 12).
+- `tests_rules::p2_canonicalize_failing_falls_back_to_the_files_identity` (`src/tests_rules.rs:107`):
+  expects `Song.WAV` and `Song.wav` to be one file. On Linux they are two, and `same_path` stops
+  at the text (step 2 of `same_file_with`, `src/library.rs:443`). This is right for Linux (`normal_parts`
+  folds case only on Windows and macOS). **Fix:** limit the case part of the test to Windows and
+  macOS (`if cfg!(any(windows, target_os = "macos"))`).
+- `tests_rules::p2_copies_with_the_same_size_and_times_are_two_files` (`:139`) and
+  `p2_finds_the_open_file_by_identity` (`:154`): look up `a/x/../take.wav` where `x` does not
+  exist. Windows removes `x/..` from the text; Linux and macOS walk the real folders and fail.
+  **Fix:** create the `x` folder in the test, or limit that line to Windows.
+
+The tests job skips these four (`--skip` in `.github/workflows/review.yml`) so the check stays
+green; remove the skips with the fixes. Tick this when they are fixed.
+
+### - [ ] 77. No test reaches the real listener (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+
+`src/instance.rs:175`: the test writes its own accept loop, and `hand_over`/`listen` return early under
+`cfg(test)`; the cap, timeout, "no" answer and channel send can break with the suite green, and the
+fixes for items 28 and 66-75 have nothing to test against.
+
+**Fix:** move the serving loop into a function taking a `TcpListener`, token, `Sender` and a repaint
+callback; call it from `listen()` and the test. **Test:** a wrong token gets "no" and nothing sent; the
+right one gets "ok" and the paths.
+
+### - [ ] 158. `tests_auto.rs` is never compiled (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:67` declares `tests`, `tests_app`, `tests_codec`, `tests_dsp_golden`, `tests_rules` and
+`tests_sesx_golden`, but not `tests_auto`, and nothing includes it. Its tests are the only ones for
+effect-parameter automation (`fx.0.gain_db`, rack.out, mute lanes), the area of item 22, and can never
+fail: a regression such as `set_auto_param` no longer setting a value passes `cargo test`.
+
+**Fix:** add `#[cfg(test)] mod tests_auto;` and repair what no longer compiles; make
+`scripts/check-case.py` report `.rs` files no `mod` names. **Test:** after the change
+`every_effect_lists_settable_parameters`, `mute_rack_and_effect_automation_are_heard` and
+`hold_and_interpolation_choices` appear in `cargo test -- --list`; the check script fails today.
+
+### - [ ] 163. Command-line options print nothing in a Windows console (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:1`: release builds use `windows_subsystem = "windows"` and never call `AttachConsole`, so
+`--help`, `--version`, `--list-commands`, `--inspect-session` and `--batch`'s success or error are lost,
+and cmd doesn't wait for a GUI program: `audiocraft --batch in.wav --do nosuch.step` prints nothing and
+returns at once. Output works only when redirected to a file or pipe.
+
+**Fix:** with any CLI option, `AttachConsole(ATTACH_PARENT_PROCESS)` before printing (or ship a
+console-subsystem `audiocraft-cli.exe`); document `start /wait` for exit codes. **Test:** Windows CI runs
+the built exe with `--version` through a console host and expects "AudioCraft 0." on stdout.
+
+### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`scripts/build-macos.sh:66`: Info.plist declares `CFBundleDocumentTypes`, so Finder offers AudioCraft for
+audio files and `.sesx`, but Finder hands files over as Apple Events (`application:openFiles:`), not in
+argv, and `main.rs` reads only argv. No handler was found in `src/` (the vendored winit/eframe code was
+not checked). Open With > AudioCraft opens an empty editor, and nothing happens when it is running.
+
+**Fix:** handle the open-files event and pass the paths to the same opener as argv and
+`instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
+into the open queue, plus a manual check on macOS.
+
+### - [ ] 170. Tests that time things or wait fixed budgets fail at random (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests_rules.rs:48` (`p1_never_touches_the_disk`) asserts `same_path` took under 50 ms, its only
+evidence of "no disk"; `r3_the_open_session_check_compares_text` (`:464`) allows 2 s. Waits for workers
+have fixed budgets: `wait_clear_missing` (`:254`, 5 s), `wait_relinks` (`:669` and
+`src/tests_app.rs:3444`, 5 s), the video export (`src/tests_app.rs:803`, 12 s); `wait_for`
+(`src/tests_app.rs:8856`) returns silently when its budget runs out. A loaded runner or Defender makes
+them fail with no code change.
+
+**Fix:** replace timing checks with injected path checks that panic when called (as the p2 tests do);
+give waits a generous deadline (60 s) and make `wait_for` panic at it. **Test:** the suite stays green
+under `stress-ng --cpu N`, or with a 100 ms sleep injected into the worker.
+
+### - [ ] 171. A test empties PATH while workers run, and restores it without a guard (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests_app.rs:629` (`dropping_a_video_without_decoder_is_refused_cleanly`) sets PATH to "" while the
+App's worker threads are alive (`set_var` beside a concurrent `getenv` is undefined behaviour on glibc),
+and puts it back in straight-line code: a panic in `open_path` leaves PATH empty (and the FFmpeg switch
+set) for every later test, giving dozens of unrelated failures. The theme tests in `src/tests.rs`
+(`set_theme` then `set_theme(0)`) restore after asserting the same way.
+
+**Fix:** a guard that restores in Drop; better, give `ffmpeg::find` a search-path parameter. **Test:** a
+guard unit test that panics inside the scope and checks PATH is restored.
+
+### - [ ] 172. Tests share fixed temporary folders and never clean up (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests.rs:17` (`audiocraft_test`), `:439` (`audiocraft_meta_test`), `:826`, `:842`, `:1008`, `:2231`
+(the `audiocraft_sesx*` folders), `src/tests_app.rs:4895` (`audiocraft_mcp_mix`) and commands.rs's
+`audiocraft_batch` are the same for every run on the machine; `src/tests_app.rs:7618` points `out_dir` at
+the temp root itself. Two runs at once (target and target-alt, two worktrees) overwrite each other's
+files mid-test. The per-run `audiocraft-test-config-<pid>`, `audiocraft-no-plugins-<pid>` and screenshot
+folders pile up in temp.
+
+**Fix:** one helper that makes a per-process, per-test folder (pid, test name, counter) and removes it in
+Drop. **Test:** two test processes at once, filtered to these tests, 50 times: no failures.
+
+### - [ ] 173. Some tests cannot fail on the systems CI runs (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests_app.rs:9806` (`recent_json_keeps_one_entry_per_session`) asserts only under `cfg!(windows)`,
+though macOS is case-insensitive too. `bundled_ffmpeg_writes_mp3_and_aac_exports` (`src/tests.rs:456`)
+and `a_video_export_from_its_window_writes_the_file_and_says_where` (`src/tests_app.rs:774`) return early
+(reported as passed) off Windows or without the 138 MB FFmpeg, as in the only CI test job (Linux). The
+installer's `installing_writes_the_files_into_the_folder` writes files itself and never calls
+`install()`, and CI does not run the installer crate's tests.
+
+**Fix:** `cfg!(any(windows, target_os = "macos"))` in the recent test; mark FFmpeg tests `#[ignore]` with
+a reason or fail when the expected FFmpeg is missing; make the installer's file loop a function that
+`install()` calls and the test tests. **Test:** `cargo test -- --list --ignored` shows the FFmpeg tests;
+the recent test fails on macOS without the de-duplication.
+
+### - [ ] 174. A test reaches out to the network on Windows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests_rules.rs:276` (`r2_clear_missing_lists_only_files_gone_from_their_folders`) calls
+`confirmed_missing` on `\\offline-server-x9\share\Mix.sesx`, which resolves the name and tries SMB:
+tens of seconds on a slow resolver (near AGENTS.md's 120 s limit), and on a hostile LAN NTLM
+credentials go to whoever answers (item 35).
+
+**Fix:** an injectable "read folder" function and a stand-in for the offline share, as in the p2 tests.
+**Test:** with the stand-in, zero real file-system calls for UNC paths.
+
+### - [ ] 176. `--probe-plugin` skips the shutdown and picks any plug-in without a name (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:186`: after `probe()` loads a VST3, main calls `plugins::finish_without_teardown()` without
+`plugins::shutdown_hosting()` first, whose doc says it must come first; AGENTS.md: on exit the app runs
+the VST3 module exits on the main thread. With no name, `unwrap_or_default()` gives "", which `contains`
+matches, so the first installed plug-in is loaded and run.
+
+**Fix:** `shutdown_hosting()` before `finish_without_teardown()`; exit 2 with a message when the name is
+missing or empty. **Test:** factored-out argument handling given `["--probe-plugin"]` returns a usage
+error without scanning.
+
+### - [ ] 177. Command-line mistakes are never reported (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:319`: any unknown option becomes a file to open (`other => files.push`), so `--scrennshot
+out.png` hands both words to the running AudioCraft; `--batch`, `--out` or `--screenshot` with no value
+is dropped and the window opens (a script with an empty input variable hangs until a person closes it);
+`--do` and `--out` without `--batch` are ignored. Exit code 0 in every case.
+
+**Fix:** parse in a function returning Result; refuse unknown `--` options, missing values, and
+`--do`/`--out` without `--batch`, with a usage error and exit code 2. **Test:** the parser gives Err for
+`["--batch"]`, `["--bogus"]` and `["--out", "x.wav"]`.
+
+### - [ ] 178. Most High items have no test (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests.rs:1008`: items 1, 41, 92, 106, 107 and 118 have no test at all; item 94 is half covered
+(`sesx_export_round_trips_effect_racks` checks track racks only, not the Master rack, Track EQ, Master
+mute, metronome or groups); item 22 relies on `tests_auto.rs`, which is never compiled (item 158). Items
+26 and 63 the other way round: `ffmpeg::tests::bundled_decoder_is_found_and_runs` passes only because of
+the parent-folder and working-folder search their fix removes, so that test must change with the fix.
+
+**Fix:** add the test each section names when the item is fixed; extend the .sesx round trip to a
+session with a Master rack, Track EQ and clip groups now. **Test:** that round trip fails today, proving
+it would catch item 94.
+
+### - [ ] 181. `AUDIOCRAFT_WRITE_GOLDEN` rewrites every golden file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+
+`src/tests_sesx_golden.rs:32`: with the variable set, both golden tests rewrite their reference files and
+pass without comparing. Refreshing the DSP golden on a full run also rewrites `rich-sesx.json`, so a
+`.sesx` reader regression becomes the new reference; a variable left in the shell makes the golden checks
+meaningless.
+
+**Fix:** one value per golden file (`AUDIOCRAFT_WRITE_GOLDEN=sesx` / `=dsp`), and say on stderr when a
+file was written. **Test:** with the variable naming only dsp, the sesx test still compares.
