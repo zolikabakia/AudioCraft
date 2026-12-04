@@ -24,7 +24,7 @@ the UTF-16LE script) so no command-line quoting is involved. Add `don’t` and `
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:431`: with Mix below 100 %, `Some(self.tmp.clone())` allocates new `Vec`s every
 audio block.
@@ -103,8 +103,9 @@ do. **Test:** two Delays, an envelope on `fx.0.time_ms`, the panel's move path (
 
 ### - [ ] 120. `set_auto_param` does not clamp (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #185
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `set_auto_param` limits the names `safe_value` knows (`_ms`, feedback, room, decay, frequencies); every other automated setting is still unlimited: #185 (round 2, part 1).
 
 `src/dsp.rs:772`: `Effect::set_auto_param` says it clamps the value to the parameter's range, but
 `param_range(path, v)` widens the range to include `v`, so `v.clamp(lo, hi)` does nothing. The audio
@@ -132,10 +133,11 @@ UI thread with unsaved work open.
 34). **Test:** `curve_editor` in an egui test harness with an empty list returns without panicking and
 leaves two points.
 
-### - [ ] 122. DeHummer harmonics have no limit (Medium)
+### - [x] 122. DeHummer harmonics have no limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Limited on every load path (`Effect::sanitized`); DeHummer's own `make` still has no limit. Round 2, part 1.
 
 `src/dsp.rs:3497`: `(1..=harmonics)` runs once per harmonic for the `u32` from the file (the UI caps it
 at 10, `:1631`). The `f < rate * 0.45` filter skips filters but does not end the loop, so
@@ -148,10 +150,11 @@ UI preview does, cap NotchFilter at 6 frequencies. **Test:**
 `Effect::DeHum{freq: 0.0, harmonics: u32::MAX, q: 30.0}.make(48000.0)` returns quickly and processes a
 block unchanged.
 
-### - [ ] 123. Delay and Flanger feedback can reach 1.0 (Medium)
+### - [x] 123. Delay and Flanger feedback can reach 1.0 (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Feedback is limited for automation, MCP (to the knob range) and loads; `DelayFx` and `ModDelay` themselves still don't clamp, which matters only if a new way in appears. Round 2, part 1.
 
 `param_range` gives `feedback` the default 0..1, MCP `set_effect` clamps only to that, and automation
 uses it, while the UI stops at 0.95. `DelayFx` (`src/dsp.rs:4582`) and `ModDelay` (`:4771`) use `fb`
@@ -316,3 +319,37 @@ leaves an `audiocraft-speech-<pid>-<n>.wav` in the temp folder.
 **Fix:** remove the file in a guard (a `Drop` type around `out`) so every return path cleans up.
 **Test:** with the engine command as a parameter, a stand-in that creates `out` and exits 1 leaves no
 `out`.
+
+### - [ ] 184. `safe_value` changes Phaser and Analog Delay feedback on load and in automation (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/dsp.rs:325` (item 34's fix): the new `safe_value` limits every `feedback` to 0..0.95. The Phaser's
+knob runs -0.9..0.9 (`src/dsp.rs:1771-1778`) and its processor accepts -0.95..0.95
+(`src/fx2.rs:47`); the Analog Delay's knob goes to 0.97 (`src/fx2.rs:126`). Every session load
+(`sanitize_loaded` → `Effect::sanitized`) and every automation value (`set_auto_param`) now changes
+them without a word: a Phaser saved at -0.6 reopens at 0, and Ctrl+S writes the 0 back, so the setting
+is lost for good; a negative feedback lane plays flat at 0.
+
+**Fix:** limit feedback per effect (a `ParamSafe` keyed by effect, or `fit(-0.95, 0.95)` for the Phaser
+and `fit(0.0, 0.97)` for the Analog Delay), or cap only the upper end. **Test:** a Phaser at -0.6 and
+an Analog Delay at 0.97 survive `Effect::sanitized()` and `set_auto_param` unchanged.
+
+### - [ ] 185. Automation lanes are still unlimited outside `safe_value`'s names (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/session.rs:1417`: `track_mix_auto` passes the lane's keyframes from the file unchanged, without
+limiting them to the `AutoParam`'s min and max; `set_auto_param` (`src/dsp.rs:840`) limits only `_ms`,
+`feedback`, `room`, `decay` and frequencies, although its doc comment says the value is clamped to its
+range. A session with an `fx.0.ratio` lane at 0.1 on a Compressor: `Dynamics::process`
+(`src/dsp.rs:4548`, `(env_db - threshold) / ratio`) gives a -10 dB signal at a -20 dB threshold a gain
+of +90 dB. The result is finite, so the NaN filter lets it through, and with no output limiter (item 48)
+it reaches the speakers at full scale.
+
+**Fix:** clamp every lane's values to `[p.min, p.max]` in `track_mix_auto` (and in the MCP lanes); a
+non-widening `param_range` for `set_auto_param`; `ratio.max(1.0)` in the Compressor's `make`, as the
+Tube Compressor does (`src/fx2.rs:294`). **Test:** a session whose ratio lane holds 0.1 renders a block
+with the ratio at 1 or more and the output at the input's level or below.

@@ -46,11 +46,12 @@ the LIST body, and do it on the import worker next to the decode, sending the ma
 `has_bext` (first 4 KB) can move there too. Test: a WAV with a large `data` chunk and INFO after
 it gives the fields, and the reader never reads more than the header bytes (count the reads).
 
-### - [ ] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
+### - [x] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-03, still present
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Each MP3/AAC export gets its own temporary WAV; confirmed complete by round 2, part 1.
 
 `src/audio.rs:968`: the FFmpeg input is `temp_dir()/audiocraft-export-<pid>.wav`, the same name
 for every export of the process. A background export to MP3 (`src/export.rs:521`/`:535`) and a
@@ -126,9 +127,10 @@ render paths.)
 
 ### - [ ] 34. Effect settings from session files are not range-checked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #184
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Size fields are limited on native and `.sesx` loads (`Effect::sanitized`, `dsp::safe_value`), but the new limits clamp Phaser and Analog Delay feedback wrongly: #184 (round 2, part 1).
 
 A session's effects are deserialized straight into `Effect` values: the native session's tracks
 (`src/app.rs:4894`, `serde_json::from_value`) and a `.sesx` slot's `audiocraft` attribute
@@ -351,10 +353,11 @@ aborts instead of reporting it.
 first, and stop with an error past it. **Test:** an over-budget fake reader returns an error; peak
 memory stays near 1x.
 
-### - [ ] 98. Export bit rate ignored (Medium)
+### - [x] 98. Export bit rate ignored (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The chosen bit rate is used; confirmed complete by round 2, part 1.
 
 `src/export.rs:458`: `ExportOpts.kbps` (96-320, `src/dialogs.rs:901`) is only used for the size
 estimate; `JobTarget::File` has no bit rate and `save_with_meta` hard-codes `-b:a 256k`
@@ -390,10 +393,11 @@ bounces as zeros.
 metronome off, the track's output "Master" with sends off. **Test:** a bus-routed track bounces non-silent;
 with a +6 dB Master, the bounce peak equals the track's own.
 
-### - [ ] 101. Metronome baked into exports (Medium)
+### - [x] 101. Metronome baked into exports (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Export, mixdown and bounce clear the metronome and the pre-render turns it off; confirmed complete by round 2, part 1.
 
 `src/export.rs:467`: `mix_job_source` uses `snapshot()`, which adds `Click` when the metronome is on
 (`src/session.rs:1313`), and `render_mix` mixes it in (`:2195`); the pre-render path turns it off
