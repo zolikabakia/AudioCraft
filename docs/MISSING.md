@@ -16,6 +16,21 @@ it would take.
   MIDI device (noted by the person earlier; left alone as asked).
 - **A vertical craft slider.** craft-ui has none, so the Graphic EQ's band sliders stay egui
   sliders (`theme::RSlider`); they take no input in a craft container's measuring run.
+- **Updating an installed copy** (asked for by the person, 2026-12-04). Running a newer installer
+  should be an update, not a fresh install:
+  - **Update prompt:** find the installed copy (the `InstallLocation` and `DisplayVersion` the
+    installer already writes under `HKCU\...\Uninstall\AudioCraft`) and ask "Update AudioCraft
+    0.x to 0.y?"; say so when the installed copy is the same or newer (reinstall / downgrade).
+  - **Remember the install folder:** an update goes where the last install went. Today the
+    installer always defaults to `%LOCALAPPDATA%\Programs\AudioCraft` unless `--dir` is given, so a
+    copy installed elsewhere gets a second copy instead of being updated.
+  - **Choose the folder** on a first install (today only through `--dir`), and keep the choice,
+    the desktop-shortcut choice and the user's settings across updates.
+  - **AudioCraft running:** ask to close it first (its exe cannot be replaced while it runs).
+  - **Old files:** remove files the new version no longer ships; replace files atomically so a
+    failed update leaves the old version working.
+  - Possibly later: AudioCraft itself checking for a newer version (only when the person turns it
+    on; nothing is fetched unless asked).
 - **Screenshot hooks** for the Command Palette and Help windows (`--shot-dialog` has no name for
   them), so they are checked by tests only.
 

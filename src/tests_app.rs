@@ -1071,7 +1071,7 @@ fn effects_rack_grows_past_ten_slots() {
     );
     h.app.rack_window = None;
     h.frames(3);
-    h.app.apply_rack(id);
+    let _ = h.app.apply_rack(id);
     h.frames(1);
 }
 

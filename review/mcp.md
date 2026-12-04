@@ -304,9 +304,10 @@ allows 5000) is cut to 2000.
 min/max narrowed by `safe_value`, used by `get_effects` and `automatable()` too. **Test:** `depth_ms` 50
 answers 20, `get_effects` reports max 20, Echo `delay_ms` 3000 is stored as 3000.
 
-### - [ ] 202. `remove_track` retargets open plug-in editors to the next track (High)
+### - [x] 202. `remove_track` retargets open plug-in editors to the next track (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): editors on a track rack remember the track id and follow it; its track gone, the editor closes without writing. Test: `tests_review::item240_editors_follow_their_instance_and_track`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1555`: item 118's fix (`follow_plugin`, `src/plugdock.rs:265`, `:524`) follows a plug-in

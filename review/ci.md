@@ -5,7 +5,8 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 ### - [ ] 159. Published release downloads are replaced by builds of later code (High)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #4
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): the release job runs only when every build succeeded and never touches a version already released; tests do not run in CI yet (item 4). Test: none (workflow)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `.github/workflows/build.yml:153`: every push to main runs the release job, and when `v<version>`

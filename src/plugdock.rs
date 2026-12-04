@@ -22,10 +22,12 @@ use egui::{Rect, Sense, vec2};
 pub struct PlugWin {
     pub target: RackTarget,
     pub slot: usize,
-    /// The plug-in this editor belongs to (`Effect::Plugin::id`). Its state is only ever
-    /// written to a slot holding this plug-in, and `slot` follows it when the rack changes
-    /// (REVIEW item 118).
-    pub plugin_id: String,
+    /// The slot instance it belongs to (`EffectSlot::uid`): its state is only ever written to
+    /// that instance, and `slot` follows it when the rack changes (REVIEW items 118, 240).
+    pub slot_uid: u64,
+    /// For a track's rack, the track it belongs to (`Track::id`): `target` follows the track
+    /// when tracks above it are removed or moved (REVIEW item 202).
+    pub track_id: Option<u64>,
     pub name: String,
     pub ed: OpenEditor,
     /// The docked window; `None` when the editor floats in its own window.
@@ -251,33 +253,63 @@ impl App {
         .unwrap_or(0)
     }
 
-    /// The id of the hosted plug-in in rack `t`'s slot `slot`, if it holds one.
-    pub fn plugin_id_at(&self, t: RackTarget, slot: usize) -> Option<String> {
-        let (_, slots, _) = self.rack_get(t)?;
-        match slots.get(slot).map(|s| &s.effect) {
-            Some(Effect::Plugin { id, .. }) => Some(id.clone()),
-            _ => None,
+    /// Read every open editor's full state into its slot, the windows staying open: called
+    /// before a save, Copy and Cut, so what was done in a plug-in's own window (a loaded sample,
+    /// a preset) is in what is written or copied (REVIEW item 244).
+    pub fn plug_flush_states(&mut self) {
+        for i in 0..self.plug_dock.wins.len() {
+            let (t, slot, uid, live) = {
+                let w = &self.plug_dock.wins[i];
+                (w.target, w.slot, w.slot_uid, w.ed.is_live())
+            };
+            if self.slot_uid_at(t, slot) != Some(uid) {
+                continue;
+            }
+            let Some(st) = self.plug_dock.wins[i].ed.read_state() else { continue };
+            if live {
+                // read from the playing instance itself: storing it must not reload it
+                let _ = self.with_live_proc(t, slot, false, |p| p.adopt_state(&st));
+            }
+            if let Some((_, mut slots, _)) = self.rack_get(t) {
+                if let Some(EffectSlot { effect: Effect::Plugin { state, .. }, .. }) = slots.get_mut(slot) {
+                    if state.as_deref() != Some(st.as_slice()) {
+                        *state = Some(st);
+                        self.rack_set(t, slots, None);
+                    }
+                }
+            }
         }
     }
 
-    /// Where an editor's plug-in (`id`) is now in rack `t`: its old `slot` when that still
-    /// holds it, else the one slot holding it. None when it is gone, or when two or more slots
-    /// hold that plug-in and the old slot doesn't (they can't be told apart).
-    pub fn follow_plugin(&self, t: RackTarget, slot: usize, id: &str) -> Option<usize> {
-        if self.plugin_id_at(t, slot).as_deref() == Some(id) {
+    /// The instance id of rack `t`'s slot `slot`, if there is one.
+    pub fn slot_uid_at(&self, t: RackTarget, slot: usize) -> Option<u64> {
+        let (_, slots, _) = self.rack_get(t)?;
+        slots.get(slot).map(|s| s.uid)
+    }
+
+    /// Where an editor's slot instance (`uid`) is now in rack `t`: its old `slot` when that
+    /// still holds it, else wherever it moved. None when it is gone (removed, replaced).
+    pub fn follow_slot(&self, t: RackTarget, slot: usize, uid: u64) -> Option<usize> {
+        if self.slot_uid_at(t, slot) == Some(uid) {
             return Some(slot);
         }
         let (_, slots, _) = self.rack_get(t)?;
-        let mut at = slots
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| matches!(&s.effect, Effect::Plugin { id: pid, .. } if pid == id))
-            .map(|(i, _)| i);
-        let first = at.next()?;
-        if at.next().is_some() {
-            return None;
+        slots.iter().position(|s| s.uid == uid)
+    }
+
+    /// Where an editor's rack is now: a track's rack follows its track (by id) when tracks
+    /// above it were removed or moved; None when its track is gone.
+    pub fn follow_target(&self, t: RackTarget, track_id: Option<u64>) -> Option<RackTarget> {
+        match (t, track_id) {
+            (RackTarget::Track(_), Some(id)) => self
+                .session
+                .as_ref()?
+                .tracks
+                .iter()
+                .position(|tr| tr.id == id)
+                .map(RackTarget::Track),
+            _ => Some(t),
         }
-        Some(first)
     }
 
     /// Editors whose playing instance was replaced, or that drive a separate copy while the
@@ -361,11 +393,16 @@ impl App {
         } else {
             0
         };
-        let plugin_id = id.clone();
+        let slot_uid = slots.get(slot).map(|s| s.uid).unwrap_or(0);
+        let track_id = match t {
+            RackTarget::Track(i) => self.session.as_ref().and_then(|s| s.tracks.get(i)).map(|tr| tr.id),
+            _ => None,
+        };
         self.plug_dock.wins.push(PlugWin {
             target: t,
             slot,
-            plugin_id,
+            slot_uid,
+            track_id,
             name: name.clone(),
             ed,
             embed,
@@ -392,7 +429,7 @@ impl App {
         let PlugWin {
             target,
             slot,
-            plugin_id,
+            slot_uid,
             ed,
             embed,
             shield,
@@ -405,7 +442,7 @@ impl App {
         drop(embed);
         // only into the slot that still holds this editor's plug-in: never another one's
         // (a reorder, a remove or a paste moved it)
-        let st = st.filter(|_| self.plugin_id_at(target, slot).as_deref() == Some(plugin_id.as_str()));
+        let st = st.filter(|_| self.slot_uid_at(target, slot) == Some(slot_uid));
         if let (Some(st), true) = (&st, live) {
             // read from the playing instance itself: storing it in the slot must not reload it
             let _ = self.with_live_proc(target, slot, false, |p| p.adopt_state(st));
@@ -513,16 +550,22 @@ impl App {
         if native::minimized(self.plug_dock.main) {
             return;
         }
-        // each editor follows its plug-in when the rack changed; one whose plug-in can't be
-        // told apart (gone, or two copies of it) closes without writing anything
+        // each editor follows its track and its slot instance when tracks or the rack changed;
+        // one whose instance is gone closes without writing anything
         let mut lost: Vec<usize> = vec![];
         for i in 0..self.plug_dock.wins.len() {
-            let (t, slot, id) = {
+            let (t, slot, uid, track) = {
                 let w = &self.plug_dock.wins[i];
-                (w.target, w.slot, w.plugin_id.clone())
+                (w.target, w.slot, w.slot_uid, w.track_id)
             };
-            match self.follow_plugin(t, slot, &id) {
-                Some(now) => self.plug_dock.wins[i].slot = now,
+            let found = self
+                .follow_target(t, track)
+                .and_then(|t| self.follow_slot(t, slot, uid).map(|s| (t, s)));
+            match found {
+                Some((t, s)) => {
+                    self.plug_dock.wins[i].target = t;
+                    self.plug_dock.wins[i].slot = s;
+                }
                 None => lost.push(i),
             }
         }

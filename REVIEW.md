@@ -151,15 +151,15 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 open.
+holds 19 High, 117 Medium and 131 Low findings: 23 fixed, 18 fixed in part, 226 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 1 | Audio engine | High | Recording grows a `Vec` one sample at a time inside the audio input callback | Fixed in part, see #182 | 2026-12-03 | 2026-12-04 |  |
 | 22 | Audio engine | High | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 |  |  |
 | 41 | Audio engine | High | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Fixed | 2026-12-03 | 2026-12-04 |  |
-| 182 | Audio engine | High | A recording drops input when the UI stalls for ~11 s (less at high rates), and the rest of the take lands early | Open | 2026-12-04 |  |  |
-| 258 | Audio engine | High | A recording loses input about 11 s after the window is minimized (or covered on macOS) | Open | 2026-12-04 |  |  |
+| 182 | Audio engine | High | A recording drops input when the UI stalls for ~11 s (less at high rates), and the rest of the take lands early | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 258 | Audio engine | High | A recording loses input about 11 s after the window is minimized (or covered on macOS) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 |  |  |
 | 23 | Audio engine | Medium | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 |  |  |
 | 42 | Audio engine | Medium | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 |  |  |
@@ -170,7 +170,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 48 | Audio engine | Medium | NaN and infinite samples reach the sound card when no effect runs | Open | 2026-12-03 |  |  |
 | 49 | Audio engine | Medium | The audio callbacks take egui's context lock to ask for a repaint | Open | 2026-12-03 |  |  |
 | 50 | Audio engine | Medium | Reverb and delay tails decay into denormals: CPU spikes when it goes quiet | Open | 2026-12-03 |  |  |
-| 183 | Audio engine | Medium | Stopping a long recording copies the whole take while holding the engine lock: a dropout at every Stop | Open | 2026-12-04 |  |  |
+| 183 | Audio engine | Medium | Stopping a long recording copies the whole take while holding the engine lock: a dropout at every Stop | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 186 | Audio engine | Medium | After a device rate change, automated tracks build and drop hosted plug-ins on the audio thread | Open | 2026-12-04 |  |  |
 | 187 | Audio engine | Medium | A plug-in's reported latency has no upper limit and sizes buffers on the audio thread | Open | 2026-12-04 |  |  |
 | 18 | Audio engine | Low | Monitored input piles up when no output stream drains it | Open | 2026-12-03 |  |  |
@@ -188,7 +188,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 60 | Audio engine | Low | `build_out` does not guard a 0-channel config (hardening) | Open | 2026-12-03 |  |  |
 | 61 | Audio engine | Low | `remap_channels` divides by zero for audio with no channels (hardening) | Open | 2026-12-03 |  |  |
 | 188 | Audio engine | Low | Three queues start too small and grow inside the audio callbacks (extra outputs, monitoring, scope) | Open | 2026-12-04 |  |  |
-| 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Open | 2026-12-04 |  |  |
+| 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 26 | Security and network | High | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Fixed in part, see #191 | 2026-12-03 | 2026-12-04 |  |
 | 63 | Security and network | High | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 27 | Security and network | Medium | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 |  |  |
@@ -199,7 +199,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 135 | Security and network | Medium | Speech runs the first `powershell.exe` found, starting in AudioCraft's own folder (Windows) | Open | 2026-12-04 |  |  |
 | 162 | Security and network | Medium | The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Windows) | Open | 2026-12-04 |  |  |
 | 165 | Security and network | Medium | CI runs unpinned actions and toolchain while holding write tokens | Open | 2026-12-04 |  |  |
-| 191 | Security and network | Medium | The new FFmpeg `trusted()` check takes the uid from `$HOME`, follows links and refuses the bundled copy for a second account (macOS) | Open | 2026-12-04 |  |  |
+| 191 | Security and network | Medium | The new FFmpeg `trusted()` check takes the uid from `$HOME`, follows links and refuses the bundled copy for a second account (macOS) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 192 | Security and network | Medium | The dev build (`cargo build`, the everyday build) still searches the working folder and five folders up for FFmpeg, unchecked | Open | 2026-12-04 |  |  |
 | 193 | Security and network | Medium | Download a free decoder runs `curl` and `tar` by bare name: a planted copy beside the program or a relative PATH entry runs | Open | 2026-12-04 |  |  |
 | 229 | Security and network | Medium | The automatic backup uses the session's inner name as a file name: a hostile .sesx writes outside the Backups folder | Open | 2026-12-04 |  |  |
@@ -217,7 +217,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 196 | Security and network | Low | macOS release builds add `../Resources` for a program outside a .app bundle | Open | 2026-12-04 |  |  |
 | 197 | Security and network | Low | A relative decoder path in the preferences is checked against the working folder but run through the search order | Open | 2026-12-04 |  |  |
 | 198 | Security and network | Low | The hand-over listener opens relative paths against the running instance's working folder | Open | 2026-12-04 |  |  |
-| 202 | MCP | High | An assistant's `remove_track` makes an open plug-in editor write into another track's plug-in (item 118 by track index) | Open | 2026-12-04 |  |  |
+| 202 | MCP | High | An assistant's `remove_track` makes an open plug-in editor write into another track's plug-in (item 118 by track index) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 30 | MCP | Medium | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 |  |  |
 | 31 | MCP | Medium | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 |  |  |
 | 78 | MCP | Medium | After "New token" (or any MCP setting change) on a fixed port, the server does not start again and never retries | Open | 2026-12-03 |  |  |
@@ -257,8 +257,8 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 94 | Files: open, import, export | High | Saving as .sesx silently loses the Master's effects, every Track EQ, Master mute, the metronome and clip groups | Fixed in part, see #218 | 2026-12-03 | 2026-12-04 |  |
 | 106 | Files: open, import, export | High | Export can write over an open file, its own source by default, and the editor still says it is saved | Fixed in part, see #221 | 2026-12-03 | 2026-12-04 |  |
 | 107 | Files: open, import, export | High | Save Selection As can write over the open file and leave it marked saved: closing it loses the rest | Fixed in part, see #221 | 2026-12-03 | 2026-12-04 |  |
-| 218 | Files: open, import, export | High | Saving a .sesx with Track EQ, the metronome or clip groups opens the compatibility window on every save, with no way through | Open | 2026-12-04 |  |  |
-| 234 | Files: open, import, export | High | Save As can write over another open file, which still counts as saved | Open | 2026-12-04 |  |  |
+| 218 | Files: open, import, export | High | Saving a .sesx with Track EQ, the metronome or clip groups opens the compatibility window on every save, with no way through | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 234 | Files: open, import, export | High | Save As can write over another open file, which still counts as saved | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 14 | Files: open, import, export | Medium | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 |  |  |
 | 15 | Files: open, import, export | Medium | Every MP3/AAC export uses the same temporary WAV | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 32 | Files: open, import, export | Medium | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 |  |  |
@@ -282,7 +282,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 150 | Files: open, import, export | Medium | One unreadable value in preferences.json resets every preference, for good at the next save | Fixed in part, see #220 | 2026-12-04 | 2026-12-04 |  |
 | 195 | Files: open, import, export | Medium | On Automatic, MP3/AAC export ignores downloaded decoders and chosen folders that video import uses | Open | 2026-12-04 |  |  |
 | 220 | Files: open, import, export | Medium | A preferences or workspaces file that cannot be read at start-up is still thrown away for good | Open | 2026-12-04 |  |  |
-| 221 | Files: open, import, export | Medium | Export and Save Selection As miss the open file when its path is spelled another way (mapped drive, UNC, link, 8.3) | Open | 2026-12-04 |  |  |
+| 221 | Files: open, import, export | Medium | Export and Save Selection As miss the open file when its path is spelled another way (mapped drive, UNC, link, 8.3) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 222 | Files: open, import, export | Medium | A native session with an unknown field or a wrongly typed value (e.g. `"rate": 44100.0`) loses it silently and counts as saved | Open | 2026-12-04 |  |  |
 | 224 | Files: open, import, export | Medium | Every missing file a session lists gets a one-second placeholder: a small hostile session asks for gigabytes | Open | 2026-12-04 |  |  |
 | 225 | Files: open, import, export | Medium | Gains in a native session are not limited: `"master_db": 1e39` makes the whole mix infinite | Open | 2026-12-04 |  |  |
@@ -322,9 +322,9 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 265 | Files: open, import, export | Low | An imported marker CSV can give a marker an infinite length | Open | 2026-12-04 |  |  |
 | 267 | Files: open, import, export | Low | Marker CSV round trip loses markers named "Name" or with a line break | Open | 2026-12-04 |  |  |
 | 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Fixed in part, see #240 | 2026-12-04 | 2026-12-04 |  |
-| 238 | Effects and plug-ins | High | With the rack switched off, Apply deletes every effect in the file's rack, with no undo (item 125's fix) | Open | 2026-12-04 |  |  |
-| 240 | Effects and plug-ins | High | With two copies of the same plug-in, an editor still saves its state into the other copy (item 118 by plug-in id) | Open | 2026-12-04 |  |  |
-| 244 | Effects and plug-ins | High | Saving, Copy or Cut while a plug-in editor is open keeps the plug-in's old state (a loaded sample is lost) | Open | 2026-12-04 |  |  |
+| 238 | Effects and plug-ins | High | With the rack switched off, Apply deletes every effect in the file's rack, with no undo (item 125's fix) | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 240 | Effects and plug-ins | High | With two copies of the same plug-in, an editor still saves its state into the other copy (item 118 by plug-in id) | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 244 | Effects and plug-ins | High | Saving, Copy or Cut while a plug-in editor is open keeps the plug-in's old state (a loaded sample is lost) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 3 | Effects and plug-ins | Medium | Speech Windows: curly quotes in the text break out of the PowerShell string | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 119 | Effects and plug-ins | Medium | Moving, removing or pasting effects in the panel leaves their automation on the wrong slot | Open | 2026-12-04 |  |  |
 | 120 | Effects and plug-ins | Medium | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Fixed in part, see #185 | 2026-12-04 | 2026-12-04 |  |
@@ -417,7 +417,7 @@ holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 
 | 169 | Build and release | Low | The Linux cross build fails on a clean machine (reads alsa-sys from the cargo registry) | Open | 2026-12-04 |  |  |
 | 180 | Build and release | Low | `build.rs` can keep a stale FFmpeg (wrong rerun name, size-only compare) | Open | 2026-12-04 |  |  |
 | 200 | Build and release | Low | The first fix batch raised no version and added no CHANGELOG entry (AGENTS.md) | Open | 2026-12-04 |  |  |
-| 159 | CI | High | Every push to main replaces a published release's downloads with builds of later code | Open | 2026-12-04 |  |  |
+| 159 | CI | High | Every push to main replaces a published release's downloads with builds of later code | Fixed in part, see #4 | 2026-12-04 | 2026-12-04 |  |
 | 175 | CI | Low | A clippy run that cannot build reports "0 lint findings" | Open | 2026-12-04 |  |  |
 | 12 | Code quality | Low | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 |  |  |
 | 190 | Code quality | Low | `even_out`'s doc comment now sits on `REC_CHUNK` | Open | 2026-12-04 |  |  |

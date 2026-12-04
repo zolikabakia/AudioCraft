@@ -435,7 +435,7 @@ impl App {
         // never over a file open in AudioCraft (its own source by default): the editor would
         // still say it is saved while the disk holds the export (REVIEW item 106; rule P2)
         let target = o.path();
-        if let Some(f) = self.file_at(&target).and_then(|id| self.file(id)) {
+        if let Some(f) = self.open_file_at_write(&target).and_then(|id| self.file(id)) {
             let name = f.name.clone();
             self.message(
                 "Export",

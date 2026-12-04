@@ -330,9 +330,10 @@ can read the token and replace release assets or the FFmpeg mirror.
 upload into a small job that alone has `contents: write`. **Test:** actionlint/zizmor in the Review
 workflow fails on unpinned `uses:` and persisted credentials in a job with write permissions.
 
-### - [ ] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
+### - [x] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:114` (item 26's fix): `trusted()` takes the user's uid from the owner of `$HOME`, not

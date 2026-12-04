@@ -102,26 +102,59 @@ pub fn bundled_roots(exe: Option<&Path>, cwd: Option<&Path>, manifest: Option<&P
     roots
 }
 
-/// The first `vendor/ffmpeg/bin/ffmpeg` under `roots` that is a file AudioCraft trusts.
+/// The first `vendor/ffmpeg/bin/ffmpeg` under `roots` that is a file AudioCraft trusts. The
+/// program's own folder (and a macOS bundle's `Resources`) holds what was installed with it; a
+/// development build's other roots get the full check.
 pub fn bundled_in(roots: &[PathBuf]) -> Option<PathBuf> {
     let rel = relative_path();
-    roots.iter().map(|r| r.join(&rel)).find(|c| c.is_file() && trusted(c))
+    let own: Vec<PathBuf> = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .map(|d| vec![d.clone(), d.parent().map(|c| c.join("Resources")).unwrap_or_default()])
+        .unwrap_or_default();
+    roots.iter().find_map(|r| {
+        let c = r.join(&rel);
+        let ok = if own.contains(r) { trusted_own(&c) } else { trusted(&c) };
+        (c.is_file() && ok).then_some(c)
+    })
 }
 
-/// On Unix, a program to run must belong to the person or to root and not be writable by
-/// others (one planted by another account is refused). Elsewhere: any file.
+/// On Unix, a program to run outside AudioCraft's own folder must not be a link, and it and
+/// every folder above it must belong to the person running AudioCraft (its effective user id,
+/// never `$HOME`'s owner) or to root and be writable by no one else: one planted by another
+/// account is refused (REVIEW items 26, 191). Elsewhere: any file.
 #[cfg(unix)]
 pub fn trusted(p: &Path) -> bool {
+    // SAFETY: geteuid has no preconditions and cannot fail
+    let me = unsafe { libc::geteuid() };
+    trusted_by(p, me)
+}
+
+/// `trusted` for the user id `me` (the tests give their own).
+#[cfg(unix)]
+pub fn trusted_by(p: &Path, me: u32) -> bool {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let Ok(m) = std::fs::metadata(p) else { return false };
-    let me = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok()).map(|h| h.uid());
-    let owner_ok = m.uid() == 0 || Some(m.uid()) == me;
-    owner_ok && m.permissions().mode() & 0o022 == 0
+    let Ok(m) = std::fs::symlink_metadata(p) else { return false };
+    if m.file_type().is_symlink() {
+        return false;
+    }
+    let ok = |m: &std::fs::Metadata| (m.uid() == 0 || m.uid() == me) && m.permissions().mode() & 0o022 == 0;
+    ok(&m)
+        && p.ancestors()
+            .skip(1)
+            .filter(|d| !d.as_os_str().is_empty())
+            .all(|d| std::fs::metadata(d).map(|m| ok(&m)).unwrap_or(false))
 }
 
 #[cfg(not(unix))]
 pub fn trusted(_: &Path) -> bool {
     true
+}
+
+/// A file in the program's own folder (the bundled copy): installed with the program by
+/// whoever installed it (an admin, for every account), so only a link is refused there.
+fn trusted_own(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink())
 }
 
 /// Confirm that an executable is a real FFmpeg we can run, not just a file with the right name.

@@ -647,6 +647,16 @@ impl OpenEditor {
     pub fn is_open(&self) -> bool {
         self.editor.as_ref().map(|e| e.is_open()).unwrap_or(true)
     }
+    /// The plug-in's full state now, the window staying open (read before a save, Copy or
+    /// Cut, so a sample loaded in it is never lost: REVIEW item 244).
+    pub fn read_state(&mut self) -> Option<Vec<u8>> {
+        match (self.reader.as_mut(), self.instance.as_mut()) {
+            (Some(r), _) => r.save_state(),
+            (None, Some(p)) => p.save_state(),
+            (None, None) => None,
+        }
+    }
+
     /// Close the window and return the plug-in's full state for the session.
     pub fn close(mut self) -> Option<Vec<u8>> {
         match (self.editor.as_mut(), self.instance.as_mut()) {

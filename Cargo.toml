@@ -58,6 +58,10 @@ rustfft = "6.4.1"
 # tests write some WAV files with an independent writer
 hound = "3.5.1"
 
+# the effective user id for the FFmpeg trust check (REVIEW item 191)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 # the same winit eframe uses: Linux opens through X11 (XWayland) so dropped files arrive
