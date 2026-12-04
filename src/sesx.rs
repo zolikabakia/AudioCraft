@@ -281,6 +281,7 @@ fn read_rack(n: &El) -> (Vec<EffectSlot>, RackOpts) {
                 effect,
                 enabled,
                 mix: 1.0,
+                uid: crate::dsp::next_slot_uid(),
             },
         ));
     }

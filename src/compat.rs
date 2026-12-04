@@ -31,17 +31,11 @@ pub struct Pending {
 /// What in `s` a `.sesx` file cannot hold, in words.
 pub fn issues(s: &Session) -> Vec<String> {
     let mut out = vec![];
-    // kept for AudioCraft in elements of its own, but Audition ignores them (REVIEW item 94)
-    let eq: Vec<&str> = s.tracks.iter().filter(|t| t.eq_on).map(|t| t.name.as_str()).collect();
-    if !eq.is_empty() {
-        out.push(format!("Track EQ on {} (kept for AudioCraft; Audition ignores it)", eq.join(", ")));
-    }
-    if s.metronome.on {
-        out.push("the metronome (kept for AudioCraft; Audition ignores it)".into());
-    }
-    // lost in a .sesx: clip ids are new on every load
+    // Track EQ and the metronome are written in AudioCraft's own elements: nothing to convert,
+    // so they never open the window (REVIEW item 218). Clip groups can't be kept (clip ids are
+    // new on every load): the conversion leaves them out.
     if !s.groups.is_empty() {
-        out.push("clip groups (a .sesx cannot keep them)".into());
+        out.push("clip groups (a .sesx cannot keep them; converting leaves them out)".into());
     }
     for t in &s.tracks {
         for c in &t.clips {
@@ -124,6 +118,9 @@ fn db_of(g: f32) -> f32 {
 pub fn convert(s: &mut Session, tol_db: f32) -> usize {
     let tol = tol_db.clamp(0.01, 3.0);
     let mut written = 0;
+    // clip groups have no place in a .sesx: converted, the session has none (so the question
+    // never comes back for them)
+    s.groups.clear();
     for t in s.tracks.iter_mut() {
         let eff = effective_fades(t);
         for (c, (efin, efout, xin, xout)) in t.clips.iter_mut().zip(eff) {

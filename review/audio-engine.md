@@ -434,9 +434,10 @@ out, with 0 channels.
 **Fix:** return `AudioData::new(d.rate, channels, 0)` when `d.ch` is empty. **Test:**
 `remap_channels(&AudioData::default(), 2)` gives 2 empty channels.
 
-### - [ ] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
+### - [x] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): a helper thread keeps the pool filled; input that found no room is written as silence, so the take keeps its timing. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:866` (item 1's fix): the input callback can only take a chunk from a pool of 8 per
@@ -454,9 +455,10 @@ timing and alignment hold; size the read-ahead in seconds (rate × seconds), or 
 thread that does not depend on UI frames. **Test:** a `RecBuf` with an empty pool fed N frames, then
 given chunks, holds a take of the full length with N zeros where the gap was, on every channel.
 
-### - [ ] 183. Stop copies the whole take under the engine lock (Medium)
+### - [x] 183. Stop copies the whole take under the engine lock (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): the take is joined after the engine lock is let go. Test: none (timing)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1557` (item 1's fix): `stop_recording` calls `buf.take()`, which joins every 256 KB
@@ -521,9 +523,10 @@ monitoring. Same family as items 19 and 57.
 for the largest block) and trim before pushing. **Test:** under a counting allocator, 10 s of callbacks
 with an extra output and 8 monitored inputs allocate nothing after the first block.
 
-### - [ ] 189. Recording chunks page-fault inside the input callback (Low)
+### - [x] 189. Recording chunks page-fault inside the input callback (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): new chunks have every page written once before they are handed in (`RecBuf::chunk`). Test: none (page faults)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1337` (item 1's fix): `top_up_recording` makes chunks with `vec![0.0; REC_CHUNK]`, which
@@ -536,9 +539,10 @@ possible input overruns on a busy system.
 takes). **Test:** hard to test directly; a test that `top_up_recording`'s chunks have been written to
 (e.g. filled through a helper that writes every page) documents it.
 
-### - [ ] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
+### - [x] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): the pool is refilled by a helper thread that runs whether the window draws or not. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing` (the refill itself needs a real device)
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/app.rs:4143`: the recording pool (item 182) is refilled only from `sync_engine`, which runs inside

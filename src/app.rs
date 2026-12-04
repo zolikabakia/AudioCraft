@@ -1586,6 +1586,20 @@ impl App {
             .find(|f| f.path.as_deref().is_some_and(|q| crate::library::same_file(q, p)))
             .map(|f| f.id)
     }
+    /// The open file that writing `p` would replace (REVIEW items 106, 107, 221, 234): found by
+    /// disk identity, whatever the spelling (a mapped drive or its network path, a link).
+    pub fn open_file_at_write(&self, p: &std::path::Path) -> Option<u64> {
+        self.open_file_at_write_except(p, None)
+    }
+
+    /// `open_file_at_write`, leaving out file `except` (the one being saved).
+    pub fn open_file_at_write_except(&self, p: &std::path::Path, except: Option<u64>) -> Option<u64> {
+        self.files
+            .iter()
+            .filter(|f| Some(f.id) != except)
+            .find(|f| f.path.as_deref().is_some_and(|q| crate::library::may_be_same_file(q, p)))
+            .map(|f| f.id)
+    }
     pub fn file(&self, id: u64) -> Option<&AudioFile> {
         self.files.iter().find(|f| f.id == id)
     }
@@ -2519,6 +2533,17 @@ impl App {
                 }
             }
         };
+        // never over another open file: it would keep its saved mark while the disk holds this
+        // one's audio (REVIEW item 234)
+        if let Some(other) = self.open_file_at_write_except(&path, Some(id)) {
+            let name = self.file(other).map(|f| f.name.clone()).unwrap_or_default();
+            self.message(
+                "Save As",
+                &format!("{} is open in AudioCraft ({name}). Save under another name, or close that file first.", path.display()),
+            );
+            return false;
+        }
+        let Some(f) = self.file(id) else { return false };
         // like Audition: writing over a path that already exists asks first
         if (save_as || f.path.as_deref() != Some(path.as_path())) && path.exists() {
             self.dialog = Some(Dialog::ConfirmReplace { id, path });
@@ -4474,6 +4499,8 @@ The take is still open; save it with File > Save As."
     }
 
     pub fn save_session(&mut self, save_as: bool) {
+        // what open plug-in windows hold goes into the session first (REVIEW item 244)
+        self.plug_flush_states();
         // a note left by an earlier save that was cancelled or failed is not this one's
         self.extra.save_note = None;
         // said before asking where: a save that cannot happen never asks for a path first

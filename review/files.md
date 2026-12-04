@@ -667,9 +667,10 @@ works but MP3 export fails.
 **Fix:** one shared search in the same order (chosen folders, bundled, downloaded, PATH, guessed) for
 both. **Test:** with only a downloaded build in a stand-in decoders folder, `find()` returns it.
 
-### - [ ] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
+### - [x] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/compat.rs:35`: item 94's fix added Track EQ, the metronome and clip groups to `issues()`, and
@@ -710,9 +711,10 @@ is also reset whole.
 has been read once; read non-UTF-8 lossily as `session_text` does. **Test:** a file with an invalid
 UTF-8 byte keeps every other field, or leaves a `.bad` copy and the original unchanged after `save`.
 
-### - [ ] 221. The open-file guards compare path text (Medium)
+### - [x] 221. The open-file guards compare path text (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): write guards use `library::may_be_same_file` (disk identity when the target exists). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/library.rs:443`: the guards for items 106 and 107 go through `file_at` → `same_file`, which answers
@@ -873,9 +875,10 @@ file. The pattern of items 111 and 150, not covered by item 8's fix.
 **Fix:** read the array entry by entry keeping strings; on a read error, don't save over the file until
 it has been read. **Test:** `["a.sesx", 5, "b.sesx"]` loads a.sesx and b.sesx.
 
-### - [ ] 234. Save As over another open file (High)
+### - [x] 234. Save As over another open file (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/app.rs:2523`: `save_file` asks Replace only because the path exists; it does not check `file_at`,

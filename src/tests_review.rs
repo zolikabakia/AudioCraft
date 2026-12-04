@@ -194,35 +194,41 @@ fn item94_sesx_keeps_master_rack_track_eq_and_metronome() {
     assert!(r.master.mute, "the master's mute");
     assert!(r.tracks[0].eq_on && (r.tracks[0].eq_master - 2.5).abs() < 1e-6, "the Track EQ");
     assert!(r.metronome.on && (r.metronome.bpm - 99.0).abs() < 1e-6, "the metronome");
-    // what Audition ignores is named before a .sesx save
-    let issues = crate::compat::issues(&s);
-    assert!(issues.iter().any(|i| i.contains("Track EQ")), "{issues:?}");
+    // kept in AudioCraft's own elements: nothing to convert, no question (item 218)
+    assert!(crate::compat::issues(&s).is_empty());
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// Item 118: an editor follows its plug-in when the rack changes, and never finds another
-/// plug-in's slot for it (removed: none; two copies and the old slot moved: none).
+/// Items 118, 240, 202: an editor follows its own slot instance, never another copy of the
+/// same plug-in, and follows its track when a track above is removed.
 #[test]
-fn item118_editors_follow_their_plugin_never_another() {
+fn item240_editors_follow_their_instance_and_track() {
     use crate::dsp::{Effect, EffectSlot};
     use crate::rack::RackTarget;
     let plug = |id: &str| EffectSlot::new(Effect::Plugin { id: id.into(), name: id.into(), params: vec![], state: None });
     let mut h = crate::tests_app::Harness::new(false, true);
-    h.app.session = Some(crate::session::Session::new("S", 48000, 1));
-    let t = RackTarget::Track(0);
-    // [A, B]: A's editor on slot 0
-    h.app.session.as_mut().unwrap().tracks[0].rack = vec![plug("vst:A"), plug("vst:B")];
-    assert_eq!(h.app.follow_plugin(t, 0, "vst:A"), Some(0));
-    // A removed: slot 0 is now B; A's editor finds nothing (closes without writing into B)
-    h.app.session.as_mut().unwrap().tracks[0].rack = vec![plug("vst:B")];
-    assert_eq!(h.app.follow_plugin(t, 0, "vst:A"), None);
-    assert_eq!(h.app.plugin_id_at(t, 0).as_deref(), Some("vst:B"));
-    // reordered [B, A]: A's editor follows A to slot 1
-    h.app.session.as_mut().unwrap().tracks[0].rack = vec![plug("vst:B"), plug("vst:A")];
-    assert_eq!(h.app.follow_plugin(t, 0, "vst:A"), Some(1));
-    // two copies of A and the old slot holds B: can't be told apart
-    h.app.session.as_mut().unwrap().tracks[0].rack = vec![plug("vst:B"), plug("vst:A"), plug("vst:A")];
-    assert_eq!(h.app.follow_plugin(t, 0, "vst:A"), None);
+    h.app.session = Some(crate::session::Session::new("S", 48000, 3));
+    let (a, b) = (plug("vst:Q"), plug("vst:Q"));
+    let (ua, ub) = (a.uid, b.uid);
+    assert_ne!(ua, ub, "two copies of one plug-in are two instances");
+    let t = RackTarget::Track(1);
+    h.app.session.as_mut().unwrap().tracks[1].rack = vec![a.clone(), b.clone()];
+    assert_eq!(h.app.follow_slot(t, 0, ua), Some(0));
+    // A dragged below B: A's editor follows A, never B
+    h.app.session.as_mut().unwrap().tracks[1].rack = vec![b.clone(), a.clone()];
+    assert_eq!(h.app.follow_slot(t, 0, ua), Some(1));
+    // A removed: nothing (the editor closes without writing into B)
+    h.app.session.as_mut().unwrap().tracks[1].rack = vec![b.clone()];
+    assert_eq!(h.app.follow_slot(t, 0, ua), None);
+    // a pasted copy is a new instance
+    assert_ne!(b.fresh_copy().uid, ub);
+    // item 202: track 0 removed: the editor's rack follows its track to index 0
+    let tid = h.app.session.as_ref().unwrap().tracks[1].id;
+    h.app.session.as_mut().unwrap().tracks.remove(0);
+    assert_eq!(h.app.follow_target(t, Some(tid)), Some(RackTarget::Track(0)));
+    // its track removed: nothing
+    h.app.session.as_mut().unwrap().tracks.remove(0);
+    assert_eq!(h.app.follow_target(t, Some(tid)), None);
 }
 
 /// Items 34, 120, 122, 123: effect settings from outside are kept to safe values; a delay of
@@ -332,7 +338,7 @@ fn item125_apply_with_the_rack_off_changes_nothing() {
     f.rack = vec![crate::dsp::EffectSlot::new(amp)];
     f.rack_power = false;
     let before = f.data.clone();
-    h.app.apply_rack(id);
+    let _ = h.app.apply_rack(id);
     assert_eq!(h.app.file(id).unwrap().data.ch, before.ch, "nothing baked in");
 }
 
@@ -360,4 +366,82 @@ fn item111_one_bad_workspace_keeps_the_others() {
     assert!(dropped);
     assert!(back.saved.iter().any(|(n, _)| n == "Mine"), "the good workspace stays");
     assert!(!back.saved.iter().any(|(n, _)| n == "Future"));
+}
+
+/// Item 218: Track EQ and the metronome never open the compatibility window; after
+/// conversion nothing is left to ask about.
+#[test]
+fn item218_no_compatibility_window_for_what_needs_no_conversion() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].eq_on = true;
+    s.metronome.on = true;
+    assert!(crate::compat::issues(&s).is_empty(), "{:?}", crate::compat::issues(&s));
+    s.groups.insert(1, 1);
+    assert!(!crate::compat::issues(&s).is_empty());
+    crate::compat::convert(&mut s, 0.5);
+    assert!(crate::compat::issues(&s).is_empty(), "nothing left after conversion");
+}
+
+/// Item 238: Apply with the rack switched off keeps the rack's effects.
+#[test]
+fn item238_apply_with_the_rack_off_keeps_the_rack() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let f = h.app.file_mut(id).unwrap();
+    f.rack = vec![
+        crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 }),
+        crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 6.0 }),
+    ];
+    f.rack_power = false;
+    assert!(!h.app.apply_rack(id), "nothing applied: the caller keeps the rack");
+    assert_eq!(h.app.file(id).unwrap().rack.len(), 2);
+}
+
+/// Items 221, 234: the write guards find an open file however its path is spelled, and Save As
+/// over another open file is refused.
+#[test]
+fn item234_save_as_never_writes_over_another_open_file() {
+    let d = temp("saveasover");
+    let take1 = d.join("take1.wav");
+    let take2 = d.join("take2.wav");
+    let data = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&take1, &data, 16, false).unwrap();
+    crate::audio::save_wav(&take2, &data, 16, false).unwrap();
+    let before = std::fs::read(&take2).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id1 = h.app.add_file("take1.wav".into(), Some(take1.clone()), data.clone(), 16, false, "test");
+    let id2 = h.app.add_file("take2.wav".into(), Some(take2.clone()), data, 16, false, "test");
+    // another spelling of take2's path (a "." step): still take2
+    let other = d.join(".").join("take2.wav");
+    assert_eq!(h.app.open_file_at_write(&other), Some(id2));
+    // take1 saved to take2's path (as a Save As would, once the dialog answered with it)
+    h.app.file_mut(id1).unwrap().path = Some(other.clone());
+    h.app.file_mut(id1).unwrap().saved_pos = None;
+    let saved = h.app.save_file(id1, false);
+    assert!(!saved, "refused");
+    assert_eq!(std::fs::read(&take2).unwrap(), before, "take2 on disk is unchanged");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Item 191: on Unix, a link is refused, a file of another account is refused, the user's own
+/// file passes (HOME is never consulted).
+#[cfg(unix)]
+#[test]
+fn item191_trust_follows_the_process_not_home() {
+    use crate::ffmpeg::trusted_by;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let d = temp("trust");
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let exe = d.join("ffmpeg");
+    std::fs::write(&exe, b"x").unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let me = std::fs::metadata(&exe).unwrap().uid();
+    // the folders above the temporary folder may be writable by others (/tmp): check only the
+    // file's own rules through a link and an owner mismatch
+    let link = d.join("link");
+    std::os::unix::fs::symlink(&exe, &link).unwrap();
+    assert!(!trusted_by(&link, me), "a link is refused");
+    assert!(!trusted_by(&exe, me.wrapping_add(12345)) || me == 0, "another account's file is refused");
+    let _ = std::fs::remove_dir_all(&d);
 }

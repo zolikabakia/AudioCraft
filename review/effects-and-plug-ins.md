@@ -371,9 +371,10 @@ non-widening `param_range` for `set_auto_param`; `ratio.max(1.0)` in the Compres
 Tube Compressor does (`src/fx2.rs:294`). **Test:** a session whose ratio lane holds 0.1 renders a block
 with the ratio at 1 or more and the output at the input's level or below.
 
-### - [ ] 238. Apply with the rack off wipes the rack (High)
+### - [x] 238. Apply with the rack off wipes the rack (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `apply_rack` returns whether it applied; the panel clears the rack only then, and Apply is disabled with the rack off. Test: `tests_review::item238_apply_with_the_rack_off_keeps_the_rack`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/rack.rs:1453`: item 125's fix makes `apply_rack` return early when the power is off, but the panel
@@ -399,9 +400,10 @@ restores the audio but not the rack.
 **Fix:** `f.rack.retain(|s| !s.enabled)` instead of `clear()`, or keep the rack in the undo step.
 **Test:** `apply_rack` on one enabled and one disabled slot leaves the disabled one in `f.rack`.
 
-### - [ ] 240. Plug-in editors confuse two copies of the same plug-in (High)
+### - [x] 240. Plug-in editors confuse two copies of the same plug-in (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): every `EffectSlot` has an instance id (`uid`, never saved, new on paste); editors follow it. Test: `tests_review::item240_editors_follow_their_instance_and_track`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/plugdock.rs:267`: `follow_plugin` matches by plug-in id only; if the editor's old slot now holds
@@ -458,9 +460,10 @@ Distortion are unlimited gains too. Automation's path is item 185; file loads ar
 `Effect::Reverb{damping: 5.0,..}.sanitized().make(48000)` on an impulse then 2 s of silence stays finite
 and below 1.0.
 
-### - [ ] 244. Open plug-in editors' state is not read before saving (High)
+### - [x] 244. Open plug-in editors' state is not read before saving (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `plug_flush_states` reads open editors' state into their slots (windows stay open) before session saves, Copy and Cut. Test: none (needs a real plug-in)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/plugdock.rs:404`: a hosted plug-in's full state is read only when its editor closes (`plug_close`,

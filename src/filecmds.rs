@@ -1027,7 +1027,7 @@ impl App {
                 };
                 // never over a file open in AudioCraft (the current one included): it would keep
                 // its saved mark while the disk holds only the selection (REVIEW item 107)
-                if let Some(open) = self.file_at(&p).and_then(|id| self.file(id)) {
+                if let Some(open) = self.open_file_at_write(&p).and_then(|id| self.file(id)) {
                     return Err(format!(
                         "{} is open in AudioCraft ({}). Save the selection under another name, or close that file first.",
                         p.display(),

@@ -792,17 +792,22 @@ pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange
 /// Samples per chunk of a take (about 1.4 s of one channel at 48 kHz).
 pub const REC_CHUNK: usize = 1 << 16;
 
-/// A recording take that the input callbacks fill without ever allocating (REVIEW item 1).
-/// Each channel is a list of fixed-size chunks; a full chunk is followed by one taken from a
-/// pool that the interface keeps filled (`Engine::top_up_recording`, every frame). The chunk
-/// lists keep spare capacity too, so a push never grows a `Vec` inside the callback. When the
-/// pool runs dry (the interface froze for seconds), samples are dropped and `overrun` says so,
-/// never an allocation on the audio thread.
+/// A recording take that the input callbacks fill without ever allocating (REVIEW items 1,
+/// 182, 189, 258). Each channel is a list of fixed-size chunks; a full chunk is followed by one
+/// taken from a pool kept filled by a helper thread (`Engine::start_recording` starts it; it
+/// runs whether or not the window draws, so a minimized or busy window never starves it), and
+/// by the interface too. The chunk lists keep spare capacity, so a push never grows a `Vec` in
+/// the callback, and new chunks have every page touched before they are handed in (no page
+/// faults in the callback). If the pool still runs dry, the samples that could not be stored are
+/// counted per channel and written as silence as soon as a chunk is there (and at the end), so
+/// the take keeps its length and its channels stay aligned; `overrun` says it happened.
 #[derive(Default)]
 pub struct RecBuf {
     chans: Vec<RecChannel>,
     pool: Vec<Box<[f32]>>,
-    /// Samples were dropped because no chunk was ready.
+    /// Chunks the pool should hold per channel (about `AHEAD_SECS` of audio).
+    ahead: usize,
+    /// Samples were lost (written as silence) because no chunk was ready.
     pub overrun: bool,
 }
 
@@ -811,17 +816,21 @@ struct RecChannel {
     chunks: Vec<Box<[f32]>>,
     /// How much of the last chunk is filled.
     fill: usize,
+    /// Samples that found no room, still to be written as silence.
+    missed: usize,
 }
 
 impl RecBuf {
-    /// Chunks kept ready per channel (about 11 s at 48 kHz).
-    pub const AHEAD: usize = 8;
+    /// Seconds of audio the pool keeps ready per channel.
+    pub const AHEAD_SECS: usize = 20;
 
-    /// A take for `n` channels, its pool already filled.
-    pub fn new(n: usize) -> RecBuf {
+    /// A take for `n` channels at `rate` Hz, its pool already filled.
+    pub fn new(n: usize, rate: u32) -> RecBuf {
+        let ahead = (rate.max(1) as usize * RecBuf::AHEAD_SECS).div_ceil(REC_CHUNK).max(2);
         let mut r = RecBuf {
             chans: (0..n).map(|_| RecChannel::default()).collect(),
             pool: vec![],
+            ahead,
             overrun: false,
         };
         let want = r.chunks_wanted();
@@ -830,13 +839,19 @@ impl RecBuf {
         r
     }
 
-    fn chunk() -> Box<[f32]> {
-        vec![0.0f32; REC_CHUNK].into_boxed_slice()
+    /// A new chunk with every page written once (so the callback's first write never faults).
+    pub fn chunk() -> Box<[f32]> {
+        let mut c = vec![0.0f32; REC_CHUNK].into_boxed_slice();
+        for i in (0..REC_CHUNK).step_by(1024) {
+            // SAFETY: `i` is inside the slice; a volatile write so the touch is not optimised out
+            unsafe { std::ptr::write_volatile(c.as_mut_ptr().add(i), 0.0) };
+        }
+        c
     }
 
     /// How many more chunks the pool should get (none while it holds enough).
     pub fn chunks_wanted(&self) -> usize {
-        (self.chans.len() * RecBuf::AHEAD).saturating_sub(self.pool.len())
+        (self.chans.len() * self.ahead).saturating_sub(self.pool.len())
     }
 
     /// Hand in chunks made outside the lock, and keep spare room in every chunk list.
@@ -846,33 +861,46 @@ impl RecBuf {
     }
 
     fn reserve_lists(&mut self) {
+        let spare = self.ahead * 2;
         for c in self.chans.iter_mut() {
-            if c.chunks.capacity() - c.chunks.len() < RecBuf::AHEAD * 2 {
-                c.chunks.reserve(RecBuf::AHEAD * 4);
+            if c.chunks.capacity() - c.chunks.len() < spare {
+                c.chunks.reserve(spare * 2);
             }
         }
     }
 
-    /// Append one sample to channel `c` (from an input callback: never allocates).
-    pub fn push(&mut self, c: usize, v: f32) {
-        let Some(ch) = self.chans.get_mut(c) else { return };
+    /// Store one sample in channel `c` if there is room (never allocates).
+    fn put(chans: &mut [RecChannel], pool: &mut Vec<Box<[f32]>>, c: usize, v: f32) -> bool {
+        let Some(ch) = chans.get_mut(c) else { return true };
         let full = ch.chunks.last().is_none_or(|_| ch.fill >= REC_CHUNK);
         if full {
-            // a list with no spare room, or no chunk ready: drop it rather than allocate
             if ch.chunks.len() == ch.chunks.capacity() {
-                self.overrun = true;
-                return;
+                return false;
             }
-            let Some(next) = self.pool.pop() else {
-                self.overrun = true;
-                return;
-            };
+            let Some(next) = pool.pop() else { return false };
             ch.chunks.push(next);
             ch.fill = 0;
         }
         if let Some(last) = ch.chunks.last_mut() {
             last[ch.fill] = v;
             ch.fill += 1;
+        }
+        true
+    }
+
+    /// Append one sample to channel `c` (from an input callback: never allocates). Samples that
+    /// found no room before are written first, as silence.
+    pub fn push(&mut self, c: usize, v: f32) {
+        let Some(missed) = self.chans.get(c).map(|ch| ch.missed) else { return };
+        let mut left = missed;
+        while left > 0 && RecBuf::put(&mut self.chans, &mut self.pool, c, 0.0) {
+            left -= 1;
+        }
+        let stored = left == 0 && RecBuf::put(&mut self.chans, &mut self.pool, c, v);
+        let ch = &mut self.chans[c];
+        ch.missed = left + usize::from(!stored);
+        if !stored {
+            self.overrun = true;
         }
     }
 
@@ -901,17 +929,19 @@ impl RecBuf {
         mm
     }
 
-    /// The take as plain channels (each as long as it was filled).
+    /// The take as plain channels: everything stored, then the silence still owed (so every
+    /// channel is as long as the time it recorded).
     pub fn take(self) -> Vec<Vec<f32>> {
         self.chans
             .into_iter()
             .map(|c| {
                 let n = c.chunks.len();
-                let mut out = Vec::with_capacity(n.saturating_sub(1) * REC_CHUNK + c.fill);
+                let mut out = Vec::with_capacity(n.saturating_sub(1) * REC_CHUNK + c.fill + c.missed);
                 for (i, k) in c.chunks.iter().enumerate() {
                     let len = if i + 1 == n { c.fill } else { REC_CHUNK };
                     out.extend_from_slice(&k[..len.min(k.len())]);
                 }
+                out.resize(out.len() + c.missed, 0.0);
                 out
             })
             .collect()
@@ -1312,12 +1342,45 @@ impl Engine {
             self.in_failed = false;
             self.open_input()?;
         }
-        let n = self.lock().in_channels.max(1);
+        let (n, rate) = {
+            let s = self.lock();
+            (s.in_channels.max(1), s.rec_rate)
+        };
         // the take's chunks are made here, on the interface thread, never in the callback
-        let take = RecBuf::new(n);
-        let mut s = self.lock();
-        s.rec = take;
-        s.recording = true;
+        let take = RecBuf::new(n, rate);
+        {
+            let mut s = self.lock();
+            s.rec = take;
+            s.recording = true;
+        }
+        // a helper keeps the pool filled while recording, whether the window draws or not
+        // (minimized, a file dialog open: REVIEW items 182, 258)
+        let shared = self.shared.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let want = {
+                let s = match shared.lock() {
+                    Ok(g) => g,
+                    Err(p) => p.into_inner(),
+                };
+                if !s.recording {
+                    return;
+                }
+                s.rec.chunks_wanted()
+            };
+            if want == 0 {
+                continue;
+            }
+            let chunks: Vec<Box<[f32]>> = (0..want).map(|_| RecBuf::chunk()).collect();
+            let mut s = match shared.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
+            if !s.recording {
+                return;
+            }
+            s.rec.give(chunks);
+        });
         Ok(())
     }
 
@@ -1334,7 +1397,7 @@ impl Engine {
         if want == 0 {
             return;
         }
-        let chunks: Vec<Box<[f32]>> = (0..want).map(|_| vec![0.0f32; REC_CHUNK].into_boxed_slice()).collect();
+        let chunks: Vec<Box<[f32]>> = (0..want).map(|_| RecBuf::chunk()).collect();
         self.lock().rec.give(chunks);
     }
 
@@ -1554,14 +1617,15 @@ impl Engine {
         s.recording = false;
         let buf = std::mem::take(&mut s.rec);
         s.rec_overrun = buf.overrun;
+        let rate = s.rec_rate;
+        // the take is joined outside the engine lock: the audio callbacks never wait on a copy of
+        // a long recording (REVIEW item 183)
+        drop(s);
         let mut rec = buf.take();
         // the extra devices run on clocks of their own: their channels take the main device's
         // length (cut, or padded with silence)
         even_out(&mut rec);
-        let d = AudioData {
-            rate: s.rec_rate,
-            ch: rec,
-        };
+        let d = AudioData { rate, ch: rec };
         if d.frames() == 0 { None } else { Some(d) }
     }
 }
@@ -1686,7 +1750,7 @@ mod multichannel_tests {
         println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note);
         {
             let mut s = e.lock();
-            s.rec = RecBuf::new(n);
+            s.rec = RecBuf::new(n, 48000);
             s.recording = true;
         }
         std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -1700,7 +1764,7 @@ mod multichannel_tests {
     fn a_take_fills_chunk_after_chunk_without_allocating() {
         // REVIEW item 1: the callback only takes chunks from the pool and pushes them into
         // lists with spare room; the samples come back in order across chunk boundaries
-        let mut r = RecBuf::new(2);
+        let mut r = RecBuf::new(2, 48000);
         let caps: Vec<usize> = r.chans.iter().map(|c| c.chunks.capacity()).collect();
         let n = REC_CHUNK * 3 + 17;
         for i in 0..n {
@@ -1716,23 +1780,36 @@ mod multichannel_tests {
     }
 
     #[test]
-    fn a_take_whose_pool_ran_dry_drops_samples_never_allocates() {
-        let mut r = RecBuf::new(1);
-        for i in 0..(REC_CHUNK * (RecBuf::AHEAD + 2)) {
-            r.push(0, i as f32);
+    fn a_take_whose_pool_ran_dry_keeps_its_timing() {
+        // REVIEW item 182: what found no room is written as silence once a chunk is there, so
+        // the take keeps its length and its channels stay aligned
+        let mut r = RecBuf::new(2, 8000);
+        let cap = REC_CHUNK * r.ahead;
+        let n = cap + 1000;
+        for i in 0..n {
+            r.push(0, 1.0 + i as f32);
+            r.push(1, 1.0);
         }
-        assert!(r.overrun, "the pool ran dry: samples dropped and said");
-        assert_eq!(r.take()[0].len(), REC_CHUNK * RecBuf::AHEAD, "what fitted is kept");
-        // topped up in time, nothing is lost
-        let mut r = RecBuf::new(1);
-        for i in 0..(REC_CHUNK * (RecBuf::AHEAD + 2)) {
-            if r.chunks_wanted() > 2 {
-                let want = r.chunks_wanted();
-                r.give((0..want).map(|_| vec![0.0f32; REC_CHUNK].into_boxed_slice()).collect());
-            }
-            r.push(0, i as f32);
+        assert!(r.overrun, "the pool ran dry");
+        // a chunk arrives (the helper thread), then more input
+        let want = r.chunks_wanted().max(2);
+        r.give((0..want).map(|_| RecBuf::chunk()).collect());
+        for _ in 0..10 {
+            r.push(0, 7.0);
+            r.push(1, 7.0);
         }
-        assert!(!r.overrun);
+        let ch = r.take();
+        assert_eq!(ch[0].len(), n + 10, "the full length: the gap is silence");
+        assert_eq!(ch[0].len(), ch[1].len(), "channels aligned");
+        assert_eq!(ch[0][cap], 0.0, "silence where input was lost");
+        assert_eq!(ch[0][n + 9], 7.0, "later input lands at its own time");
+        // never refilled: the silence owed is added at the end
+        let mut r = RecBuf::new(1, 8000);
+        let cap = REC_CHUNK * r.ahead;
+        for _ in 0..cap + 5 {
+            r.push(0, 1.0);
+        }
+        assert_eq!(r.take()[0].len(), cap + 5);
     }
 
     /// A take from several devices comes out with every channel as long as the first.

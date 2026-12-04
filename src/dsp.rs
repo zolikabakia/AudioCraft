@@ -4167,11 +4167,30 @@ fn scale_labels(lo: f32, hi: f32, log: bool) -> Vec<(f32, String)> {
 
 // ---------------------------------------------------------------- slots
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EffectSlot {
     pub effect: Effect,
     pub enabled: bool,
     pub mix: f32,
+    /// This slot's instance, unique in the running app (never saved; a pasted copy gets its
+    /// own): what an open plug-in editor follows, so two copies of one plug-in are never
+    /// confused (REVIEW item 240).
+    #[serde(skip, default = "next_slot_uid")]
+    pub uid: u64,
+}
+
+/// Two slots are equal when their settings are: the instance id is left out (a rack saved and
+/// read back, an undo step, a settings check all compare settings).
+impl PartialEq for EffectSlot {
+    fn eq(&self, o: &Self) -> bool {
+        self.effect == o.effect && self.enabled == o.enabled && self.mix == o.mix
+    }
+}
+
+/// A fresh `EffectSlot::uid`.
+pub fn next_slot_uid() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl EffectSlot {
@@ -4180,7 +4199,13 @@ impl EffectSlot {
             effect,
             enabled: true,
             mix: 1.0,
+            uid: next_slot_uid(),
         }
+    }
+
+    /// The same slot as a new instance (a paste, a copy into another rack).
+    pub fn fresh_copy(&self) -> Self {
+        Self { uid: next_slot_uid(), ..self.clone() }
     }
 }
 

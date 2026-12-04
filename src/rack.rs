@@ -345,6 +345,8 @@ impl App {
     /// Ctrl+C in the Effects Rack: the picked effects, with all their settings, go to the effects
     /// clipboard. False when nothing is picked.
     pub fn copy_effects(&mut self) -> bool {
+        // what open plug-in windows hold goes with the copy (REVIEW item 244)
+        self.plug_flush_states();
         let Some(t) = self.rack_target() else { return false };
         let Some((_, slots, _)) = self.rack_get(t) else { return false };
         let picked: Vec<crate::dsp::EffectSlot> = self.picked_effects(t).into_iter().filter_map(|i| slots.get(i).cloned()).collect();
@@ -359,6 +361,7 @@ impl App {
 
     /// Ctrl+X in the Effects Rack: copy the picked effects, then take them out.
     pub fn cut_effects(&mut self) -> bool {
+        self.plug_flush_states();
         if !self.copy_effects() {
             return false;
         }
@@ -401,7 +404,9 @@ impl App {
             return false;
         }
         let at = self.rack_selected.unwrap_or(slots.len()).min(slots.len());
-        let new: Vec<crate::dsp::EffectSlot> = self.extra.fx_clipboard.iter().take(room).cloned().collect();
+        // pasted effects are new instances (an open editor never takes one for its own)
+        let new: Vec<crate::dsp::EffectSlot> =
+            self.extra.fx_clipboard.iter().take(room).map(|s| s.fresh_copy()).collect();
         let n = new.len();
         for (k, e) in new.into_iter().enumerate() {
             slots.insert(at + k, e);
@@ -685,14 +690,17 @@ impl App {
     }
 
     /// Apply the file's rack (with its input/output gain and mix) to the selection or entire file.
-    pub fn apply_rack(&mut self, id: u64) {
+    /// Bake the file's rack into its audio. True when it did (then the rack is cleared by the
+    /// caller); false when there was nothing to apply, and the rack must stay as it is (REVIEW
+    /// item 238).
+    pub fn apply_rack(&mut self, id: u64) -> bool {
         let entire = self.rack_entire;
-        let Some(f) = self.file(id) else { return };
+        let Some(f) = self.file(id) else { return false };
         // a rack switched off is heard as nothing: Apply bakes nothing in either (REVIEW item
         // 125); and only the slots that are on, as playback runs them
         if !f.rack_power {
             self.status = "The Effects Rack is switched off: nothing to apply".into();
-            return;
+            return false;
         }
         let slots: Vec<EffectSlot> = f.rack.iter().filter(|s| s.enabled).cloned().collect();
         let (gi, go, mix) = (
@@ -728,6 +736,7 @@ impl App {
         }
         self.rack_window = None;
         self.status = "Effects Rack applied".into();
+        true
     }
 
     /// Floating "Rack Effect" window for one slot.
@@ -1442,15 +1451,20 @@ impl App {
             }
             if let RackTarget::File(id) = t {
                 ui.add_space(6.0);
-                let can = !slots.is_empty();
+                let power = self.file(id).is_some_and(|f| f.rack_power);
+                let can = !slots.is_empty() && power;
                 if craft_ui::buttons::Button::new("Apply")
                     .enabled(can)
-                    .tooltip("Process the audio with the rack, then clear it")
+                    .tooltip(if power {
+                        "Process the audio with the rack, then clear it"
+                    } else {
+                        "The rack is switched off: turn it on to apply it"
+                    })
                     .show(ui)
                     .clicked()
                     && can
+                    && self.apply_rack(id)
                 {
-                    self.apply_rack(id);
                     slots.clear();
                 }
                 craft_ui::display::Text::new("Process:").shade(craft_ui::display::Shade::Muted).show(ui);

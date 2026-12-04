@@ -428,6 +428,25 @@ pub fn file_id(_: &Path) -> Option<FileId> {
     None
 }
 
+/// For a write guard (may writing `b` replace the file `a`?): unlike `same_file`, text that
+/// differs is not taken as "different" when the target exists, because a mapped drive and its
+/// network path, a link, a `subst` drive or an 8.3 name all spell one file differently. Then the
+/// disk decides: canonical paths, or else the files' identities (REVIEW item 221).
+pub fn may_be_same_file(a: &Path, b: &Path) -> bool {
+    if same_file(a, b) {
+        return true;
+    }
+    if !b.exists() || !a.exists() {
+        return false;
+    }
+    if let (Ok(x), Ok(y)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        if x == y {
+            return true;
+        }
+    }
+    matches!((file_id(a), file_id(b)), (Some(x), Some(y)) if x == y)
+}
+
 /// Rule P2 with the disk lookups given (the tests give failing ones).
 pub fn same_file_with(
     a: &Path,
