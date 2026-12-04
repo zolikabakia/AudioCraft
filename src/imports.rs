@@ -67,8 +67,8 @@ impl ImportQueue {
         self.start_with(id, path.clone(), ctx, move || {
             let loaded = audio::load(&path)
                 .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-            if let Some(need) = need {
-                if loaded.data.duration() + 0.01 < need {
+            if let Some(need) = need
+                && loaded.data.duration() + 0.01 < need {
                     return Err(format!(
                         "{} is {:.2} s long; its clips need {:.2} s",
                         path.display(),
@@ -76,7 +76,6 @@ impl ImportQueue {
                         need
                     ));
                 }
-            }
             let peaks = crate::peakcache::peaks_for(&path, &loaded.data);
             Ok(PreparedImport {
                 data: loaded.data,

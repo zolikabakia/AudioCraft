@@ -179,7 +179,7 @@ fn param_item(
 pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
     let mut touched = false;
     let toggle_main =
-        |ui: &mut egui::Ui, on: &mut bool, label: &str| crate::cmenu::toggle(ui, on, &*(label)).changed();
+        |ui: &mut egui::Ui, on: &mut bool, label: &str| crate::cmenu::toggle(ui, on, label).changed();
     if toggle_main(ui, &mut tr.auto.show_vol, "Volume") {
         if !tr.auto.show_vol && tr.auto.param == 0 {
             tr.auto.param = if tr.auto.show_pan { 1 } else { 0 };
@@ -226,7 +226,9 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
     touched |= param_item(ui, tr, "rack.out", "Rack Output", "", -48.0, 24.0);
     touched |= param_item(ui, tr, "rack.mix", "Rack Mix", "", 0.0, 1.0);
     touched |= param_item(ui, tr, "rack.power", "Rack Power", "", 0.0, 1.0);
-    let effects: Vec<(usize, String, Vec<(String, String, f32, f32, f32)>, bool)> = tr
+    // (parameter path, name, value, low, high)
+    type Params = Vec<(String, String, f32, f32, f32)>;
+    let effects: Vec<(usize, String, Params, bool)> = tr
         .rack
         .iter()
         .enumerate()
@@ -293,12 +295,12 @@ pub fn select_combo(
     };
     // each lane's picker keeps its own identity (two lanes can show the same choice)
     ui.push_id(id, |ui| crate::cmenu::combo(ui, 110.0, (cur).to_string(), |ui| { 
-            if crate::cmenu::radio(ui, true, tr.auto.param == 0, &*("Volume"), "").clicked() {
+            if crate::cmenu::radio(ui, true, tr.auto.param == 0, "Volume", "").clicked() {
                 tr.auto.param = 0;
                 tr.auto.show_vol = true;
                 touched = true;
             }
-            if crate::cmenu::radio(ui, true, tr.auto.param == 1, &*("Pan"), "").clicked() {
+            if crate::cmenu::radio(ui, true, tr.auto.param == 1, "Pan", "").clicked() {
                 tr.auto.param = 1;
                 tr.auto.show_pan = true;
                 touched = true;
@@ -314,7 +316,7 @@ pub fn select_combo(
                 crate::cmenu::sep(ui);
             }
             for (k, l) in shown {
-                if crate::cmenu::radio(ui, true, tr.auto.param == 2 && tr.auto.sel == k, &*(&l), "")
+                if crate::cmenu::radio(ui, true, tr.auto.param == 2 && tr.auto.sel == k, &l, "")
                     .clicked()
                 {
                     tr.auto.param = 2;
@@ -522,11 +524,9 @@ pub fn lane_tools(
         "Previous keyframe",
     )
     .clicked()
-    {
-        if let Some(t) = st.prev {
+        && let Some(t) = st.prev {
             *cursor = t;
         }
-    }
     let tip_add = if st.on_key {
         "There is a keyframe at the playhead"
     } else {
@@ -546,11 +546,9 @@ pub fn lane_tools(
         "Next keyframe",
     )
     .clicked()
-    {
-        if let Some(t) = st.next {
+        && let Some(t) = st.next {
             *cursor = t;
         }
-    }
     (touched, hist)
 }
 

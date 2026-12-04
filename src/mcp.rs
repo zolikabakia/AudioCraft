@@ -341,8 +341,8 @@ fn serve(
     // (checked once the body is read: refusing before that can reset the connection on
     // Windows, and the client would lose the answer)
     let header_version = header("mcp-protocol-version").map(str::to_string);
-    if let Some(v) = &header_version {
-        if !PROTOCOL_VERSIONS.contains(&v.as_str()) {
+    if let Some(v) = &header_version
+        && !PROTOCOL_VERSIONS.contains(&v.as_str()) {
             let err = rpc_error(
                 &Value::Null,
                 -32600,
@@ -353,7 +353,6 @@ fn serve(
             );
             return respond(&mut stream, "400 Bad Request", "application/json", &err.to_string(), "");
         }
-    }
     if header("content-type").is_some_and(|c| !c.to_ascii_lowercase().starts_with("application/json")) {
         return respond(&mut stream, "415 Unsupported Media Type", "text/plain", "send application/json", "");
     }
@@ -401,13 +400,12 @@ fn serve(
         Ok(Some(v)) => {
             // a successful initialize starts a session
             let mut extra = String::new();
-            if is_init {
-                if let Some(pv) = v.pointer("/result/protocolVersion").and_then(|x| x.as_str()) {
+            if is_init
+                && let Some(pv) = v.pointer("/result/protocolVersion").and_then(|x| x.as_str()) {
                     let sid = new_token()[..32].to_string();
                     extra = format!("Mcp-Session-Id: {sid}\r\n");
                     add_session(sessions, sid, pv);
                 }
-            }
             respond(&mut stream, "200 OK", "application/json", &v.to_string(), &extra)
         }
         Ok(None) => respond(&mut stream, "202 Accepted", "text/plain", "", ""),
@@ -1037,7 +1035,7 @@ impl App {
                 return Some(rpc_error(&Value::Null, -32600, "initialize must not be part of a batch"));
             }
             let out: Vec<Value> = batch.iter().filter_map(|m| self.mcp_one(m, ctx)).collect();
-            return (!out.is_empty()).then(|| Value::Array(out));
+            return (!out.is_empty()).then_some(Value::Array(out));
         }
         self.mcp_one(msg, ctx)
     }
@@ -1600,11 +1598,10 @@ impl App {
                     let out = route_named(s, v, &hardware, true)?;
                     if is_bus {
                         // a bus may feed another bus, never one that leads back to it
-                        if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id)) {
-                            if target == i || s.bus_path(target).contains(&i) {
+                        if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id))
+                            && (target == i || s.bus_path(target).contains(&i)) {
                                 return Err("that would route the bus back into itself".into());
                             }
-                        }
                     }
                     s.tracks[i].io.output = out;
                     changed.push(format!("output {}", s.route_label(&s.tracks[i].io.output)));
@@ -1784,11 +1781,10 @@ impl App {
 
     /// A track rack's effect automation follows its effects (other racks have none).
     fn mcp_remap_automation(&mut self, t: crate::rack::RackTarget, map: impl Fn(usize) -> Option<usize>) {
-        if let crate::rack::RackTarget::Track(i) = t {
-            if let Some(tr) = self.session.as_mut().and_then(|s| s.tracks.get_mut(i)) {
+        if let crate::rack::RackTarget::Track(i) = t
+            && let Some(tr) = self.session.as_mut().and_then(|s| s.tracks.get_mut(i)) {
                 tr.remap_fx_automation(map);
             }
-        }
     }
 
     /// Bring the list of changes up to date: whatever changed in the project since it was last
@@ -2093,11 +2089,10 @@ fn route_named(s: &crate::session::Session, v: &Value, hardware: &[String], outp
     if let Some(i) = s.tracks.iter().position(|t| t.bus && t.name.eq_ignore_ascii_case(n)) {
         return bus(i);
     }
-    if output {
-        if let Some(h) = hardware.iter().find(|h| h.eq_ignore_ascii_case(n)) {
+    if output
+        && let Some(h) = hardware.iter().find(|h| h.eq_ignore_ascii_case(n)) {
             return Ok(h.clone());
         }
-    }
     let busses: Vec<String> = s.busses().into_iter().map(|(_, n)| n).collect();
     Err(format!(
         "no bus{} is called {n}; busses: {}",

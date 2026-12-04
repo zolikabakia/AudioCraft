@@ -1695,7 +1695,7 @@ impl Effect {
                 });
             }
             Effect::DeHum { freq, harmonics, q } => {
-                let bank = (1..=(*harmonics).max(1).min(10))
+                let bank = (1..=(*harmonics).clamp(1, 10))
                     .filter_map(|h| {
                         let f = *freq * h as f32;
                         (f > 10.0 && f < rate * 0.45)
@@ -4187,6 +4187,16 @@ impl PartialEq for EffectSlot {
     }
 }
 
+/// Whether two racks hold the same instances with the same settings: what decides whether a
+/// running chain must follow (two copies of one plug-in with equal settings swapped are a
+/// change: each running instance must move with its slot, REVIEW item 274).
+pub fn same_instances(a: &[EffectSlot], b: &[EffectSlot]) -> bool {
+    a == b && a.iter().zip(b).all(|(x, y)| x.uid == y.uid)
+}
+
+/// A playing plug-in's own editor, and the reader of its state (`Processor::live_editor`).
+pub type LiveEditor = (Box<dyn soundcraft_dsp::PluginEditor>, Option<Box<dyn soundcraft_dsp::PluginStateReader>>);
+
 /// A fresh `EffectSlot::uid`.
 pub fn next_slot_uid() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -4259,9 +4269,11 @@ impl Chain {
             *self = Chain::new(slots, rate);
             return;
         }
-        if en.len() != self.procs.len() {
-            // an effect was added, removed or bypassed: keep the running processors of the
-            // others (a plug-in keeps its instance, sound and settings), build only new ones
+        let moved = en.iter().zip(&self.slots).any(|(a, b)| a.uid != b.uid);
+        if en.len() != self.procs.len() || moved {
+            // an effect was added, removed, bypassed or moved: keep the running processors of
+            // the others, each with its own slot (a plug-in keeps its instance, sound and
+            // settings), build only new ones
             let mut old: Vec<Option<(Box<dyn Processor>, f32)>> = std::mem::take(&mut self.procs)
                 .into_iter()
                 .map(Some)
@@ -4272,8 +4284,10 @@ impl Chain {
                 (x, y) => std::mem::discriminant(x) == std::mem::discriminant(y),
             };
             for s in &en {
+                // its own instance first (by uid), then one with the same settings, then the same kind
                 let pick = (0..old.len())
-                    .find(|&j| old[j].is_some() && old_slots[j] == **s)
+                    .find(|&j| old[j].is_some() && old_slots[j].uid == s.uid)
+                    .or_else(|| (0..old.len()).find(|&j| old[j].is_some() && old_slots[j] == **s))
                     .or_else(|| {
                         (0..old.len()).find(|&j| old[j].is_some() && same(&old_slots[j], s))
                     });
@@ -4410,7 +4424,7 @@ impl Chain {
                     }
                     let held = &mut self.dry_delay[i];
                     if held.len() < buf.len() {
-                        held.resize_with(buf.len(), || std::iter::repeat(0.0).take(lat).collect());
+                        held.resize_with(buf.len(), || std::iter::repeat_n(0.0, lat).collect());
                     }
                     for (d, q) in self.dry.iter_mut().zip(held.iter_mut()) {
                         for x in d.iter_mut() {
@@ -4462,12 +4476,7 @@ pub trait Processor: Send + AsAny {
     }
     /// A hosted plug-in's own editor and state reader, driving this very (playing) instance.
     /// UI thread. `None` for built-in effects.
-    fn live_editor(
-        &mut self,
-    ) -> Option<(
-        Box<dyn soundcraft_dsp::PluginEditor>,
-        Option<Box<dyn soundcraft_dsp::PluginStateReader>>,
-    )> {
+    fn live_editor(&mut self) -> Option<LiveEditor> {
         None
     }
     /// The instance already holds this saved state (read from it), so a slot that now stores it
@@ -4769,7 +4778,7 @@ impl Processor for Freeverb {
         for i in 0..n {
             let input = buf.iter().map(|c| c[i]).sum::<f32>() * 0.015 / nch as f32 * 2.0;
             let mut outs = [0.0f32; 2];
-            for s in 0..2 {
+            for (s, out) in outs.iter_mut().enumerate() {
                 let mut acc = 0.0;
                 for c in self.combs[s].iter_mut() {
                     acc += c.run(input, self.fb, self.damp);
@@ -4777,7 +4786,7 @@ impl Processor for Freeverb {
                 for a in self.alls[s].iter_mut() {
                     acc = a.run(acc);
                 }
-                outs[s] = acc;
+                *out = acc;
             }
             if nch == 1 {
                 buf[0][i] =
@@ -5379,7 +5388,7 @@ pub fn gen_noise(
                 NoiseColor::Pink => {
                     b0 = 0.99886 * b0 + w * 0.0555179;
                     b1 = 0.99332 * b1 + w * 0.0750759;
-                    b2 = 0.96900 * b2 + w * 0.1538520;
+                    b2 = 0.96900 * b2 + w * 0.153_852;
                     b3 = 0.86650 * b3 + w * 0.3104856;
                     b4 = 0.55000 * b4 + w * 0.5329522;
                     b5 = -0.7616 * b5 - w * 0.0168980;
@@ -5641,8 +5650,8 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
                         if k == 0 || k == n / 2 { Complex::new(v.re, 0.0) } else { v }
                     };
                     let i_unit = Complex::new(0.0f32, 1.0);
-                    for k in 0..bins {
-                        buf[k] = y(c0, k) + i_unit * y(c1, k);
+                    for (k, v) in buf.iter_mut().enumerate().take(bins) {
+                        *v = y(c0, k) + i_unit * y(c1, k);
                     }
                     for k in 1..n / 2 {
                         buf[n - k] = y(c0, k).conj() + i_unit * y(c1, k).conj();
@@ -5667,9 +5676,9 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
                     }
                 }
             }
-            for i in 0..n {
+            for (i, &wv) in win.iter().enumerate().take(n) {
                 if let Some(w) = wsum.get_mut(o + i) {
-                    *w += win[i] * win[i];
+                    *w += wv * wv;
                 }
             }
         }
@@ -5845,19 +5854,17 @@ pub fn curve_editor(
             .input(|i| i.pointer.press_origin())
             .and_then(|q| near(q, points));
     }
-    if resp.dragged() {
-        if let (Some(i), Some(q)) = (drag, resp.interact_pointer_pos()) {
-            if i < points.len() {
+    if resp.dragged()
+        && let (Some(i), Some(q)) = (drag, resp.interact_pointer_pos())
+            && i < points.len() {
                 points[i] = from_px(q);
                 changed = true;
             }
-        }
-    }
     if resp.drag_stopped() {
         drag = None;
     }
-    if resp.double_clicked() {
-        if let Some(q) = resp.interact_pointer_pos() {
+    if resp.double_clicked()
+        && let Some(q) = resp.interact_pointer_pos() {
             match near(q, points) {
                 Some(i) if points.len() > 2 => {
                     points.remove(i);
@@ -5867,7 +5874,6 @@ pub fn curve_editor(
             }
             changed = true;
         }
-    }
     ui.data_mut(|d| d.insert_temp(id, drag));
     let mut sorted = points.clone();
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));

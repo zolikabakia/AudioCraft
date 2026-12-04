@@ -176,11 +176,10 @@ fn rename_retrying(from: &std::path::Path, to: &std::path::Path) -> std::io::Res
 pub fn check_session_parts(v: &serde_json::Value) -> Result<(), String> {
     fn part<T: serde::de::DeserializeOwned>(v: &serde_json::Value, key: &str, bad: &mut Vec<String>) {
         let x = &v[key];
-        if !x.is_null() {
-            if let Err(e) = serde_json::from_value::<T>(x.clone()) {
+        if !x.is_null()
+            && let Err(e) = serde_json::from_value::<T>(x.clone()) {
                 bad.push(format!("{key} ({e})"));
             }
-        }
     }
     let mut bad = vec![];
     part::<Vec<Track>>(v, "tracks", &mut bad);
@@ -294,9 +293,35 @@ pub struct AudioFile {
     /// (length s, curve) of the fade in and the fade out. They stay adjustable while the
     /// fade is the latest edit.
     pub fades: Option<(usize, [(f64, f32); 2])>,
+    /// The disk identity of `path` (`library::file_id`), kept from when the file was opened or
+    /// saved, so a write guard never asks the disk about every open file (REVIEW item 280).
+    pub disk_id: std::sync::Mutex<Option<(PathBuf, Option<crate::library::FileId>)>>,
 }
 
 impl AudioFile {
+    /// This file's disk identity: the kept one, or (only when its path changed since) looked up
+    /// with `id` and kept.
+    pub fn disk_identity(
+        &self,
+        id: &dyn Fn(&std::path::Path) -> Option<crate::library::FileId>,
+    ) -> Option<crate::library::FileId> {
+        let p = self.path.as_deref()?;
+        let mut kept = self.disk_id.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((q, v)) = kept.as_ref()
+            && q == p {
+                return *v;
+            }
+        let v = id(p);
+        *kept = Some((p.to_path_buf(), v));
+        v
+    }
+
+    /// Look this file's disk identity up again (it was just opened, written or relinked).
+    pub fn refresh_disk_identity(&self) {
+        *self.disk_id.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.disk_identity(&crate::library::file_id);
+    }
+
     pub fn new(
         id: u64,
         name: String,
@@ -311,6 +336,7 @@ impl AudioFile {
 
     /// Take peaks that were built on a worker thread. A long clip must never pay for a second
     /// peak pyramid on the interface thread just because it finished importing.
+    #[allow(clippy::too_many_arguments)] // a file's parts, as every importer hands them over
     pub fn new_with_peaks(
         id: u64,
         name: String,
@@ -324,6 +350,7 @@ impl AudioFile {
         Self::new_inner(id, name, path, data, bits, float, label, Some(peaks))
     }
 
+    #[allow(clippy::too_many_arguments)] // a file's parts, as every importer hands them over
     fn new_inner(
         id: u64,
         name: String,
@@ -367,6 +394,7 @@ impl AudioFile {
             version: 1,
             peaks_cache: vec![],
             fades: None,
+            disk_id: Default::default(),
         };
         if !ready {
             f.refresh_peaks();
@@ -772,6 +800,12 @@ impl Default for Essential {
     }
 }
 
+/// Amplitude Statistics worked out: (file version, history position, selection key), the rows
+/// (title, values), and the channel count.
+pub type StatsCache = ((usize, usize, usize), Vec<(String, Vec<String>)>, usize);
+/// Pre-rendered tracks: what they were worked out for, and each track's content key.
+pub type PrerenderKeys = ((u64, u64, usize), std::collections::HashMap<u64, u64>);
+
 pub struct App {
     pub engine: Engine,
     pub mode: Mode,
@@ -847,7 +881,7 @@ pub struct App {
     pub shot_done: Arc<AtomicBool>,
     pub pending_cmd: Option<&'static str>,
     pub media_loaded: Option<PathBuf>,
-    pub stats_cache: Option<((usize, usize, usize), Vec<(String, Vec<String>)>, usize)>,
+    pub stats_cache: Option<StatsCache>,
     pub freq_cache: ((usize, usize, usize), Vec<Vec<f32>>),
     pub freq_size: usize,
     pub device_lists: Option<(Vec<String>, Vec<String>)>,
@@ -870,7 +904,7 @@ pub struct App {
     pub prerender_pushed: Option<std::time::Instant>,
     /// Pre-render content hashes per track, and the (revision, file versions, file count) they
     /// were worked out for.
-    pub prerender_keys: Option<((u64, u64, usize), std::collections::HashMap<u64, u64>)>,
+    pub prerender_keys: Option<PrerenderKeys>,
     /// Auto Save: when the last backup check ran, and the content fingerprint last backed up.
     pub autosave_at: Option<std::time::Instant>,
     /// The time selection a punch-in recording keeps (Preferences > Playback and Recording).
@@ -1203,8 +1237,8 @@ impl App {
         }
         // Diagnostic: open one effect editor with its default settings so the panel can be
         // rendered (and checked for crashes) without any audio file loaded.
-        if let Some(i) = args.iter().position(|a| a == "--fxshot") {
-            if let Some(name) = args.get(i + 1) {
+        if let Some(i) = args.iter().position(|a| a == "--fxshot")
+            && let Some(name) = args.get(i + 1) {
                 let key = name
                     .to_lowercase()
                     .replace(|c: char| !c.is_alphanumeric(), "_");
@@ -1224,7 +1258,6 @@ impl App {
                     None => eprintln!("warning: no built-in effect named '{name}'"),
                 }
             }
-        }
         // Diagnostic: draw one of the creation dialogs for a screenshot check.
         if let Some(i) = args.iter().position(|a| a == "--shot-dialog") {
             match args.get(i + 1).map(String::as_str) {
@@ -1594,11 +1627,24 @@ impl App {
 
     /// `open_file_at_write`, leaving out file `except` (the one being saved).
     pub fn open_file_at_write_except(&self, p: &std::path::Path, except: Option<u64>) -> Option<u64> {
-        self.files
-            .iter()
-            .filter(|f| Some(f.id) != except)
-            .find(|f| f.path.as_deref().is_some_and(|q| crate::library::may_be_same_file(q, p)))
-            .map(|f| f.id)
+        self.open_file_at_write_with(p, except, &crate::library::file_id)
+    }
+
+    /// The write guards' rule (docs/PATHS-AND-RECENT.md, P2 "Write guards"): rule P2 first; when
+    /// it says different, the target's disk identity, looked up once (with `id`), against the
+    /// identities kept for the open files. Neither found: not open (REVIEW items 221, 280).
+    pub fn open_file_at_write_with(
+        &self,
+        p: &std::path::Path,
+        except: Option<u64>,
+        id: &dyn Fn(&std::path::Path) -> Option<crate::library::FileId>,
+    ) -> Option<u64> {
+        let others = || self.files.iter().filter(move |f| Some(f.id) != except);
+        if let Some(f) = others().find(|f| f.path.as_deref().is_some_and(|q| crate::library::same_file(q, p))) {
+            return Some(f.id);
+        }
+        let target = id(p)?;
+        others().find(|f| f.disk_identity(id) == Some(target)).map(|f| f.id)
     }
     pub fn file(&self, id: u64) -> Option<&AudioFile> {
         self.files.iter().find(|f| f.id == id)
@@ -1652,6 +1698,7 @@ impl App {
 
     fn push_file(&mut self, f: AudioFile) -> u64 {
         let id = f.id;
+        f.refresh_disk_identity();
         self.files.push(f);
         self.current = Some(id);
         self.selected_file = Some(id);
@@ -2044,11 +2091,10 @@ impl App {
         if !activate_audio {
             self.current = previous_current;
         }
-        if self.first_import_dir.is_none() {
-            if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if self.first_import_dir.is_none()
+            && let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
                 self.first_import_dir = Some(d.to_path_buf());
             }
-        }
         self.status = format!("Importing {name} — decoding runs in the background");
         self.imports.start(id, p.to_path_buf(), None);
         if activate_audio && self.mode == Mode::Multitrack && self.session.is_none() {
@@ -2220,15 +2266,14 @@ impl App {
                     if !keep_frames {
                         let mut m = crate::video::VideoMedia::new(event.path.clone(), info);
                         m.complete = false;
-                        if let Some(why) = color.problem() {
-                            if self.extra.color_asked.as_deref() != Some(event.path.as_path()) {
+                        if let Some(why) = color.problem()
+                            && self.extra.color_asked.as_deref() != Some(event.path.as_path()) {
                                 self.extra.color_asked = Some(event.path.clone());
                                 self.show_dialog(Dialog::ColorSpace {
                                     path: event.path.clone(),
                                     why,
                                 });
                             }
-                        }
                         m.color = color;
                         self.video = VideoState::Ready(Box::new(m));
                         self.video_tex = None;
@@ -2269,11 +2314,10 @@ impl App {
                             self.add_prepared_file(name.clone(), Some(event.path.clone()), prepared, label);
                         }
                     }
-                    if self.first_import_dir.is_none() {
-                        if let Some(d) = event.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    if self.first_import_dir.is_none()
+                        && let Some(d) = event.path.parent().filter(|d| !d.as_os_str().is_empty()) {
                             self.first_import_dir = Some(d.to_path_buf());
                         }
-                    }
                     if self.mode == Mode::Multitrack && self.session.is_none() {
                         self.mode = Mode::Waveform;
                     }
@@ -2533,9 +2577,17 @@ impl App {
                 }
             }
         };
+        self.save_file_at(id, path, save_as)
+    }
+
+    /// The rest of `save_file` once the path is known (the File dialog answered, or the file's
+    /// own path): the guards, then the write.
+    pub fn save_file_at(&mut self, id: u64, path: PathBuf, save_as: bool) -> bool {
         // never over another open file: it would keep its saved mark while the disk holds this
-        // one's audio (REVIEW item 234)
-        if let Some(other) = self.open_file_at_write_except(&path, Some(id)) {
+        // one's audio (REVIEW item 234). A file's own path is never refused, even when the file
+        // is open a second time under another spelling (item 277).
+        let own = self.file(id).and_then(|f| f.path.as_deref()).is_some_and(|q| crate::library::same_file(q, &path));
+        if let Some(other) = self.open_file_at_write_except(&path, Some(id)).filter(|_| !own) {
             let name = self.file(other).map(|f| f.name.clone()).unwrap_or_default();
             self.message(
                 "Save As",
@@ -2598,6 +2650,7 @@ impl App {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             f.saved_pos = Some(at);
+            f.refresh_disk_identity();
         }
         self.note_saved(path);
         self.status = format!("Saved {}", path.display());
@@ -2630,15 +2683,14 @@ impl App {
             self.stop_file_preview();
         }
 
-        if let Some(s) = &self.session {
-            if s.tracks
+        if let Some(s) = &self.session
+            && s.tracks
                 .iter()
                 .any(|t| t.clips.iter().any(|c| c.file_id == id))
             {
                 self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
                 return;
             }
-        }
         self.stop();
         self.files.retain(|f| f.id != id);
         self.files_sel.retain(|f| *f != id);
@@ -2661,11 +2713,10 @@ impl App {
         // only the enabled channels change (Edit > Enable Channels)
         if d.frames() == file.data.frames() && d.channels() == file.data.channels() {
             for (ci, on) in file.enabled_ch.iter().enumerate() {
-                if !*on {
-                    if let (Some(dst), Some(src)) = (d.ch.get_mut(ci), file.data.ch.get(ci)) {
+                if !*on
+                    && let (Some(dst), Some(src)) = (d.ch.get_mut(ci), file.data.ch.get(ci)) {
                         dst.copy_from_slice(src);
                     }
-                }
             }
         }
         file.push(label, d);
@@ -2714,14 +2765,13 @@ impl App {
             }
             return;
         }
-        if let Some(f) = self.cur_mut() {
-            if f.hist_pos > 0 {
+        if let Some(f) = self.cur_mut()
+            && f.hist_pos > 0 {
                 let p = f.hist_pos - 1;
                 let label = f.history[f.hist_pos].0.clone();
                 f.goto_history(p);
                 self.status = format!("Undo {label}");
             }
-        }
     }
     pub fn redo(&mut self) {
         if self.mode == Mode::Multitrack && self.session.is_some() {
@@ -2742,14 +2792,13 @@ impl App {
             }
             return;
         }
-        if let Some(f) = self.cur_mut() {
-            if f.hist_pos + 1 < f.history.len() {
+        if let Some(f) = self.cur_mut()
+            && f.hist_pos + 1 < f.history.len() {
                 let p = f.hist_pos + 1;
                 f.goto_history(p);
                 let l = f.history[p].0.clone();
                 self.status = format!("Redo {l}");
             }
-        }
     }
 
     /// Forget any clip, keyframe or handle drag in progress (an undo or redo replaced what it
@@ -2853,21 +2902,19 @@ impl App {
     pub fn copy(&mut self) {
         if self.mode == Mode::Multitrack {
             // the selected clip, with its fades, envelopes and effects
-            if let Some(s) = &self.session {
-                if let Some((t, c)) = s.selected_clip.and_then(|id| s.find_clip(id)) {
+            if let Some(s) = &self.session
+                && let Some((t, c)) = s.selected_clip.and_then(|id| s.find_clip(id)) {
                     self.clip_clipboard = Some(s.tracks[t].clips[c].clone());
                     self.status = "Clip copied".into();
                 }
-            }
             return;
         }
-        if let Some(f) = self.cur() {
-            if f.selection.is_some() {
+        if let Some(f) = self.cur()
+            && f.selection.is_some() {
                 let (a, b) = f.range();
                 self.clipboard = Some(f.data.slice(a, b));
                 self.status = "Copied".into();
             }
-        }
     }
     pub fn cut(&mut self) {
         if self.mode == Mode::Multitrack {
@@ -3177,11 +3224,10 @@ impl App {
             Mode::Waveform => self.cur().and_then(|f| f.selection),
             Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
         };
-        if let (Some((a, b)), Some((v, _))) = (sel, self.view_mut()) {
-            if b > a {
+        if let (Some((a, b)), Some((v, _))) = (sel, self.view_mut())
+            && b > a {
                 *v = (a, b);
             }
-        }
     }
 
     // ------------------------------------------------------------ transport
@@ -3554,11 +3600,10 @@ The take is still open; save it with File > Save As."
                             .filter(|(_, t)| t.arm && t.can_record())
                             .map(|(i, t)| (i, t.name.clone(), crate::extras::input_channels(&t.io.input)))
                             .collect();
-                        if v.is_empty() {
-                            if let Some(tr) = s.tracks.get(t) {
+                        if v.is_empty()
+                            && let Some(tr) = s.tracks.get(t) {
                                 v.push((t, tr.name.clone(), crate::extras::input_channels(&tr.io.input)));
                             }
-                        }
                         v
                     })
                     .unwrap_or_default();
@@ -4260,13 +4305,12 @@ The take is still open; save it with File > Save As."
                         if playing {
                             s.cursor = pos;
                         }
-                        if follow && playing {
-                            if let Some(v) =
+                        if follow && playing
+                            && let Some(v) =
                                 crate::prefs::follow_view(s.view, s.cursor, None, scroll_mode)
                             {
                                 s.view = v;
                             }
-                        }
                     }
                 }
             }
@@ -4293,7 +4337,7 @@ The take is still open; save it with File > Save As."
         };
         match written {
             Ok(()) => {
-                self.note_saved(&path);
+                self.note_saved(path);
                 // only the session the file was written from takes its path
                 if let Some(s) = self.session.as_mut().filter(|s| s.uid == copy.uid) {
                     s.path = Some(path.to_path_buf());
@@ -4405,11 +4449,10 @@ The take is still open; save it with File > Save As."
             })();
             if let Err(e) = moved {
                 let mut lost = vec![];
-                if had && !w.path.exists() {
-                    if let Err(e2) = rename_retrying(&w.backup(), &w.path) {
+                if had && !w.path.exists()
+                    && let Err(e2) = rename_retrying(&w.backup(), &w.path) {
                         lost.push(Self::left_in_backup(w, &e2));
                     }
-                }
                 lost.extend(Self::roll_back(&placed, &backed));
                 Self::remove_staged(&staged);
                 let mut msg = format!("{} could not be put in place: {e}", w.path.display());
@@ -4440,6 +4483,7 @@ The take is still open; save it with File > Save As."
                 // saved is the state that was written, wherever the history holds it now (an
                 // edit made while the question waited stays unsaved)
                 f.saved_pos = f.history.iter().position(|h| Arc::ptr_eq(&h.1, &w.data));
+                f.refresh_disk_identity();
             }
         }
         Some(written)
@@ -4455,11 +4499,10 @@ The take is still open; save it with File > Save As."
         for w in placed {
             let _ = std::fs::remove_file(&w.path);
             let backup = w.backup();
-            if backed.contains(&backup) {
-                if let Err(e) = rename_retrying(&backup, &w.path) {
+            if backed.contains(&backup)
+                && let Err(e) = rename_retrying(&backup, &w.path) {
                     lost.push(Self::left_in_backup(w, &e));
                 }
-            }
         }
         lost
     }
@@ -5430,11 +5473,10 @@ The take is still open; save it with File > Save As."
     pub fn new_session_dialog(&self) -> Dialog {
         let mut d =
             crate::dialogs::new_session_dialog(self.cur().map(|f| f.data.rate).unwrap_or(48000));
-        if let Dialog::NewSession { folder, .. } = &mut d {
-            if let Some(dir) = self.default_save_dir() {
+        if let Dialog::NewSession { folder, .. } = &mut d
+            && let Some(dir) = self.default_save_dir() {
                 *folder = dir.to_string_lossy().to_string();
             }
-        }
         d
     }
 }

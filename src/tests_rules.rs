@@ -159,6 +159,31 @@ fn p2_finds_the_open_file_by_identity() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[test]
+fn p2_write_guards_find_another_spelling_by_the_kept_identity() {
+    // a hard link is a spelling only the disk can match (P2 itself calls it different)
+    let d = temp("writeguard");
+    let p = d.join("take.wav");
+    let other = d.join("same-file.wav");
+    let data = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&p, &data, 16, false, false).unwrap();
+    std::fs::hard_link(&p, &other).unwrap();
+    assert!(!same_file(&p, &other), "P2 alone: different");
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.app.add_file("take.wav".into(), Some(p.clone()), data, 16, false, "test");
+    assert_eq!(h.app.open_file_at_write(&other), Some(id), "the write guard finds it");
+    assert_eq!(h.app.open_file_at_write(&d.join("new.wav")), None, "a new file is no open file");
+    // the open files' identities are kept: one lookup per write, for the target only
+    let calls = std::cell::Cell::new(0);
+    let id_of = |q: &Path| -> Option<FileId> {
+        calls.set(calls.get() + 1);
+        crate::library::file_id(q)
+    };
+    assert_eq!(h.app.open_file_at_write_with(&other, None, &id_of), Some(id));
+    assert_eq!(calls.get(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 // ------------------------------------------------------------------- R2: what leaves Open Recent
 
 use std::io::ErrorKind;

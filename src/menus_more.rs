@@ -379,10 +379,10 @@ impl App {
                 }
             });
             crate::cmenu::submenu(ui, format!("Tempo ({:.0} BPM)", m.bpm), |ui| {
-                if crate::cmenu::item(ui, true, &*("Faster (+5 BPM)"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Faster (+5 BPM)", "", "").clicked() {
                     self.menus_run(ui, "metronome.tempo_up", ctx);
                 }
-                if crate::cmenu::item(ui, true, &*("Slower (-5 BPM)"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Slower (-5 BPM)", "", "").clicked() {
                     self.menus_run(ui, "metronome.tempo_down", ctx);
                 }
             });
@@ -405,7 +405,7 @@ impl App {
                 );
                 self.menus_item(ui, true, "Hide Empty Tracks", "tracks.hide_empty", ctx);
                 crate::cmenu::sep(ui);
-                if crate::cmenu::item(ui, true, &*("Tracks Panel..."), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Tracks Panel...", "", "").clicked() {
                     self.show_panel(crate::workspace::PanelId::Tracks);
                     ui.close();
                 }
@@ -439,7 +439,7 @@ impl App {
                     ("Decrease by 1 dB", "clip.gain_down"),
                     ("Reset to 0 dB", "clip.gain_reset"),
                 ] {
-                    if crate::cmenu::item(ui, true, &*(label), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, label, "", "").clicked() {
                         self.menus_run(ui, id, ctx);
                     }
                 }

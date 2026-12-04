@@ -16,6 +16,10 @@
 //! values that differ. Windows keeps which program a person chose for a type hash-protected;
 //! that choice is never touched (the person makes it in "Open with" > "Always").
 
+// The registry writing is Windows only; the pure list below is kept on every system so its
+// tests run everywhere (elsewhere only the tests use it).
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::path::Path;
 
 /// The program id AudioCraft's sessions open with.

@@ -44,14 +44,13 @@ fn icons(dir: &std::path::Path) {
     let msvc = env::var("CARGO_CFG_TARGET_ENV")
         .map(|e| e == "msvc")
         .unwrap_or(false);
-    if windows && msvc {
-        if let Ok(out) = env::var("OUT_DIR") {
+    if windows && msvc
+        && let Ok(out) = env::var("OUT_DIR") {
             let res = std::path::PathBuf::from(out).join("audiocraft-icon.res");
             if fs::write(&res, icon::windows_res()).is_ok() {
                 println!("cargo:rustc-link-arg-bins={}", res.display());
             }
         }
-    }
 }
 
 /// The profile folder (`target/release`, `target/debug`) the program is built into: the parent

@@ -511,9 +511,9 @@ pub fn fade_full(pts: &[(f64, f32)], hs: &[Handles]) -> (Vec<(f64, f32)>, Vec<Ha
     // Preferences > Multitrack Clips > Smooth curves through fade points: a point without
     // handles of its own gets smooth ones (the drawing and the sound both follow this)
     if crate::prefs::smooth_fade_points() {
-        for i in 1..full.len().saturating_sub(1) {
-            if !fh[i].on {
-                fh[i] = monotone_handles(&full, i);
+        for (i, h) in fh.iter_mut().enumerate().take(full.len().saturating_sub(1)).skip(1) {
+            if !h.on {
+                *h = monotone_handles(&full, i);
             }
         }
     }

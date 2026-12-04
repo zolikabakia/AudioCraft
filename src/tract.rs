@@ -779,16 +779,12 @@ fn render_at(p: &TractParams, rate: u32) -> Result<AudioData, String> {
             };
             target_shape = tract.shape(tongue, con, cur_v);
         }
-        for i in 0..N {
+        for (&want, dia) in target_shape.iter().zip(tract.diameter.iter_mut()).take(N) {
             // the tract moves toward its shape, a closure a little faster
-            let d = target_shape[i] - tract.diameter[i];
-            tract.diameter[i] += d * if target_shape[i] < tract.diameter[i] {
-                0.02
-            } else {
-                0.012
-            };
-            if tract.diameter[i] < 0.0 {
-                tract.diameter[i] = 0.0;
+            let step = if want < *dia { 0.02 } else { 0.012 };
+            *dia += (want - *dia) * step;
+            if *dia < 0.0 {
+                *dia = 0.0;
             }
         }
         tract.calc_reflections();
@@ -876,15 +872,15 @@ mod tests {
         assert_eq!(spell("quick"), "kwik");
         assert_eq!(spell("nation"), "nashun");
         assert_eq!(spell("happy"), "happi");
-        for i in 0..VOICES.len() {
+        for (i, voice) in VOICES.iter().enumerate() {
             let mut p = TractParams {
                 script: "is it working?".into(),
                 ..Default::default()
             };
             p.set_voice(i);
             let d = render(&p, 16000).unwrap();
-            assert!(d.frames() > 1000, "{}", VOICES[i].0);
-            assert!(d.ch[0].iter().all(|v| v.is_finite()), "{}", VOICES[i].0);
+            assert!(d.frames() > 1000, "{}", voice.0);
+            assert!(d.ch[0].iter().all(|v| v.is_finite()), "{}", voice.0);
         }
     }
 

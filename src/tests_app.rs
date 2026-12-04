@@ -2821,7 +2821,7 @@ fn multitrack_tools_stay_clickable_when_tracks_grow_and_scroll() {
     }
     // and one more pass with the snap-target panel open (the corner hangs over the tracks)
     {
-        let (_, r) = spots.iter().find(|(k, _)| *k == 7).unwrap().clone();
+        let (_, r) = *spots.iter().find(|(k, _)| *k == 7).unwrap();
         h.click(r.center());
     }
     h.frames(3);
@@ -5578,12 +5578,14 @@ fn tracks_record_from_any_input_or_pair() {
 /// view follows playback.
 #[test]
 fn once_dead_preferences_now_take_effect() {
-    let mut p = crate::prefs::Prefs::default();
-    p.history_limit = 5;
-    p.default_lane_height = 200.0;
-    p.pre_render_tracks = true;
-    p.auto_crossfade = false;
-    p.auto_scroll_mode = 1;
+    let p = crate::prefs::Prefs {
+        history_limit: 5,
+        default_lane_height: 200.0,
+        pre_render_tracks: true,
+        auto_crossfade: false,
+        auto_scroll_mode: 1,
+        ..Default::default()
+    };
     crate::prefs::set_live(&p);
     // new tracks
     let mut s = crate::session::Session::new("t", 48000, 0);
@@ -5702,8 +5704,10 @@ fn data_preferences_dither_clip_and_smooth_delete() {
     for v in c.ch[0].iter_mut() {
         *v = 0.3;
     }
-    let mut p = crate::prefs::Prefs::default();
-    p.dither_on = false;
+    let mut p = crate::prefs::Prefs {
+        dither_on: false,
+        ..Default::default()
+    };
     crate::prefs::set_live(&p);
     crate::audio::save_wav(&tmp.join("flat.wav"), &c, 16, false).unwrap();
     let flat = crate::audio::load(&tmp.join("flat.wav")).unwrap().data;
@@ -5736,8 +5740,10 @@ fn data_preferences_dither_clip_and_smooth_delete() {
 #[test]
 fn new_effects_start_at_the_default_mix() {
     let mut h = Harness::new(true, true);
-    let mut p = crate::prefs::Prefs::default();
-    p.fx_default_mix = 40.0;
+    let p = crate::prefs::Prefs {
+        fx_default_mix: 40.0,
+        ..Default::default()
+    };
     crate::prefs::set_live(&p);
     h.app.rack_insert(
         crate::rack::RackTarget::Track(0),
@@ -5757,9 +5763,11 @@ fn new_effects_start_at_the_default_mix() {
 /// points, and "play overlapped portions" (off: a clip under a later one is not heard there).
 #[test]
 fn clip_preferences_shape_fades_and_overlaps() {
-    let mut p = crate::prefs::Prefs::default();
-    // the default crossfade curve
-    p.default_crossfade_curve = 0;
+    let mut p = crate::prefs::Prefs {
+        // the default crossfade curve
+        default_crossfade_curve: 0,
+        ..Default::default()
+    };
     crate::prefs::set_live(&p);
     assert!(crate::session::default_fade_table(true, 0.0).is_empty(), "equal power: built in");
     p.default_crossfade_curve = 1;
@@ -5878,8 +5886,10 @@ fn peak_files_are_cached_and_pruned() {
     let d = crate::dsp::gen_tone(48000, 2, 0.5, 440.0, crate::dsp::Wave::Sine, -6.0);
     crate::audio::save_wav(&wav, &d, 16, false).unwrap();
     let data = crate::audio::load(&wav).unwrap().data;
-    let mut p = crate::prefs::Prefs::default();
-    p.save_peak_files = true;
+    let p = crate::prefs::Prefs {
+        save_peak_files: true,
+        ..Default::default()
+    };
     crate::prefs::set_live(&p);
     let built = crate::peakcache::peaks_for(&wav, &data);
     let cached = crate::peakcache::load(&wav, &data).expect("saved in the cache");
@@ -7804,7 +7814,7 @@ fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
     update
         .nodes
         .iter()
-        .filter(|(_, n)| n.label().as_deref() == Some(name))
+        .filter(|(_, n)| n.label() == Some(name))
         .filter_map(|(_, n)| n.bounds())
         .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
         .collect()
@@ -7834,7 +7844,7 @@ fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     out.textures_delta.clear();
     let update = out.platform_output.accesskit_update?;
     update.nodes.iter().find_map(|(_, n)| {
-        if n.label().as_deref() != Some(name) {
+        if n.label() != Some(name) {
             return None;
         }
         n.bounds().map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
@@ -7870,13 +7880,11 @@ fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
     for c in &out.shapes {
         texts(&c.shape, &mut all);
         // "a widget's rect changed id between passes": a red frame over everything
-        if c.clip_rect == Rect::EVERYTHING {
-            if let egui::Shape::Rect(r) = &c.shape {
-                if r.stroke.color == egui::Color32::RED && r.stroke.width >= 2.0 {
+        if c.clip_rect == Rect::EVERYTHING
+            && let egui::Shape::Rect(r) = &c.shape
+                && r.stroke.color == egui::Color32::RED && r.stroke.width >= 2.0 {
                     moved += 1;
                 }
-            }
-        }
     }
     let mut found: Vec<String> = all
         .into_iter()
@@ -8634,7 +8642,7 @@ fn dsp_slider_rows_drag() {
                 .map(|u| {
                     u.nodes
                         .iter()
-                        .filter(|(_, n)| n.label().as_deref() == Some("Amount"))
+                        .filter(|(_, n)| n.label() == Some("Amount"))
                         .filter_map(|(_, n)| n.bounds())
                         .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
                         .collect()

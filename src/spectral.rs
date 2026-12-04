@@ -524,10 +524,10 @@ pub fn apply(d: &mut AudioData, shape: &SpecShape, chans: &[bool], op: SpecOp) {
                 wsum[k * HOP + i] += win[i] * win[i];
             }
         }
-        for idx in a..b {
+        for (idx, v) in ch.iter_mut().enumerate().take(b).skip(a) {
             let o = (idx as i64 - start) as usize;
             if o < acc.len() && wsum[o] > 1e-3 {
-                ch[idx] = acc[o] / wsum[o];
+                *v = acc[o] / wsum[o];
             }
         }
     }

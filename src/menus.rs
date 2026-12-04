@@ -316,7 +316,7 @@ impl App {
             (true, "Edit Clip Effects in Effects Rack"),
             (false, "Edit Track Effects in Effects Rack"),
         ] {
-            if crate::cmenu::item(ui, multi, &*(label), "", "").clicked() {
+            if crate::cmenu::item(ui, multi, label, "", "").clicked() {
                 self.show_panel(crate::workspace::PanelId::EffectsRack);
                 self.rack_clip_tab = clip;
                 ui.close();
@@ -324,26 +324,26 @@ impl App {
         }
         crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
-            if crate::cmenu::item(ui, true, &*("Invert"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Invert", "", "").clicked() {
                 self.process("Invert", dsp::invert);
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Reverse"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Reverse", "", "").clicked() {
                 self.process("Reverse", dsp::reverse);
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Silence"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Silence", "", "").clicked() {
                 self.process("Silence", dsp::silence);
                 ui.close();
             }
         });
         crate::cmenu::submenu(ui, "Generate", |ui| {
             let ctx = ui.ctx().clone();
-            if crate::cmenu::item(ui, true, &*("Speech..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Speech...", "", "").clicked() {
                 let _ = self.exec("generate.speech", &ctx);
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Noise..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Noise...", "", "").clicked() {
                 self.dialog = Some(Dialog::Noise {
                     color: dsp::NoiseColor::Pink,
                     db: -12.0,
@@ -351,7 +351,7 @@ impl App {
                 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("DTMF Tones..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "DTMF Tones...", "", "").clicked() {
                 self.dialog = Some(Dialog::Dtmf {
                     digits: "0123456789".into(),
                     tone_ms: 120.0,
@@ -360,7 +360,7 @@ impl App {
                 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Tones..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Tones...", "", "").clicked() {
                 self.dialog = Some(Dialog::Tone {
                     freq: 440.0,
                     wave: dsp::Wave::Sine,
@@ -369,18 +369,18 @@ impl App {
                 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Silence..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Silence...", "", "").clicked() {
                 self.dialog = Some(Dialog::InsertSilence { secs: 1.0 });
                 ui.close();
             }
         });
         crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
-            if crate::cmenu::item(ui, true, &*("Match Loudness..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Match Loudness...", "", "").clicked() {
                 self.dialog = Some(Dialog::Loudness { target: -23.0 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Auto Heal Selection"), "Ctrl+U", "")
+            if crate::cmenu::item(ui, true, "Auto Heal Selection", "Ctrl+U", "")
                 .clicked()
             {
                 self.auto_heal();
@@ -394,7 +394,7 @@ impl App {
                     match it {
                         Item::Fx(name) => {
                             let label = format!("{name}...");
-                            if crate::cmenu::item(ui, wave || multi, &*(label), "", "")
+                            if crate::cmenu::item(ui, wave || multi, &(label), "", "")
                                 .clicked()
                             {
                                 if let Some(e) = effect_named(name) {
@@ -406,7 +406,7 @@ impl App {
                         Item::Proc(name) => {
                             let enabled = wave
                                 || matches!(*name, "Amplitude Statistics" | "Frequency Analysis");
-                            if crate::cmenu::item(ui, enabled, &*(*name), "", "")
+                            if crate::cmenu::item(ui, enabled, name, "", "")
                                 .on_disabled_hover_text(
                                     "Processes work on a file in the Waveform editor.",
                                 )
@@ -430,7 +430,7 @@ impl App {
                     crate::cw::text_as(ui, "Plug-in scanning is turned off.", crate::cw::Look::new().muted());
                     return;
                 }
-                if self.hosted.is_none() && crate::cmenu::item(ui, true, &*("Scan for Plug-ins"), "", "").clicked() {
+                if self.hosted.is_none() && crate::cmenu::item(ui, true, "Scan for Plug-ins", "", "").clicked() {
                     self.hosted = Some(crate::plugins::scan_hosted(false));
                 }
                 let list: Vec<_> = self
@@ -444,7 +444,7 @@ impl App {
                     crate::cw::text_as(ui, format!("No {label} effects found."), crate::cw::Look::new().muted());
                 }
                 for e in list {
-                    if crate::cmenu::item(ui, wave || multi, &*(format!("{}...", e.name)), "", "")
+                    if crate::cmenu::item(ui, wave || multi, &format!("{}...", e.name), "", "")
                         .clicked()
                     {
                         self.open_effect(crate::plugins::effect_for(&e));
@@ -453,7 +453,7 @@ impl App {
                 }
             });
         }
-        if crate::cmenu::item(ui, true, &*("Audio Plug-In Manager..."), "", "").clicked() {
+        if crate::cmenu::item(ui, true, "Audio Plug-In Manager...", "", "").clicked() {
             self.dialog = Some(Dialog::PluginManager);
             ui.close();
         }

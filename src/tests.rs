@@ -947,7 +947,7 @@ fn auto_crossfade_is_balanced_and_drag_overrides_it() {
     let d = mixdown(&s.snapshot(&move |_| Some(o.clone())), rate, 0.0, 3.0);
     // halfway through the crossfade an equal-power fade sums to about +3 dB (0.5 * 2 * 0.707)
     let mid = d.ch[0][(1.5 * rate as f64) as usize];
-    assert!((mid - 0.7071).abs() < 0.01, "balanced crossfade, got {mid}");
+    assert!((mid - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01, "balanced crossfade, got {mid}");
     // dragging the fade sets the person's own length
     s.tracks[0].clips[1].auto_in = false;
     s.tracks[0].clips[1].fade_in = 0.25;
@@ -2282,7 +2282,7 @@ fn plugin_folder_changes_are_worked_out_without_the_host() {
         (vec![c.clone()], vec![a.clone()])
     );
     // in tests hosting is off: setting folders must never load anything, and must not panic
-    crate::plugins::set_scan_folds(&[a.clone()]);
+    crate::plugins::set_scan_folds(std::slice::from_ref(&a));
     crate::plugins::set_scan_folds(&[]);
 }
 
@@ -2839,12 +2839,14 @@ fn snap_targets_follow_their_settings() {
     assert!(pts.contains(&0.75), "marker missing");
     assert!(pts.contains(&5.0), "time display mark missing");
     // each target can be turned off on its own
-    let mut p = Prefs::default();
-    p.snap_session_start = false;
-    p.snap_playhead = false;
-    p.snap_clip_ends = false;
-    p.snap_clip_starts = false;
-    p.marker_snap = false;
+    let mut p = Prefs {
+        snap_session_start: false,
+        snap_playhead: false,
+        snap_clip_ends: false,
+        snap_clip_starts: false,
+        marker_snap: false,
+        ..Default::default()
+    };
     let pts = collect_snap_targets(&s, &p, 3.5, 30.0, 1000.0, view);
     assert!(!pts.contains(&3.5), "playhead should be off");
     assert!(!pts.contains(&1.25), "clip start should be off");
@@ -2860,12 +2862,14 @@ fn snap_targets_follow_their_settings() {
         "every target off leaves nothing to snap to"
     );
     // with only the clip's ends on, ends are targets and starts are not
-    let mut p = Prefs::default();
-    p.snap_session_start = false;
-    p.snap_playhead = false;
-    p.snap_clip_starts = false;
-    p.snap_time_display = false;
-    p.marker_snap = false;
+    let p = Prefs {
+        snap_session_start: false,
+        snap_playhead: false,
+        snap_clip_starts: false,
+        snap_time_display: false,
+        marker_snap: false,
+        ..Default::default()
+    };
     let pts = collect_snap_targets(&s, &p, 3.5, 30.0, 1000.0, view);
     assert!(pts.contains(&3.25) && !pts.contains(&1.25));
 }
@@ -3409,8 +3413,8 @@ fn the_fir_filter_matches_the_plain_sum() {
         for i in (0..n).step_by(7) {
             let x = i as f32 - half as f32;
             let mut acc = mags[0] + mags[m] * (pi * x).cos();
-            for k in 1..m {
-                acc += 2.0 * mags[k] * (pi * k as f32 * x / m as f32).cos();
+            for (k, &mg) in mags.iter().enumerate().take(m).skip(1) {
+                acc += 2.0 * mg * (pi * k as f32 * x / m as f32).cos();
             }
             let w = 0.42 - 0.5 * (2.0 * pi * i as f32 / (n - 1) as f32).cos() + 0.08 * (4.0 * pi * i as f32 / (n - 1) as f32).cos();
             let want = acc / (2.0 * m as f32) * w;

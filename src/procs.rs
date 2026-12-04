@@ -73,11 +73,10 @@ pub fn quiet_spans(
         }
         pos = e;
     }
-    if let Some(s) = start {
-        if b - s >= min {
+    if let Some(s) = start
+        && b - s >= min {
             out.push((s, b));
         }
-    }
     out
 }
 
@@ -216,9 +215,9 @@ pub fn dtmf(
                     let edge = ((i.min(tn - i) as f32) / (rate as f32 * 0.003)).min(1.0);
                     v.push(((2.0 * PI * f1 * t).sin() + (2.0 * PI * f2 * t).sin()) * amp * edge);
                 }
-                v.extend(std::iter::repeat(0.0).take(pn));
+                v.extend(std::iter::repeat_n(0.0, pn));
             }
-            None if c == ',' => v.extend(std::iter::repeat(0.0).take(pn * 3 + tn)),
+            None if c == ',' => v.extend(std::iter::repeat_n(0.0, pn * 3 + tn)),
             None => {}
         }
     }

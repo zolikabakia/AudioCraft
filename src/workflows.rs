@@ -182,9 +182,9 @@ pub fn declip(d: &mut AudioData, a: usize, b: usize, threshold: f32) -> usize {
             {
                 continue;
             }
-            for k in start..end {
-                let t = (k - start + 1) as f32 / (end - start + 1) as f32;
-                ch[k] = left * (1.0 - t) + right * t;
+            for (j, v) in ch[start..end].iter_mut().enumerate() {
+                let t = (j + 1) as f32 / (end - start + 1) as f32;
+                *v = left * (1.0 - t) + right * t;
                 repaired += 1;
             }
         }

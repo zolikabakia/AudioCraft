@@ -427,7 +427,7 @@ pub fn append(a: &AudioData, b: &AudioData) -> AudioData {
 /// only points that disappear need their parallel handle entries removed.
 fn shift_keyframes(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, a: f64, b: f64) -> usize {
     let gap = b - a;
-    if !(gap > 0.0) {
+    if gap.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return 0;
     }
     let eps = 1e-6;
@@ -471,7 +471,7 @@ fn shift_track_automation(t: &mut crate::session::Track, a: f64, b: f64) {
 /// Cut `a..b` seconds out of every track and pull what follows left (Ripple Delete > Time
 /// Selection in All Tracks). Markers and automation inside go; later ones move with the audio.
 pub fn ripple_delete_time(s: &mut crate::session::Session, a: f64, b: f64) -> usize {
-    if !(b > a) {
+    if b.partial_cmp(&a) != Some(std::cmp::Ordering::Greater) {
         return 0;
     }
     let gap = b - a;
@@ -592,7 +592,7 @@ pub fn ripple_delete_gaps(
     // each track's picked spans, the rightmost first so the earlier cuts stay exact
     let mut per: Vec<(usize, Vec<(f64, f64)>)> = vec![];
     for g in gaps {
-        if !g.b.is_finite() || !(g.b > g.a) {
+        if !g.b.is_finite() || g.b.partial_cmp(&g.a) != Some(std::cmp::Ordering::Greater) {
             continue;
         }
         if let Some(ti) = s.tracks.iter().position(|t| t.id == g.trk) {
@@ -1249,6 +1249,8 @@ impl App {
             }
             "multitrack.bounce_track" | "multitrack.bounce_selection" => {
                 let whole_track = id == "multitrack.bounce_track";
+                // what open plug-in windows hold is in the bounce (REVIEW item 279)
+                self.plug_flush_states();
                 let s = self.session.as_ref().ok_or("No session is open.")?;
                 let mut copy = s.clone();
                 let (a, b, name) = if whole_track {
@@ -1305,11 +1307,10 @@ impl App {
                 };
                 let mut n = 0;
                 for cid in ids {
-                    if let Some(c) = s.clip_mut(cid) {
-                        if trim_clip(c, a, b) {
+                    if let Some(c) = s.clip_mut(cid)
+                        && trim_clip(c, a, b) {
                             n += 1;
                         }
-                    }
                 }
                 if n == 0 {
                     return Err("The playhead or selection must be inside the clip.".into());

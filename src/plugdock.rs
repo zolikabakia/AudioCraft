@@ -108,11 +108,10 @@ impl App {
         #[cfg(windows)]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(h) = frame.window_handle() {
-                if let RawWindowHandle::Win32(w) = h.as_raw() {
+            if let Ok(h) = frame.window_handle()
+                && let RawWindowHandle::Win32(w) = h.as_raw() {
                     self.plug_dock.main = w.hwnd.get();
                 }
-            }
         }
         #[cfg(not(windows))]
         let _ = frame;
@@ -258,27 +257,43 @@ impl App {
     /// a preset) is in what is written or copied (REVIEW item 244).
     pub fn plug_flush_states(&mut self) {
         for i in 0..self.plug_dock.wins.len() {
-            let (t, slot, uid, live) = {
+            let (t0, slot0, uid, track, live) = {
                 let w = &self.plug_dock.wins[i];
-                (w.target, w.slot, w.slot_uid, w.ed.is_live())
+                (w.target, w.slot, w.slot_uid, w.track_id, w.ed.is_live())
             };
-            if self.slot_uid_at(t, slot) != Some(uid) {
+            // its place now (the frame loop that follows tracks and slots may not have run:
+            // a minimized window, an assistant's edit just before a save, REVIEW item 276)
+            let Some((t, slot)) = self
+                .follow_target(t0, track)
+                .and_then(|t| self.follow_slot(t, slot0, uid).map(|s| (t, s)))
+            else {
                 continue;
-            }
+            };
+            self.plug_dock.wins[i].target = t;
+            self.plug_dock.wins[i].slot = slot;
             let Some(st) = self.plug_dock.wins[i].ed.read_state() else { continue };
             if live {
                 // read from the playing instance itself: storing it must not reload it
                 let _ = self.with_live_proc(t, slot, false, |p| p.adopt_state(&st));
             }
-            if let Some((_, mut slots, _)) = self.rack_get(t) {
-                if let Some(EffectSlot { effect: Effect::Plugin { state, .. }, .. }) = slots.get_mut(slot) {
-                    if state.as_deref() != Some(st.as_slice()) {
+            if let Some((_, mut slots, _)) = self.rack_get(t)
+                && let Some(EffectSlot { effect: Effect::Plugin { state, .. }, .. }) = slots.get_mut(slot)
+                    && state.as_deref() != Some(st.as_slice()) {
                         *state = Some(st);
                         self.rack_set(t, slots, None);
                     }
-                }
-            }
         }
+    }
+
+    /// The full state of the plug-in instance `uid` in rack `t`, read from its open editor (the
+    /// window stays open); None when no editor is open on it.
+    pub fn editor_state(&mut self, t: RackTarget, uid: u64) -> Option<Vec<u8>> {
+        let i = self.plug_dock.wins.iter().position(|w| w.slot_uid == uid)?;
+        let (wt, track) = (self.plug_dock.wins[i].target, self.plug_dock.wins[i].track_id);
+        if self.follow_target(wt, track) != Some(t) {
+            return None;
+        }
+        self.plug_dock.wins[i].ed.read_state()
     }
 
     /// The instance id of rack `t`'s slot `slot`, if there is one.
@@ -439,6 +454,8 @@ impl App {
         // the editor detaches from its window first; then the dock's container can go
         let live = ed.is_live();
         let st = ed.close();
+        // the order is the point: on Windows `Embed`'s Drop removes the container window
+        #[allow(clippy::drop_non_drop)]
         drop(embed);
         // only into the slot that still holds this editor's plug-in: never another one's
         // (a reorder, a remove or a paste moved it)
@@ -590,8 +607,8 @@ impl App {
                     w.ed.is_live(),
                 )
             };
-            if !edits.is_empty() {
-                if let Some((_, mut slots, _)) = self.rack_get(t) {
+            if !edits.is_empty()
+                && let Some((_, mut slots, _)) = self.rack_get(t) {
                     if let Some(EffectSlot {
                         effect: Effect::Plugin { params, .. },
                         ..
@@ -606,14 +623,12 @@ impl App {
                     }
                     // the window drives the playing instance: it already has these values, so
                     // the session records them without sending them back to it
-                    if live {
-                        if let Some(new) = slots.get(slot).cloned() {
+                    if live
+                        && let Some(new) = slots.get(slot).cloned() {
                             self.adopt_live_slot(t, slot, &new);
                         }
-                    }
                     self.rack_set(t, slots, None);
                 }
-            }
             // an editor whose rack or slot went away closes too
             if !open || !self.slot_is_hosted(t, slot) {
                 closed.push(i);
@@ -731,14 +746,12 @@ impl App {
                 },
             )
             .clicked()
-            {
-                if let Some((_, mut s, _)) = self.rack_get(t) {
+                && let Some((_, mut s, _)) = self.rack_get(t) {
                     if let Some(x) = s.get_mut(slot) {
                         x.enabled = !x.enabled;
                     }
                     self.rack_set(t, s, None);
                 }
-            }
             craft_ui::display::Text::new(format!("{}  |  Slot {}", target_label(self, t), slot + 1)).role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if craft_ui::buttons::Button::new("Generic Controls")
@@ -1417,7 +1430,7 @@ pub mod native {
         if !ok {
             return None;
         }
-        for p in px.chunks_exact_mut(4) {
+        for p in px.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
             p[3] = 255;
         }

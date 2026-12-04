@@ -137,9 +137,8 @@ fn sq_diff(a: &[f32], b: &[f32]) -> f32 {
     let n = a.len().min(b.len());
     let (a, b) = (&a[..n], &b[..n]);
     let mut acc = [0.0f32; 8];
-    let (ac, bc) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (ar, br) = (ac.remainder(), bc.remainder());
-    for (x, y) in ac.zip(bc) {
+    let ((ac, ar), (bc, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in ac.iter().zip(bc) {
         for k in 0..8 {
             let e = x[k] - y[k];
             acc[k] += e * e;
@@ -158,9 +157,8 @@ fn dot8(a: &[f32], b: &[f32]) -> f32 {
     let n = a.len().min(b.len());
     let (a, b) = (&a[..n], &b[..n]);
     let mut acc = [0.0f32; 8];
-    let (ac, bc) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (ar, br) = (ac.remainder(), bc.remainder());
-    for (x, y) in ac.zip(bc) {
+    let ((ac, ar), (bc, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in ac.iter().zip(bc) {
         for k in 0..8 {
             acc[k] += x[k] * y[k];
         }
@@ -239,6 +237,7 @@ pub struct AutoPitch {
 }
 
 impl AutoPitch {
+    #[allow(clippy::too_many_arguments)] // the effect's settings, as stored
     pub fn new(
         rate: f32,
         scale: u8,
@@ -302,7 +301,7 @@ impl AutoPitch {
             if lag >= min_lag && nd < thr {
                 // walk to the local minimum
                 let mut l = lag;
-                while l + 1 <= max_lag && d[l + 1] < d[l] {
+                while l < max_lag && d[l + 1] < d[l] {
                     l += 1;
                 }
                 best = Some(l);
@@ -373,7 +372,7 @@ impl Processor for AutoPitch {
                 }
             }
             self.cents += (self.target - self.cents) * k;
-            if !((self.cents - ratio_at).abs() < 0.01) {
+            if (self.cents - ratio_at).abs().partial_cmp(&0.01) != Some(std::cmp::Ordering::Less) {
                 ratio = 2f32.powf(self.cents / 1200.0);
                 ratio_at = self.cents;
             }
@@ -383,8 +382,8 @@ impl Processor for AutoPitch {
             let p2 = (self.phase + 0.5).rem_euclid(1.0);
             let g1 = (std::f32::consts::PI * self.phase).sin().powi(2);
             let g2 = 1.0 - g1;
-            for c in 0..nch {
-                self.line[c][self.pos] = buf[c][i];
+            for (c, ch) in buf.iter_mut().enumerate().take(nch) {
+                self.line[c][self.pos] = ch[i];
                 let read = |ph: f32, line: &Vec<f32>| {
                     let d = ph * (size as f32 - 2.0) + 1.0;
                     let rp = (self.pos as f32 - d).rem_euclid(size as f32);
@@ -393,7 +392,7 @@ impl Processor for AutoPitch {
                     let f = rp - rp.floor();
                     line[a] * (1.0 - f) + line[b] * f
                 };
-                buf[c][i] = g1 * read(self.phase, &self.line[c]) + g2 * read(p2, &self.line[c]);
+                ch[i] = g1 * read(self.phase, &self.line[c]) + g2 * read(p2, &self.line[c]);
             }
             self.pos = (self.pos + 1) % size;
         }
@@ -514,9 +513,10 @@ impl PhaseCurve {
     fn process_pair(&mut self, buf: &mut [Vec<f32>], len: usize) {
         use num_complex::Complex;
         let n = self.n;
-        for i in 0..len {
-            self.inp[0].push(buf[0][i]);
-            self.inp[1].push(buf[1][i]);
+        let [l, r, ..] = buf else { return };
+        for (x0, x1) in l.iter_mut().zip(r.iter_mut()).take(len) {
+            self.inp[0].push(*x0);
+            self.inp[1].push(*x1);
             if self.inp[0].len() == n {
                 let mut fr: Vec<Complex<f32>> = (0..n)
                     .map(|k| Complex::new(self.inp[0][k] * self.win[k], self.inp[1][k] * self.win[k]))
@@ -534,9 +534,9 @@ impl PhaseCurve {
                 self.inv.process(&mut fr);
                 let scale = 1.0 / (n as f32 * 1.5);
                 for c in 0..2 {
-                    for k in 0..n {
-                        let v = if c == 0 { fr[k].re } else { fr[k].im };
-                        self.acc[c][k] += v * self.win[k] * scale;
+                    for ((acc, f), w) in self.acc[c].iter_mut().zip(&fr).zip(&self.win).take(n) {
+                        let v = if c == 0 { f.re } else { f.im };
+                        *acc += v * w * scale;
                     }
                     for k in 0..self.hop {
                         self.outq[c].push_back(self.acc[c][k]);
@@ -546,8 +546,8 @@ impl PhaseCurve {
                     self.inp[c].drain(..self.hop);
                 }
             }
-            buf[0][i] = self.outq[0].pop_front().unwrap_or(0.0);
-            buf[1][i] = self.outq[1].pop_front().unwrap_or(0.0);
+            *x0 = self.outq[0].pop_front().unwrap_or(0.0);
+            *x1 = self.outq[1].pop_front().unwrap_or(0.0);
         }
     }
 
@@ -582,7 +582,7 @@ impl Processor for PhaseCurve {
         if self.inp.len() != nch {
             self.inp = vec![vec![]; nch];
             self.outq = (0..nch)
-                .map(|_| std::iter::repeat(0.0).take(n).collect())
+                .map(|_| std::iter::repeat_n(0.0, n).collect())
                 .collect();
             self.acc = vec![vec![0.0; n]; nch];
         }
@@ -594,11 +594,11 @@ impl Processor for PhaseCurve {
             self.process_pair(buf, len);
             return;
         }
-        for c in 0..nch {
+        for (c, ch) in buf.iter_mut().enumerate().take(nch) {
             let active =
                 self.channel == 0 || (self.channel == 1 && c == 0) || (self.channel == 2 && c == 1);
-            for i in 0..len {
-                self.inp[c].push(buf[c][i]);
+            for x in ch.iter_mut().take(len) {
+                self.inp[c].push(*x);
                 if self.inp[c].len() == n {
                     let mut fr: Vec<num_complex::Complex<f32>> = self.inp[c]
                         .iter()
@@ -607,8 +607,8 @@ impl Processor for PhaseCurve {
                         .collect();
                     if active {
                         self.fwd.process(&mut fr);
-                        for j in 0..=n / 2 {
-                            fr[j] *= self.rot[j];
+                        for (f, r) in fr.iter_mut().zip(&self.rot).take(n / 2 + 1) {
+                            *f *= *r;
                         }
                         for j in 1..n / 2 {
                             fr[n - j] = fr[j].conj();
@@ -619,17 +619,17 @@ impl Processor for PhaseCurve {
                         }
                     }
                     // overlap-add with the synthesis window; hann^2 at 75% overlap sums to 1.5
-                    for k in 0..n {
-                        self.acc[c][k] += fr[k].re * self.win[k] / 1.5;
+                    for ((acc, f), w) in self.acc[c].iter_mut().zip(&fr).zip(&self.win).take(n) {
+                        *acc += f.re * w / 1.5;
                     }
                     for k in 0..self.hop {
                         self.outq[c].push_back(self.acc[c][k]);
                     }
                     self.acc[c].drain(..self.hop);
-                    self.acc[c].extend(std::iter::repeat(0.0).take(self.hop));
+                    self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
                     self.inp[c].drain(..self.hop);
                 }
-                buf[c][i] = self.outq[c].pop_front().unwrap_or(0.0);
+                *x = self.outq[c].pop_front().unwrap_or(0.0);
             }
         }
     }
@@ -700,12 +700,12 @@ impl Processor for PhaseCorrection {
             return;
         }
         let n = buf[0].len();
-        for c in 0..2 {
-            self.hist[c].extend_from_slice(&buf[c]);
+        for (hist, ch) in self.hist.iter_mut().zip(buf.iter()).take(2) {
+            hist.extend_from_slice(ch);
             let keep = 8192;
-            if self.hist[c].len() > keep {
-                let cut = self.hist[c].len() - keep;
-                self.hist[c].drain(..cut);
+            if hist.len() > keep {
+                let cut = hist.len() - keep;
+                hist.drain(..cut);
             }
         }
         self.count += n;
@@ -719,10 +719,10 @@ impl Processor for PhaseCorrection {
         } else {
             (1usize, (-self.lag) as usize)
         };
-        for c in 0..2 {
+        for (c, ch) in buf.iter_mut().enumerate().take(2) {
             let delay = if c == lead { d } else { 0 };
             let line = &mut self.line[c];
-            for s in buf[c].iter_mut() {
+            for s in ch.iter_mut() {
                 line.push_back(*s);
                 while line.len() > delay + 1 {
                     line.pop_front();

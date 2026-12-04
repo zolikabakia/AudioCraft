@@ -31,12 +31,9 @@ pub struct Pending {
 /// What in `s` a `.sesx` file cannot hold, in words.
 pub fn issues(s: &Session) -> Vec<String> {
     let mut out = vec![];
-    // Track EQ and the metronome are written in AudioCraft's own elements: nothing to convert,
-    // so they never open the window (REVIEW item 218). Clip groups can't be kept (clip ids are
-    // new on every load): the conversion leaves them out.
-    if !s.groups.is_empty() {
-        out.push("clip groups (a .sesx cannot keep them; converting leaves them out)".into());
-    }
+    // Track EQ and the metronome are written in AudioCraft's own elements, and clip groups are
+    // simply not written (the open session keeps them): nothing to convert, so none of them
+    // opens the window (REVIEW items 218, 273).
     for t in &s.tracks {
         for c in &t.clips {
             let k = &c.curves;
@@ -118,9 +115,7 @@ fn db_of(g: f32) -> f32 {
 pub fn convert(s: &mut Session, tol_db: f32) -> usize {
     let tol = tol_db.clamp(0.01, 3.0);
     let mut written = 0;
-    // clip groups have no place in a .sesx: converted, the session has none (so the question
-    // never comes back for them)
-    s.groups.clear();
+
     for t in s.tracks.iter_mut() {
         let eff = effective_fades(t);
         for (c, (efin, efout, xin, xout)) in t.clips.iter_mut().zip(eff) {

@@ -305,11 +305,10 @@ impl App {
                 }
             }
         } else if ctrl {
-            if picked.is_empty() {
-                if let Some(cur) = self.rack_selected.filter(|c| *c != i && *c < filled) {
+            if picked.is_empty()
+                && let Some(cur) = self.rack_selected.filter(|c| *c != i && *c < filled) {
                     picked.push(cur);
                 }
-            }
             match picked.iter().position(|p| *p == i) {
                 Some(k) => {
                     picked.remove(k);
@@ -345,11 +344,17 @@ impl App {
     /// Ctrl+C in the Effects Rack: the picked effects, with all their settings, go to the effects
     /// clipboard. False when nothing is picked.
     pub fn copy_effects(&mut self) -> bool {
-        // what open plug-in windows hold goes with the copy (REVIEW item 244)
-        self.plug_flush_states();
         let Some(t) = self.rack_target() else { return false };
         let Some((_, slots, _)) = self.rack_get(t) else { return false };
-        let picked: Vec<crate::dsp::EffectSlot> = self.picked_effects(t).into_iter().filter_map(|i| slots.get(i).cloned()).collect();
+        let mut picked: Vec<crate::dsp::EffectSlot> = self.picked_effects(t).into_iter().filter_map(|i| slots.get(i).cloned()).collect();
+        // what an open plug-in window holds goes with the copy (REVIEW item 244); the rack
+        // itself is left as it is, so a Copy never marks the session changed (item 278)
+        for s in picked.iter_mut() {
+            if let Some(st) = self.editor_state(t, s.uid)
+                && let crate::dsp::Effect::Plugin { state, .. } = &mut s.effect {
+                    *state = Some(st);
+                }
+        }
         if picked.is_empty() {
             return false;
         }
@@ -361,7 +366,6 @@ impl App {
 
     /// Ctrl+X in the Effects Rack: copy the picked effects, then take them out.
     pub fn cut_effects(&mut self) -> bool {
-        self.plug_flush_states();
         if !self.copy_effects() {
             return false;
         }
@@ -616,13 +620,13 @@ impl App {
                 for n in names.iter() {
                     match crate::menus::effect_named(n) {
                         Some(e) => {
-                            if crate::cmenu::item(ui, true, &*(format!("{n}...")), "", "").clicked() {
+                            if crate::cmenu::item(ui, true, &format!("{n}..."), "", "").clicked() {
                                 self.rack_insert(t, slot, e);
                                 ui.close();
                             }
                         }
                         None => {
-                            crate::cmenu::item(ui, false, &*(format!("{n}...")), "", "");
+                            crate::cmenu::item(ui, false, &format!("{n}..."), "", "");
                         }
                     }
                 }
@@ -641,7 +645,7 @@ impl App {
             for cat in cats {
                 crate::cmenu::submenu(ui, cat, |ui| {
                     for e in list.iter().filter(|e| e.category == cat) {
-                        if crate::cmenu::item(ui, true, &*(&e.name), "", "").clicked() {
+                        if crate::cmenu::item(ui, true, &e.name, "", "").clicked() {
                             self.rack_insert(t, slot, plugins::effect_for(e));
                             ui.close();
                         }
@@ -657,7 +661,7 @@ impl App {
                 }
                 match &self.hosted {
                     None => {
-                        if crate::cmenu::item(ui, true, &*("Scan for Plug-ins"), "", "").clicked() {
+                        if crate::cmenu::item(ui, true, "Scan for Plug-ins", "", "").clicked() {
                             self.hosted = Some(plugins::scan_hosted(false));
                         }
                     }
@@ -673,14 +677,14 @@ impl App {
                             } else {
                                 format!("{}  ({})", e.name, e.vendor)
                             };
-                            if crate::cmenu::item(ui, true, &*(label), "", "").clicked() {
+                            if crate::cmenu::item(ui, true, &(label), "", "").clicked() {
                                 let eff = plugins::effect_for(&e);
                                 self.rack_insert(t, slot, eff);
                                 ui.close();
                             }
                         }
                         crate::cmenu::sep(ui);
-                        if crate::cmenu::item(ui, true, &*("Rescan"), "", "").clicked() {
+                        if crate::cmenu::item(ui, true, "Rescan", "", "").clicked() {
                             self.hosted = Some(plugins::scan_hosted(true));
                         }
                     }
@@ -694,6 +698,8 @@ impl App {
     /// caller); false when there was nothing to apply, and the rack must stay as it is (REVIEW
     /// item 238).
     pub fn apply_rack(&mut self, id: u64) -> bool {
+        // what open plug-in windows hold is applied too (REVIEW item 279)
+        self.plug_flush_states();
         let entire = self.rack_entire;
         let Some(f) = self.file(id) else { return false };
         // a rack switched off is heard as nothing: Apply bakes nothing in either (REVIEW item
@@ -743,8 +749,8 @@ impl App {
     pub fn rack_windows(&mut self, ctx: &egui::Context) {
         // a VST3/CLAP effect opens its own editor (in the Plug-ins panel), not the sliders;
         // the sliders stay for plug-ins without an editor or when they are asked for
-        if let Some((t, i)) = self.rack_window {
-            if self.rack_generic != Some((t, i)) && self.slot_is_hosted(t, i) {
+        if let Some((t, i)) = self.rack_window
+            && self.rack_generic != Some((t, i)) && self.slot_is_hosted(t, i) {
                 self.rack_window = None;
                 if let Err(e) = self.plug_open(t, i) {
                     self.status =
@@ -753,7 +759,6 @@ impl App {
                     self.rack_window = Some((t, i));
                 }
             }
-        }
         let Some((t, i)) = self.rack_window else {
             self.rack_generic = None;
             return;
@@ -801,16 +806,15 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     crate::cw::text_as(ui, "Presets:", crate::cw::Look::new().muted());
-                    crate::cmenu::combo(ui, 260.0, (&current).to_string(), |ui| { 
-                            if let Some(d) = &default {
-                                if crate::cmenu::radio(ui, true, current == "(Default)", &*("(Default)"), "")
+                    crate::cmenu::combo(ui, 260.0, current.to_string(), |ui| { 
+                            if let Some(d) = &default
+                                && crate::cmenu::radio(ui, true, current == "(Default)", "(Default)", "")
                                     .clicked()
                                 {
                                     s.effect = d.clone();
                                 }
-                            }
                             for (n, fx) in &saved {
-                                if crate::cmenu::radio(ui, true, current == *n, &*(n), "").clicked() {
+                                if crate::cmenu::radio(ui, true, current == *n, n, "").clicked() {
                                     s.effect = fx.clone();
                                 }
                             }
@@ -835,8 +839,8 @@ impl App {
                     }
                 });
                 ui.separator();
-                if let Effect::Plugin { id, .. } = &s.effect {
-                    if plugins::is_hosted(id) {
+                if let Effect::Plugin { id, .. } = &s.effect
+                    && plugins::is_hosted(id) {
                         ui.horizontal(|ui| {
                             let running = self.plug_dock.is_open(t, i);
                             if crate::cw::button_if(ui, !running, "Open Plug-in Window")
@@ -848,7 +852,6 @@ impl App {
                         });
                         ui.separator();
                     }
-                }
                 egui::ScrollArea::vertical()
                     .max_height(520.0)
                     .show(ui, |ui| {
@@ -874,11 +877,10 @@ impl App {
         if slots[i] != orig {
             self.rack_set(t, slots.clone(), None);
         }
-        if want_editor {
-            if let Err(e) = self.plug_open(t, i) {
+        if want_editor
+            && let Err(e) = self.plug_open(t, i) {
                 self.message("Cannot open the plug-in window", &e);
             }
-        }
         if !open {
             self.rack_window = None;
             self.rack_generic = None;
@@ -1119,23 +1121,22 @@ impl App {
                     pick = Some(preset(&chosen));
                     self.rack_preset_name = chosen.clone();
                 } else if let Some((n, sl)) = self.user_presets.iter().find(|(n, _)| *n == chosen) {
-                    pick = Some(sl.clone());
+                    // a preset's slots are new instances (an open editor never takes one for its own)
+                    pick = Some(sl.iter().map(|s| s.fresh_copy()).collect());
                     self.rack_preset_name = n.clone();
                 }
             }
-            if save && enabled {
-                if let Some((_, slots, _)) = &info {
+            if save && enabled
+                && let Some((_, slots, _)) = &info {
                     let n = format!("My Rack {}", self.user_presets.len() + 1);
-                    self.user_presets.push((n.clone(), slots.clone()));
+                    self.user_presets.push((n.clone(), slots.iter().map(|s| s.fresh_copy()).collect()));
                     self.rack_preset_name = n;
                 }
-            }
-            if trash && enabled {
-                if let Some(i) = self.user_presets.iter().position(|(n, _)| *n == self.rack_preset_name) {
+            if trash && enabled
+                && let Some(i) = self.user_presets.iter().position(|(n, _)| *n == self.rack_preset_name) {
                     self.user_presets.remove(i);
                     self.rack_preset_name = "(Default)".into();
                 }
-            }
             if let (Some(p), Some(t)) = (pick, target) {
                 // a preset replaces the whole rack; any open effect window belonged to the old one
                 self.rack_window = None;
@@ -1255,11 +1256,11 @@ impl App {
                         .frame_when_inactive(false)
                         .corner_radius(crate::theme::ROUND);
                     let menu = { let __r = (row).add(arrow); let __open = crate::cmenu::dropdown(row, "Effect", &__r, |ui| {
-                        if crate::cmenu::item(ui, has, &*("Edit Effect"), "", "").clicked() {
+                        if crate::cmenu::item(ui, has, "Edit Effect", "", "").clicked() {
                             open_win = Some(i);
                             ui.close();
                         }
-                        if crate::cmenu::item(ui, has, &*("Remove Effect"), "", "").clicked() {
+                        if crate::cmenu::item(ui, has, "Remove Effect", "", "").clicked() {
                             remove = Some(i);
                             ui.close();
                         }
@@ -1349,12 +1350,11 @@ impl App {
             }
             if released || cancel {
                 self.rack_drag = None;
-                if released && !cancel {
-                    if let Some(dest) = move_slot(&mut slots, from, to) {
+                if released && !cancel
+                    && let Some(dest) = move_slot(&mut slots, from, to) {
                         self.rack_selected = Some(dest);
                         reordered = true;
                     }
-                }
             }
         }
         if let Some(i) = remove {

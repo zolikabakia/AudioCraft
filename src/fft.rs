@@ -65,6 +65,27 @@ impl Fft {
     }
 }
 
+/// Two real signals carried by one transform (the first in the real part, the second in the
+/// imaginary part): bin `k` of each, taken apart by symmetry. `z` is the whole transform.
+#[inline]
+pub fn unpack_pair(z: &[Complex<f32>], k: usize) -> (Complex<f32>, Complex<f32>) {
+    let n = z.len();
+    let zk = z[k];
+    let zc = z[(n - k) % n].conj();
+    ((zk + zc) * 0.5, (zk - zc) * Complex::new(0.0, -0.5))
+}
+
+/// The correlation of two real signals for every lag, from their one shared transform (see
+/// [`unpack_pair`]): bin `k` of `conj(A) · B`, which transforms back to `Σ a[i] · b[i + lag]`.
+pub fn cross_spectrum(z: &[Complex<f32>]) -> Vec<Complex<f32>> {
+    (0..z.len())
+        .map(|k| {
+            let (a, b) = unpack_pair(z, k);
+            a.conj() * b
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,25 +122,4 @@ mod tests {
             }
         }
     }
-}
-
-/// Two real signals carried by one transform (the first in the real part, the second in the
-/// imaginary part): bin `k` of each, taken apart by symmetry. `z` is the whole transform.
-#[inline]
-pub fn unpack_pair(z: &[Complex<f32>], k: usize) -> (Complex<f32>, Complex<f32>) {
-    let n = z.len();
-    let zk = z[k];
-    let zc = z[(n - k) % n].conj();
-    ((zk + zc) * 0.5, (zk - zc) * Complex::new(0.0, -0.5))
-}
-
-/// The correlation of two real signals for every lag, from their one shared transform (see
-/// [`unpack_pair`]): bin `k` of `conj(A) · B`, which transforms back to `Σ a[i] · b[i + lag]`.
-pub fn cross_spectrum(z: &[Complex<f32>]) -> Vec<Complex<f32>> {
-    (0..z.len())
-        .map(|k| {
-            let (a, b) = unpack_pair(z, k);
-            a.conj() * b
-        })
-        .collect()
 }

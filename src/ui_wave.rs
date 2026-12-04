@@ -282,12 +282,11 @@ pub struct SpecCache {
     /// The pictures on screen: what they were made for and the time range they cover.
     shown: Option<(u64, (f64, f64), Vec<egui::TextureHandle>)>,
     /// The job being worked on: its key, time range and the slot its result lands in.
-    job: Option<(
-        u64,
-        (f64, f64),
-        Arc<std::sync::Mutex<Option<Vec<egui::ColorImage>>>>,
-    )>,
+    job: Option<SpecJob>,
 }
+
+/// A spectrogram job: its key, time range and the slot its result lands in.
+type SpecJob = (u64, (f64, f64), Arc<std::sync::Mutex<Option<Vec<egui::ColorImage>>>>);
 
 impl SpecCache {
     /// Ask for the pictures of `key` (covering `view`); `make` builds them off the UI thread.
@@ -534,6 +533,7 @@ pub fn spectrogram_image(
 }
 
 /// Draw the min/max waveform of channel `c` of `d` in `lane`.
+#[allow(clippy::too_many_arguments)] // what one lane of a waveform is drawn from
 pub fn draw_wave(
     p: &egui::Painter,
     lane: Rect,
@@ -632,7 +632,7 @@ impl App {
             let mut sel = fid;
             crate::cmenu::combo(&mut sui, 220.0, (cur_name).to_string(), |ui| { 
                     for (id, n) in &names {
-                        crate::cmenu::value(ui, &mut sel, *id, &*(n));
+                        crate::cmenu::value(ui, &mut sel, *id, n);
                     }
                  });
             if sel != fid {
@@ -835,12 +835,11 @@ impl App {
                         },
                     };
                 }
-                if nresp.dragged() {
-                    if let WaveDrag::Nav { grab } = self.drag_state.drag {
+                if nresp.dragged()
+                    && let WaveDrag::Nav { grab } = self.drag_state.drag {
                         let a = (t - grab).clamp(0.0, (dur - span).max(0.0));
                         view = (a, a + span);
                     }
-                }
                 if nresp.clicked() {
                     let a = (t - span / 2.0).clamp(0.0, (dur - span).max(0.0));
                     view = (a, a + span);
@@ -889,11 +888,10 @@ impl App {
                     Stroke::new(2.0, theme::marker()),
                 );
             }
-            if let Some(hp) = rresp.hover_pos() {
-                if (hp.x - x).abs() < 6.0 && hp.y > ruler.top() + 9.0 {
+            if let Some(hp) = rresp.hover_pos()
+                && (hp.x - x).abs() < 6.0 && hp.y > ruler.top() + 9.0 {
                     marker_hit = Some(i);
                 }
-            }
         }
         if rresp.drag_started() {
             self.drag_state.drag = match marker_hit {
@@ -1203,8 +1201,8 @@ impl App {
             for (c, lane) in spec_lanes.iter().enumerate() {
                 let lane = *lane;
                 self.spec_cache.draw(&p, c, lane, view);
-                if spec_sel.is_none() {
-                    if let Some((a, b)) = selection {
+                if spec_sel.is_none()
+                    && let Some((a, b)) = selection {
                         let xa = x_of(a).max(lane.left());
                         let xb = x_of(b).min(lane.right());
                         if xb > xa {
@@ -1215,7 +1213,6 @@ impl App {
                             );
                         }
                     }
-                }
                 if let Some(shape) = &spec_sel {
                     if let Some(tex) = sel_img {
                         p.with_clip_rect(lane).image(
@@ -1312,14 +1309,13 @@ impl App {
                     } else {
                         1.0
                     };
-                    if k != 1.0 {
-                        if let Some(lane) = lane_of(hp.y) {
+                    if k != 1.0
+                        && let Some(lane) = lane_of(hp.y) {
                             let pf = (lane.bottom() - hp.y) / lane.height().max(1.0);
                             let (lo, hi) = axis.zoomed(pf, k);
                             self.drag_state.spec_lo = lo;
                             self.drag_state.spec_hi = hi;
                         }
-                    }
                     freq_wheel = true;
                 }
             }
@@ -1367,8 +1363,8 @@ impl App {
                     Color32::from_rgba_unmultiplied(120, 170, 255, 40),
                 );
                 if sresp.drag_stopped() || !ui.input(|i| i.pointer.secondary_down()) {
-                    if b - a > 4.0 {
-                        if let Some(lane) = lane_of(y0) {
+                    if b - a > 4.0
+                        && let Some(lane) = lane_of(y0) {
                             let f1 = axis.f_at(lane, a.clamp(lane.top(), lane.bottom()));
                             let f0 = axis.f_at(lane, b.clamp(lane.top(), lane.bottom()));
                             if f1 - f0 > 20.0 {
@@ -1376,7 +1372,6 @@ impl App {
                                 self.drag_state.spec_hi = f1.min(nyq);
                             }
                         }
-                    }
                     self.drag_state.spec_rzoom = None;
                 }
             }
@@ -1394,19 +1389,19 @@ impl App {
             }
             let mut log_choice = self.prefs.spec_log_scale;
             crate::cmenu::context(ui, "Editor", &sresp, |ui| {
-                if crate::cmenu::item(ui, true, &*("Zoom In"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom In", "", "").clicked() {
                     let (lo, hi) = axis.zoomed(0.5, 0.5);
                     self.drag_state.spec_lo = lo;
                     self.drag_state.spec_hi = hi;
                     ui.close();
                 }
-                if crate::cmenu::item(ui, true, &*("Zoom Out"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom Out", "", "").clicked() {
                     let (lo, hi) = axis.zoomed(0.5, 2.0);
                     self.drag_state.spec_lo = lo;
                     self.drag_state.spec_hi = hi;
                     ui.close();
                 }
-                if crate::cmenu::item(ui, true, &*("Zoom Out Full"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom Out Full", "", "").clicked() {
                     self.drag_state.spec_lo = 0.0;
                     self.drag_state.spec_hi = 0.0;
                     ui.close();
@@ -1606,8 +1601,8 @@ impl App {
                             Some(hz) => {
                                 let q = pos2(x_of(i as f64 * hop), yf(hz));
                                 // a jump of more than a few semitones starts a new piece
-                                if let Some(last) = seg.last() {
-                                    if (last.y - q.y).abs() > px_per_semi * 4.0 + 2.0 {
+                                if let Some(last) = seg.last()
+                                    && (last.y - q.y).abs() > px_per_semi * 4.0 + 2.0 {
                                         if seg.len() > 1 {
                                             pc.add(egui::Shape::line(
                                                 std::mem::take(&mut seg),
@@ -1616,7 +1611,6 @@ impl App {
                                         }
                                         seg.clear();
                                     }
-                                }
                                 seg.push(q);
                             }
                             None => {
@@ -1699,19 +1693,19 @@ impl App {
                 self.drag_state.pitch_hi = 0.0;
             }
             crate::cmenu::context(ui, "Editor", &nresp, |ui| {
-                if crate::cmenu::item(ui, true, &*("Zoom In"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom In", "", "").clicked() {
                     let (lo, hi) = pax.zoomed(0.5, 0.5);
                     self.drag_state.pitch_lo = lo;
                     self.drag_state.pitch_hi = hi;
                     ui.close();
                 }
-                if crate::cmenu::item(ui, true, &*("Zoom Out"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom Out", "", "").clicked() {
                     let (lo, hi) = pax.zoomed(0.5, 2.0);
                     self.drag_state.pitch_lo = lo.max(16.0);
                     self.drag_state.pitch_hi = hi;
                     ui.close();
                 }
-                if crate::cmenu::item(ui, true, &*("Zoom Out Full"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Zoom Out Full", "", "").clicked() {
                     self.drag_state.pitch_hi = 0.0;
                     ui.close();
                 }
@@ -1852,8 +1846,8 @@ impl App {
                 opacity: opacity / 100.0,
             }
         };
-        if spec_tool {
-            if let Some(hp) = resp.hover_pos().filter(|q| in_spec(*q)) {
+        if spec_tool
+            && let Some(hp) = resp.hover_pos().filter(|q| in_spec(*q)) {
                 let inside = tf(hp)
                     .map(|(t, f, _)| spec_sel.as_ref().map(|s| s.contains(t, f)).unwrap_or(false))
                     .unwrap_or(false);
@@ -1883,10 +1877,9 @@ impl App {
                     p.circle_stroke(hp, self.drag_state.brush_px / 2.0, Stroke::new(1.0, col));
                 }
             }
-        }
         if spec_mode {
-            if resp.drag_started_by(egui::PointerButton::Primary) {
-                if let Some((t, f, l)) = origin.and_then(tf) {
+            if resp.drag_started_by(egui::PointerButton::Primary)
+                && let Some((t, f, l)) = origin.and_then(tf) {
                     let inside = spec_sel.as_ref().map(|s| s.contains(t, f)).unwrap_or(false);
                     self.drag_state.spec_drag = match tool {
                         Tool::Marquee => {
@@ -1930,9 +1923,8 @@ impl App {
                     };
                     selection = None;
                 }
-            }
-            if resp.dragged_by(egui::PointerButton::Primary) {
-                if let Some((t, f, _)) = resp.interact_pointer_pos().and_then(tf) {
+            if resp.dragged_by(egui::PointerButton::Primary)
+                && let Some((t, f, _)) = resp.interact_pointer_pos().and_then(tf) {
                     // Shift locks a grabbed selection (its edge, corner or middle) to the main
                     // 8 directions: the whole drag from where it started is projected onto the
                     // nearest 45° line, like clips, keyframes and handles elsewhere
@@ -2038,7 +2030,6 @@ impl App {
                     }
                     ui.ctx().request_repaint();
                 }
-            }
             if resp.drag_stopped() {
                 if self.drag_state.spec_drag == SpecDrag::Heal {
                     spec_apply = Some((SpecOp::Heal, "Spot Healing Brush"));
@@ -2112,8 +2103,8 @@ impl App {
                 self.drag_state.drag = WaveDrag::Select { anchor };
             }
         }
-        if !spec_mode && resp.dragged_by(egui::PointerButton::Primary) {
-            if let (WaveDrag::Select { anchor }, Some(pp)) =
+        if !spec_mode && resp.dragged_by(egui::PointerButton::Primary)
+            && let (WaveDrag::Select { anchor }, Some(pp)) =
                 (self.drag_state.drag, resp.interact_pointer_pos())
             {
                 let t = t_of(pp.x).clamp(0.0, dur);
@@ -2132,12 +2123,11 @@ impl App {
                 }
                 ui.ctx().request_repaint();
             }
-        }
         if resp.drag_stopped() {
             self.drag_state.drag = WaveDrag::None;
         }
-        if !spec_mode && resp.clicked() {
-            if let Some(pp) = resp.interact_pointer_pos() {
+        if !spec_mode && resp.clicked()
+            && let Some(pp) = resp.interact_pointer_pos() {
                 let t = t_of(pp.x).clamp(0.0, dur);
                 spec_sel = None;
                 if shift {
@@ -2151,7 +2141,6 @@ impl App {
                     cursor = t;
                 }
             }
-        }
         if !spec_mode && resp.double_clicked() {
             selection = Some(view);
             cursor = view.0;
@@ -2257,8 +2246,8 @@ impl App {
                     hresp.interact_pointer_pos().map(|p| p.y).unwrap_or(0.0)
                         - 45.0 * stored[k].1.max(0.2).log2();
             }
-            if active {
-                if let Some(pp) = ui.ctx().pointer_latest_pos() {
+            if active
+                && let Some(pp) = ui.ctx().pointer_latest_pos() {
                     // Shift locks the fade handle to the main 8 directions: mostly inward
                     // changes only the length, mostly up/down only the curve
                     let pp = if ui.input(|i| i.modifiers.shift) {
@@ -2273,7 +2262,6 @@ impl App {
                     let dy = pp.y - self.drag_state.fade_grab_y;
                     self.drag_state.fade_p = 2f32.powf(dy / 45.0).clamp(0.2, 5.0);
                 }
-            }
             if len > 0.0 {
                 // the fade's curve over the faded part
                 let (t0, t1) = if is_in { (0.0, len) } else { (dur - len, dur) };
@@ -2398,9 +2386,9 @@ impl App {
 
         // spectral selection HUD: a small gain knob riding on the selection's top-left corner;
         // drag it and release to raise or lower just the selected frequencies
-        if let (Some(shape), Some(first)) = (&spec_sel, spec_lanes.first()) {
-            if self.drag_state.spec_drag == SpecDrag::None
-                || matches!(self.drag_state.spec_drag, SpecDrag::Move { .. })
+        if let (Some(shape), Some(first)) = (&spec_sel, spec_lanes.first())
+            && (self.drag_state.spec_drag == SpecDrag::None
+                || matches!(self.drag_state.spec_drag, SpecDrag::Move { .. }))
             {
                 let (t0, _, _, f1) = shape.bounds();
                 let x = crate::audio::fit(x_of(t0), first.left() + 2.0, first.right() - 150.0);
@@ -2459,7 +2447,6 @@ impl App {
                     spec_sel = None;
                 }
             }
-        }
 
         // write back
         let playing = self.is_playing();
@@ -2504,7 +2491,7 @@ impl App {
     fn editor_context_menu(&mut self, ui: &mut egui::Ui, has_sel: bool, has_spec: bool) {
         let ctx = ui.ctx().clone();
         let item = |ui: &mut egui::Ui, enabled: bool, label: &str, sc: &str| -> bool {
-            let r = crate::cmenu::item(ui, enabled, &*(label), sc, "");
+            let r = crate::cmenu::item(ui, enabled, label, sc, "");
             if r.clicked() {
                 ui.close();
                 true
@@ -2533,7 +2520,7 @@ impl App {
         }
         crate::cmenu::submenu(ui, "Insert into Multitrack", |ui| {
             let has_session = self.session.is_some();
-            if crate::cmenu::item(ui, has_session, &*(self.session
+            if crate::cmenu::item(ui, has_session, &(self.session
                             .as_ref()
                             .map(|s| s.name.clone())
                             .unwrap_or_else(|| "(no session)".into())), "", "")
@@ -2542,7 +2529,7 @@ impl App {
                 self.insert_current_into_multitrack(false);
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("New Multitrack Session..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "New Multitrack Session...", "", "").clicked() {
                 self.insert_current_into_multitrack(true);
                 ui.close();
             }
@@ -2592,13 +2579,13 @@ impl App {
         }
         crate::cmenu::sep(ui);
         crate::cmenu::submenu(ui, "Marker", |ui| {
-            if crate::cmenu::item(ui, true, &*("Add Marker"), "M", "")
+            if crate::cmenu::item(ui, true, "Add Marker", "M", "")
                 .clicked()
             {
                 self.pending_cmd = Some("marker");
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Show Markers Panel"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Show Markers Panel", "", "").clicked() {
                 let _ = self.exec("window.markers", &ctx);
                 ui.close();
             }

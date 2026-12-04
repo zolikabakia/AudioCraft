@@ -682,11 +682,10 @@ impl Workspaces {
                 a.retain(|e| serde_json::from_value::<(String, Layout)>(e.clone()).is_ok());
             }
         }
-        if serde_json::from_value::<Layout>(v["layout"].clone()).is_err() {
-            if let Ok(l) = serde_json::to_value(preset("Default")) {
+        if serde_json::from_value::<Layout>(v["layout"].clone()).is_err()
+            && let Ok(l) = serde_json::to_value(preset("Default")) {
                 v["layout"] = l;
             }
-        }
         match serde_json::from_value::<Workspaces>(v) {
             Ok(w) => (w, true),
             Err(_) => (Workspaces::default(), true),

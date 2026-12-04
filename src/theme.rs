@@ -1516,11 +1516,10 @@ pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
         std::sync::Mutex::new(None);
     let json = craft_theme_json();
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((key, theme)) = cache.as_ref() {
-        if *key == json {
+    if let Some((key, theme)) = cache.as_ref()
+        && *key == json {
             return theme.clone();
         }
-    }
     let theme = match craft_theme::format::parse(json.as_bytes()) {
         Ok(file) => Some(std::sync::Arc::new(file.theme)),
         Err(e) => {
@@ -2481,7 +2480,7 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     tabs: &[(T, &str)],
     active: &mut T,
-    mut dock: Option<&mut TabRow>,
+    dock: Option<&mut TabRow>,
 ) -> bool {
     use craft_ui::contract::{CollectionEvent, Props as _, Show as _, ShowCollection as _};
     let reorders = dock.is_some();
@@ -2566,7 +2565,7 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
             });
         });
     });
-    if let Some(d) = dock.as_deref_mut() {
+    if let Some(d) = dock {
         tab_rects.sort_by_key(|t| t.0);
         *d = TabRow { moved, torn, torn_at, rect: row.response.rect, tabs: tab_rects.into_iter().map(|t| t.1).collect() };
     }
@@ -2595,7 +2594,7 @@ pub fn take_panel_request(ctx: &egui::Context) -> Option<String> {
 fn panel_menu(ui: &mut egui::Ui, key: &str) {
     ui.set_min_width(200.0);
     let req = |ui: &mut egui::Ui, label: &str, sc: &str, what: String| {
-        if crate::cmenu::item(ui, true, &*(label), sc, "").clicked() {
+        if crate::cmenu::item(ui, true, label, sc, "").clicked() {
             panel_request(ui, what);
         }
     };
@@ -2736,13 +2735,13 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
     // the docking items: a panel (or its whole group) can move to a window of its own
     let closable = !matches!(key, "Editor" | "Mixer");
     let movable = closable && key != "Plug-ins";
-    if crate::cmenu::item(ui, movable, &*("Undock Panel"), "", "")
+    if crate::cmenu::item(ui, movable, "Undock Panel", "", "")
         .on_hover_text("Move this panel to a window of its own")
         .clicked()
     {
         panel_request(ui, format!("panel.undock:{key}"));
     }
-    if crate::cmenu::item(ui, movable, &*("Undock Panel Group"), "", "")
+    if crate::cmenu::item(ui, movable, "Undock Panel Group", "", "")
         .on_hover_text("Move this panel's group to a window of its own")
         .clicked()
     {
@@ -2762,34 +2761,34 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
             }
         });
     }
-    if crate::cmenu::item(ui, movable, &*("Float Panel"), "", "")
+    if crate::cmenu::item(ui, movable, "Float Panel", "", "")
         .on_hover_text("Float this panel over the main window")
         .clicked()
     {
         panel_request(ui, format!("panel.float:{key}"));
     }
-    if crate::cmenu::item(ui, movable, &*("Dock Panel"), "", "")
+    if crate::cmenu::item(ui, movable, "Dock Panel", "", "")
         .on_hover_text("Put this panel back in the main window, where it usually lives")
         .clicked()
     {
         panel_request(ui, format!("panel.dock:{key}"));
     }
-    if crate::cmenu::item(ui, closable, &*("Close Panel"), "", "")
+    if crate::cmenu::item(ui, closable, "Close Panel", "", "")
         .clicked()
     {
         panel_request(ui, format!("panel.close:{key}"));
     }
-    if crate::cmenu::item(ui, closable, &*("Close Other Panels in Group"), "", "")
+    if crate::cmenu::item(ui, closable, "Close Other Panels in Group", "", "")
         .clicked()
     {
         panel_request(ui, format!("panel.close_others:{key}"));
     }
-    if crate::cmenu::item(ui, true, &*("Maximize Panel Group"), "`", "")
+    if crate::cmenu::item(ui, true, "Maximize Panel Group", "`", "")
         .clicked()
     {
         panel_request(ui, format!("panel.max:{key}"));
     }
-    if crate::cmenu::item(ui, true, &*("Reset Workspace"), "", "").clicked() {
+    if crate::cmenu::item(ui, true, "Reset Workspace", "", "").clicked() {
         panel_request(ui, "panel.reset".into());
     }
 }
@@ -2880,6 +2879,7 @@ pub fn knob(
 
 /// "Hot text": a blue number that changes when dragged left/right (cursor shows the direction),
 /// double-click resets to `reset`.
+#[allow(clippy::too_many_arguments)] // a field's range, drag speed, reset value and texts
 pub fn hot_value(
     ui: &mut egui::Ui,
     value: &mut f32,

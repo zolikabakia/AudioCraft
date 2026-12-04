@@ -62,6 +62,8 @@ pub struct Shared {
     pub rec_rate: u32,
     /// The last take lost samples (the interface did not keep its chunk pool filled).
     pub rec_overrun: bool,
+    /// Which take is recording (a pool helper of an earlier take ends when it changes).
+    pub rec_take: u64,
     pub in_meter: [f32; 2],
     /// Peak of every input channel (decaying), measured whenever the input is open: armed
     /// tracks show these on their meters before and during recording.
@@ -124,6 +126,7 @@ impl Shared {
             rec: RecBuf::default(),
             rec_rate: 48000,
             rec_overrun: false,
+            rec_take: 0,
             in_meter: [0.0; 2],
             in_peaks: vec![],
             in_channels: 0,
@@ -163,7 +166,7 @@ impl Shared {
         power: bool,
     ) {
         let rate = self.out_rate as f32;
-        if self.rack_slots != slots {
+        if !crate::dsp::same_instances(&self.rack_slots, slots) {
             self.rack.update(slots, rate);
             self.rack_slots = slots.to_vec();
         }
@@ -456,11 +459,10 @@ impl Shared {
                     self.rack_out_meter[k] = outm[k].max(self.rack_out_meter[k] * 0.85);
                 }
                 // the dialog's preview chain, built and updated on the UI thread (`set_preview`)
-                if self.preview.is_some() {
-                    if let Some((_, ch)) = self.preview_chain.as_mut() {
+                if self.preview.is_some()
+                    && let Some((_, ch)) = self.preview_chain.as_mut() {
                         ch.process(&mut self.tmp);
                     }
-                }
                 for i in 0..n {
                     self.scratch[0][i] = self.tmp[0][i];
                     self.scratch[1][i] = self.tmp[1.min(chs - 1)][i];
@@ -586,7 +588,7 @@ impl Shared {
 /// hair of rounding error is not a frame). Rounded down, under one sample left gave 0 frames
 /// forever: the position never reached the end and playback never stopped.
 pub fn frames_left(end: f64, pos: f64, dt: f64) -> usize {
-    if dt <= 0.0 || !(end > pos) {
+    if dt <= 0.0 || end.partial_cmp(&pos) != Some(std::cmp::Ordering::Greater) {
         return 0;
     }
     ((end - pos) / dt - 1e-6).max(0.0).ceil() as usize
@@ -821,12 +823,18 @@ struct RecChannel {
 }
 
 impl RecBuf {
-    /// Seconds of audio the pool keeps ready per channel.
+    /// Seconds of audio the pool keeps ready per channel (at most `POOL_BYTES` in all).
     pub const AHEAD_SECS: usize = 20;
+    /// The most memory the pool holds ready, all channels together (REVIEW item 269: 20 s of
+    /// 64 channels at 192 kHz was close to 1 GB).
+    pub const POOL_BYTES: usize = 192 << 20;
 
-    /// A take for `n` channels at `rate` Hz, its pool already filled.
-    pub fn new(n: usize, rate: u32) -> RecBuf {
-        let ahead = (rate.max(1) as usize * RecBuf::AHEAD_SECS).div_ceil(REC_CHUNK).max(2);
+    /// A take for `n` channels at `rate` Hz, its pool already filled; None when the memory for
+    /// it can't be had (the recording is refused, never a crash).
+    pub fn new(n: usize, rate: u32) -> Option<RecBuf> {
+        let by_secs = (rate.max(1) as usize * RecBuf::AHEAD_SECS).div_ceil(REC_CHUNK);
+        let by_bytes = RecBuf::POOL_BYTES / (n.max(1) * REC_CHUNK * 4);
+        let ahead = by_secs.min(by_bytes).max(2);
         let mut r = RecBuf {
             chans: (0..n).map(|_| RecChannel::default()).collect(),
             pool: vec![],
@@ -834,19 +842,25 @@ impl RecBuf {
             overrun: false,
         };
         let want = r.chunks_wanted();
-        r.pool.extend((0..want).map(|_| RecBuf::chunk()));
+        for _ in 0..want {
+            r.pool.push(RecBuf::chunk()?);
+        }
         r.reserve_lists();
-        r
+        Some(r)
     }
 
-    /// A new chunk with every page written once (so the callback's first write never faults).
-    pub fn chunk() -> Box<[f32]> {
-        let mut c = vec![0.0f32; REC_CHUNK].into_boxed_slice();
+    /// A new chunk of silence with every page written once (so the callback's first write never
+    /// faults); None when the memory can't be had.
+    pub fn chunk() -> Option<Box<[f32]>> {
+        let mut v: Vec<f32> = Vec::new();
+        v.try_reserve_exact(REC_CHUNK).ok()?;
+        v.resize(REC_CHUNK, 0.0);
+        let mut c = v.into_boxed_slice();
         for i in (0..REC_CHUNK).step_by(1024) {
             // SAFETY: `i` is inside the slice; a volatile write so the touch is not optimised out
             unsafe { std::ptr::write_volatile(c.as_mut_ptr().add(i), 0.0) };
         }
-        c
+        Some(c)
     }
 
     /// How many more chunks the pool should get (none while it holds enough).
@@ -854,8 +868,10 @@ impl RecBuf {
         (self.chans.len() * self.ahead).saturating_sub(self.pool.len())
     }
 
-    /// Hand in chunks made outside the lock, and keep spare room in every chunk list.
-    pub fn give(&mut self, chunks: Vec<Box<[f32]>>) {
+    /// Hand in chunks made outside the lock (never past what the pool should hold: two
+    /// fillers at once never double it), and keep spare room in every chunk list.
+    pub fn give(&mut self, mut chunks: Vec<Box<[f32]>>) {
+        chunks.truncate(self.chunks_wanted());
         self.pool.extend(chunks);
         self.reserve_lists();
     }
@@ -888,14 +904,30 @@ impl RecBuf {
         true
     }
 
+    /// Write up to `n` owed samples of silence on channel `c` by moving its fill on: a chunk
+    /// is silence where it was not written yet, so this is no work per sample (REVIEW item
+    /// 268). At most one new chunk per call, so every channel gets its turn at the pool and a
+    /// callback never does a long loop. Returns how many were written.
+    fn skip(chans: &mut [RecChannel], pool: &mut Vec<Box<[f32]>>, c: usize, n: usize) -> usize {
+        let Some(ch) = chans.get_mut(c) else { return n };
+        if ch.chunks.last().is_none_or(|_| ch.fill >= REC_CHUNK) {
+            if ch.chunks.len() == ch.chunks.capacity() {
+                return 0;
+            }
+            let Some(next) = pool.pop() else { return 0 };
+            ch.chunks.push(next);
+            ch.fill = 0;
+        }
+        let adv = n.min(REC_CHUNK - ch.fill);
+        ch.fill += adv;
+        adv
+    }
+
     /// Append one sample to channel `c` (from an input callback: never allocates). Samples that
     /// found no room before are written first, as silence.
     pub fn push(&mut self, c: usize, v: f32) {
         let Some(missed) = self.chans.get(c).map(|ch| ch.missed) else { return };
-        let mut left = missed;
-        while left > 0 && RecBuf::put(&mut self.chans, &mut self.pool, c, 0.0) {
-            left -= 1;
-        }
+        let left = if missed > 0 { missed - RecBuf::skip(&mut self.chans, &mut self.pool, c, missed) } else { 0 };
         let stored = left == 0 && RecBuf::put(&mut self.chans, &mut self.pool, c, v);
         let ch = &mut self.chans[c];
         ch.missed = left + usize::from(!stored);
@@ -1092,11 +1124,11 @@ impl Engine {
             let k = self.lock().extra_out.len();
             let config: cpal::StreamConfig = sup.config();
             let built = match sup.sample_format() {
-                cpal::SampleFormat::F32 => self.build_extra_out::<f32>(&device, config.clone(), k),
-                cpal::SampleFormat::I16 => self.build_extra_out::<i16>(&device, config.clone(), k),
-                cpal::SampleFormat::U16 => self.build_extra_out::<u16>(&device, config.clone(), k),
-                cpal::SampleFormat::I32 => self.build_extra_out::<i32>(&device, config.clone(), k),
-                cpal::SampleFormat::F64 => self.build_extra_out::<f64>(&device, config.clone(), k),
+                cpal::SampleFormat::F32 => self.build_extra_out::<f32>(&device, config, k),
+                cpal::SampleFormat::I16 => self.build_extra_out::<i16>(&device, config, k),
+                cpal::SampleFormat::U16 => self.build_extra_out::<u16>(&device, config, k),
+                cpal::SampleFormat::I32 => self.build_extra_out::<i32>(&device, config, k),
+                cpal::SampleFormat::F64 => self.build_extra_out::<f64>(&device, config, k),
                 other => Err(format!("unsupported sample format {other}")),
             };
             match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
@@ -1215,11 +1247,10 @@ impl Engine {
                             e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
                         }
                     }
-                    if was {
-                        if let Some(c) = &ctx {
+                    if was
+                        && let Some(c) = &ctx {
                             c.request_repaint();
                         }
-                    }
                 },
                 |e| eprintln!("audio output error: {e}"),
                 None,
@@ -1347,23 +1378,31 @@ impl Engine {
             (s.in_channels.max(1), s.rec_rate)
         };
         // the take's chunks are made here, on the interface thread, never in the callback
-        let take = RecBuf::new(n, rate);
-        {
+        let take = RecBuf::new(n, rate).ok_or(
+            "There is not enough free memory to start recording. Close other programs and try again.",
+        )?;
+        let number = {
             let mut s = self.lock();
             s.rec = take;
             s.recording = true;
-        }
+            s.rec_take = s.rec_take.wrapping_add(1);
+            s.rec_take
+        };
         // a helper keeps the pool filled while recording, whether the window draws or not
         // (minimized, a file dialog open: REVIEW items 182, 258)
+        // one helper per take: it ends when its take ends (a quick Stop and Record never
+        // leaves two filling one pool, REVIEW item 270); if the system gives no thread, the
+        // interface's own top-up still fills the pool
         let shared = self.shared.clone();
-        std::thread::spawn(move || loop {
+        let mine = move |s: &Shared| s.recording && s.rec_take == number;
+        let _ = std::thread::Builder::new().name("audiocraft-recording-pool".into()).spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let want = {
                 let s = match shared.lock() {
                     Ok(g) => g,
                     Err(p) => p.into_inner(),
                 };
-                if !s.recording {
+                if !mine(&s) {
                     return;
                 }
                 s.rec.chunks_wanted()
@@ -1371,12 +1410,12 @@ impl Engine {
             if want == 0 {
                 continue;
             }
-            let chunks: Vec<Box<[f32]>> = (0..want).map(|_| RecBuf::chunk()).collect();
+            let chunks: Vec<Box<[f32]>> = (0..want).map_while(|_| RecBuf::chunk()).collect();
             let mut s = match shared.lock() {
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            if !s.recording {
+            if !mine(&s) {
                 return;
             }
             s.rec.give(chunks);
@@ -1397,7 +1436,7 @@ impl Engine {
         if want == 0 {
             return;
         }
-        let chunks: Vec<Box<[f32]>> = (0..want).map(|_| RecBuf::chunk()).collect();
+        let chunks: Vec<Box<[f32]>> = (0..want).map_while(|_| RecBuf::chunk()).collect();
         self.lock().rec.give(chunks);
     }
 
@@ -1465,10 +1504,10 @@ impl Engine {
             }
             let config: cpal::StreamConfig = sup.config();
             let built = match sup.sample_format() {
-                cpal::SampleFormat::F32 => self.build_extra_in::<f32>(&device, config.clone(), first),
-                cpal::SampleFormat::I16 => self.build_extra_in::<i16>(&device, config.clone(), first),
-                cpal::SampleFormat::U16 => self.build_extra_in::<u16>(&device, config.clone(), first),
-                cpal::SampleFormat::I32 => self.build_extra_in::<i32>(&device, config.clone(), first),
+                cpal::SampleFormat::F32 => self.build_extra_in::<f32>(&device, config, first),
+                cpal::SampleFormat::I16 => self.build_extra_in::<i16>(&device, config, first),
+                cpal::SampleFormat::U16 => self.build_extra_in::<u16>(&device, config, first),
+                cpal::SampleFormat::I32 => self.build_extra_in::<i32>(&device, config, first),
                 other => Err(format!("unsupported input format {other}")),
             };
             match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
@@ -1520,9 +1559,10 @@ impl Engine {
                             }
                         }
                     }
-                    for c in 0..chans.min(MAX_CHANNELS) {
-                        let i = first + c;
-                        s.in_peaks[i] = per[c].max(s.in_peaks[i] * 0.8);
+                    for (c, &p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
+                        if let Some(pk) = s.in_peaks.get_mut(first + c) {
+                            *pk = p.max(*pk * 0.8);
+                        }
                     }
                 },
                 |e| eprintln!("audio input error (extra device): {e}"),
@@ -1650,11 +1690,11 @@ mod multichannel_tests {
             range(8, 44100, 96000, SampleFormat::F32),
             range(18, 96000, 192000, SampleFormat::F32),
         ];
-        let w = widest(def.clone(), list);
+        let w = widest(def, list);
         assert_eq!(w.channels(), 8, "the widest layout at 48 kHz");
         assert_eq!(w.sample_rate(), 48000);
         assert_eq!(w.sample_format(), SampleFormat::F32, "the default's sample type wins a tie");
-        let only = widest(def.clone(), vec![range(2, 48000, 48000, SampleFormat::F32)]);
+        let only = widest(def, vec![range(2, 48000, 48000, SampleFormat::F32)]);
         assert_eq!(only.channels(), 2);
         // an extra device must run at the main device's rate
         assert!(at_rate(vec![range(4, 44100, 44100, SampleFormat::F32)], 48000).is_none());
@@ -1700,7 +1740,7 @@ mod multichannel_tests {
                 } else {
                     d.supported_input_configs().map(|l| l.collect()).unwrap_or_default()
                 };
-                let w = widest(def.clone(), list.clone());
+                let w = widest(def, list.clone());
                 println!("{kind} {:50} default {} ch, opens {} ch @ {} Hz ({} layouts listed)", dev_name(&d), def.channels(), w.channels(), w.sample_rate(), list.len());
             }
         }
@@ -1750,7 +1790,7 @@ mod multichannel_tests {
         println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note);
         {
             let mut s = e.lock();
-            s.rec = RecBuf::new(n, 48000);
+            s.rec = RecBuf::new(n, 48000).expect("memory for a take");
             s.recording = true;
         }
         std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -1764,7 +1804,7 @@ mod multichannel_tests {
     fn a_take_fills_chunk_after_chunk_without_allocating() {
         // REVIEW item 1: the callback only takes chunks from the pool and pushes them into
         // lists with spare room; the samples come back in order across chunk boundaries
-        let mut r = RecBuf::new(2, 48000);
+        let mut r = RecBuf::new(2, 48000).expect("a take");
         let caps: Vec<usize> = r.chans.iter().map(|c| c.chunks.capacity()).collect();
         let n = REC_CHUNK * 3 + 17;
         for i in 0..n {
@@ -1783,7 +1823,7 @@ mod multichannel_tests {
     fn a_take_whose_pool_ran_dry_keeps_its_timing() {
         // REVIEW item 182: what found no room is written as silence once a chunk is there, so
         // the take keeps its length and its channels stay aligned
-        let mut r = RecBuf::new(2, 8000);
+        let mut r = RecBuf::new(2, 8000).expect("a take");
         let cap = REC_CHUNK * r.ahead;
         let n = cap + 1000;
         for i in 0..n {
@@ -1793,7 +1833,7 @@ mod multichannel_tests {
         assert!(r.overrun, "the pool ran dry");
         // a chunk arrives (the helper thread), then more input
         let want = r.chunks_wanted().max(2);
-        r.give((0..want).map(|_| RecBuf::chunk()).collect());
+        r.give((0..want).filter_map(|_| RecBuf::chunk()).collect());
         for _ in 0..10 {
             r.push(0, 7.0);
             r.push(1, 7.0);
@@ -1804,12 +1844,47 @@ mod multichannel_tests {
         assert_eq!(ch[0][cap], 0.0, "silence where input was lost");
         assert_eq!(ch[0][n + 9], 7.0, "later input lands at its own time");
         // never refilled: the silence owed is added at the end
-        let mut r = RecBuf::new(1, 8000);
+        let mut r = RecBuf::new(1, 8000).expect("a take");
         let cap = REC_CHUNK * r.ahead;
         for _ in 0..cap + 5 {
             r.push(0, 1.0);
         }
         assert_eq!(r.take()[0].len(), cap + 5);
+    }
+
+    #[test]
+    fn owed_silence_is_paid_a_chunk_at_a_time_on_every_channel() {
+        // REVIEW item 268: after a gap, each push pays at most one chunk of silence (no long
+        // loop in the callback), and every channel gets its share of the pool
+        let mut r = RecBuf::new(4, 8000).expect("a take");
+        let cap = REC_CHUNK * r.ahead;
+        for i in 0..cap + 10 * REC_CHUNK {
+            for c in 0..4 {
+                r.push(c, (i % 7) as f32);
+            }
+        }
+        assert!(r.overrun);
+        let want = r.chunks_wanted();
+        r.give((0..want).filter_map(|_| RecBuf::chunk()).collect());
+        for _ in 0..50 {
+            for c in 0..4 {
+                r.push(c, 1.0);
+            }
+        }
+        let ch = r.take();
+        let n = cap + 10 * REC_CHUNK + 50;
+        assert!(ch.iter().all(|c| c.len() == n), "every channel at full length: {:?}", ch.iter().map(|c| c.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_pool_stays_under_its_byte_cap_and_two_fillers_never_double_it() {
+        // REVIEW item 269
+        let r = RecBuf::new(64, 192_000).expect("a take");
+        assert!(r.pool.len() * REC_CHUNK * 4 <= RecBuf::POOL_BYTES + 64 * 2 * REC_CHUNK * 4);
+        let mut r = RecBuf::new(2, 8000).expect("a take");
+        let full = r.pool.len();
+        r.give((0..10).filter_map(|_| RecBuf::chunk()).collect());
+        assert_eq!(r.pool.len(), full, "a second filler never grows it past its size");
     }
 
     /// A take from several devices comes out with every channel as long as the first.
@@ -1966,11 +2041,10 @@ mod preview_tests {
         s.set_preview(Some(vec![EffectSlot::new(e.clone())]));
         s.render(2048);
         assert!(s.preview_chain.is_some(), "its chain is built (on this thread)");
-        if let Effect::Plugin { params, .. } = &mut e {
-            if let Some(p) = params.first_mut() {
+        if let Effect::Plugin { params, .. } = &mut e
+            && let Some(p) = params.first_mut() {
                 p.1 += 0.25;
             }
-        }
         s.set_preview(Some(vec![EffectSlot::new(e.clone())]));
         assert_eq!(s.preview_chain.as_ref().map(|c| c.0.clone()), Some(vec![EffectSlot::new(e)]), "the changed setting reached the running chain");
         s.render(2048);
