@@ -84,6 +84,7 @@ When a fix goes in, tick the box (`- [x]`) and add a **Fixed:** line (date and c
 | Verified | The fix's test fails without the fix and passes with it, and a re-read confirms it |
 | Won't fix | Decided against (the reason in the section) |
 | Gone | No longer present (code removed or changed for another reason) |
+| Fixed in part, see #N | A fix went in but left part of the problem, or brought in a new one; finding N holds what is left |
 
 Dates (YYYY-MM-DD): **Found** when it was written down, **Fixed** when the fix went in, **Verified**
 when it was checked as above, **Re-checked** the last review that met it still present (or not).
@@ -105,7 +106,7 @@ Every part's prompt starts with the same opening, then its checklist:
 
 | # | Part | Files | Checklist | Status |
 |---|---|---|---|---|
-| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present) |
+| 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 182-190 added; fixes in `e1bd92e8`: 15, 41, 98, 101, 122, 123 complete, 1, 34, 120 in part; items 2, 5, 18-20, 22-25, 42-53, 57-61 re-checked (still present) |
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
@@ -150,13 +151,14 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 11 High, 76 Medium and 94 Low findings: 181 open.
+holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1 | Audio engine | High | Recording grows a `Vec` one sample at a time inside the audio input callback | Open | 2026-12-03 |  |  |
+| 1 | Audio engine | High | Recording grows a `Vec` one sample at a time inside the audio input callback | Fixed in part, see #182 | 2026-12-03 | 2026-12-04 |  |
 | 22 | Audio engine | High | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 |  |  |
-| 41 | Audio engine | High | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Open | 2026-12-03 |  |  |
+| 41 | Audio engine | High | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Fixed | 2026-12-03 | 2026-12-04 |  |
+| 182 | Audio engine | High | A recording drops input when the UI stalls for ~11 s (less at high rates), and the rest of the take lands early | Open | 2026-12-04 |  |  |
 | 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 |  |  |
 | 23 | Audio engine | Medium | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 |  |  |
 | 42 | Audio engine | Medium | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 |  |  |
@@ -167,6 +169,9 @@ holds 11 High, 76 Medium and 94 Low findings: 181 open.
 | 48 | Audio engine | Medium | NaN and infinite samples reach the sound card when no effect runs | Open | 2026-12-03 |  |  |
 | 49 | Audio engine | Medium | The audio callbacks take egui's context lock to ask for a repaint | Open | 2026-12-03 |  |  |
 | 50 | Audio engine | Medium | Reverb and delay tails decay into denormals: CPU spikes when it goes quiet | Open | 2026-12-03 |  |  |
+| 183 | Audio engine | Medium | Stopping a long recording copies the whole take while holding the engine lock: a dropout at every Stop | Open | 2026-12-04 |  |  |
+| 186 | Audio engine | Medium | After a device rate change, automated tracks build and drop hosted plug-ins on the audio thread | Open | 2026-12-04 |  |  |
+| 187 | Audio engine | Medium | A plug-in's reported latency has no upper limit and sizes buffers on the audio thread | Open | 2026-12-04 |  |  |
 | 18 | Audio engine | Low | Monitored input piles up when no output stream drains it | Open | 2026-12-03 |  |  |
 | 19 | Audio engine | Low | The input callback allocates on every buffer | Open | 2026-12-03 |  |  |
 | 20 | Audio engine | Low | A loop shorter than one sample would hang the audio thread (hardening) | Open | 2026-12-03 |  |  |
@@ -181,6 +186,8 @@ holds 11 High, 76 Medium and 94 Low findings: 181 open.
 | 59 | Audio engine | Low | Extra-device warnings in Preferences repeat or vanish | Open | 2026-12-03 |  |  |
 | 60 | Audio engine | Low | `build_out` does not guard a 0-channel config (hardening) | Open | 2026-12-03 |  |  |
 | 61 | Audio engine | Low | `remap_channels` divides by zero for audio with no channels (hardening) | Open | 2026-12-03 |  |  |
+| 188 | Audio engine | Low | Three queues start too small and grow inside the audio callbacks (extra outputs, monitoring, scope) | Open | 2026-12-04 |  |  |
+| 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Open | 2026-12-04 |  |  |
 | 26 | Security and network | High | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 |  |  |
 | 63 | Security and network | High | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Open | 2026-12-03 |  |  |
 | 27 | Security and network | Medium | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 |  |  |
@@ -225,19 +232,19 @@ holds 11 High, 76 Medium and 94 Low findings: 181 open.
 | 106 | Files: open, import, export | High | Export can write over an open file, its own source by default, and the editor still says it is saved | Open | 2026-12-03 |  |  |
 | 107 | Files: open, import, export | High | Save Selection As can write over the open file and leave it marked saved: closing it loses the rest | Open | 2026-12-03 |  |  |
 | 14 | Files: open, import, export | Medium | Opening a WAV reads the whole file again on the UI thread, for its metadata | Open | 2026-12-03 |  |  |
-| 15 | Files: open, import, export | Medium | Every MP3/AAC export uses the same temporary WAV | Open | 2026-12-03 |  |  |
+| 15 | Files: open, import, export | Medium | Every MP3/AAC export uses the same temporary WAV | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 32 | Files: open, import, export | Medium | Mixdown and export grow their result with no memory check: a long session ends the program | Open | 2026-12-03 |  |  |
-| 34 | Files: open, import, export | Medium | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Open | 2026-12-03 |  |  |
+| 34 | Files: open, import, export | Medium | Effect settings read from session files are not range-checked; a delay time sizes an allocation on the audio thread | Fixed in part, see #184 | 2026-12-03 | 2026-12-04 |  |
 | 36 | Files: open, import, export | Medium | Video export writes over the target in place and deletes it on failure; the same-file check compares text | Open | 2026-12-03 |  |  |
 | 55 | Files: open, import, export | Medium | On macOS a WAV or AIFF claiming a huge length ends the program instead of being refused | Open | 2026-12-03 |  |  |
 | 93 | Files: open, import, export | Medium | A track or clip id of `u64::MAX` in a session file crashes AudioCraft on open | Open | 2026-12-03 |  |  |
 | 95 | Files: open, import, export | Medium | A copied .acsession project opens the original drive's media (rule P3) | Open | 2026-12-03 |  |  |
 | 96 | Files: open, import, export | Medium | A video whose header states an absurd duration ends the program | Open | 2026-12-03 |  |  |
 | 97 | Files: open, import, export | Medium | A video's sound is imported with no memory check, holding two full copies | Open | 2026-12-03 |  |  |
-| 98 | Files: open, import, export | Medium | The MP3/AAC bit rate chosen in Export is ignored: every file is 256 kbit/s | Open | 2026-12-03 |  |  |
+| 98 | Files: open, import, export | Medium | The MP3/AAC bit rate chosen in Export is ignored: every file is 256 kbit/s | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 99 | Files: open, import, export | Medium | Export cuts the last dotted part of a name: "take.2" is written as "take.wav", over another file | Open | 2026-12-03 |  |  |
 | 100 | Files: open, import, export | Medium | Bounce to New Track bakes the Master into the track; a track routed to a bus bounces as silence | Open | 2026-12-03 |  |  |
-| 101 | Files: open, import, export | Medium | Exports and mixdowns include the metronome clicks when the metronome is on | Open | 2026-12-03 |  |  |
+| 101 | Files: open, import, export | Medium | Exports and mixdowns include the metronome clicks when the metronome is on | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 103 | Files: open, import, export | Medium | Opening many files at once decodes them all in parallel and defeats the memory check | Open | 2026-12-03 |  |  |
 | 104 | Files: open, import, export | Medium | The native session loader trusts the file's sample rate, bit depth and track heights | Open | 2026-12-03 |  |  |
 | 105 | Files: open, import, export | Medium | Opening a session decodes all its media on the interface thread: frozen window, no cancel | Open | 2026-12-03 |  |  |
@@ -267,12 +274,14 @@ holds 11 High, 76 Medium and 94 Low findings: 181 open.
 | 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Open | 2026-12-04 |  |  |
 | 3 | Effects and plug-ins | Medium | Speech Windows: curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 |  |  |
 | 119 | Effects and plug-ins | Medium | Moving, removing or pasting effects in the panel leaves their automation on the wrong slot | Open | 2026-12-04 |  |  |
-| 120 | Effects and plug-ins | Medium | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Open | 2026-12-04 |  |  |
-| 122 | Effects and plug-ins | Medium | DeHummer harmonics from a file have no limit: freeze, or the program ends | Open | 2026-12-04 |  |  |
-| 123 | Effects and plug-ins | Medium | Delay and Flanger feedback can reach 1.0 through MCP or automation: echoes never die | Open | 2026-12-04 |  |  |
+| 120 | Effects and plug-ins | Medium | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Fixed in part, see #185 | 2026-12-04 | 2026-12-04 |  |
+| 122 | Effects and plug-ins | Medium | DeHummer harmonics from a file have no limit: freeze, or the program ends | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 123 | Effects and plug-ins | Medium | Delay and Flanger feedback can reach 1.0 through MCP or automation: echoes never die | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 124 | Effects and plug-ins | Medium | List settings (Graphic EQ bands, notch frequencies, curve points) get a 0..1 range in MCP and automation | Open | 2026-12-04 |  |  |
 | 125 | Effects and plug-ins | Medium | Apply writes the rack's effects into the file when the rack's power is off | Open | 2026-12-04 |  |  |
 | 126 | Effects and plug-ins | Medium | A spectral edit holds the whole selection's spectrum in memory, with no memory check | Open | 2026-12-04 |  |  |
+| 184 | Effects and plug-ins | Medium | `safe_value` forces every feedback into 0..0.95: Phaser negative feedback and Analog Delay 0.97 are changed on every load | Open | 2026-12-04 |  |  |
+| 185 | Effects and plug-ins | Medium | Automation still sets any setting `safe_value` doesn't know without a limit: a Compressor ratio of 0.1 gives +90 dB | Open | 2026-12-04 |  |  |
 | 5 | Effects and plug-ins | Low | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 |  |  |
 | 10 | Effects and plug-ins | Low | Speech Linux/macOS: text that starts with `-` is read as an option | Open | 2026-12-03 |  |  |
 | 38 | Effects and plug-ins | Low | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 |  |  |
@@ -334,18 +343,19 @@ holds 11 High, 76 Medium and 94 Low findings: 181 open.
 | 159 | CI | High | Every push to main replaces a published release's downloads with builds of later code | Open | 2026-12-04 |  |  |
 | 175 | CI | Low | A clippy run that cannot build reports "0 lint findings" | Open | 2026-12-04 |  |  |
 | 12 | Code quality | Low | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 |  |  |
+| 190 | Code quality | Low | `even_out`'s doc comment now sits on `REC_CHUNK` | Open | 2026-12-04 |  |  |
 | 13 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 |  |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (27)
+- [Audio engine](review/audio-engine.md) (33)
 - [Security and network](review/security-and-network.md) (20)
 - [MCP](review/mcp.md) (19)
 - [Files: open, import, export](review/files.md) (44)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (21)
+- [Effects and plug-ins](review/effects-and-plug-ins.md) (23)
 - [Interface](review/interface.md) (24)
 - [Tests and startup](review/tests-and-startup.md) (14)
 - [Build and release](review/build-and-release.md) (8)
 - [CI](review/ci.md) (2)
-- [Code quality](review/code-quality.md) (1)
+- [Code quality](review/code-quality.md) (2)
 - [Dependencies](review/dependencies.md) (1)

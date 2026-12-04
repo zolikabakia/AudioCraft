@@ -27,3 +27,14 @@ The Review workflow's clippy run finds about 430 lints in the project's own code
 
 The full list with locations is in the issue "Automated review: fix list (main)".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
+
+### - [ ] 190. `even_out`'s doc comment moved onto `REC_CHUNK` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/engine.rs:791`: item 1's fix inserted `REC_CHUNK` and `RecBuf` between `even_out` and its doc
+comment, so "Gives every channel of a take the first channel's length: cut, or padded with silence."
+documents the constant and `even_out` (`:921`) has none.
+
+**Fix:** move the line back above `pub fn even_out`. **Test:** none needed (`cargo doc` shows it).

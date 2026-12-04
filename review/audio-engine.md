@@ -5,9 +5,10 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 ### - [ ] 1. Recording grows a `Vec` inside the audio input callback (High)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #182
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-03, still present
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The input callback no longer grows a `Vec` (chunks from a pool the UI tops up), but the fix brought in #182, #183 and #189 (round 2, part 1).
 
 `src/engine.rs:1305` and `:1355`: every input sample is `ch.push(f)` onto `s.rec`, which starts
 empty (`:1184`, `:1539`). Each time a channel's `Vec` fills up it doubles: the whole recording is
@@ -27,7 +28,7 @@ callback and assert no callback took longer than its buffer.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1002` (`build_out`), `:967` (`build_extra_out`) and the input callbacks take
 `shared.lock()`, the same `Mutex<Shared>` the interface locks in about 135 places. While the UI
@@ -45,7 +46,7 @@ lock and run `even_out` after dropping it.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1364`: the input callback pushes every monitored frame onto `mon_ring`; only the
 output callback trims it (`mix_monitors`, `:632`). With the output device failed or closed while
@@ -58,7 +59,7 @@ frames through the input path with no `render` call; the ring stays under its ca
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1346`: `let mut per = vec![0.0f32; chans];` on each input callback. Same kind as
 item 1 (smaller): use a fixed `[f32; MAX_CHANNELS]` as `build_extra_in` does (`:1298`). Fix it with
@@ -68,7 +69,7 @@ item 1.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:476-485`: when looping, `to_end == 0` sets `pos = loop_start` and `continue`s. If
 `end - loop_start` were under one sample (or `loop_start >= end`), the `while` would never end, in
@@ -82,7 +83,7 @@ of `continue`. Test: `render` with `looping`, `loop_start == end` returns.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/session.rs:2503-2517` (`track_signal`, run by the output callback through `render_mix`):
 a track with an automated effect or Track EQ setting (`fx.<slot>.<param>`, `eq.<param>` lanes)
@@ -119,7 +120,7 @@ current one within a tolerance.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/dsp.rs:4164`: `Chain::update` starts with `self.dry_delay.clear()`. For a slot mixed below
 100 % whose effect has latency, `process_inner` (`:4316-4328`) then rebuilds the dry line with
@@ -136,7 +137,7 @@ gap.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/session.rs:1980-2035` and `:2082`: each `render_mix` call (every output callback in
 Multitrack) builds `leads()` and `path_offsets()` vectors, `order`, `plain`, `slot_of`, `sigs`,
@@ -153,7 +154,7 @@ bus input by reference. Same family as items 1, 5 and 19.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/session.rs:1858-1872`: after a flush (every play start and seek), `preroll` renders the
 whole read-ahead (`max_lead`, the sum of the latencies on the slowest path) in the first output
@@ -164,11 +165,12 @@ rendered in a callback that has a few milliseconds: playback starts with a dropo
 already), or spread it over the first blocks. Test: with a chain reporting 48 000 frames of
 latency, the first `render` call renders no more than one block.
 
-### - [ ] 41. A clip offset or speed from a session file panics `sample_at` (High)
+### - [x] 41. A clip offset or speed from a session file panics `sample_at` (High)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-03, still present
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `sample_at` returns silence for empty audio and wild, infinite or NaN times; clip times and speeds are made safe on load. Confirmed complete by round 2, part 1.
 
 `src/session.rs:1731-1743`: `x as usize` saturates to `usize::MAX` once `t * rate` passes 2^64 (or
 is infinite); `i + 1` then overflows (a panic in the dev profile, out-of-bounds `c[i]` in release).
@@ -187,6 +189,7 @@ and `4e14` return 0.0; a mix with a clip at offset 1e300 renders a block.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1062` (output), `:980` (extra output), `:1382` (input): the stream error callbacks only
 `eprintln!`. `out_stream` stays `Some`, so `ensure_output` (`:851`) never reopens, and nothing reaches
@@ -202,6 +205,7 @@ cut. **Test:** with a stand-in, set the flag; `ensure_output` rebuilds the strea
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/prefs_ui.rs:1382` and `:1446` (device change) call `restart_output`; `start_output`
 (`src/engine.rs:888`) overwrites `out_rate`, but only the startup path (`src/layout.rs:250-254`)
@@ -219,6 +223,7 @@ lock and have the app re-sync the mix (`mix_key`). **Test:** a rack built at 480
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/session.rs:1889`: `ChainCache::sync` clears `chains` and `master` when the rate moves, not
 `clips`; an existing clip entry whose rack is unchanged is kept (`Some(e) if e.0 == c.rack => {}`),
@@ -232,6 +237,7 @@ mix with a clip Delay at 48000, then at 44100: the clip chain's rate is 44100.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1359` pushes input frames at the input rate into `mon_ring`; `mix_monitors`
 (`:626-662`) takes one per output frame, with no resampling or drift correction. A USB mic at
@@ -247,6 +253,7 @@ block has a gap.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:481`: tracks are read `lead` frames ahead (`src/session.rs:2393`). Before the wrap the
 latent chains have taken input up to `end + lead`; the wrap only sets `pos = loop_start`, so the next
@@ -263,7 +270,7 @@ scrub jump set `cache.primed = false`. **Test:** a 1000-frame-latency test proce
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/dsp.rs:5686` (`run_rack`) blends the undelayed dry copy with the chain's output, which comes
 `chain.latency()` frames late; `process_inner` delays the dry part per slot (`:4314-4328`), the rack
@@ -278,7 +285,7 @@ latency, not two.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1050`: only `Chain::process` and `PluginProc::process` replace non-finite samples. A
 file with no rack (`render`, `:392-464`), Multitrack tracks without effects, and `run_rack`'s output
@@ -294,6 +301,7 @@ sample is finite.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1058` (output, every buffer while playing) and `:1378-1380` (input, every buffer) call
 `request_repaint`, which takes the context's write lock (`vendor/crates/egui/src/context.rs:2247`);
@@ -309,7 +317,7 @@ callback path on another: it does not wait.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/dsp.rs:4597`: Freeverb's `Comb` (`store`, `buf`), the `Allpass` buffers and `DelayFx` feedback
 lines (`:4580`) are never flushed of subnormals, and the output callback (`src/engine.rs:1000`)
@@ -324,6 +332,7 @@ silence: no state value `is_subnormal`.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/session.rs:2219`: `env_db` (`:216-236`) walks the envelope from its first key on every call;
 `render_mix` calls it per frame for volume (`:2138`, `:2496`), pan (`gains`, `:1679`), Mute (`:2143`)
@@ -338,6 +347,7 @@ frame. **Test:** `env_db` on 100 000 points matches the linear version; a 1-seco
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/dsp.rs:4321`: a slot's dry delay queues are made once with `lat` zeros and reset only by
 `update`/`flush`; a latency change made in the plug-in's own window goes through `adopt_slot`, so the
@@ -351,6 +361,7 @@ impulse lines up with the wet one after the change.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1222`: `widest` and `at_rate` accept `SampleFormat::F64` (`:760`, `:778`) but
 `open_input` (`:1217-1223`) and `open_extra_inputs` (`:1252-1258`) have no F64 arm: "unsupported input
@@ -363,6 +374,7 @@ format f64", although the default format would have worked.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:475`: `let mut part = vec![]` on every callback, grown by `render_mix` to 2 x `len`
 (`src/session.rs:1957-1961`) and freed. Same family as item 24 (which lists `render_mix` only).
@@ -374,6 +386,7 @@ allocation in `render` after the first block.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/par.rs:68`: a worker that panics leaves its part empty and callers such as `resample`
 (`src/audio.rs:236`) don't check the count: a channel up to 65 536 frames short, and code that
@@ -387,6 +400,7 @@ whose `f` panics for one index returns an error, not a shorter `Vec`.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1240`: `open_extra_inputs` adds to `extra_note` without clearing it (each input reopen
 adds the same warnings again), and `open_extra_outputs` (`:912`) clears the whole list, input notes
@@ -399,6 +413,7 @@ input twice with a missing extra device: the note appears once.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/engine.rs:1030`: `chans = config.channels` without `.max(1)` (unlike `build_extra_out`, `:962`,
 and `build_in`, `:1331`): `data.chunks_mut(0)` panics on the audio thread for a driver reporting 0
@@ -411,9 +426,112 @@ out, with 0 channels.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
 `src/audio.rs:167`: with `d.channels() == 0` and `channels >= 2`, `ci % d.channels()` panics
 (`AudioData::default()` has no channels; conforming an empty clipboard would reach it).
 
 **Fix:** return `AudioData::new(d.rate, channels, 0)` when `d.ch` is empty. **Test:**
 `remap_channels(&AudioData::default(), 2)` gives 2 empty channels.
+
+### - [ ] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/engine.rs:866` (item 1's fix): the input callback can only take a chunk from a pool of 8 per
+channel (`RecBuf::AHEAD`, `:818`), and only `sync_engine` refills it, once per UI frame
+(`src/app.rs:4143`). A file dialog opened while recording (the `rfd::FileDialog` calls in `src/app.rs`
+block the UI thread) or any long UI-thread job empties the pool after about 11 s at 48 kHz (2.7 s at
+192 kHz). The lost samples are cut out, not replaced with silence, so everything recorded afterwards
+lands early on the timeline; the pool is shared, so channels (and an extra input device) can lose
+different amounts and drift apart. The only notice is "Some input was lost". Example: record at
+96 kHz, open File > Import for 10 s: about 4.5 s is dropped and the rest of the take plays 4.5 s early
+against the backing tracks.
+
+**Fix:** count the frames dropped per channel and write that many zeros once a chunk is available, so
+timing and alignment hold; size the read-ahead in seconds (rate × seconds), or refill from a helper
+thread that does not depend on UI frames. **Test:** a `RecBuf` with an empty pool fed N frames, then
+given chunks, holds a take of the full length with N zeros where the gap was, on every channel.
+
+### - [ ] 183. Stop copies the whole take under the engine lock (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/engine.rs:1557` (item 1's fix): `stop_recording` calls `buf.take()`, which joins every 256 KB
+chunk into new channel `Vec`s and frees the chunks, all inside `self.lock()`, which the output and
+input callbacks wait on. Before the fix this was a constant-time `mem::take`. A 1-hour stereo take at
+48 kHz (about 1.4 GB in some 5,000 chunks) blocks both callbacks for hundreds of milliseconds or more:
+an audible glitch in monitoring, extra outputs or the next playback.
+
+**Fix:** `mem::take` the `RecBuf` under the lock, release it, then `take()` and `even_out` outside.
+**Test:** a test hook that counts the lock's hold time around `stop_recording` with a large take: the
+lock is held for a constant time, not proportional to the take.
+
+### - [ ] 186. A rate change makes automation rebuild plug-in chains on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/dsp.rs:4233`: `Chain::update` replaces the whole chain (`*self = Chain::new(slots, rate)`) when
+the rate differs from the chain's, and `track_signal` calls it from the output callback for automated
+tracks (`src/session.rs:2554`) with the engine's new `out_rate`. `start_output` changes `out_rate`
+without rebuilding the chains (item 43), so until the UI's next `sync` each automated track's chain is
+rebuilt in the callback: `PluginProc::new` loads, instantiates and prepares the plug-in, and the old
+instances are terminated, on the real-time thread. Switching to a 44.1 kHz device during playback with
+an automated VST3 reverb gives a long dropout, and a hang or crash with plug-ins that need the main
+thread.
+
+**Fix:** never take the rate-change branch on the audio thread (skip `update` in `track_signal` when the
+cached chain's rate differs), and rebuild chains in `start_output` (item 43). **Test:** with a stand-in
+plug-in counting instantiations per thread, a rate change during a render makes none on the render
+thread.
+
+### - [ ] 187. Unlimited plug-in latency sizes buffers on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/plugins.rs:428`: `PluginProc::latency` returns whatever the plug-in reports (the VST3 host
+refreshes it inside `process`). It feeds `Chain::latency` and `ChainCache::max_lead`; `preroll` then
+renders `lead` frames in one output callback (`out.resize(n)`, `src/session.rs:1909`, `:1997-2000`),
+`Chain::process_inner` builds a `lat`-long dry queue (`src/dsp.rs:4388`), and `sync` reserves `Delay`
+rings of that size (`src/session.rs:1979`). A plug-in reporting 0xFFFFFFFF (some do before activation,
+or when buggy) on a part-wet track or in Multitrack makes Play ask for about 32 GB in the callback, and
+the program aborts.
+
+**Fix:** cap the accepted latency (e.g. rate × 2 s) in `PluginProc::latency`; treat anything larger as
+0 with a note. **Test:** a stand-in plug-in reporting `u32::MAX` gives a chain latency within the cap,
+and a render of one block allocates at most a few MB.
+
+### - [ ] 188. Extra-output, monitor and scope queues grow inside the callbacks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/engine.rs:714`: `ExtraOut::new` makes its ring with `VecDeque::new()` (`:708`), so `push`
+reallocates in the output callback as it fills toward `cap * chans`; `mon_ring` gets 16,384 slots but
+`mix_monitors` lets it reach `(n*3+256)*stride` (26,624 at 8 inputs and 1,024-frame buffers), so the
+input callback reallocates; `scope` gets 2,048 slots but up to 2,048 + n entries are pushed before it is
+trimmed (`:575-581`). Each can wait on the allocator's lock: dropouts at the start of playback or
+monitoring. Same family as items 19 and 57.
+
+**Fix:** create each queue at its maximum size (`with_capacity(cap * chans)`; `mon_ring` and `scope`
+for the largest block) and trim before pushing. **Test:** under a counting allocator, 10 s of callbacks
+with an extra output and 8 monitored inputs allocate nothing after the first block.
+
+### - [ ] 189. Recording chunks page-fault inside the input callback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+
+`src/engine.rs:1337` (item 1's fix): `top_up_recording` makes chunks with `vec![0.0; REC_CHUNK]`, which
+for this size is backed by pages the system has not handed over yet. The first write to each 4 KB page
+happens in the input callback, with the engine lock held: 64 page faults per chunk. Recording 16
+channels at 96 kHz crosses a chunk boundary on each channel about every 0.7 s: DSP-load spikes and
+possible input overruns on a busy system.
+
+**Fix:** touch every page of a chunk on the UI thread before handing it in (or reuse chunks from earlier
+takes). **Test:** hard to test directly; a test that `top_up_recording`'s chunks have been written to
+(e.g. filled through a helper that writes every page) documents it.
