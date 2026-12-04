@@ -231,3 +231,31 @@ loop back before `installed()`, or dropping `.filter(trusted)`, keeps the suite 
 **Fix:** make the guessed folders a parameter of `detect_decoder` (or a `detect_decoder_in`) and test
 that a copy in a guessed folder loses to the bundled or downloaded one. **Test:** that test, failing
 when the order is reversed.
+
+### - [ ] 272. The item 26 test fails on Linux after item 191's fix (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/tests_review.rs:57`: `bundled_in` decides which folder is its own from the real `current_exe()`,
+not from the `exe` given to `bundled_roots`, so the test's fake program folder gets the full
+`trusted()` check, and its temporary folder under `/tmp` (mode 1777) fails it: `bundled_in(&release)`
+returns None. One more Linux test failure on top of item 4.
+
+**Fix:** pass the program folder into `bundled_in` (or take it from `roots`); add `../Resources` to
+the own-folder list only on macOS, as `bundled_roots` does. **Test:** this test passing on Linux.
+
+### - [ ] 281. Tests of the second fix batch that cannot fail (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/tests_review.rs:416`: `d/./take2.wav` is already matched by the old text compare, so the item 221
+part passes without `may_be_same_file`. `:445` (item 191): under `/tmp` every check fails anyway
+(world-writable folder above), so the link and other-owner assertions pass without the new rules;
+the "own file passes" case has no assertion. Items 244, 258, 183 and 189 have no test. Reverting
+`may_be_same_file` or `trusted_by` leaves the tests green.
+
+**Fix:** use a spelling only the disk can match (symlink, `subst`/junction); run the 191 test in a
+safe folder and assert the user's own file passes; add an App-level test that Save or Copy with a
+fake open editor stores its state. **Test:** each test fails with its fix reverted.

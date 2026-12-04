@@ -330,11 +330,12 @@ can read the token and replace release assets or the FFmpeg mirror.
 upload into a small job that alone has `contents: write`. **Test:** actionlint/zizmor in the Review
 workflow fails on unpinned `uses:` and persisted credentials in a job with write permissions.
 
-### - [x] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
+### - [ ] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-2` (not committed yet): `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
+- **Status:** Fixed in part, see #271
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #271
 
 `src/ffmpeg.rs:114` (item 26's fix): `trusted()` takes the user's uid from the owner of `$HOME`, not
 from the process; follows symlinks (`metadata`); checks only the file, not the folders above it; and now
@@ -455,3 +456,17 @@ started in.
 **Fix:** name backups from the session file's own stem, or replace separators, `:` and forbidden
 characters and refuse `.`/`..`. **Test:** `write_backup` with `s.name = "../../x"` writes only inside
 `<session dir>/Backups`.
+
+### - [ ] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+
+`src/ffmpeg.rs:138`: the new `trusted_by` refuses any symlink; `detect_decoder` checks
+`/opt/homebrew/bin` and `/usr/local/bin` with `trusted()`, and Homebrew's `bin/ffmpeg` is a link into
+`Cellar`. A Mac with `brew install ffmpeg` and no bundled or downloaded copy now gets "No video
+decoder was found" for video import.
+
+**Fix:** resolve the link (`canonicalize`) and apply the owner and permission rules to the target
+and every folder above it, instead of refusing links. **Test:** a link, owned by the user, to a
+user-owned binary in a safe folder is trusted; a link into a world-writable folder is not.
