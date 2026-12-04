@@ -21,6 +21,7 @@ program panics when the effect's window draws. AGENTS.md: no `clamp` with bounds
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/ui_wave.rs:1462-1463`: `pitch_min_hz.clamp(16.0, nyq * 0.5)` and `pitch_max_hz.clamp(40.0, nyq)`
 cross for a file below 64 Hz / 80 Hz; `src/ui_wave.rs:180-182` (`zoomed`): `clamp(1.06f32.ln(), full)`
@@ -74,6 +75,7 @@ removed. **Test:** open a session, remove a marker through `markers_panel`'s pat
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/session.rs:784`: `HistState` holds only tracks, master, master_db and groups. Session markers (Add
 Marker, the Markers panel) and the metronome (`metronome.*` commands, its volume/pan knobs) change
@@ -133,6 +135,7 @@ remove track 1, run `rack_windows`: the window is closed or still edits the orig
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/app.rs:2623`: `multi_drag.key_sel` holds (target, index list); `end_session_drags` and
 `restore_session_hist` neither clear nor remap it, and `delete_selected_keys` (`src/keys.rs:1139`)
@@ -143,10 +146,11 @@ Delete: the wrong points go.
 **Test:** select indices 2 and 3, undo, `delete_selected_keys`: the keyframes equal the state before
 the undo.
 
-### - [ ] 143. A clip with a negative length panics when its envelope is clicked (Medium)
+### - [x] 143. A clip with a negative length panics when its envelope is clicked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. All four `ui_multi.rs` sites use `c.len.max(0.0)`, and `sanitize_loaded` repairs clips on load. Confirmed complete by round 2, part 6.
 
 `src/ui_multi.rs:4161` (and `:4182`, `:4779`, `:4797`): `(t - c.start).clamp(0.0, c.len)` panics when
 `c.len < 0`. The native loader (`src/app.rs:4893`) takes clips unchecked, and the hit rect gives such a
@@ -161,6 +165,7 @@ envelope point to that clip does not panic (or the clip is refused at load).
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/procs.rs:101`: `delete_silence` runs `out = out.without(cs, ce)` once per quiet span, each copying
 the whole file, on the UI thread (`src/dialogs.rs:2601`); Diagnostics' Delete All (`src/dock.rs:2156`)
@@ -173,6 +178,7 @@ loops the same way. A 1-hour stereo podcast with 2000 pauses copies terabytes; t
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/procs.rs:7`: `curve_at` does `points.to_vec()` and `sort_by` on every call, and `envelope` calls
 it for every sample of every channel (`src/dialogs.rs:2588`, via `App::process`), on the UI thread. A
@@ -234,6 +240,7 @@ noise.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
 `src/sysinfo.rs:46`: the status bar asks for free space on the current file's folder once a second
 (`src/layout.rs:2318`, `GetDiskFreeSpaceExW`/`statvfs`). For a file on a network share that dropped
@@ -317,3 +324,64 @@ AGENTS.md: every feature is a command runnable through `App::exec`.
 **Fix:** register them (e.g. `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/
 `_large`), route the menu through `exec`, regenerate docs/COMMANDS.md. **Test:**
 `commands::find("track.add_below")` is Some and `exec` runs it.
+
+### - [ ] 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/menus.rs:287`: `auto_heal` always pushes a file step through `process` and, if nothing was healed,
+calls `self.undo()`. In the Multitrack editor (Ctrl+U, the palette and MCP have no mode check)
+`undo()` takes back the session's last edit instead, and the hidden file keeps a junk "Auto Heal"
+step and shows as changed. In the Waveform editor the push clears the redo stack and, at the undo
+limit, drops the oldest step and the saved mark. Example: select 50 ms at the start of a file, switch
+to Multitrack, move a clip, press Ctrl+U: "not enough audio", and the clip move is undone.
+
+**Fix:** run `procs::auto_heal` on a copy first and push only when it returns true; refuse the command
+outside the Waveform editor. **Test:** with a session step pushed and a file selection at frame 0,
+`exec("process.auto_heal")` in Multitrack leaves `session_hist_pos` and the file's `history.len()`
+unchanged.
+
+### - [ ] 261. A keyframe selection survives opening another session (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/app.rs:4839`: `forget_session_work` does not clear `multi_drag.key_sel` or `rack_drag`
+(`finish_close_after` does). The pruning in `src/keys.rs:833` only checks that the envelope exists
+and is long enough; a Master target always exists, and clip ids restart in a new session, so
+`ClipVol(id)` targets can collide too. Select two Master volume keyframes in session A, open session
+B with Ctrl+O or Open Recent and press Delete: B's Master keyframes 0 and 1 are removed. The Rack
+Effect window keyed by track index (item 141) also carries over a session replacement.
+
+**Fix:** clear `key_sel`, `key_sel_seen`, `rack_drag`, the rack selection and the rack window in
+`forget_session_work`. **Test:** with `key_sel` = `MasterVol` [0, 1], `try_load_session` on a session
+whose master has 3 keys, then `delete_selected_keys()` returns false and the envelope keeps 3 points.
+
+### - [ ] 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/sysui.rs:67`: the argument `/select,C:\My Music\a.wav` contains a space, so Rust's argument
+quoting wraps the whole switch in quotes, which explorer does not read as `/select` (it opens a
+default folder); a comma in the path splits it. Revealing "C:\Users\me\My Music\Smith, John\take.wav"
+opens another folder. Also `explorer`, `open` and `xdg-open` are found by bare name, so on Windows the
+program's own folder is searched first (the class of items 135, 162 and 193). Not yet confirmed by
+running it.
+
+**Fix:** on Windows `raw_arg(format!("/select,\"{}\"", path))` or `SHOpenFolderAndSelectItems`, and run
+`%SystemRoot%\explorer.exe` by full path. **Test:** factor out the argument builder; for a path with a
+space and a comma the raw command line is `/select,"<path>"`.
+
+### - [ ] 266. A stepped number field can store a value above its maximum (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/fx_ui.rs:301`: `number` clamps to `lo..=hi`, then snaps to `lo + round((x - lo) / step) * step`,
+which can round past `hi` when `hi - lo` is not a multiple of `step`: lo 2, hi 9, step 2 and 9 typed
+stores 10. `count_slider` (`:326`) snaps first, then clamps.
+
+**Fix:** clamp after snapping, as `count_slider` does. **Test:** `number` with lo 2, hi 9, step 2 and
+input 9 stores at most 9.

@@ -111,7 +111,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 201-217 added; MCP side of `e1bd92e8` checked (123 holds; 120, 184, 185 still open there); items 6, 7, 9, 30-33, 78-91, 124, 129, 141, 153, 184, 185 re-checked (still present) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 218-237 added; fixes in `e1bd92e8`: 8, 99 complete, 92-94, 104, 106, 107, 111, 117, 150 in part; items 11, 14, 32, 35-37, 95-97, 100, 102, 103, 105, 108-110, 112-116, 195 re-checked (still present); 16, 17, 21, 54, 55, 62 (in `audio.rs`) not re-checked |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked; round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 238-257 added; fixes in `e1bd92e8`: 3 complete, 118, 125 in part; items 10, 38, 39, 47, 50, 119, 121, 124, 126-135, 184, 185, 214 re-checked (still present); 22, 23, 52 (`Chain`, part 1) not re-checked |
-| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
+| 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs`; round 2 `/code-review` 2026-12-04 at `2477a1ac`: items 258-267 added (second pass given to `icon.rs`, `lucide.rs`, the knobs and meters in `theme.rs`, the risky parts of `dialogs.rs`, the clip drawing in `ui_multi.rs`; the rest searched, not read line by line); interface side of `e1bd92e8` checked: 143 complete, 117's fix closes files the user is editing (259); items 40, 138, 142, 144, 145, 151 re-checked (still present); 70, 136, 141, 146, 147, 153-157 not re-checked |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
 
 When a part's `/code-review` has run and its findings are in the Work list, write its date and
@@ -151,7 +151,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 open.
+holds 19 High, 117 Medium and 131 Low findings: 11 fixed, 17 fixed in part, 239 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -159,6 +159,7 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 22 | Audio engine | High | Effect automation rebuilds effects and copies the rack inside the audio callback | Open | 2026-12-03 |  |  |
 | 41 | Audio engine | High | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 182 | Audio engine | High | A recording drops input when the UI stalls for ~11 s (less at high rates), and the rest of the take lands early | Open | 2026-12-04 |  |  |
+| 258 | Audio engine | High | A recording loses input about 11 s after the window is minimized (or covered on macOS) | Open | 2026-12-04 |  |  |
 | 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Open | 2026-12-03 |  |  |
 | 23 | Audio engine | Medium | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Open | 2026-12-03 |  |  |
 | 42 | Audio engine | Medium | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Open | 2026-12-03 |  |  |
@@ -290,6 +291,8 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 228 | Files: open, import, export | Medium | Multitrack > Insert Files places zero-length clips for files that aren't open yet | Open | 2026-12-04 |  |  |
 | 230 | Files: open, import, export | Medium | A video whose audio stream claims an absurd sample rate ends the program | Open | 2026-12-04 |  |  |
 | 236 | Files: open, import, export | Medium | Bounce to New Track renders on the UI thread with no progress or Cancel | Open | 2026-12-04 |  |  |
+| 259 | Files: open, import, export | Medium | Opening another session closes files open in the Waveform editor, with their undo history (item 117's fix) | Open | 2026-12-04 |  |  |
+| 262 | Files: open, import, export | Medium | The Batch Processor overwrites its own inputs, open files and its earlier outputs without a word | Open | 2026-12-04 |  |  |
 | 8 | Files: open, import, export | Low | Recent files and workspaces are not written atomically | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 11 | Files: open, import, export | Low | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 |  |  |
 | 16 | Files: open, import, export | Low | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 |  |  |
@@ -316,6 +319,8 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 233 | Files: open, import, export | Low | Open Recent is emptied for good when recent.json can't be read or holds one non-string entry | Open | 2026-12-04 |  |  |
 | 235 | Files: open, import, export | Low | A float or window id of `u64::MAX` in workspaces.json panics when a panel is undocked | Open | 2026-12-04 |  |  |
 | 237 | Files: open, import, export | Low | Starting many imports at once panics when the system refuses a new thread | Open | 2026-12-04 |  |  |
+| 265 | Files: open, import, export | Low | An imported marker CSV can give a marker an infinite length | Open | 2026-12-04 |  |  |
+| 267 | Files: open, import, export | Low | Marker CSV round trip loses markers named "Name" or with a line break | Open | 2026-12-04 |  |  |
 | 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Fixed in part, see #240 | 2026-12-04 | 2026-12-04 |  |
 | 238 | Effects and plug-ins | High | With the rack switched off, Apply deletes every effect in the file's rack, with no undo (item 125's fix) | Open | 2026-12-04 |  |  |
 | 240 | Effects and plug-ins | High | With two copies of the same plug-in, an editor still saves its state into the other copy (item 118 by plug-in id) | Open | 2026-12-04 |  |  |
@@ -359,6 +364,7 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 255 | Effects and plug-ins | Low | The Loudness Meter's "True Peak" and "Integrated" are not what their labels say | Open | 2026-12-04 |  |  |
 | 256 | Effects and plug-ins | Low | The DeNoise family's note says "about 40 ms of delay"; the processor reports 75 ms | Open | 2026-12-04 |  |  |
 | 257 | Effects and plug-ins | Low | The rack's Apply and Copy/Cut/Paste/Remove Effects are not registered commands (AGENTS.md) | Open | 2026-12-04 |  |  |
+| 263 | Effects and plug-ins | Low | Automatic Phase Correction on a short selection shifts the right channel by the full -5 ms | Open | 2026-12-04 |  |  |
 | 70 | Interface | Medium | Testing or detecting a decoder can freeze the window: `-version` runs with no time limit on the UI thread | Open | 2026-12-03 |  |  |
 | 136 | Interface | Medium | Diagnostics keeps scan results across files and edits: Delete All cuts another file's ranges | Open | 2026-12-04 |  |  |
 | 137 | Interface | Medium | Markers panel edits in Multitrack never mark the session changed: closing loses them | Open | 2026-12-04 |  |  |
@@ -366,9 +372,12 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 139 | Interface | Medium | Showing the Properties panel changes the selected track's height and clip's gain | Open | 2026-12-04 |  |  |
 | 141 | Interface | Medium | The Rack Effect window follows a track index: after a delete it edits another track | Open | 2026-12-04 |  |  |
 | 142 | Interface | Medium | Undo keeps the keyframe selection by index: Delete then removes other keyframes | Open | 2026-12-04 |  |  |
-| 143 | Interface | Medium | A clip with a negative length from a file panics when its envelope is clicked | Open | 2026-12-04 |  |  |
+| 143 | Interface | Medium | A clip with a negative length from a file panics when its envelope is clicked | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 144 | Interface | Medium | Delete Silence copies the whole file once per pause on the UI thread | Open | 2026-12-04 |  |  |
 | 145 | Interface | Medium | Fade and Gain Envelope sort the curve for every sample on the UI thread | Open | 2026-12-04 |  |  |
+| 260 | Interface | Medium | Auto Heal that heals nothing undoes the last edit (the session's, in Multitrack) and clears Redo | Open | 2026-12-04 |  |  |
+| 261 | Interface | Medium | Keyframes selected in one session stay selected in the next: Delete removes the new session's keyframes | Open | 2026-12-04 |  |  |
+| 264 | Interface | Medium | Reveal in Explorer fails for paths with spaces or commas; explorer/open/xdg-open found by bare name (unconfirmed) | Open | 2026-12-04 |  |  |
 | 39 | Interface | Low | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Open | 2026-12-03 |  |  |
 | 40 | Interface | Low | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Open | 2026-12-03 |  |  |
 | 140 | Interface | Low | Dragging a clip below the last track adds several tracks | Open | 2026-12-04 |  |  |
@@ -383,6 +392,7 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 | 155 | Interface | Low | The Media Browser lists the current drive twice (Windows) | Open | 2026-12-04 |  |  |
 | 156 | Interface | Low | Session commands create an empty session when none is open, even when they fail | Open | 2026-12-04 |  |  |
 | 157 | Interface | Low | Track header and Diagnostics actions are not registered commands (AGENTS.md) | Open | 2026-12-04 |  |  |
+| 266 | Interface | Low | An effect's stepped number field can store a value above its maximum | Open | 2026-12-04 |  |  |
 | 4 | Tests and startup | Medium | CI never ran the tests; 4 fail on Linux | Open | 2026-12-03 |  |  |
 | 158 | Tests and startup | Medium | `tests_auto.rs` is never compiled: the automation tests can never fail | Open | 2026-12-04 |  |  |
 | 163 | Tests and startup | Medium | Command-line options print nothing in a Windows console; `--batch` errors are lost | Open | 2026-12-04 |  |  |
@@ -415,12 +425,12 @@ holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (33)
+- [Audio engine](review/audio-engine.md) (34)
 - [Security and network](review/security-and-network.md) (28)
 - [MCP](review/mcp.md) (36)
-- [Files: open, import, export](review/files.md) (64)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (43)
-- [Interface](review/interface.md) (24)
+- [Files: open, import, export](review/files.md) (68)
+- [Effects and plug-ins](review/effects-and-plug-ins.md) (44)
+- [Interface](review/interface.md) (28)
 - [Tests and startup](review/tests-and-startup.md) (15)
 - [Build and release](review/build-and-release.md) (9)
 - [CI](review/ci.md) (2)

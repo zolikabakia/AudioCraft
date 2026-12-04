@@ -641,3 +641,17 @@ every feature is a command runnable through `App::exec`.
 **Fix:** register `rack.apply`, `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects`,
 `rack.remove_effects` and call them through `App::exec`. **Test:** `commands::find("rack.apply")` is Some
 and `exec` runs it.
+
+### - [ ] 263. Automatic Phase Correction shifts a short selection by -5 ms (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/procs.rs:136`: when `2 * maxlag >= len` the correlation loop never runs, so every lag scores 0.0;
+the first lag (`-maxlag`) beats `f32::MIN`, is kept and applied. Select 8 ms of a stereo file at 48 kHz
+(384 frames, maxlag 240) and run Effects > Automatic Phase Correction: "right channel moved -240
+samples", and R is delayed by 5 ms.
+
+**Fix:** return 0 when `len <= 2 * maxlag` (or score only lags with enough overlap) and update `best`
+only for a measured lag. **Test:** `phase_correct` on a 300-frame stereo selection with identical
+channels returns 0 and leaves the data unchanged.

@@ -535,3 +535,20 @@ possible input overruns on a busy system.
 **Fix:** touch every page of a chunk on the UI thread before handing it in (or reuse chunks from earlier
 takes). **Test:** hard to test directly; a test that `top_up_recording`'s chunks have been written to
 (e.g. filled through a helper that writes every page) documents it.
+
+### - [ ] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+
+`src/app.rs:4143`: the recording pool (item 182) is refilled only from `sync_engine`, which runs inside
+`eframe::App::ui` (`src/layout.rs:297`). eframe 0.37 does not run `ui` for a viewport that is not
+visible (minimized, or fully covered on macOS); it runs only `App::logic`, which AudioCraft does not
+implement. Arm a track at 48 kHz, record and minimize the window: the 8-chunk pool (`RecBuf::AHEAD`)
+runs out in about 11 s and every later sample is dropped. The take comes back short and everything
+after the gap lands early on the timeline (item 182's damage, from an ordinary minimize).
+
+**Fix:** move `top_up_recording` (and the other engine housekeeping in `sync_engine`) into an
+`App::logic` override, which eframe still calls for hidden windows, or refill from a helper thread.
+**Test:** a harness that calls only `App::logic` (skipping `ui`) for longer than `AHEAD` chunks of input
+still gives a take with every frame.
