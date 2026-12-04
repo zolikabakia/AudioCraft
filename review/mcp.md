@@ -481,6 +481,7 @@ none runs and the 65th is refused.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5); the same panic is in Generic Controls (`params_ui`, #246)
 
 `src/mcp.rs:1480`: `.clamp(k.min.min(k.max), k.max.max(k.min))` gets NaN for both bounds when a hosted
 plug-in reports min = max = NaN, and `f32::clamp` panics on the UI thread. AGENTS.md: avoid `clamp`

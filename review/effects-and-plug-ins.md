@@ -3,11 +3,12 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 3. Speech on Windows: curly quotes break out of the PowerShell string (Medium)
+### - [x] 3. Speech on Windows: curly quotes break out of the PowerShell string (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `ps_quote` doubles every single-quote character PowerShell accepts (`'`, U+2018 to U+201B), and the voice name and output path use it too; confirmed complete. Round 2, part 5.
 
 `src/speech.rs:17`: `ps_quote` doubles `'`, but PowerShell also treats `‘ ’ ‚ ‛` (U+2018 to
 U+201B) as single quotes. Text such as `don’t` (the curly apostrophe phones and word processors
@@ -36,7 +37,7 @@ it is big enough) and `copy_from_slice` into it.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/speech.rs:163`: `cmd.args(flags).arg(out).arg(text)`. Text such as `-w /some/file` or
 `--help` is taken by the speech program as an option.
@@ -48,7 +49,7 @@ it is big enough) and `copy_from_slice` into it.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/fx2.rs:1709-1715` (`ClickRemover::process`): per channel and block, `self.hist[ci].clone()`
 plus `extend_from_slice`, then `tmp[keep..].to_vec()`. `src/fx3.rs:600` (the FFT filter): a new
@@ -68,8 +69,9 @@ blocks under a counting `#[global_allocator]` and assert no allocations after th
 
 ### - [ ] 118. A plug-in editor saves its state into another slot (High)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #240
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Editors follow their plug-in by id (`follow_plugin`), but two copies of the same plug-in still swap state (#240), editors are still keyed by track index (#202), and the fix adds rack clones every frame (#254). Round 2, part 5.
 
 `src/plugdock.rs:356`: open plug-in editors are tracked only by slot number, and nothing updates them
 when the rack changes: reorder, remove, cut, paste, a preset, a replaced effect (`src/rack.rs:1338`,
@@ -89,6 +91,7 @@ slot's plug-in id matches the editor's. **Test:** two `Effect::Plugin` slots wit
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 Automation lanes are keyed `fx.<slot>.<path>`, and only MCP (`mcp_remap_automation`) calls
 `Track::remap_fx_automation`. The panel's drag-to-move (`move_slot`, `src/rack.rs:1338`), Remove Effect
@@ -122,6 +125,7 @@ a Delay leaves `time_ms <= 2000`, and a render of a session with that keyframe f
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:5782`: `curve_editor` indexes `sorted[0]` and `sorted[sorted.len() - 1]` without a check.
 The UI keeps at least two points, but `{"FftFilter":{"points":[]}}` from a session, a `.sesx`
@@ -169,7 +173,7 @@ level after 10 s is below -40 dB.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3); list entries end in a number, so `safe_value` never matches them either
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:276`: `param_range` looks only at the last path segment, which for list items is a number:
 Graphic EQ `gains.N`, NotchFilter `freqs.N`, FFT Filter and Phase Shifter `points.N.0` / `points.N.1`
@@ -184,8 +188,9 @@ Graphic EQ's `auto_params()` gives `gains.5` a min of -20 or less; `param_range(
 
 ### - [ ] 125. Apply bakes in a powered-off rack (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part, see #238
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `apply_rack` returns early with the rack off, but the panel then clears the rack with no undo (#238), and Apply now drops bypassed slots it never applied (#239). Round 2, part 5.
 
 `src/rack.rs:688`: `apply_rack` never checks `f.rack_power`, and Apply is enabled whenever slots exist
 (`:1439`). Playback treats a powered-off rack as neutral (`RackOpts::is_neutral`), so the person hears
@@ -198,6 +203,7 @@ no effects, presses Apply, and the file gets them anyway; the rack is then clear
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/spectral.rs:431`: per channel `spec` keeps 2048 complex values every 512 samples (about 32 bytes
 per audio sample, 8 times the audio), plus `weights` and `mask` of frames × 1025 cells. Silence or Heal
@@ -212,6 +218,7 @@ call `audio::ensure_room` first and refuse with a message. **Test:** with a stan
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:5612`: in `pitch_range` a large negative shift makes f = 2^(semis/12) go to 0,
 `pv_stretch` returns the input unchanged, `tmp.rate = (rate*f).round().max(1.0)` becomes 1 Hz, and
@@ -228,6 +235,7 @@ returns Err and leaves `d` unchanged.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/equi.rs:547`: `ax.f(q.x).clamp(10.0, rate * 0.49)` has crossing bounds when `rate * 0.49 < 10`
 (a file below about 20.4 Hz, which the WAV reader accepts; see item 40). Dragging a band panics.
@@ -240,7 +248,7 @@ band-drag frequency helper with rate 16.0 returns a value without panicking.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `get_effects` → `knobs()` → `plugins::info` at Read only
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/plugins.rs:53`: the first `allow_hosting()` runs `configure()`, which calls
 `set_scan_folds(&prefs::load().vst_scan_folders)`; with any user-added folder that runs
@@ -257,6 +265,7 @@ explicit Scan or Rescan. **Test:** with a stand-in host counting scans, `create(
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/fx3.rs:15`: the Loudness Meter and Auto Pitch readings are process-wide statics
 (`LOUD_M/S/I/PK`, `PITCH_CENTS`) written by every running instance and by offline renders (Apply,
@@ -271,6 +280,7 @@ report their own reading.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/plugdock.rs:963`: the thread keyboard hook returns 1 for `VK_SPACE` whenever focus is inside a
 plug-in window, so the key never reaches the editor: "My Preset" becomes "MyPreset", and playback
@@ -284,6 +294,7 @@ plug-in that has a text field.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/plugdock.rs:269`: `plug_open` sets `active` to the new last index and
 `self.plug_dock.active.min(len - 1)` keeps it there, against the comment ("keep the editor that was in
@@ -298,6 +309,7 @@ to its new index. **Test:** with stand-in windows, `plug_reattach` on a non-fron
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5), and worse: item 118's fix adds more rack clones per editor per frame (#254)
 
 `src/plugdock.rs:478`: `plug_reattach` → `live_addr` → `live_place` → `rack_get` clones every slot
 (plug-in state blobs included), `with_live_proc` takes the engine lock, and `slot_is_hosted` clones the
@@ -312,6 +324,7 @@ with two open editors and nothing changed: none.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/speech.rs:199`: on Windows SAPI's `$fs.Open` creates the file before `Speak` can fail, and the
 error return (`:206`) skips `remove_file`, against the doc comment ("removed even when loading fails");
@@ -326,7 +339,7 @@ leaves an `audiocraft-speech-<pid>-<n>.wav` in the temp folder.
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3); MCP can never set a negative Phaser feedback (`param_range` 0..1, `safe_value` 0..0.95)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:325` (item 34's fix): the new `safe_value` limits every `feedback` to 0..0.95. The Phaser's
 knob runs -0.9..0.9 (`src/dsp.rs:1771-1778`) and its processor accepts -0.95..0.95
@@ -343,7 +356,7 @@ an Analog Delay at 0.97 survive `Effect::sanitized()` and `set_auto_param` uncha
 
 - **Status:** Open
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3); for a lane already in the file, MCP `env_target` (`src/mcp.rs:2287`) limits values to the min and max stored in that file
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/session.rs:1417`: `track_mix_auto` passes the lane's keyframes from the file unchanged, without
 limiting them to the `AutoParam`'s min and max; `set_auto_param` (`src/dsp.rs:840`) limits only `_ms`,
@@ -357,3 +370,274 @@ it reaches the speakers at full scale.
 non-widening `param_range` for `set_auto_param`; `ratio.max(1.0)` in the Compressor's `make`, as the
 Tube Compressor does (`src/fx2.rs:294`). **Test:** a session whose ratio lane holds 0.1 renders a block
 with the ratio at 1 or more and the output at the input's level or below.
+
+### - [ ] 238. Apply with the rack off wipes the rack (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/rack.rs:1453`: item 125's fix makes `apply_rack` return early when the power is off, but the panel
+still runs `slots.clear()` right after the call (`:1454`); the check at `:1470-1479` then finds the
+stored rack changed and calls `rack_set(t, [], Some("Remove Effect"))`, and a File rack records no
+history. With [Reverb, Compressor] and the power off, Apply says "nothing to apply" and the rack is
+empty for good. The item 125 test calls `apply_rack` directly and checks only `f.data`.
+
+**Fix:** `apply_rack` returns whether it applied anything; clear `slots` only then; disable Apply (with a
+tooltip) when the power is off. **Test:** drive `effects_rack` in the egui harness with `rack_power =
+false`, click Apply: `f.rack` keeps its 2 slots.
+
+### - [ ] 239. Apply drops bypassed slots it never applied (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/rack.rs:727`: item 125's fix applies only enabled slots (`:697`), but `f.rack.clear()` removes every
+slot, bypassed ones included, and `f.push` keeps only the audio in history. [EQ (on), Reverb (bypassed,
+carefully tuned)]: Apply bakes the EQ and the Reverb disappears without having been applied; Undo
+restores the audio but not the rack.
+
+**Fix:** `f.rack.retain(|s| !s.enabled)` instead of `clear()`, or keep the rack in the undo step.
+**Test:** `apply_rack` on one enabled and one disabled slot leaves the disabled one in `f.rack`.
+
+### - [ ] 240. Plug-in editors confuse two copies of the same plug-in (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/plugdock.rs:267`: `follow_plugin` matches by plug-in id only; if the editor's old slot now holds
+another instance with the same id (after a reorder, remove or paste), or a slot is replaced and exactly
+one other slot has that id, the editor stays on the wrong instance: its polled edits (`:550-571`) and
+its state on close (`:408-420`) go there. Rack [FabFilter Q (A), FabFilter Q (B)] with A's editor open,
+drag A below B: A's knob turns overwrite B, and on close A's state is written into B; after save and
+reopen B has A's settings and A has lost its edits.
+
+**Fix:** track the instance, not the id: a stable unique id per `EffectSlot` (serde default), stored in
+`PlugWin` and matched on. **Test:** rack [P(X, "A"), P(X, "B")], a `PlugWin` on slot 0, swap the slots,
+`plug_service` and `plug_close`: slot 0 (B) keeps "B".
+
+### - [ ] 241. FFT Filter latency leaves out the linear-phase delay (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx2.rs:913`: `Fir::latency` returns only the convolver block (512), while the linear-phase taps are
+centred at `n/2 = 511` (`:884-890`), adding 511 samples of group delay (the test at
+`src/tests.rs:3434` shows output = Σ taps[k]·x[t−k] after `lat`). Applying a flat FFT Filter shifts the
+selection 10.6 ms (48 kHz) later, losing its last 511 samples; on a track it plays 10.6 ms late, and a
+Mix below 100 % comb-filters.
+
+**Fix:** `self.conv.latency() + self.taps.len() / 2`, included in `tail`. **Test:** a flat FFT Filter
+applied to an impulse at frame 1000 leaves it at frame 1000.
+
+### - [ ] 242. Auto Pitch has 1024 samples of unreported latency (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx3.rs:338`: at rest `phase` stays 0 when `ratio` is 1, head 1 has gain sin²(0) = 0, and head 2
+reads at `d = 0.5·2046 + 1 = 1024` (`:382-396`); `AutoPitch` does not override `latency()`. A vocal with
+Auto Pitch plays 21 ms late against the band, Apply moves audio 1024 samples later, and a Mix below
+100 % comb-filters.
+
+**Fix:** return `size / 2` from `latency()`, or centre the read heads on that delay. **Test:** an impulse
+at 2000 through `AutoPitch::new(48000, 2, …)` peaks at 2000 + `latency()`.
+
+### - [ ] 243. Reverb damping and effect mix/width are unlimited on load (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/dsp.rs:4722`: item 34's `safe_value` (`:320-331`) doesn't cover `damping`. Freeverb uses
+`damp = damping*0.4` in `store = y*(1-damp) + store*damp` (`:4666`); with damp above 1, or damping below
+0 (comb loop gain `(1-damp)*fb` above 1), the comb is unstable. `{"Reverb":{"room":0.5,"damping":5.0,…}}`
+turns the track into full-scale noise within a few hundred ms. The `mix` and `width` of Reverb, Delay and
+Distortion are unlimited gains too. Automation's path is item 185; file loads are not covered by it.
+
+**Fix:** add `damping` (0..1) and the mix/width ranges to `safe_value`, or clamp in `Freeverb::new` as
+`StudioReverb::new` does (`src/fx2.rs:981-983`). **Test:**
+`Effect::Reverb{damping: 5.0,..}.sanitized().make(48000)` on an impulse then 2 s of silence stays finite
+and below 1.0.
+
+### - [ ] 244. Open plug-in editors' state is not read before saving (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/plugdock.rs:404`: a hosted plug-in's full state is read only when its editor closes (`plug_close`,
+`:404-421`); while open, only polled parameters reach the slot. `save_session`/`save_file` and
+`copy_effects`/`cut_effects` (`src/rack.rs:347-366`) don't read open editors first, and since item 118's
+fix a cut plug-in's editor is closed without writing anything (`:529-533`). Open a VST3 sampler, load a
+sample (internal state), Ctrl+S, quit: the reopened session has no sample; Ctrl+X/Ctrl+V pastes the old
+state.
+
+**Fix:** a `plug_flush_states()` that reads each open editor's state into its slot without closing it,
+called before saves, Copy/Cut and preset saves. **Test:** a stand-in `OpenEditor` whose state reader
+returns "new": `save_session` writes "new" in the slot.
+
+### - [ ] 245. flite gets the text without `-t` (to confirm) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/speech.rs:235`: `offline_speech_command` runs `flite -o <out> <text>`. As far as the reviewer
+recalls flite's rules (to check against its documentation), a bare argument without a space is a file
+to read unless `-t` precedes it: on Linux without espeak, "Hello" fails with "did not write an audio
+file", and "/etc/hostname" speaks that file into the new audio.
+
+**Fix:** `["-o", out, "-t", text]`, which also stops text starting with `-` being read as an option (item
+10, for flite). **Test:** `offline_speech_command("flite", FLITE, out, "hello")` has `-t` right before
+the text.
+
+### - [ ] 246. Generic Controls `clamp` panics on bad CLAP ranges (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/plugins.rs:578`: `param_widget` calls `pi.to_normalized(*v)` and `params_ui` calls `pi.format(v)`
+(`:539`), both through `ParamInfo::clamp` → `v.clamp(self.min, self.max)`; the CLAP registry copies the
+plug-in's min/max unchecked (`vendor/soundcraft-clap-host/src/registry.rs:148-149`), unlike the VST3 one.
+A buggy CLAP plug-in with min 1.0, max 0.0 (or NaN) panics AudioCraft when Generic Controls open. Same
+root cause as item 214. AGENTS.md: no `clamp` whose bounds can cross.
+
+**Fix:** sanitise ranges where `plugins::info` hands them out (swap reversed; non-finite → 0..1), or use
+`audio::fit`. **Test:** a `ParamInfo{min: 1.0, max: 0.0}` through `param_widget` (egui test context)
+returns without panicking.
+
+### - [ ] 247. Phase Correction jumps its delay without a crossfade (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx3.rs:722`: the delay line is trimmed to `delay + 1` and outputs 0 until it refills (`:726-731`);
+when the lag grows the leading channel goes silent that many samples, when it shrinks samples are
+skipped. The lag is re-measured every 4096 samples (`:712-715`) and wanders by a sample or two: stereo
+room mics at about 37 samples tick every ~85 ms.
+
+**Fix:** a fixed ring of `max + 1` read at the new delay with a short crossfade. **Test:** a 1 kHz sine
+with the right channel 37 samples late, `lag` forced 0→37→36: no sample-to-sample jump above the input's
+largest step.
+
+### - [ ] 248. Click Remover has no look-ahead at block edges (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx2.rs:1709`: with no latency, a click in the last 2 samples of a block (`while i < n - 2`,
+`:1676`) is found only in the next block, whose repair rewrites history already output; the local
+average (`:1678`) sees less future near the block end. A click at the end of a 512-frame playback block
+is heard unrepaired while Apply (4096-frame blocks) repairs it.
+
+**Fix:** report a latency (e.g. 128), hold that much back and repair before output. **Test:** the same
+signal in 512 and 4096 blocks gives identical output after the reported latency.
+
+### - [ ] 249. Graphic EQ automation through 0 dB rebuilds the bank (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx2.rs:793`: `graphic_bank` drops bands with |gain| ≤ 0.01, and `Bank::retune` refuses a different
+filter count (`:744-746`), so the processor is rebuilt on the audio thread and every filter's memory
+resets; `glides_when_automated` caches "glides" by effect name and doesn't see this. Notch and DeHummer
+filter counts do the same. A lane sweeping `gains.3` from −6 to +6 dB clicks at the crossing.
+
+**Fix:** keep every band in the bank (a 0 dB peak passes through), so the count never changes. **Test:**
+`retune` between banks from gains [0,…] and [0.5,…] returns true.
+
+### - [ ] 250. Reverb early-reflection taps overrun the line at high rates (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx2.rs:1026`: taps reach `41 ms × 1.5` = 11 808 samples at 192 kHz but the line holds
+`predelay + 6401` (`:975`, `:1014`), and `d.min(len - 1)` piles the late taps on one point: four of six
+early reflections collapse into one echo at ~33 ms.
+
+**Fix:** size the line from the largest tap (`taps.max + pre_len + 1`). **Test:** at 192 kHz every tap
+index is below `len - 1`.
+
+### - [ ] 251. Convolution cache keyed by unmapped `kind` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx2.rs:1166`: `synthetic_ir` maps every `kind >= 4` to the cathedral (`:1057`), but `preset_parts`
+caches `(rate, kind)` and never evicts: a session or MCP setting kinds 5, 6, 7, … builds and keeps
+several MB of spectra each, per rate.
+
+**Fix:** map `kind` to 0..=4 before building the key; add `kind` to `safe_value`. **Test:**
+`Arc::ptr_eq(&preset_parts(48000.0, 4), &preset_parts(48000.0, 200))`.
+
+### - [ ] 252. Opening an old Phase Shifter converts it lossily (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/dsp.rs:3402`: a setting with no curve (left/right degrees) becomes a curve shifting both channels by
+`right_deg - left_deg` (channel stays "Both"), losing the L/R difference, and `ch = true` stores it. An
+older session with L +90°, R −90° (180° apart) becomes −180° on both channels just by opening its
+window.
+
+**Fix:** keep the empty-curve setting until the curve is edited, or convert to the same per-channel
+result. **Test:** `ui()` on such an effect with no interaction leaves it unchanged.
+
+### - [ ] 253. `apply_rack` slices `c[a..b]` without `span` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/rack.rs:711`: `f.range()` (`src/app.rs:505`) limits only `b` to the frame count, and the gain and
+mix loops (`:711-723`) slice `c[a..b]` directly while `apply_chain` uses `d.span`. A selection starting
+past the end (e.g. a marker range from the Markers panel, `src/panels.rs:865`) gives a > b and Apply
+panics.
+
+**Fix:** `let (a, b) = d.span(a, b)` first. **Test:** `apply_rack` with `selection = Some((dur + 1.0, dur
++ 2.0))` returns without panicking.
+
+### - [ ] 254. `follow_plugin` clones the rack every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/plugdock.rs:524`: each frame `follow_plugin` calls `plugin_id_at` (one `rack_get`, cloning every
+slot with plug-in state blobs) and often a second `rack_get`, on top of item 133's clones: three editors
+on 500 KB states copy about 3 MB more per frame while idle.
+
+**Fix:** borrow the slots (`rack_slots(&self, t) -> Option<&[EffectSlot]>`) instead of `rack_get`.
+**Test:** count `rack_get` calls in one `plug_service` with two editors and no rack change: none.
+
+### - [ ] 255. Loudness Meter readings don't follow BS.1770 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/fx3.rs:130`: "True Peak" is the sample peak (no oversampling); "Integrated" has only the −70 LUFS
+absolute gate, not the −10 LU relative one, over non-overlapping 100 ms blocks instead of 400 ms blocks
+with 75 % overlap; the peak hold decays ×0.97 per buffer, so it depends on block size. Speech with quiet
+passages reads several LU low, and inter-sample peaks above 0 dBTP read below 0.
+
+**Fix:** rename to "Sample Peak" or oversample 4×; add the relative gate over 400 ms blocks; decay by
+time. **Test:** a −23 LUFS reference with quiet passages reads −23 ± 0.5 Integrated.
+
+### - [ ] 256. Noise reduction delay note is wrong (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/dsp.rs:3518`: the note says about 40 ms, but the processor reports 2·2048 − 512 = 3584 samples (75 ms
+at 48 kHz, `src/fx2.rs:1594`).
+
+**Fix:** compute the note from `latency()` and the rate. **Test:** the note for 48 kHz says 75 ms.
+
+### - [ ] 257. Rack Apply and effect clipboard actions are not commands (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+
+`src/rack.rs:1446`: Apply (`apply_rack`, `:1446-1455`) and Copy/Cut/Paste/Remove Effects (`:1249-1269`,
+dispatched from `src/layout.rs:551-597`) are called directly, so they are missing from
+docs/COMMANDS.md, the batch runner and MCP `run_command`, and can't be bound to a shortcut. AGENTS.md:
+every feature is a command runnable through `App::exec`.
+
+**Fix:** register `rack.apply`, `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects`,
+`rack.remove_effects` and call them through `App::exec`. **Test:** `commands::find("rack.apply")` is Some
+and `exec` runs it.

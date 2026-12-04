@@ -270,7 +270,7 @@ scrub jump set `cache.primed = false`. **Test:** a 1000-frame-latency test proce
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present (round 2, part 1)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:5686` (`run_rack`) blends the undelayed dry copy with the chain's output, which comes
 `chain.latency()` frames late; `process_inner` delays the dry part per slot (`:4314-4328`), the rack
@@ -317,7 +317,7 @@ callback path on another: it does not wait.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-- **Re-checked:** 2026-12-04, still present (round 2, part 1)
+- **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
 `src/dsp.rs:4597`: Freeverb's `Comb` (`store`, `buf`), the `Allpass` buffers and `DelayFx` feedback
 lines (`:4580`) are never flushed of subnormals, and the output callback (`src/engine.rs:1000`)

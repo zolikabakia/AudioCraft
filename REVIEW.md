@@ -110,7 +110,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 191-200 added; fixes in `e1bd92e8`: 63 complete, 26, 65, 76 in part; items 9, 27-29, 64, 66-75, 77, 135, 178 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 201-217 added; MCP side of `e1bd92e8` checked (123 holds; 120, 184, 185 still open there); items 6, 7, 9, 30-33, 78-91, 124, 129, 141, 153, 184, 185 re-checked (still present) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 218-237 added; fixes in `e1bd92e8`: 8, 99 complete, 92-94, 104, 106, 107, 111, 117, 150 in part; items 11, 14, 32, 35-37, 95-97, 100, 102, 103, 105, 108-110, 112-116, 195 re-checked (still present); 16, 17, 21, 54, 55, 62 (in `audio.rs`) not re-checked |
-| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
+| 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked; round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 238-257 added; fixes in `e1bd92e8`: 3 complete, 118, 125 in part; items 10, 38, 39, 47, 50, 119, 121, 124, 126-135, 184, 185, 214 re-checked (still present); 22, 23, 52 (`Chain`, part 1) not re-checked |
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs` |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
 
@@ -151,7 +151,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 15 High, 106 Medium and 116 Low findings: 9 fixed, 15 fixed in part, 213 open.
+holds 18 High, 112 Medium and 127 Low findings: 10 fixed, 17 fixed in part, 230 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -316,17 +316,26 @@ holds 15 High, 106 Medium and 116 Low findings: 9 fixed, 15 fixed in part, 213 o
 | 233 | Files: open, import, export | Low | Open Recent is emptied for good when recent.json can't be read or holds one non-string entry | Open | 2026-12-04 |  |  |
 | 235 | Files: open, import, export | Low | A float or window id of `u64::MAX` in workspaces.json panics when a panel is undocked | Open | 2026-12-04 |  |  |
 | 237 | Files: open, import, export | Low | Starting many imports at once panics when the system refuses a new thread | Open | 2026-12-04 |  |  |
-| 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Open | 2026-12-04 |  |  |
-| 3 | Effects and plug-ins | Medium | Speech Windows: curly quotes in the text break out of the PowerShell string | Open | 2026-12-03 |  |  |
+| 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Fixed in part, see #240 | 2026-12-04 | 2026-12-04 |  |
+| 238 | Effects and plug-ins | High | With the rack switched off, Apply deletes every effect in the file's rack, with no undo (item 125's fix) | Open | 2026-12-04 |  |  |
+| 240 | Effects and plug-ins | High | With two copies of the same plug-in, an editor still saves its state into the other copy (item 118 by plug-in id) | Open | 2026-12-04 |  |  |
+| 244 | Effects and plug-ins | High | Saving, Copy or Cut while a plug-in editor is open keeps the plug-in's old state (a loaded sample is lost) | Open | 2026-12-04 |  |  |
+| 3 | Effects and plug-ins | Medium | Speech Windows: curly quotes in the text break out of the PowerShell string | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 119 | Effects and plug-ins | Medium | Moving, removing or pasting effects in the panel leaves their automation on the wrong slot | Open | 2026-12-04 |  |  |
 | 120 | Effects and plug-ins | Medium | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Fixed in part, see #185 | 2026-12-04 | 2026-12-04 |  |
 | 122 | Effects and plug-ins | Medium | DeHummer harmonics from a file have no limit: freeze, or the program ends | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 123 | Effects and plug-ins | Medium | Delay and Flanger feedback can reach 1.0 through MCP or automation: echoes never die | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 124 | Effects and plug-ins | Medium | List settings (Graphic EQ bands, notch frequencies, curve points) get a 0..1 range in MCP and automation | Open | 2026-12-04 |  |  |
-| 125 | Effects and plug-ins | Medium | Apply writes the rack's effects into the file when the rack's power is off | Open | 2026-12-04 |  |  |
+| 125 | Effects and plug-ins | Medium | Apply writes the rack's effects into the file when the rack's power is off | Fixed in part, see #238 | 2026-12-04 | 2026-12-04 |  |
 | 126 | Effects and plug-ins | Medium | A spectral edit holds the whole selection's spectrum in memory, with no memory check | Open | 2026-12-04 |  |  |
 | 184 | Effects and plug-ins | Medium | `safe_value` forces every feedback into 0..0.95: Phaser negative feedback and Analog Delay 0.97 are changed on every load | Open | 2026-12-04 |  |  |
 | 185 | Effects and plug-ins | Medium | Automation still sets any setting `safe_value` doesn't know without a limit: a Compressor ratio of 0.1 gives +90 dB | Open | 2026-12-04 |  |  |
+| 239 | Effects and plug-ins | Medium | Apply skips bypassed effects but still deletes them, and Undo doesn't bring them back | Open | 2026-12-04 |  |  |
+| 241 | Effects and plug-ins | Medium | The FFT Filter reports half its delay: Apply, track alignment and part-wet mixing are off by 511 samples | Open | 2026-12-04 |  |  |
+| 242 | Effects and plug-ins | Medium | Automatic Pitch Correction delays its output by 1024 samples but reports no latency | Open | 2026-12-04 |  |  |
+| 243 | Effects and plug-ins | Medium | A Reverb `damping` from a file is unlimited and makes the reverb blow up; mix and width are unlimited gains | Open | 2026-12-04 |  |  |
+| 247 | Effects and plug-ins | Medium | Automatic Phase Correction clicks and drops samples whenever its measured lag changes | Open | 2026-12-04 |  |  |
+| 252 | Effects and plug-ins | Medium | Opening an older Graphic Phase Shifter setting's editor changes its sound and marks the session changed | Open | 2026-12-04 |  |  |
 | 5 | Effects and plug-ins | Low | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 |  |  |
 | 10 | Effects and plug-ins | Low | Speech Linux/macOS: text that starts with `-` is read as an option | Open | 2026-12-03 |  |  |
 | 38 | Effects and plug-ins | Low | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 |  |  |
@@ -339,6 +348,17 @@ holds 15 High, 106 Medium and 116 Low findings: 9 fixed, 15 fixed in part, 213 o
 | 132 | Effects and plug-ins | Low | Reattaching a background plug-in editor brings it to the front | Open | 2026-12-04 |  |  |
 | 133 | Effects and plug-ins | Low | With editors open, every frame clones each rack and takes the engine lock | Open | 2026-12-04 |  |  |
 | 134 | Effects and plug-ins | Low | A failed speech generation leaves its temporary WAV behind | Open | 2026-12-04 |  |  |
+| 245 | Effects and plug-ins | Low | With flite, one-word speech probably fails and a path speaks that file (no `-t`; to confirm) | Open | 2026-12-04 |  |  |
+| 246 | Effects and plug-ins | Low | Generic Controls panic for a CLAP plug-in whose parameter range is NaN or reversed | Open | 2026-12-04 |  |  |
+| 248 | Effects and plug-ins | Low | The rack's Click Remover misses or half-repairs clicks at block edges: playback and Apply differ | Open | 2026-12-04 |  |  |
+| 249 | Effects and plug-ins | Low | Automating a Graphic EQ band through 0 dB rebuilds the EQ on the audio thread and clicks | Open | 2026-12-04 |  |  |
+| 250 | Effects and plug-ins | Low | Studio and Surround Reverb lose most early reflections at 176.4/192 kHz | Open | 2026-12-04 |  |  |
+| 251 | Effects and plug-ins | Low | The convolution room cache keeps one 6 s response per raw `kind` value (4..255 are the same room) | Open | 2026-12-04 |  |  |
+| 253 | Effects and plug-ins | Low | `apply_rack` slices with an unchecked selection start: a selection past the end panics (hardening) | Open | 2026-12-04 |  |  |
+| 254 | Effects and plug-ins | Low | Item 118's fix adds full rack clones per open editor every frame (worsens item 133) | Open | 2026-12-04 |  |  |
+| 255 | Effects and plug-ins | Low | The Loudness Meter's "True Peak" and "Integrated" are not what their labels say | Open | 2026-12-04 |  |  |
+| 256 | Effects and plug-ins | Low | The DeNoise family's note says "about 40 ms of delay"; the processor reports 75 ms | Open | 2026-12-04 |  |  |
+| 257 | Effects and plug-ins | Low | The rack's Apply and Copy/Cut/Paste/Remove Effects are not registered commands (AGENTS.md) | Open | 2026-12-04 |  |  |
 | 70 | Interface | Medium | Testing or detecting a decoder can freeze the window: `-version` runs with no time limit on the UI thread | Open | 2026-12-03 |  |  |
 | 136 | Interface | Medium | Diagnostics keeps scan results across files and edits: Delete All cuts another file's ranges | Open | 2026-12-04 |  |  |
 | 137 | Interface | Medium | Markers panel edits in Multitrack never mark the session changed: closing loses them | Open | 2026-12-04 |  |  |
@@ -399,7 +419,7 @@ holds 15 High, 106 Medium and 116 Low findings: 9 fixed, 15 fixed in part, 213 o
 - [Security and network](review/security-and-network.md) (28)
 - [MCP](review/mcp.md) (36)
 - [Files: open, import, export](review/files.md) (64)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (23)
+- [Effects and plug-ins](review/effects-and-plug-ins.md) (43)
 - [Interface](review/interface.md) (24)
 - [Tests and startup](review/tests-and-startup.md) (15)
 - [Build and release](review/build-and-release.md) (9)
