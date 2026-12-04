@@ -117,3 +117,16 @@ replaces the old one in the build folder, and dev runs and tests keep the old FF
 
 **Fix:** rerun-if-changed for the name actually used; compare modification time or a hash as well.
 **Test:** `copy_if_changed` with two equal-size files of different content updates the target.
+
+### - [ ] 200. The fix batch did not raise the version or add a CHANGELOG entry (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+
+`Cargo.toml:3`: `e1bd92e8` changed some 24 files but `version` is still 0.23.1 and CHANGELOG.md's newest
+entry is 0.23.1. AGENTS.md: "a round of fixes raises PATCH. Add an entry to `CHANGELOG.md` in the same
+change." Builds before and after the security fixes report the same version, so bug reports can't tell
+them apart (and CI does not publish the fixes, item 159).
+
+**Fix:** raise to 0.23.2 with an entry listing the fixed items. **Test:** none (a check that the version
+differs from the last release tag when `src/` changed would catch it).

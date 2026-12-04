@@ -107,7 +107,7 @@ Every part's prompt starts with the same opening, then its checklist:
 | # | Part | Files | Checklist | Status |
 |---|---|---|---|---|
 | 1 | Audio engine | `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`; in `session.rs` the mix render (`ChainCache`, `render_mix`, `track_signal`, `Delay`, `MixRender`); `Chain` in `dsp.rs`; `PluginProc` in `plugins.rs` | Plain bugs; audio-thread hazards (allocation, locks, waiting, plug-in calls from the wrong thread, panics); thread safety between the UI, workers and callbacks; NaN, overflow, division by zero and denormals; sample-rate and device changes; `unsafe` that isn't safe | Read by hand 2026-12-03 (items 14-25); `/code-review` 2026-12-03 at `60a7cea5`: items 41-62 added, items 1, 2, 5, 14-25, 32, 34 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 182-190 added; fixes in `e1bd92e8`: 15, 41, 98, 101, 122, 123 complete, 1, 34, 120 in part; items 2, 5, 18-20, 22-25, 42-53, 57-61 re-checked (still present) |
-| 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present) |
+| 2 | Network | `instance.rs`; the decoder search and download in `ffmpeg.rs` | Untrusted input from other programs and the network; local sockets other accounts can reach; files with secrets and their permissions; programs started and where they are found | Read by hand 2026-12-03 (items 26-29); `/code-review` 2026-12-03 at `60a7cea5`: items 63-77 added, items 8, 9, 11, 26-29 re-checked (still present); round 2 `/code-review` 2026-12-04 at `35c0fe88`: items 191-200 added; fixes in `e1bd92e8`: 63 complete, 26, 65, 76 in part; items 9, 27-29, 64, 66-75, 77, 135, 178 re-checked (still present) |
 | 3 | MCP | `mcp.rs` | The server's sign-in, Host/Origin checks, size limits and time limits; permission levels and what each command really does; the Allow/Deny step; every tool's input (indices, times, names); edits that skip Undo | Read by hand 2026-12-03 (items 30-33); `/code-review` 2026-12-03 at `60a7cea5`: items 78-91 added, items 6, 7, 9, 27, 30-33 re-checked (still present; 32 through `clip.mixdown_new`) |
 | 4 | Files: open, import, export | the rest of `session.rs`, `sesx.rs`, `export.rs`, `filecmds.rs`, `relink.rs`, `imports.rs`, `library.rs`, `workspace.rs`, `video.rs`, `compat.rs`, `probe.rs`, `assoc.rs`, the rest of `ffmpeg.rs` | Damaged or hostile files (a file from anywhere must never crash AudioCraft); huge sizes and memory; overflow and indexing; paths, links, network shares; half-finished writes losing a session or a file; temporary files that collide; export that writes the right thing; sessions replacing each other cleanly | Partly read by hand 2026-12-03 (items 32, 34-37); `/code-review` 2026-12-03 at `60a7cea5`: items 92-116 added (117 from the user's report), items 4, 8, 11, 12, 15, 26, 29, 32, 34-37, 41, 63, 65, 76 re-checked (still present) |
 | 5 | Effects | the rest of `dsp.rs`, `fx2.rs`, `fx3.rs`, `fft.rs`, `spectral.rs`, `curves.rs`, `equi.rs`, `craftfx.rs`, `tract.rs`, `rack.rs`, `lanes.rs`, `speech.rs`, the rest of `plugins.rs`, `plugdock.rs` | Allocation and locks while processing; crashes from bad lengths, rates or settings (from files and MCP); NaN, denormals and unstable feedback; tails and latency; sample-rate changes; out-of-range settings; speech text reaching a shell | Scanned 2026-12-03 (items 34, 38); `/code-review` 2026-12-04 at `60a7cea5`: items 118-135 added, items 34 and 38 extended, items 3, 10, 39, 47, 48, 50 re-checked (still present); items 22, 23, 52 (in `Chain`, part 1) not re-checked |
@@ -151,7 +151,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
 its section and tick its box; fill in **Verified** once it is checked. On 2026-12-04 the list
-holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open.
+holds 12 High, 85 Medium and 103 Low findings: 7 fixed, 6 fixed in part, 187 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -188,16 +188,19 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 | 61 | Audio engine | Low | `remap_channels` divides by zero for audio with no channels (hardening) | Open | 2026-12-03 |  |  |
 | 188 | Audio engine | Low | Three queues start too small and grow inside the audio callbacks (extra outputs, monitoring, scope) | Open | 2026-12-04 |  |  |
 | 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Open | 2026-12-04 |  |  |
-| 26 | Security and network | High | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Open | 2026-12-03 |  |  |
-| 63 | Security and network | High | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Open | 2026-12-03 |  |  |
+| 26 | Security and network | High | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Fixed in part, see #191 | 2026-12-03 | 2026-12-04 |  |
+| 63 | Security and network | High | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 27 | Security and network | Medium | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Open | 2026-12-03 |  |  |
 | 35 | Security and network | Medium | Opening a session (Windows) connects to any server its media paths name, sending the user's credentials | Open | 2026-12-03 |  |  |
 | 64 | Security and network | Medium | After Download a free decoder, Preferences > Video snaps back to it and rescans the disk every frame | Open | 2026-12-03 |  |  |
-| 65 | Security and network | Medium | A relative or empty PATH entry makes the FFmpeg search look in the working folder | Open | 2026-12-03 |  |  |
+| 65 | Security and network | Medium | A relative or empty PATH entry makes the FFmpeg search look in the working folder | Fixed in part, see #193 | 2026-12-03 | 2026-12-04 |  |
 | 69 | Security and network | Medium | A stalled decoder download stays "Downloading..." forever; curl may follow redirects to http | Open | 2026-12-03 |  |  |
 | 135 | Security and network | Medium | Speech runs the first `powershell.exe` found, starting in AudioCraft's own folder (Windows) | Open | 2026-12-04 |  |  |
 | 162 | Security and network | Medium | The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Windows) | Open | 2026-12-04 |  |  |
 | 165 | Security and network | Medium | CI runs unpinned actions and toolchain while holding write tokens | Open | 2026-12-04 |  |  |
+| 191 | Security and network | Medium | The new FFmpeg `trusted()` check takes the uid from `$HOME`, follows links and refuses the bundled copy for a second account (macOS) | Open | 2026-12-04 |  |  |
+| 192 | Security and network | Medium | The dev build (`cargo build`, the everyday build) still searches the working folder and five folders up for FFmpeg, unchecked | Open | 2026-12-04 |  |  |
+| 193 | Security and network | Medium | Download a free decoder runs `curl` and `tar` by bare name: a planted copy beside the program or a relative PATH entry runs | Open | 2026-12-04 |  |  |
 | 9 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 |  |  |
 | 28 | Security and network | Low | One slow local connection holds the file hand-over listener | Open | 2026-12-03 |  |  |
 | 29 | Security and network | Low | Download a free decoder runs what it downloaded without checking it | Open | 2026-12-03 |  |  |
@@ -207,7 +210,11 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 | 73 | Security and network | Low | Handing over more than 256 files drops the rest without a word | Open | 2026-12-03 |  |  |
 | 74 | Security and network | Low | A file can open twice: the listener opens a request whose sender already gave up | Open | 2026-12-03 |  |  |
 | 75 | Security and network | Low | The open-files thread spins at full CPU when `accept` keeps failing | Open | 2026-12-03 |  |  |
-| 76 | Security and network | Low | The decoders folder can fall back to a relative path or the shared `/tmp` | Open | 2026-12-03 |  |  |
+| 76 | Security and network | Low | The decoders folder can fall back to a relative path or the shared `/tmp` | Fixed in part, see #194 | 2026-12-03 | 2026-12-04 |  |
+| 194 | Security and network | Low | The decoders folder is not checked to be private: another account can plant a decoder that Detect runs | Open | 2026-12-04 |  |  |
+| 196 | Security and network | Low | macOS release builds add `../Resources` for a program outside a .app bundle | Open | 2026-12-04 |  |  |
+| 197 | Security and network | Low | A relative decoder path in the preferences is checked against the working folder but run through the search order | Open | 2026-12-04 |  |  |
+| 198 | Security and network | Low | The hand-over listener opens relative paths against the running instance's working folder | Open | 2026-12-04 |  |  |
 | 30 | MCP | Medium | "Ask me before each change" shows only a batch's first change; Allow runs the whole batch | Open | 2026-12-03 |  |  |
 | 31 | MCP | Medium | Navigate & play may start recording from the microphone, unasked | Open | 2026-12-03 |  |  |
 | 78 | MCP | Medium | After "New token" (or any MCP setting change) on a fixed port, the server does not start again and never retries | Open | 2026-12-03 |  |  |
@@ -252,6 +259,7 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 | 111 | Files: open, import, export | Medium | One unreadable entry in workspaces.json throws away all saved workspaces, for good at the next save | Open | 2026-12-03 |  |  |
 | 117 | Files: open, import, export | Medium | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Open | 2026-12-03 |  |  |
 | 150 | Files: open, import, export | Medium | One unreadable value in preferences.json resets every preference, for good at the next save | Open | 2026-12-04 |  |  |
+| 195 | Files: open, import, export | Medium | On Automatic, MP3/AAC export ignores downloaded decoders and chosen folders that video import uses | Open | 2026-12-04 |  |  |
 | 8 | Files: open, import, export | Low | Recent files and workspaces are not written atomically | Open | 2026-12-03 |  |  |
 | 11 | Files: open, import, export | Low | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 |  |  |
 | 16 | Files: open, import, export | Low | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 |  |  |
@@ -332,6 +340,7 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 | 177 | Tests and startup | Low | Command-line mistakes are never reported (unknown options become files, exit 0) | Open | 2026-12-04 |  |  |
 | 178 | Tests and startup | Low | Most High items have no test; the FFmpeg search test depends on the unsafe search | Open | 2026-12-04 |  |  |
 | 181 | Tests and startup | Low | `AUDIOCRAFT_WRITE_GOLDEN` rewrites every golden file, so a regression becomes the reference | Open | 2026-12-04 |  |  |
+| 199 | Tests and startup | Low | The item 63 test checks a test-only helper, not `detect_decoder` | Open | 2026-12-04 |  |  |
 | 160 | Build and release | Medium | Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) | Open | 2026-12-04 |  |  |
 | 161 | Build and release | Medium | A `--dir` install uninstalls the wrong folder; uninstall deletes user files in the folder | Open | 2026-12-04 |  |  |
 | 166 | Build and release | Medium | The Windows installer script can pack an old AudioCraft (ignores `CARGO_TARGET_DIR`) | Open | 2026-12-04 |  |  |
@@ -340,6 +349,7 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 | 167 | Build and release | Low | An unreadable payload file is packed as an empty file | Open | 2026-12-04 |  |  |
 | 169 | Build and release | Low | The Linux cross build fails on a clean machine (reads alsa-sys from the cargo registry) | Open | 2026-12-04 |  |  |
 | 180 | Build and release | Low | `build.rs` can keep a stale FFmpeg (wrong rerun name, size-only compare) | Open | 2026-12-04 |  |  |
+| 200 | Build and release | Low | The first fix batch raised no version and added no CHANGELOG entry (AGENTS.md) | Open | 2026-12-04 |  |  |
 | 159 | CI | High | Every push to main replaces a published release's downloads with builds of later code | Open | 2026-12-04 |  |  |
 | 175 | CI | Low | A clippy run that cannot build reports "0 lint findings" | Open | 2026-12-04 |  |  |
 | 12 | Code quality | Low | About 430 clippy findings, 22 of them worth a look | Open | 2026-12-03 |  |  |
@@ -349,13 +359,13 @@ holds 12 High, 81 Medium and 97 Low findings: 6 fixed, 3 fixed in part, 181 open
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (33)
-- [Security and network](review/security-and-network.md) (20)
+- [Security and network](review/security-and-network.md) (27)
 - [MCP](review/mcp.md) (19)
-- [Files: open, import, export](review/files.md) (44)
+- [Files: open, import, export](review/files.md) (45)
 - [Effects and plug-ins](review/effects-and-plug-ins.md) (23)
 - [Interface](review/interface.md) (24)
-- [Tests and startup](review/tests-and-startup.md) (14)
-- [Build and release](review/build-and-release.md) (8)
+- [Tests and startup](review/tests-and-startup.md) (15)
+- [Build and release](review/build-and-release.md) (9)
 - [CI](review/ci.md) (2)
 - [Code quality](review/code-quality.md) (2)
 - [Dependencies](review/dependencies.md) (1)

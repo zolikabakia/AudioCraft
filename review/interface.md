@@ -33,6 +33,7 @@ zoom the frequency axis.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
 `src/ffmpeg.rs:99`: `version()` and `usable()` run the program with `-version` and wait with no limit,
 on the UI thread for Test Selected (`src/prefs_ui.rs:1245`), Detect (`src/video.rs:311`) and

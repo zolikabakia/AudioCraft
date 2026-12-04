@@ -250,6 +250,7 @@ and has no bext chunk gives false.
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
 `src/instance.rs:36`: `request_line` sends `to_string_lossy()`, so `take\xff.wav` arrives as
 `take\u{FFFD}.wav`, which does not exist; the new start has already closed on "ok". Item 11 in a new
@@ -263,6 +264,7 @@ of `OsStrExt::as_bytes`). **Test (unix):** a request for `a\xff.wav` round-trips
 
 - **Status:** Open
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
 `src/instance.rs:153`: `fs::write` (not atomic), and the pid check and the write are separate
 steps: a second AudioCraft writing its own record in between has it wiped to `{}`. Same rule as
@@ -622,3 +624,17 @@ it: shortcuts, devices and the MCP token are lost. Same pattern as items 92 and 
 **Fix:** read into a `serde_json::Value` and deserialize field by field (defaults only for bad fields),
 or keep a `.bak` and warn before saving over it. **Test:** text with one wrongly typed field
 (`"undo_steps": "80"`) loads with every other field kept.
+
+### - [ ] 195. Export and video import search for FFmpeg differently (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:187`: `find()` (used by `audio::ffmpeg()` for export) tries only the selected decoder,
+the bundled copy and PATH; `video::ensure_decoder`/`detect_decoder` also try `chosen_folders` and the
+downloaded builds, as the Automatic label promises ("bundled first, then downloaded, then the system's").
+On Linux with no system ffmpeg, after downloading the BtbN build and picking Automatic, video import
+works but MP3 export fails.
+
+**Fix:** one shared search in the same order (chosen folders, bundled, downloaded, PATH, guessed) for
+both. **Test:** with only a downloaded build in a stand-in decoders folder, `find()` returns it.
