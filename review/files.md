@@ -308,7 +308,7 @@ and adding a track works.
 ### - [x] 94. Save As .sesx drops the Master rack and Track EQ (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 218 and 273. Test: see #273
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 218 and 273. Test: see #273
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. .sesx keeps the Master rack and mute, Track EQ and the metronome, but the compatibility window now opens on every save (#218) and slot Mix is still lost (#226). Round 2, part 4.
 
@@ -671,7 +671,7 @@ both. **Test:** with only a downloaded build in a stand-in decoders folder, `fin
 ### - [x] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 273. Test: see #273
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 273. Test: see #273
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #273
@@ -881,7 +881,7 @@ it has been read. **Test:** `["a.sesx", 5, "b.sesx"]` loads a.sesx and b.sesx.
 ### - [x] 234. Save As over another open file (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 277. Test: see #277
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 277. Test: see #277
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #277
@@ -991,8 +991,8 @@ any line starting with "Name," is skipped as the header, so a marker called "Nam
 
 ### - [x] 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): clip groups never open the compatibility window and the conversion keeps them (they are simply not written). Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
+- **Status:** Fixed in part, see #284
+- **Fixed:** 2026-12-04, commit `c11a0041`: clip groups never open the compatibility window and the conversion keeps them (they are simply not written). Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/compat.rs:123`: Save with Convert runs `convert` only on `pend.copy`, so the open session keeps
@@ -1006,8 +1006,8 @@ copy written; never clear them in the open session. **Test:** a session with a c
 
 ### - [x] 277. Ctrl+S refused when a file is open under two spellings (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): Save to the file's own path skips the open-file guard (`save_file_at`). Test: `tests_review::item277_save_to_its_own_path_is_never_refused`
+- **Status:** Fixed in part, see #285
+- **Fixed:** 2026-12-04, commit `c11a0041`: Save to the file's own path skips the open-file guard (`save_file_at`). Test: `tests_review::item277_save_to_its_own_path_is_never_refused`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/app.rs:2538`: `open_file_at_write_except(&path, Some(id))` runs for Save as well as Save As, and
@@ -1021,8 +1021,8 @@ other entry. **Test:** two entries for one disk file: Save on the first succeeds
 
 ### - [x] 280. Write guards query the disk for every open file (Low)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): each open file keeps its disk identity from open, save and relink (`AudioFile::disk_id`); a write looks up only the target, once (`open_file_at_write_with`); `may_be_same_file` is gone. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
+- **Status:** Fixed in part, see #283
+- **Fixed:** 2026-12-04, commit `c11a0041`: each open file keeps its disk identity from open, save and relink (`AudioFile::disk_id`); a write looks up only the target, once (`open_file_at_write_with`); `may_be_same_file` is gone. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/library.rs:435`: `open_file_at_write_except` calls `may_be_same_file` for every open file, and
@@ -1036,7 +1036,7 @@ lookup that sleeps, the guard calls it once per write, not once per open file.
 ### - [x] 282. The write guards' same-file rule is not documented or tested (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): docs/PATHS-AND-RECENT.md P2 has the write-guard rule. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
+- **Fixed:** 2026-12-04, commit `c11a0041`: docs/PATHS-AND-RECENT.md P2 has the write-guard rule. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/library.rs:435`: `may_be_same_file` asks the disk when the text differs, against P2 ("Different
@@ -1045,3 +1045,58 @@ even as normalized text: no"; "when P2 can't tell, the answer is different"). Ne
 the rule and its test.
 
 **Fix:** add the write-guard rule to P2 and its test in `tests_rules.rs`. **Test:** the new rule test.
+
+### - [ ] 283. Opening a file on a slow share freezes the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/app.rs:1701`: `push_file` calls `refresh_disk_identity()` (`library::file_id`, which opens the file)
+on the UI thread for every file added, the "Importing..." placeholder included, whose decoding is
+meant to run in the background. Item 280 took the lookup out of Save and put it on every open. Open
+`\\server\share\take.wav` while the share hangs: the window stops for the SMB timeout (tens of
+seconds) before the import starts; a session on that share does it once per media file.
+
+**Fix:** look the identity up on the import worker, or only when a write guard first needs it.
+**Test:** `push_file` of a placeholder does not touch the disk (a path whose lookup would fail or
+block is added at once).
+
+### - [ ] 284. Saving as .sesx drops clip groups without a word (High)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/compat.rs:34`: `issues()` no longer lists clip groups and `convert()` no longer clears them, so the
+compatibility window never mentions them; the .sesx writer leaves them out and the session counts as
+saved. Group three clips, save as `session.sesx`: no window, saved; reopen it and the clips are no
+longer grouped. This is the silent loss item 94 listed.
+
+**Fix:** a note that does not block the save (status line or a one-time notice), or write the groups
+in AudioCraft's own elements, as Track EQ and the metronome are. **Test:** a session with a clip group
+saved as .sesx either reports the loss or reopens with the group.
+
+### - [ ] 285. Save to its own path skips the guard for a second entry of the same file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/app.rs:2589`: item 277's fix filters the guard out with `!own`. `Z:\a.wav` and `\\srv\share\a.wav`
+(the same file) open as A and B; edit A, Ctrl+S: B still shows as saved over audio that is no longer
+on disk, and a later save of B silently overwrites A's work (the item 234 situation).
+
+**Fix:** allow the save but warn about the other entry, or mark it changed or reload it.
+**Test:** saving A marks B changed (or reports it).
+
+### - [ ] 289. An open file's kept disk identity goes stale (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/app.rs:309`: the identity is taken at open, save and relink only. Another program saves `a.wav`
+atomically (new inode or file index): Save As of another file to `\\host\share\a.wav` is no longer
+refused and the open `a.wav` stays marked saved over different audio. A reused inode can also refuse
+an unrelated path.
+
+**Fix:** refresh the identity when the file's modification time or size changes, or write the limit
+into P2 of docs/PATHS-AND-RECENT.md. **Test:** replace an open file by rename; a write to it under
+another spelling is still refused.

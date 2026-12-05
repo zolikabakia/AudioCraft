@@ -20,7 +20,7 @@ one.
 ### - [x] 26. A planted `ffmpeg` is taken for the bundled one (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 191, 271 and 272. Test: see #272
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 191, 271 and 272. Test: see #272
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. Release builds look only beside the program, but the dev build keeps the old search (#192), macOS adds `Resources` above programs outside a bundle (#196), and the new `trusted()` check is wrong (#191). Round 2, part 2.
@@ -334,7 +334,7 @@ workflow fails on unpinned `uses:` and persisted credentials in a job with write
 ### - [x] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 271. Test: see #271
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 271. Test: see #271
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #271
@@ -461,8 +461,8 @@ characters and refuse `.`/`..`. **Test:** `write_backup` with `s.name = "../../x
 
 ### - [x] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
+- **Status:** Fixed in part, see #287
+- **Fixed:** 2026-12-04, commit `c11a0041`: `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/ffmpeg.rs:138`: the new `trusted_by` refuses any symlink; `detect_decoder` checks
@@ -473,3 +473,16 @@ decoder was found" for video import.
 **Fix:** resolve the link (`canonicalize`) and apply the owner and permission rules to the target
 and every folder above it, instead of refusing links. **Test:** a link, owned by the user, to a
 user-owned binary in a safe folder is trusted; a link into a world-writable folder is not.
+
+### - [ ] 287. FFmpeg trust check skips the middle links of a chain (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/ffmpeg.rs:152`: item 271's fix checks the first link (owner and folders) and the fully resolved
+target. `~/bin/ffmpeg` (the user's) points to `/tmp/x/ffmpeg`, a link owned by another account in a
+world-writable folder, which points to a trusted file: both checks pass, and the other account can
+repoint the middle link at any root-owned program, which AudioCraft then runs as its decoder.
+
+**Fix:** walk the chain one `read_link` at a time and check each hop's owner and folders, or allow one
+hop only. **Test:** a two-hop chain whose middle link is owned by another account is refused (Unix).
