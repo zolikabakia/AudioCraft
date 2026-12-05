@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 1. Recording grows a `Vec` inside the audio input callback (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 182 and 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 182 and 268. Test: see #268
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-03, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. The input callback no longer grows a `Vec` (chunks from a pool the UI tops up), but the fix brought in #182, #183 and #189 (round 2, part 1).
@@ -438,7 +438,7 @@ out, with 0 channels.
 ### - [x] 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 268. Test: see #268
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: a helper thread keeps the pool filled; input that found no room is written as silence, so the take keeps its timing. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #268
@@ -545,7 +545,7 @@ takes). **Test:** hard to test directly; a test that `top_up_recording`'s chunks
 ### - [x] 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 268. Test: see #268
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: the pool is refilled by a helper thread that runs whether the window draws or not. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing` (the refill itself needs a real device)
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #268
@@ -565,7 +565,7 @@ still gives a take with every frame.
 ### - [x] 268. After a gap, the input callback writes all owed silence at once (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): owed silence is paid by moving the channel's fill on (a chunk is silence where unwritten), at most one chunk per push, so every channel gets its turn. Test: `engine::multichannel_tests::owed_silence_is_paid_a_chunk_at_a_time_on_every_channel`
+- **Fixed:** 2026-12-04, commit `c11a0041`: owed silence is paid by moving the channel's fill on (a chunk is silence where unwritten), at most one chunk per push, so every channel gets its turn. Test: `engine::multichannel_tests::owed_silence_is_paid_a_chunk_at_a_time_on_every_channel`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/engine.rs:896` (item 182's fix): once the pool has chunks again, `RecBuf::push` runs
@@ -581,7 +581,7 @@ O(chunks) steps and every channel ends at the same length.
 ### - [x] 269. The recording pool can reserve about 1 GB at Record (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the pool holds at most `RecBuf::POOL_BYTES` (192 MiB) besides 20 s; `give` never fills past what is wanted; chunks are allocated fallibly and Record says when memory is short. Test: `engine::multichannel_tests::the_pool_stays_under_its_byte_cap_and_two_fillers_never_double_it`
+- **Fixed:** 2026-12-04, commit `c11a0041`: the pool holds at most `RecBuf::POOL_BYTES` (192 MiB) besides 20 s; `give` never fills past what is wanted; chunks are allocated fallibly and Record says when memory is short. Test: `engine::multichannel_tests::the_pool_stays_under_its_byte_cap_and_two_fillers_never_double_it`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/engine.rs:829`: `ahead = ceil(rate * 20 / REC_CHUNK)` chunks per input channel, allocated and
@@ -597,7 +597,7 @@ pool for 64 channels at 192 kHz stays under the byte cap, and two fillers never 
 ### - [x] 270. The recording helper thread: unchecked spawn, old helpers live on (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the helper is started with `thread::Builder` (no thread: the interface's top-up still fills the pool) and ends when its take number (`Shared::rec_take`) changes. Test: none (needs a real device)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the helper is started with `thread::Builder` (no thread: the interface's top-up still fills the pool) and ends when its take number (`Shared::rec_take`) changes. Test: none (needs a real device)
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/engine.rs:1359`: `start_recording` starts its pool helper with `std::thread::spawn`, which

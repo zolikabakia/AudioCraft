@@ -70,7 +70,7 @@ blocks under a counting `#[global_allocator]` and assert no allocations after th
 ### - [x] 118. A plug-in editor saves its state into another slot (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 240 and 274. Test: see #274
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 240 and 274. Test: see #274
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. Editors follow their plug-in by id (`follow_plugin`), but two copies of the same plug-in still swap state (#240), editors are still keyed by track index (#202), and the fix adds rack clones every frame (#254). Round 2, part 5.
 
@@ -404,7 +404,7 @@ restores the audio but not the rack.
 ### - [x] 240. Plug-in editors confuse two copies of the same plug-in (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 274. Test: see #274
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 274. Test: see #274
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: every `EffectSlot` has an instance id (`uid`, never saved, new on paste); editors follow it. Test: `tests_review::item240_editors_follow_their_instance_and_track`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #274
@@ -466,7 +466,7 @@ and below 1.0.
 ### - [x] 244. Open plug-in editors' state is not read before saving (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 276, 278 and 279. Test: see #276
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 276, 278 and 279. Test: see #276
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: `plug_flush_states` reads open editors' state into their slots (windows stay open) before session saves, Copy and Cut. Test: none (needs a real plug-in)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #276
@@ -667,7 +667,7 @@ channels returns 0 and leaves the data unchanged.
 ### - [x] 274. Swapped plug-in copies with equal settings: editor drives the other copy (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): rebuild decisions compare instance ids too (`dsp::same_instances`); `Chain::update` moves each running processor with its own instance. Test: `tests_review::item274_swapped_equal_instances_are_a_change`
+- **Fixed:** 2026-12-04, commit `c11a0041`: rebuild decisions compare instance ids too (`dsp::same_instances`); `Chain::update` moves each running processor with its own instance. Test: `tests_review::item274_swapped_equal_instances_are_a_change`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/dsp.rs:4184`: the new `PartialEq` for `EffectSlot` leaves out `uid`, and `Engine::set_rack`
@@ -683,7 +683,7 @@ chain order (`rack_slots` uids follow), and the editor's live processor is its o
 ### - [x] 275. Rack presets reuse instance ids: an open editor overwrites them (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): rack presets are stored and applied as fresh instances (`fresh_copy`). Test: none (interface only)
+- **Fixed:** 2026-12-04, commit `c11a0041`: rack presets are stored and applied as fresh instances (`fresh_copy`). Test: none (interface only)
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/rack.rs:1121`: `user_presets` stores `slots.clone()` (uids kept), and applying uses
@@ -696,8 +696,8 @@ applying a stored preset gives slots whose uids differ from every uid before.
 
 ### - [x] 276. Saving skips plug-in editors whose slot moved (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): `plug_flush_states` follows each editor's track and slot before storing its state. Test: `tests_review::item276_flush_follows_a_moved_slot_before_storing`
+- **Status:** Fixed in part, see #286
+- **Fixed:** 2026-12-04, commit `c11a0041`: `plug_flush_states` follows each editor's track and slot before storing its state. Test: `tests_review::item276_flush_follows_a_moved_slot_before_storing`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/plugdock.rs:265`: `plug_flush_states` checks `slot_uid_at(w.target, w.slot) != Some(uid)` but
@@ -712,7 +712,7 @@ holds the editor's state.
 ### - [x] 278. Rack Copy marks the session changed (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): Copy and Cut read open editors' state into the copy only (`editor_state`); the rack is left as it is. Test: `tests_review::item278_copy_takes_the_editor_state_without_touching_the_rack`
+- **Fixed:** 2026-12-04, commit `c11a0041`: Copy and Cut read open editors' state into the copy only (`editor_state`); the rack is left as it is. Test: `tests_review::item278_copy_takes_the_editor_state_without_touching_the_rack`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/rack.rs:349`: `plug_flush_states` flushes every open editor (not only the copied slots) through
@@ -726,7 +726,7 @@ edit). **Test:** Copy with an editor open leaves `dirty` false.
 ### - [x] 279. Export and Apply miss an open plug-in editor's state (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): `plug_flush_states` runs before Apply, export renders (`mix_job_source`), Bounce and the video export's mix. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
+- **Fixed:** 2026-12-04, commit `c11a0041`: `plug_flush_states` runs before Apply, export renders (`mix_job_source`), Bounce and the video export's mix. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/rack.rs:723`: item 244's flush covers Save, Copy and Cut only. `apply_rack` passes `slots` to
@@ -736,3 +736,18 @@ without the sample, though playback had it.
 
 **Fix:** call `plug_flush_states()` at the start of export, mixdown, bounce and `apply_rack`.
 **Test:** with a fake editor holding new state, a mixdown render uses it.
+
+### - [ ] 286. Export and Apply mark the session changed (editor states flushed into the racks) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+
+`src/export.rs:480` (also `extras.rs:1017`, `filecmds.rs:1253`, `rack.rs:702`): these now run
+`plug_flush_states()`, which writes every open editor's state back with `rack_set`; for track and
+master racks that calls `s.touch()` and `refresh_mix`. A saved session with one VST3 editor open whose
+state changes on every read: Export > Multitrack Mixdown gives it the changed mark and closing asks to
+save (item 278's symptom). The flush walks every window, so a Waveform Apply changes the session's racks too.
+
+**Fix:** for renders, put editor states into the snapshot or copy (as `copy_effects` does with
+`editor_state`), not into the live rack. **Test:** a mixdown with a fake open editor leaves the session
+unchanged and renders the editor's state.
