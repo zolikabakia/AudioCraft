@@ -371,24 +371,23 @@ impl Processor for Multiband {
         let mut bands = [[0.0f32; 3]; 8];
         for i in 0..n {
             let mut lv = [0.0f32; 3];
-            for ci in 0..nc.min(8) {
-                let x = buf[ci][i];
+            for (ci, (ch, band)) in buf.iter().zip(bands.iter_mut()).enumerate().take(nc.min(8)) {
+                let x = ch[i];
                 let low = self.st[ci][0].run(&self.lp1, x);
                 let lowmid = self.st[ci][1].run(&self.lp2, x);
                 let b = [low, lowmid - low, x - lowmid];
-                for k in 0..3 {
-                    lv[k] = lv[k].max(b[k].abs());
+                for (l, v) in lv.iter_mut().zip(b) {
+                    *l = l.max(v.abs());
                 }
-                bands[ci] = b;
+                *band = b;
             }
             let g = [
                 self.comps[0].gain_for(lv[0]),
                 self.comps[1].gain_for(lv[1]),
                 self.comps[2].gain_for(lv[2]),
             ];
-            for ci in 0..nc.min(8) {
-                let b = bands[ci];
-                buf[ci][i] = (b[0] * g[0] + b[1] * g[1] + b[2] * g[2]) * self.makeup;
+            for (ch, b) in buf.iter_mut().zip(&bands).take(nc.min(8)) {
+                ch[i] = (b[0] * g[0] + b[1] * g[1] + b[2] * g[2]) * self.makeup;
             }
         }
     }
@@ -949,6 +948,7 @@ pub struct StudioReverb {
 }
 
 impl StudioReverb {
+    #[allow(clippy::too_many_arguments)] // the effect's settings, as stored
     pub fn new(
         rate: f32,
         decay: f32,
@@ -1162,7 +1162,8 @@ const TAIL_BLOCK: usize = 16384;
 pub fn preset_parts(rate: f32, kind: u8) -> std::sync::Arc<IrParts> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<(u32, u8), Arc<IrParts>>>> = OnceLock::new();
+    type Rooms = Mutex<HashMap<(u32, u8), Arc<IrParts>>>;
+    static CACHE: OnceLock<Rooms> = OnceLock::new();
     let key = (rate.round().max(1.0) as u32, kind);
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(p) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -1381,16 +1382,16 @@ impl Processor for Convolver {
             // as much as fits in the current block
             let f = self.fill;
             let take = (b - f).min(len - i);
-            for ci in 0..nc {
+            for (ci, bc) in buf.iter_mut().enumerate().take(nc) {
                 let ch = &mut self.ch[ci];
-                ch.input[b + f..b + f + take].copy_from_slice(&buf[ci][i..i + take]);
+                ch.input[b + f..b + f + take].copy_from_slice(&bc[i..i + take]);
                 let late = self.tail_q.get_mut(ci);
                 let mut late = late.map(|q| q.drain(..take.min(q.len())));
                 for k in 0..take {
                     // the dry sound and the wet one, both a block late
                     let dry = ch.input[f + k];
                     let wet = ch.out[f + k] + late.as_mut().and_then(|d| d.next()).unwrap_or(0.0);
-                    buf[ci][i + k] = dry * dry_g + wet * wet_g;
+                    bc[i + k] = dry * dry_g + wet * wet_g;
                 }
             }
             self.fill += take;
@@ -1519,9 +1520,8 @@ impl Spectral {
             let a = &self.ch[c0].input;
             let zero = vec![0.0f32; 0];
             let b = c1.map(|c| &self.ch[c].input).unwrap_or(&zero);
-            for i in 0..n {
-                let w = self.win[i];
-                self.work.push(Complex::new(a[i] * w, b.get(i).copied().unwrap_or(0.0) * w));
+            for (i, (&x, &w)) in a.iter().zip(&self.win).enumerate().take(n) {
+                self.work.push(Complex::new(x * w, b.get(i).copied().unwrap_or(0.0) * w));
             }
         }
         self.fwd.process(&mut self.work);
@@ -1687,10 +1687,10 @@ pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
             let l = i.saturating_sub(2);
             let r = (j + 2).min(n - 1);
             let (y0, y1) = (x[l], x[r]);
-            for t in l + 1..r {
+            for (t, v) in x.iter_mut().enumerate().take(r).skip(l + 1) {
                 let f = (t - l) as f32 / (r - l) as f32;
                 let f = f * f * (3.0 - 2.0 * f);
-                x[t] = y0 + (y1 - y0) * f;
+                *v = y0 + (y1 - y0) * f;
             }
             fixed += r - l - 1;
             i = r + 1;

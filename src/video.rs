@@ -413,13 +413,11 @@ pub fn parse_video_line(stderr: &str) -> Option<(u32, u32, f64)> {
     for (i, w) in words.iter().enumerate() {
         if wh.is_none() {
             let bits: Vec<&str> = w.split('x').collect();
-            if bits.len() == 2 {
-                if let (Ok(a), Ok(b)) = (bits[0].parse::<u32>(), bits[1].parse::<u32>()) {
-                    if a > 0 && b > 0 {
+            if bits.len() == 2
+                && let (Ok(a), Ok(b)) = (bits[0].parse::<u32>(), bits[1].parse::<u32>())
+                    && a > 0 && b > 0 {
                         wh = Some((a, b));
                     }
-                }
-            }
         }
         if fps.is_none() && *w == "fps" && i > 0 {
             fps = words[i - 1].parse::<f64>().ok();
@@ -493,7 +491,10 @@ pub fn parse_probe(stderr: &str) -> Option<VideoInfo> {
     })
 }
 
-fn probe(exe: &Path, path: &Path) -> Result<(VideoInfo, ColorInfo, Option<(u32, usize)>), String> {
+/// What `probe` finds: the video, its colours, and the first sound stream (rate, channels).
+type Probed = (VideoInfo, ColorInfo, Option<(u32, usize)>);
+
+fn probe(exe: &Path, path: &Path) -> Result<Probed, String> {
     let out = crate::ffmpeg::command(exe)
         .arg("-hide_banner")
         .arg("-i")
@@ -883,11 +884,8 @@ pub fn import_file(
     prefs: &Prefs,
 ) -> Result<(VideoMedia, Option<(PreparedImport, bool)>), String> {
     let exe = ensure_decoder(prefs)?;
-    let got: Mutex<(
-        Option<VideoMedia>,
-        Option<(PreparedImport, bool)>,
-        Option<Result<(), String>>,
-    )> = Mutex::new((None, None, None));
+    type Got = (Option<VideoMedia>, Option<(PreparedImport, bool)>, Option<Result<(), String>>);
+    let got: Mutex<Got> = Mutex::new((None, None, None));
     let send = |msg: VideoMsg| {
         let Ok(mut g) = got.lock() else { return };
         match msg {
@@ -1062,13 +1060,11 @@ pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, s
                 break;
             }
             // out_time_us (and the older out_time_ms, also in microseconds)
-            if let Some(v) = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms=")) {
-                if let Ok(us) = v.trim().parse::<f64>() {
-                    if len > 0.0 {
+            if let Some(v) = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms="))
+                && let Ok(us) = v.trim().parse::<f64>()
+                    && len > 0.0 {
                         progress((0.02 + 0.98 * us / 1e6 / len).clamp(0.02, 0.99));
                     }
-                }
-            }
         }
     }
     if cancel.load(Ordering::Relaxed) && !cancelled {
@@ -1556,8 +1552,10 @@ mod tests {
             "ffmpeg"
         });
         let _ = std::fs::write(&exe, b"test");
-        let mut prefs = Prefs::default();
-        prefs.video_decoder_folder = dir.to_string_lossy().to_string();
+        let prefs = Prefs {
+            video_decoder_folder: dir.to_string_lossy().to_string(),
+            ..Default::default()
+        };
         assert_eq!(detect_decoder(&prefs).expect("configured decoder"), exe);
         assert_eq!(ensure_decoder(&prefs).expect("ensured"), exe);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1565,13 +1563,15 @@ mod tests {
 
     #[test]
     fn ensure_decoder_rejects_missing_configured_executable() {
-        let mut prefs = Prefs::default();
-        prefs.video_decoder_exe = std::env::temp_dir()
-            .join("missing-ffmpeg-audiocraft.exe")
-            .to_string_lossy()
-            .to_string();
-        prefs.video_decoder_folder.clear();
-        prefs.video_decoder_repos.clear();
+        let prefs = Prefs {
+            video_decoder_exe: std::env::temp_dir()
+                .join("missing-ffmpeg-audiocraft.exe")
+                .to_string_lossy()
+                .to_string(),
+            video_decoder_folder: String::new(),
+            video_decoder_repos: String::new(),
+            ..Default::default()
+        };
         let old_path = std::env::var_os("PATH");
         let old_bundled = std::env::var_os(crate::ffmpeg::DISABLE_ENV);
         let old_local = std::env::var_os("LOCALAPPDATA");
@@ -1613,8 +1613,10 @@ mod tests {
             "ffmpeg"
         });
         let _ = std::fs::write(&exe, b"test");
-        let mut prefs = Prefs::default();
-        prefs.video_decoder_repos = root.to_string_lossy().to_string();
+        let prefs = Prefs {
+            video_decoder_repos: root.to_string_lossy().to_string(),
+            ..Default::default()
+        };
         assert!(decoder_folders(&prefs).contains(&root));
         assert_eq!(detect_decoder(&prefs).expect("repo decoder"), exe);
         let _ = std::fs::remove_dir_all(&root);
@@ -1669,8 +1671,10 @@ mod tests {
             let mix = AudioData { rate, ch: vec![tone.clone(), tone] };
             let out = dir.join(format!("out.{ext}"));
             mux_audio(&exe, &clip, &mix, &out, 0.0, 3.0).expect("the video exports");
-            let mut prefs = Prefs::default();
-            prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+            let prefs = Prefs {
+                video_decoder_exe: exe.to_string_lossy().to_string(),
+                ..Default::default()
+            };
             let (media, audio) = import_file(&out, &prefs).expect("the exported video opens again");
             assert_eq!((media.info.width, media.info.height), (640, 360), "{ext}: the same picture size");
             assert!((media.info.fps - 25.0).abs() < 0.5, "{ext}: the same frame rate");
@@ -1745,8 +1749,10 @@ mod tests {
         let mix = AudioData { rate, ch: vec![tone.clone(), tone] };
         let out = dir.join("cut.mp4");
         mux_audio(&exe, &clip, &mix, &out, 1.0, 2.0).expect("the cut exports");
-        let mut prefs = Prefs::default();
-        prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+        let prefs = Prefs {
+            video_decoder_exe: exe.to_string_lossy().to_string(),
+            ..Default::default()
+        };
         let (media, audio) = import_file(&out, &prefs).expect("the cut opens again");
         assert!((media.info.duration - 2.0).abs() < 0.15, "2 s long: {:?}", media.info);
         assert_eq!((media.info.width, media.info.height), (320, 180));
@@ -1806,8 +1812,10 @@ mod tests {
                 String::from_utf8_lossy(&made.stderr)
             );
         }
-        let mut prefs = Prefs::default();
-        prefs.video_decoder_exe = exe.to_string_lossy().to_string();
+        let prefs = Prefs {
+            video_decoder_exe: exe.to_string_lossy().to_string(),
+            ..Default::default()
+        };
         let started = std::time::Instant::now();
         let result = import_file(&clip, &prefs);
         let seek = decode_one(

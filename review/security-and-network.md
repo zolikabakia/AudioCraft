@@ -17,9 +17,10 @@ one.
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it (`getrandom` is already in
 `vendor/crates`).
 
-### - [ ] 26. A planted `ffmpeg` is taken for the bundled one (High)
+### - [x] 26. A planted `ffmpeg` is taken for the bundled one (High)
 
-- **Status:** Fixed in part, see #191
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 191, 271 and 272. Test: see #272
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. Release builds look only beside the program, but the dev build keeps the old search (#192), macOS adds `Resources` above programs outside a bundle (#196), and the new `trusted()` check is wrong (#191). Round 2, part 2.
@@ -330,9 +331,10 @@ can read the token and replace release assets or the FFmpeg mirror.
 upload into a small job that alone has `contents: write`. **Test:** actionlint/zizmor in the Review
 workflow fails on unpinned `uses:` and persisted credentials in a job with write permissions.
 
-### - [ ] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
+### - [x] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
 
-- **Status:** Fixed in part, see #271
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 271. Test: see #271
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #271
@@ -457,9 +459,10 @@ started in.
 characters and refuse `.`/`..`. **Test:** `write_backup` with `s.name = "../../x"` writes only inside
 `<session dir>/Backups`.
 
-### - [ ] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
+### - [x] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/ffmpeg.rs:138`: the new `trusted_by` refuses any symlink; `detect_decoder` checks

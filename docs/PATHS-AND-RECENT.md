@@ -52,6 +52,21 @@ when P2 can't tell, the answer is different.
 Never use text alone to decide what to overwrite or delete. Never use the disk to tidy a
 list.
 
+**Write guards** (`App::open_file_at_write`: may Save As, an export or a bounce write over a
+file that is open in AudioCraft?) use P2 and then one more step, because a mapped drive and its
+network path, a link, a `subst` drive or an 8.3 name spell one file differently and P2 calls
+them different:
+
+1. P2 says same: it is that open file.
+2. Otherwise the target's disk identity (`library::file_id`) is looked up **once** and compared
+   with the identity each open file keeps from when it was opened, saved or relinked. Equal:
+   it is that open file. The disk is never asked about every open file, so one file on a
+   share that went offline never holds up a save.
+3. The target can't be looked up (it doesn't exist yet): no open file is there.
+
+Saving a file to its own path is never refused, even when the same disk file is open a second
+time under another spelling.
+
 ### P3. Media paths saved in a session
 
 - `relativePath` is written only when a real relative path reaches the media (`..` steps are

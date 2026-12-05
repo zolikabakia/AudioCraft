@@ -327,9 +327,9 @@ pub fn phase_curve_editor(
             })
         });
     }
-    if resp.dragged() {
-        if let (Some(i), Some(q0)) = (drag, resp.interact_pointer_pos()) {
-            if i < points.len() {
+    if resp.dragged()
+        && let (Some(i), Some(q0)) = (drag, resp.interact_pointer_pos())
+            && i < points.len() {
                 // Shift locks the point to the main 8 directions, like clips and keyframes
                 let q = if ui.input(|i| i.modifiers.shift) {
                     ui.input(|i| i.pointer.press_origin())
@@ -350,28 +350,22 @@ pub fn phase_curve_editor(
                 points[i] = (f, (d_of(q.y)).round());
                 changed = true;
             }
-        }
-    }
     if resp.drag_stopped() {
         drag = None;
     }
-    if resp.clicked() {
-        if let Some(q) = resp.interact_pointer_pos().filter(|q| r.contains(*q)) {
-            if near(q, points).is_none() {
+    if resp.clicked()
+        && let Some(q) = resp.interact_pointer_pos().filter(|q| r.contains(*q))
+            && near(q, points).is_none() {
                 points.push((f_of(q.x), d_of(q.y).round()));
                 points.sort_by(|a, b| a.0.total_cmp(&b.0));
                 changed = true;
             }
-        }
-    }
-    if resp.double_clicked() {
-        if let Some(i) = resp.interact_pointer_pos().and_then(|q| near(q, points)) {
-            if i > 0 && i + 1 < points.len() {
+    if resp.double_clicked()
+        && let Some(i) = resp.interact_pointer_pos().and_then(|q| near(q, points))
+            && i > 0 && i + 1 < points.len() {
                 points.remove(i);
                 changed = true;
             }
-        }
-    }
     ui.data_mut(|d| d.insert_temp(did, drag));
     let line: Vec<Pos2> = points
         .iter()
@@ -464,13 +458,12 @@ pub fn parametric(
             ui.scope_id().with("eq_master"),
             Sense::click_and_drag(),
         );
-        if mid.dragged() {
-            if let Some(q) = mid.interact_pointer_pos() {
+        if mid.dragged()
+            && let Some(q) = mid.interact_pointer_pos() {
                 *master_db =
                     (-80.0 + ((gr.bottom() - q.y) / gr.height()).clamp(0.0, 1.0) * 120.0).round();
                 changed = true;
             }
-        }
         if mid.double_clicked() {
             *master_db = 0.0;
             changed = true;
@@ -533,9 +526,9 @@ pub fn parametric(
                 .map(|(i, _)| i)
         });
     }
-    if resp.dragged() {
-        if let (Some(i), Some(q0)) = (dragging, resp.interact_pointer_pos()) {
-            if let Some(b) = bands.get_mut(i) {
+    if resp.dragged()
+        && let (Some(i), Some(q0)) = (dragging, resp.interact_pointer_pos())
+            && let Some(b) = bands.get_mut(i) {
                 // Shift locks the band handle to the main 8 directions, like keyframes
                 let q = if ui.input(|i| i.modifiers.shift) {
                     ui.input(|i| i.pointer.press_origin())
@@ -550,8 +543,6 @@ pub fn parametric(
                 }
                 changed = true;
             }
-        }
-    }
     if resp.drag_stopped() {
         dragging = None;
     }
@@ -571,8 +562,8 @@ pub fn parametric(
             Color32::WHITE,
         );
     }
-    if let Some(h) = resp.hover_pos() {
-        if ax.r.contains(h) {
+    if let Some(h) = resp.hover_pos()
+        && ax.r.contains(h) {
             p.text(
                 ax.r.left_top() + vec2(6.0, 4.0),
                 Align2::LEFT_TOP,
@@ -581,7 +572,6 @@ pub fn parametric(
                 crate::theme::gray(190),
             );
         }
-    }
     ui.add_space(6.0);
     // band table: Frequency / Gain / Q, then the band buttons
     // nine bands are wider than a dialog: the table scrolls sideways (its bar always shown, so

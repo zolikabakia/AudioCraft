@@ -33,6 +33,9 @@ pub struct RelinkRow {
 }
 
 /// The Relink Media window's state.
+/// A search's answer: the candidates found for each row (by row id), and whether it finished.
+pub type SearchFound = (Vec<(u64, Vec<PathBuf>)>, bool);
+
 pub struct RelinkState {
     pub folder: String,
     pub detect: Detect,
@@ -43,7 +46,7 @@ pub struct RelinkState {
     pub rows: Vec<RelinkRow>,
     /// A search running on a worker: its results, each tagged with the file it is for (the
     /// rows may be rebuilt meanwhile, so results are never matched by position).
-    pub searching: Option<std::sync::mpsc::Receiver<(Vec<(u64, Vec<PathBuf>)>, bool)>>,
+    pub searching: Option<std::sync::mpsc::Receiver<SearchFound>>,
     /// The session this window was opened for (`Session::uid`): it closes when another
     /// session is open.
     pub session_uid: u64,
@@ -310,6 +313,7 @@ impl App {
                     f.hist_pos = 0;
                     f.saved_pos = Some(0);
                     f.path = Some(event.path.clone());
+                    f.refresh_disk_identity();
                     f.name = event
                         .path
                         .file_name()
@@ -523,7 +527,7 @@ impl App {
                                                 .unwrap_or_default();
                                             crate::cmenu::combo(ui, 260.0, (shown).to_string(), |ui| { 
                                                     for (k, p) in r.found.iter().enumerate() {
-                                                        crate::cmenu::value(ui, &mut r.pick, k, &*(p.display().to_string()));
+                                                        crate::cmenu::value(ui, &mut r.pick, k, &(p.display().to_string()));
                                                     }
                                                  });
                                             if !r.note.is_empty() {
@@ -573,11 +577,10 @@ impl App {
             if Path::new(&start).is_dir() {
                 dlg = dlg.set_directory(&start);
             }
-            if let Some(d) = dlg.pick_folder() {
-                if let Some(st) = self.relink.as_mut() {
+            if let Some(d) = dlg.pick_folder()
+                && let Some(st) = self.relink.as_mut() {
                     st.folder = d.display().to_string();
                 }
-            }
         }
         if refill {
             self.relink_fill_rows();

@@ -27,6 +27,7 @@ const NEW_RATES: [u32; 13] = [
 /// The body of the New Audio File dialog on craft-ui: the guidelines' dialog frame with the
 /// form's fields and the footer's Cancel/OK — the first dialog moved (see docs/CRAFT-LIBS.md).
 /// `ok`/`close` are the shared dialog flags; Enter accepts, as the classic dialogs' does.
+#[allow(clippy::too_many_arguments)] // the dialog's own fields, bound one by one
 fn new_file_craft_body(
     ui: &mut egui::Ui,
     title: &str,
@@ -165,11 +166,10 @@ pub(crate) fn craft_form(
     // craft containers run their body more than once a pass (measure, then paint)
     DialogFrame::new(title.to_owned())
         .footer(|ui, _| {
-            if let Some(c) = footer.cancel {
-                if Button::new(c.to_owned()).show(ui).clicked() {
+            if let Some(c) = footer.cancel
+                && Button::new(c.to_owned()).show(ui).clicked() {
                     *close = true;
                 }
-            }
             if let Some(a) = footer.action {
                 let b = Button::new(a.to_owned()).variant(craft_theme::variant::Variant::PRIMARY).enabled(footer.enabled);
                 if b.show(ui).clicked() && footer.enabled {
@@ -372,11 +372,10 @@ fn new_session_craft_body(
                         .show(ui);
                     entered |= out.submitted;
                     escaped |= out.escaped;
-                    if Button::new("Browse…").show(ui).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().set_directory(f.folder.as_str()).ask_folder() {
+                    if Button::new("Browse…").show(ui).clicked()
+                        && let Some(p) = rfd::FileDialog::new().set_directory(f.folder.as_str()).ask_folder() {
                             *f.folder = p.display().to_string();
                         }
-                    }
                 });
             });
             // templates are not stored yet: the one choice is None, as in the classic dialog
@@ -926,11 +925,10 @@ impl App {
                 craft_status(ui, craft_theme::variant::Tone::Warn, format!("{} exists and will be replaced.", path.display()));
             }
         });
-        if browse {
-            if let Some(d) = rfd::FileDialog::new().set_directory(&o.folder).ask_folder() {
+        if browse
+            && let Some(d) = rfd::FileDialog::new().set_directory(&o.folder).ask_folder() {
                 o.folder = d.display().to_string();
             }
-        }
         go
     }
 
@@ -1122,11 +1120,10 @@ impl App {
                                         if Button::new("Delete").show(ui).clicked() {
                                             delete = Some(n.clone());
                                         }
-                                    } else if *changed {
-                                        if Button::new("Reset").tooltip("Forget the saved changes").show(ui).clicked() {
+                                    } else if *changed
+                                        && Button::new("Reset").tooltip("Forget the saved changes").show(ui).clicked() {
                                             delete = Some(n.clone());
                                         }
-                                    }
                                 });
                             });
                         }
@@ -1266,11 +1263,10 @@ impl App {
                         inputs.clear();
                         self.extra.batch_lines.clear();
                     }
-                    if browse {
-                        if let Some(p) = rfd::FileDialog::new().set_directory(out_dir.as_str()).ask_folder() {
+                    if browse
+                        && let Some(p) = rfd::FileDialog::new().set_directory(out_dir.as_str()).ask_folder() {
                             *out_dir = p.to_string_lossy().to_string();
                         }
-                    }
                     if open_out {
                         let _ = std::fs::create_dir_all(out_dir.as_str());
                         let _ = crate::sysui::open_external(std::path::Path::new(out_dir.as_str()));
@@ -1541,12 +1537,11 @@ impl App {
                         craft_slider(ui, "Reduce by", reduce_db, 1.0..=60.0, "dB", false);
                         craft_note(ui, format!("Processes {scope}. Select all (Ctrl+A) to clean the whole file."));
                     });
-                    if capture && has_sel {
-                        if let Some(f) = self.cur() {
+                    if capture && has_sel
+                        && let Some(f) = self.cur() {
                             let (a, b) = f.range();
                             self.noise_profile = Some(dsp::capture_noise(&f.data, a, b));
                         }
-                    }
                 }
                 Dialog::Tone { freq, wave, db, secs } => {
                     let before = (*freq, *wave, *db, *secs);
@@ -1647,11 +1642,10 @@ impl App {
                             }
                         }
                     });
-                    if use_sel {
-                        if let Some((a, b)) = sel {
+                    if use_sel
+                        && let Some((a, b)) = sel {
                             (*a0, *a1) = (a, b);
                         }
-                    }
                     if whole {
                         (*a0, *a1) = (0.0, slen);
                     }
@@ -1714,24 +1708,21 @@ impl App {
                         Field::new("New Duration").show(ui, |ui, _| {
                             len_typed |= crate::panels::time_field(ui, "New Duration", &mut new_len, time_fmt, old, cur_len > 0.0);
                         });
-                        if len_typed && cur_len > 0.0 && new_len > 1e-6 {
-                            if let Some(r) = set_rate(old as f64 * cur_len / new_len) {
+                        if len_typed && cur_len > 0.0 && new_len > 1e-6
+                            && let Some(r) = set_rate(old as f64 * cur_len / new_len) {
                                 *rate = r;
                             }
-                        }
                         let st_now = 12.0 * (*rate as f64 / old.max(1) as f64).log2();
                         let mut st = Some((st_now * 100.0).round() / 100.0);
                         let st_shown = st;
                         Field::new("Pitch").show(ui, |ui, _| {
                             NumberField::new("Pitch", Bind::bound(&mut st)).range(-48.0..=48.0).step(0.1).unit("st").show(ui);
                         });
-                        if st != st_shown {
-                            if let Some(s) = st.filter(|s| s.is_finite()) {
-                                if let Some(r) = set_rate(old as f64 * 2f64.powf(s / 12.0)) {
+                        if st != st_shown
+                            && let Some(s) = st.filter(|s| s.is_finite())
+                                && let Some(r) = set_rate(old as f64 * 2f64.powf(s / 12.0)) {
                                     *rate = r;
                                 }
-                            }
-                        }
                     });
                 }
                 Dialog::FrequencySplit { bands, cross } => {
@@ -1972,8 +1963,8 @@ impl App {
                     if scan {
                         self.hosted = Some(crate::plugins::scan_hosted(true));
                     }
-                    if add {
-                        if let Some(d) = rfd::FileDialog::new().ask_folder() {
+                    if add
+                        && let Some(d) = rfd::FileDialog::new().ask_folder() {
                             let s = d.to_string_lossy().to_string();
                             if !self.prefs.vst_scan_folders.iter().any(|p| p.to_string_lossy() == s) {
                                 self.prefs.vst_scan_folders.push(std::path::PathBuf::from(&s));
@@ -1982,7 +1973,6 @@ impl App {
                                 crate::prefs::save(&self.prefs);
                             }
                         }
-                    }
                     if let Some(i) = remove.filter(|i| *i < self.prefs.vst_scan_folders.len()) {
                         self.prefs.vst_scan_folders.remove(i);
                         crate::plugins::set_scan_folds(&self.prefs.vst_scan_folders);
@@ -2015,7 +2005,7 @@ impl App {
                         .filter(|c| q.is_empty() || c.title.to_lowercase().contains(&q) || c.id.contains(&q))
                         .map(|c| (c.id, c.title, crate::shortcuts::for_command(c.id)))
                         .collect();
-                    rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+                    rows.sort_by_key(|a| a.1.to_lowercase());
                     rows.dedup_by(|a, b| a.0 == b.0);
                     let mut filter = self.extra.key_filter.clone();
                     let (mut change, mut reset, mut reset_all, mut use_here, mut keep) = (None::<String>, None::<String>, false, false, false);
@@ -2072,11 +2062,10 @@ impl App {
                     if reset_all {
                         self.reset_all_shortcuts();
                     }
-                    if use_here {
-                        if let Some((id, chord, _, _)) = self.extra.key_conflict.take() {
+                    if use_here
+                        && let Some((id, chord, _, _)) = self.extra.key_conflict.take() {
                             self.set_shortcut(&id, Some(chord));
                         }
-                    }
                     if keep {
                         self.extra.key_conflict = None;
                     }
@@ -2128,12 +2117,11 @@ impl App {
                         craft_slider(ui, "Reduce by", reduce_db, 3.0..=60.0, "dB", false);
                         craft_note(ui, format!("Removes the learned sound from {scope}. Clear the selection first to clean the whole file."));
                     });
-                    if learn && has_sel {
-                        if let Some(f) = self.cur() {
+                    if learn && has_sel
+                        && let Some(f) = self.cur() {
                             let (a, b) = f.range();
                             self.sound_model = Some(dsp::capture_noise(&f.data, a, b));
                         }
-                    }
                 }
                 Dialog::ClearMissing { paths, .. } => {
                     let n = paths.len();
@@ -2177,8 +2165,8 @@ impl App {
                     close |= seen;
                 }
             });
-        if run_now {
-            if let Dialog::Batch {
+        if run_now
+            && let Dialog::Batch {
                 inputs,
                 preset,
                 out_dir,
@@ -2198,7 +2186,6 @@ impl App {
                     suffix.clone(),
                 );
             }
-        }
         // craft-ui's runtime turns Escape into a Cancel for the focused craft field and takes
         // the key out of egui's input, and a text field keeps the Cancel it does not use:
         // `escape_mods` tells that an Escape became a Cancel in this pass, so the dialog
@@ -2208,8 +2195,8 @@ impl App {
         if !ok && !popup_open && escaped {
             close = true;
         }
-        if speech_action != 0 {
-            if let Dialog::Speech {
+        if speech_action != 0
+            && let Dialog::Speech {
                 text,
                 voice,
                 rate,
@@ -2230,15 +2217,13 @@ impl App {
                     },
                 }
             }
-        }
         if matches!(dlg, Dialog::Speech { .. }) && (!open || close) {
             self.speech_preview_stop();
         }
-        if color_convert {
-            if let Err(e) = self.convert_video_color() {
+        if color_convert
+            && let Err(e) = self.convert_video_color() {
                 self.status = e;
             }
-        }
         let generator = matches!(dlg, Dialog::Tone { .. } | Dialog::Noise { .. } | Dialog::Dtmf { .. });
         if ok && generator {
             self.stop_preview();
@@ -2284,26 +2269,23 @@ impl App {
             Dialog::EditWorkspaces => {}
             Dialog::RenameMarker { index, name } => {
                 if self.mode == Mode::Multitrack {
-                    if let Some(s) = self.session.as_mut() {
-                        if let Some(m) = s.markers.get_mut(*index) {
+                    if let Some(s) = self.session.as_mut()
+                        && let Some(m) = s.markers.get_mut(*index) {
                             m.name = name.clone();
                             s.touch();
                         }
-                    }
                     self.session_push("Rename Marker");
-                } else if let Some(f) = self.cur_mut() {
-                    if let Some(m) = f.markers.get_mut(*index) {
+                } else if let Some(f) = self.cur_mut()
+                    && let Some(m) = f.markers.get_mut(*index) {
                         m.name = name.clone();
                     }
-                }
             }
             Dialog::RenameTrack { index, name } => {
-                if let Some(s) = self.session.as_mut() {
-                    if let Some(t) = s.tracks.get_mut(*index) {
+                if let Some(s) = self.session.as_mut()
+                    && let Some(t) = s.tracks.get_mut(*index) {
                         t.name = name.clone();
                         s.touch();
                     }
-                }
                 self.session_push("Rename Track");
             }
             Dialog::Gain { db } => {
@@ -2374,15 +2356,13 @@ impl App {
                             self.file(*file_id).map(|f| f.data.rate).unwrap_or(srate) as f64;
                         self.add_clip_at(*file_id, *track, *at);
                         // the file's samples played at the session's rate: faster or slower
-                        if let Some(s) = self.session.as_mut() {
-                            if let Some(id) = s.selected_clip {
-                                if let Some(c) = s.clip_mut(id) {
+                        if let Some(s) = self.session.as_mut()
+                            && let Some(id) = s.selected_clip
+                                && let Some(c) = s.clip_mut(id) {
                                     let speed = (srate as f64 / frate.max(1.0)).clamp(0.1, 10.0);
-                                    c.len = c.len / speed;
+                                    c.len /= speed;
                                     c.speed = speed;
                                 }
-                            }
-                        }
                         self.session_push("Keep Sample Rate");
                     }
                     _ => {}
@@ -2534,11 +2514,10 @@ impl App {
                 self.transform("Stretch and Pitch", move |d, a, b| {
                     stretch_and_pitch(d, a, b, r, st, m)
                 });
-                if (r - 1.0).abs() > 1e-6 {
-                    if let (Some((a, b)), Some(f)) = (sel, self.cur_mut()) {
+                if (r - 1.0).abs() > 1e-6
+                    && let (Some((a, b)), Some(f)) = (sel, self.cur_mut()) {
                         f.selection = Some((a, a + (b - a) / r));
                     }
-                }
                 if let Some(f) = self.cur_mut() {
                     let dur = f.data.duration().max(0.001);
                     if f.view.1 > dur {

@@ -79,7 +79,7 @@ impl ExportOpts {
         match self.ext() {
             "wav" => (b, f),
             "mp3" | "m4a" => (24, false),
-            _ => (if f { 24 } else { b.max(16).min(24) }, false),
+            _ => (if f { 24 } else { b.clamp(16, 24) }, false),
         }
     }
     /// Uncompressed size estimate in bytes for `secs` seconds (lossy: from the bit rate).
@@ -207,12 +207,12 @@ pub fn doppler(d: &mut AudioData, a: usize, b: usize, p: &Doppler) {
             let v = read(&mono, t) * g;
             d.ch[0][a + i] = v * ang.cos() * std::f32::consts::SQRT_2;
             d.ch[1][a + i] = v * ang.sin() * std::f32::consts::SQRT_2;
-            for c in 2..nch {
-                d.ch[c][a + i] = read(&src[c], t) * g;
+            for (dc, sc) in d.ch.iter_mut().zip(&src).take(nch).skip(2) {
+                dc[a + i] = read(sc, t) * g;
             }
         } else {
-            for c in 0..nch {
-                d.ch[c][a + i] = read(&src[c], t) * g;
+            for (dc, sc) in d.ch.iter_mut().zip(&src).take(nch) {
+                dc[a + i] = read(sc, t) * g;
             }
         }
     }
@@ -227,9 +227,9 @@ pub fn export_settings(dir: &Path, out: &Path) -> Result<usize, String> {
         std::fs::read_dir(dir).map_err(|e| format!("Could not read the settings folder: {e}"))?;
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().map(|x| x == "json").unwrap_or(false) {
-            if let Ok(text) = std::fs::read_to_string(&p) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        if p.extension().map(|x| x == "json").unwrap_or(false)
+            && let Ok(text) = std::fs::read_to_string(&p)
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
                     files.insert(
                         p.file_name()
                             .map(|n| n.to_string_lossy().to_string())
@@ -237,8 +237,6 @@ pub fn export_settings(dir: &Path, out: &Path) -> Result<usize, String> {
                         v,
                     );
                 }
-            }
-        }
     }
     let n = files.len();
     let doc = serde_json::json!({ "audiocraft_settings": 1, "files": files });
@@ -477,7 +475,9 @@ impl App {
 
     /// The render made for a session mixdown of `a..b` (its effects made here, on the interface
     /// thread), to run on a worker.
-    pub(crate) fn mix_job_source(&self, a: f64, b: f64) -> Option<JobSource> {
+    pub(crate) fn mix_job_source(&mut self, a: f64, b: f64) -> Option<JobSource> {
+        // what open plug-in windows hold is in the render (REVIEW item 279)
+        self.plug_flush_states();
         let s = self.session.as_ref()?;
         let files = &self.files;
         let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));

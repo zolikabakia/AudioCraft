@@ -490,12 +490,7 @@ impl Processor for PluginProc {
         true
     }
 
-    fn live_editor(
-        &mut self,
-    ) -> Option<(
-        Box<dyn soundcraft_dsp::PluginEditor>,
-        Option<Box<dyn soundcraft_dsp::PluginStateReader>>,
-    )> {
+    fn live_editor(&mut self) -> Option<crate::dsp::LiveEditor> {
         let p = self.plugin.as_mut()?;
         let ed = p.editor()?;
         Some((ed, p.state_reader()))
@@ -563,7 +558,7 @@ fn param_widget(ui: &mut egui::Ui, pi: &ParamInfo, v: &mut f32) -> egui::Respons
             let mut idx = (*v).round().max(0.0) as usize;
             let r = crate::cmenu::combo(ui, 160.0, (pi.choices.get(idx).copied().unwrap_or("?")).to_string(), |ui| { 
                     for (i, c) in pi.choices.iter().enumerate() {
-                        crate::cmenu::value(ui, &mut idx, i, &*(*c));
+                        crate::cmenu::value(ui, &mut idx, i, c);
                     }
                  });
             let before = *v;

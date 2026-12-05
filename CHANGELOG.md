@@ -9,6 +9,52 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.23.3 (2026-12-05)
+
+### Fixed (the automated review's fix list for commit `c11a004`)
+- Eleven loops that walked a channel by index are iterator loops (the preview player, the
+  playback engine, Automatic Phase Correction, the waveform drawing, and tests); one
+  needless `if ... { return true } false` is a plain expression. Clippy reports nothing.
+- The five "unmaintained" notices (chrono, ttf-parser, zbus_names, zvariant, zvariant_derive)
+  come through craft-libs, egui and winit and stay until those move.
+
+## 0.23.2 (2026-12-04)
+
+### Fixed (REVIEW items 268-282, the review of the second fix batch)
+- **Recording:** after a gap, owed silence is written a chunk at a time by moving on, never
+  sample by sample in the input callback, and every channel gets its share of the pool (268).
+  The ready pool is capped at 192 MiB besides 20 s, never doubled by two fillers, and Record
+  says when memory is short instead of failing (269). The pool helper starts checked and ends
+  with its own take (270).
+- **FFmpeg:** Homebrew's `ffmpeg` (a link into its Cellar) is trusted again when the link, the
+  file it leads to and their folders pass the owner and permission rules (271). The bundled
+  copy's own folder is the program's, given to the search, not the running test's (272).
+- **Plug-in editors:** swapping two copies of one plug-in moves each running instance with its
+  slot (274); rack presets are new instances (275); Save finds a moved editor's slot before
+  storing its state (276); Copy and Cut no longer mark the session changed (278); Apply,
+  exports, Bounce and the video export's mix render what open editors hold (279).
+- **Saving:** Ctrl+S on a file that is open a second time under another spelling saves again
+  (277). The write guards look up only the target on disk, once, and compare it with the
+  identity each open file keeps, so an offline share never holds up a save (280); the rule is
+  in docs/PATHS-AND-RECENT.md P2 with its test (282).
+- **.sesx:** clip groups no longer open the compatibility window, and a conversion keeps them
+  (273).
+- Tests that could not fail now can (281).
+
+### Fixed (the automated review's fix list, commit `e34bf57`)
+- **Dependencies:** `url` 2.5.9 (RUSTSEC-2026-0592, a stack overflow on nested `blob:` URLs),
+  with `form_urlencoded` 1.2.3, which it needs; `pin-project-lite` 0.2.19 (0.2.16 to 0.2.18
+  are yanked). Each was checked against its crates.io checksum before vendoring. The
+  "unmaintained" notices (chrono, ttf-parser, zbus_names, zvariant) come through egui, winit and
+  the file dialogs and need those projects to move first.
+- **Lints:** `cargo clippy --all-targets` reports nothing. Comparisons that must treat NaN as
+  "not above" say so with `partial_cmp`; constant-bound clamps use `clamp`; index loops are
+  iterator loops (one input-peak update now skips a channel past the list instead of
+  panicking); long tuple types have names; settings built in tests are struct literals. The
+  Windows-only file-association code no longer shows as unused on Linux, and an ordered
+  `drop` that only matters on Windows is marked. Functions that take many settings keep them,
+  marked like the project's other such functions.
+
 ## 0.23.1 (2026-12-03)
 
 ### Fixed

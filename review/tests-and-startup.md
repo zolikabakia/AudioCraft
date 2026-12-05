@@ -232,9 +232,10 @@ loop back before `installed()`, or dropping `.filter(trusted)`, keeps the suite 
 that a copy in a guessed folder loses to the bundled or downloaded one. **Test:** that test, failing
 when the order is reversed.
 
-### - [ ] 272. The item 26 test fails on Linux after item 191's fix (Medium)
+### - [x] 272. The item 26 test fails on Linux after item 191's fix (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): `bundled_in` takes the program's own folders (`ffmpeg::own_folders`, `Resources` on macOS only) instead of the running exe's. Test: `tests_review::item26_release_finds_no_planted_ffmpeg`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/tests_review.rs:57`: `bundled_in` decides which folder is its own from the real `current_exe()`,
@@ -245,9 +246,10 @@ returns None. One more Linux test failure on top of item 4.
 **Fix:** pass the program folder into `bundled_in` (or take it from `roots`); add `../Resources` to
 the own-folder list only on macOS, as `bundled_roots` does. **Test:** this test passing on Linux.
 
-### - [ ] 281. Tests of the second fix batch that cannot fail (Low)
+### - [x] 281. Tests of the second fix batch that cannot fail (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the 221 test uses a hard link, the 191 test runs in a safe folder and checks that the user's own file passes; 244 has fake-editor tests (276, 278, 279); 258 by 268's test. Test: the tests named in 221, 191, 268, 276, 278, 279 (183 and 189 are timing and page-fault matters with no test)
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/tests_review.rs:416`: `d/./take2.wav` is already matched by the old text compare, so the item 221

@@ -73,11 +73,10 @@ pub fn quiet_spans(
         }
         pos = e;
     }
-    if let Some(s) = start {
-        if b - s >= min {
+    if let Some(s) = start
+        && b - s >= min {
             out.push((s, b));
         }
-    }
     out
 }
 
@@ -148,9 +147,9 @@ pub fn phase_correct(d: &mut AudioData, a: usize, b: usize, max_ms: f32) -> isiz
     let lag = best.0;
     if lag != 0 {
         let src = d.ch[1].clone();
-        for i in a..b {
+        for (i, v) in d.ch[1].iter_mut().enumerate().take(b).skip(a) {
             let j = i as isize + lag;
-            d.ch[1][i] = if j >= 0 && (j as usize) < src.len() {
+            *v = if j >= 0 && (j as usize) < src.len() {
                 src[j as usize]
             } else {
                 0.0
@@ -216,9 +215,9 @@ pub fn dtmf(
                     let edge = ((i.min(tn - i) as f32) / (rate as f32 * 0.003)).min(1.0);
                     v.push(((2.0 * PI * f1 * t).sin() + (2.0 * PI * f2 * t).sin()) * amp * edge);
                 }
-                v.extend(std::iter::repeat(0.0).take(pn));
+                v.extend(std::iter::repeat_n(0.0, pn));
             }
-            None if c == ',' => v.extend(std::iter::repeat(0.0).take(pn * 3 + tn)),
+            None if c == ',' => v.extend(std::iter::repeat_n(0.0, pn * 3 + tn)),
             None => {}
         }
     }

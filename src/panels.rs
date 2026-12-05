@@ -303,16 +303,14 @@ impl App {
             if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("file")).label("New Audio File (Ctrl+N)").tooltip("New Audio File (Ctrl+N)").show(ui).clicked() {
                 self.pending_cmd = Some("new");
             }
-            if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("insert_clip")).label("Insert into Multitrack").tooltip("Insert into Multitrack").show(ui).clicked() {
-                if let Some(id) = self.selected_file {
+            if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("insert_clip")).label("Insert into Multitrack").tooltip("Insert into Multitrack").show(ui).clicked()
+                && let Some(id) = self.selected_file {
                     self.insert_into_multitrack(id);
                 }
-            }
-            if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("trash")).label("Close Selected File").tooltip("Close Selected File").show(ui).clicked() {
-                if let Some(id) = self.selected_file {
+            if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("trash")).label("Close Selected File").tooltip("Close Selected File").show(ui).clicked()
+                && let Some(id) = self.selected_file {
                     self.request_close_file(id);
                 }
-            }
             // a closed file is no longer offline media
             if !self.offline.is_empty() {
                 let open: std::collections::HashSet<u64> = self.files.iter().map(|f| f.id).collect();
@@ -444,14 +442,13 @@ impl App {
                 if resp.drag_started() {
                     egui::DragAndDrop::set_payload(ui.ctx(), f.id);
                 }
-                if resp.dragged() {
-                    if let Some(pp) = ui.ctx().pointer_hover_pos() {
+                if resp.dragged()
+                    && let Some(pp) = ui.ctx().pointer_hover_pos() {
                         let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragfile")));
                         let tr = Rect::from_min_size(pp + vec2(12.0, 4.0), vec2(190.0, 20.0));
                         lp.rect_filled(tr, 0.0, Color32::from_rgba_unmultiplied(40, 110, 190, 220));
                         lp.text(tr.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, &f.name, FontId::proportional(11.5), theme::strong());
                     }
-                }
                 crate::cmenu::context(ui, "File", &resp, |ui| {
                     if file_menu_cmd(ui, "file.open_selected", "Open in Waveform Editor").clicked() {
                         open_id = Some(f.id);
@@ -522,11 +519,10 @@ impl App {
                 .icon_only()
                 .tooltip("Loop playback")
                 .show(ui);
-            if before != self.files_loop {
-                if let Some(p) = self.engine.lock().files_preview.as_mut() {
+            if before != self.files_loop
+                && let Some(p) = self.engine.lock().files_preview.as_mut() {
                     p.looping = self.files_loop;
                 }
-            }
             craft_ui::buttons::ToggleButton::new("Auto-play", Bind::bound(&mut self.files_autoplay))
                 .icon(craft_ui::primitives::IconSpec::glyph(&AUTO_PLAY_GLYPH))
                 .icon_only()
@@ -536,11 +532,10 @@ impl App {
         if let Some((id, s, c)) = select_mods {
             self.files_select(id, s, c);
         }
-        if let Some(id) = select_id {
-            if self.files_autoplay {
+        if let Some(id) = select_id
+            && self.files_autoplay {
                 self.start_file_preview(id);
             }
-        }
         if let Some(id) = open_id {
             self.switch_mode(Mode::Waveform);
             self.current = Some(id);
@@ -684,11 +679,9 @@ impl App {
                 .tooltip("Up one folder")
                 .show(ui)
                 .clicked()
-            {
-                if let Some(p) = dir.parent() {
+                && let Some(p) = dir.parent() {
                     go = Some(p.to_path_buf());
                 }
-            }
             #[cfg(windows)]
             {
                 // the drives that exist, looked up once (a missing floppy drive answers slowly)
@@ -899,8 +892,8 @@ impl App {
                             prop_text(ui, "Duration", audio::fmt_time(s.length()));
                         });
                     });
-                    if let Some(id) = s.selected_clip {
-                        if let Some(c) = s.clip_mut(id) {
+                    if let Some(id) = s.selected_clip
+                        && let Some(c) = s.clip_mut(id) {
                             craft_ui::sections::Section::new("Clip").show(ui, |ui, _| {
                                 rows(ui, "Clip", &mut |ui| {
                                     craft_ui::form::Field::new("Name").show(ui, |ui, _| {
@@ -925,7 +918,6 @@ impl App {
                                 });
                             });
                         }
-                    }
                     if !s.tracks.is_empty() {
                         let i = s.selected_track.min(s.tracks.len() - 1);
                         let t = &mut s.tracks[i];
@@ -1169,14 +1161,13 @@ impl App {
             None
         };
         let mut post: Vec<EffectSlot> = vec![];
-        if es.kind == 0 && es.eq {
-            if let Some(b) = eq_preset(es.eq_preset) {
+        if es.kind == 0 && es.eq
+            && let Some(b) = eq_preset(es.eq_preset) {
                 post.push(EffectSlot::new(Effect::ParametricEq {
                     bands: b,
                     master_db: 0.0,
                 }));
             }
-        }
         if es.kind == 0 && es.dynamics {
             let a = es.dyn_amount / 10.0;
             post.push(EffectSlot::new(Effect::Compressor {
@@ -1525,7 +1516,7 @@ pub fn middle_ellipsis_by(text: &str, max_w: f32, width: impl Fn(&str) -> f32) -
     let chars: Vec<char> = text.chars().collect();
     let mut keep = chars.len().saturating_sub(1);
     while keep > 2 {
-        let head = (keep + 1) / 2;
+        let head = keep.div_ceil(2);
         let tail = keep - head;
         let s: String = chars[..head]
             .iter()

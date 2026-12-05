@@ -174,9 +174,11 @@ pub struct MixAuto {
     pub rack_out: Vec<(f64, f32)>,
     pub rack_mix: Vec<(f64, f32)>,
     pub rack_power: Vec<(f64, f32)>,
-    /// (rack slot, the effect's name, parameter path, envelope)
-    pub fx: Vec<(usize, String, String, Vec<(f64, f32)>)>,
+    pub fx: Vec<FxAuto>,
 }
+
+/// One effect parameter's automation: (rack slot, the effect's name, parameter path, envelope).
+pub type FxAuto = (usize, String, String, Vec<(f64, f32)>);
 
 impl MixAuto {
     fn rack_opts(&self, base: &RackOpts, t: f64) -> Option<RackOpts> {
@@ -1411,13 +1413,11 @@ fn track_mix_auto(t: &Track, eq_slot: usize) -> MixAuto {
                             env,
                         ));
                     }
-                } else if let Some(rest) = k.strip_prefix("fx.") {
-                    if let Some((slot, path)) = rest.split_once('.') {
-                        if let Ok(slot) = slot.parse::<usize>() {
+                } else if let Some(rest) = k.strip_prefix("fx.")
+                    && let Some((slot, path)) = rest.split_once('.')
+                        && let Ok(slot) = slot.parse::<usize>() {
                             m.fx.push((slot, p.fx_name.clone(), path.to_string(), env));
                         }
-                    }
-                }
             }
         }
     }
@@ -1921,7 +1921,7 @@ impl ChainCache {
             c.flush();
         }
         self.master.1.flush();
-        for (_, (_, c)) in self.clips.iter_mut() {
+        for (_, c) in self.clips.values_mut() {
             c.flush();
         }
     }
@@ -1931,7 +1931,7 @@ impl ChainCache {
             self.master = (vec![], Chain::default());
             self.rate = rate;
         }
-        if self.master.0 != mix.master_rack {
+        if !crate::dsp::same_instances(&self.master.0, &mix.master_rack) {
             self.master.1.update(&mix.master_rack, rate);
             self.master.0 = mix.master_rack.clone();
         }
@@ -1940,7 +1940,7 @@ impl ChainCache {
             if i >= self.chains.len() {
                 self.chains
                     .push((t.rack.clone(), Chain::new(&t.rack, rate)));
-            } else if self.chains[i].0 != t.rack {
+            } else if !crate::dsp::same_instances(&self.chains[i].0, &t.rack) {
                 self.chains[i].1.update(&t.rack, rate);
                 self.chains[i].0 = t.rack.clone();
             }
@@ -1951,7 +1951,7 @@ impl ChainCache {
             for c in t.clips.iter().filter(|c| c.rack.iter().any(|s| s.enabled)) {
                 live.insert(c.id);
                 match self.clips.get_mut(&c.id) {
-                    Some(e) if e.0 == c.rack => {}
+                    Some(e) if crate::dsp::same_instances(&e.0, &c.rack) => {}
                     Some(e) => {
                         e.1.update(&c.rack, rate);
                         e.0 = c.rack.clone();
@@ -1984,6 +1984,7 @@ impl ChainCache {
 }
 
 /// Render `n` stereo frames starting at time `t0` at `rate` into `out` (2 channels).
+#[allow(clippy::too_many_arguments)] // the audio thread's buffers, passed in so it never allocates
 pub fn render_mix(
     mix: &Mix,
     cache: &mut ChainCache,
@@ -2187,8 +2188,8 @@ pub fn render_mix(
             // the send: before the fader (the track's sound as its effects leave it) or after
             // (muted, it carries silence on, so what it held from before the mute still comes
             // out on time and nothing is left behind)
-            if let Some((b, g, pre_send)) = t.send {
-                if let Some(bus) = cache.bus_in.get_mut(b) {
+            if let Some((b, g, pre_send)) = t.send
+                && let Some(bus) = cache.bus_in.get_mut(b) {
                     let (sl, sr) = match (tap, pre_send) {
                         _ if muted => (0.0, 0.0),
                         // before the fader: what the track sounds before its volume and pan
@@ -2200,7 +2201,6 @@ pub fn render_mix(
                     bus[0][i] += sl * g;
                     bus[1][i] += sr * g;
                 }
-            }
 
             pk[0] = pk[0].max(l.abs());
             pk[1] = pk[1].max(r.abs());
@@ -2232,11 +2232,13 @@ pub fn render_mix(
         track_peaks[ti] = pk;
     }
     cache.track_bufs = bufs;
-    if let Some(click) = &mix.metronome {
-        for i in 0..n {
+    if let Some(click) = &mix.metronome
+        && let [l, r, ..] = &mut out[..]
+    {
+        for (i, (a, b)) in l.iter_mut().zip(r.iter_mut()).enumerate().take(n) {
             let v = click.at(t0 + i as f64 * dt);
-            out[0][i] += v * click.gain_l;
-            out[1][i] += v * click.gain_r;
+            *a += v * click.gain_l;
+            *b += v * click.gain_r;
         }
     }
     // the Master track's effects, then its fader
@@ -2245,11 +2247,13 @@ pub fn render_mix(
         crate::dsp::run_rack(&mut chain, &mix.master_fx, out, &mut cache.dry);
         cache.master.1 = chain;
     }
-    if mix.mono_out && out.len() >= 2 {
-        for i in 0..n {
-            let m = 0.5 * (out[0][i] + out[1][i]);
-            out[0][i] = m;
-            out[1][i] = m;
+    if mix.mono_out
+        && let [l, r, ..] = &mut out[..]
+    {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()).take(n) {
+            let m = 0.5 * (*a + *b);
+            *a = m;
+            *b = m;
         }
     }
     for c in out.iter_mut() {
@@ -2407,8 +2411,8 @@ fn track_signal(
         }
         let mut any = false;
         // a bus starts with what the other tracks sent it this block
-        if t.bus {
-            if let Some(b) = bus_input {
+        if t.bus
+            && let Some(b) = bus_input {
                 for k in 0..2 {
                     for i in 0..n {
                         tmp[k][i] = b[k][i];
@@ -2416,7 +2420,6 @@ fn track_signal(
                 }
                 any = b.iter().any(|c| c.iter().any(|v| *v != 0.0));
             }
-        }
         // delay compensation: the track's input is read ahead by the latency of what comes
         // after it (its own rack unless pre-rendered, the bus it plays into, the Master), so
         // its sound comes out on time
@@ -2433,10 +2436,10 @@ fn track_signal(
         let lead = after + if rack_live { own } else { 0.0 };
         let (t0, t1) = (t0 + lead, t1 + lead);
         if let Some(pr) = use_pre {
-            for i in 0..n {
-                let (l, r) = pr.frame_at(t0 + i as f64 * dt);
-                tmp[0][i] = l;
-                tmp[1][i] = r;
+            if let [tl, tr, ..] = &mut tmp[..] {
+                for (i, (a, b)) in tl.iter_mut().zip(tr.iter_mut()).enumerate().take(n) {
+                    (*a, *b) = pr.frame_at(t0 + i as f64 * dt);
+                }
             }
             any = true;
         }
@@ -2459,6 +2462,8 @@ fn track_signal(
                     b.resize(n, 0.0);
                 }
             }
+            // `i` is the sample's time and its place in one of two buffers, picked per clip
+            #[allow(clippy::needless_range_loop)]
             for i in 0..n {
                 let tt = t0 + i as f64 * dt;
                 let rel = tt - c.start;
@@ -2530,37 +2535,35 @@ fn track_signal(
             tail[0][..n].copy_from_slice(&head[0][..n]);
             tail[1][..n].copy_from_slice(&head[1][..n]);
         }
-        if !pre {
-            for i in 0..n {
+        if !pre && let [tl, tr, ..] = &mut tmp[..] {
+            for (i, (a, b)) in tl.iter_mut().zip(tr.iter_mut()).enumerate().take(n) {
                 let tt = t0 + i as f64 * dt;
                 let ag = automation_gain(&t.vol_env, tt, t.automation);
                 let (gl, gr) = t.gains(tt);
-                tmp[0][i] *= gl * ag;
-                tmp[1][i] *= gr * ag;
+                *a *= gl * ag;
+                *b *= gr * ag;
             }
         }
         // automated effect settings: the rack's chain follows them, block by block
         if !t.extra.fx.is_empty() && rack_live {
             let mut rack = t.rack.clone();
             for (slot, name, path, env) in &t.extra.fx {
-                if let Some(s) = rack.get_mut(*slot) {
-                    if s.effect.name() == name.as_str() {
+                if let Some(s) = rack.get_mut(*slot)
+                    && s.effect.name() == name.as_str() {
                         s.effect.set_auto_param(path, env_db(env, t0));
                     }
-                }
             }
-            if let Some(entry) = chain.as_deref_mut() {
-                if entry.0 != rack {
+            if let Some(entry) = chain.as_deref_mut()
+                && !crate::dsp::same_instances(&entry.0, &rack) {
                     entry.1.update(&rack, rate);
                     entry.0 = rack;
                 }
-            }
         }
         let fx_now = t.extra.rack_opts(&t.fx, t0);
         let fxo = fx_now.as_ref().unwrap_or(&t.fx);
         // run the track rack even without clips so tails ring out
-        if let Some((_, chain)) = chain.filter(|_| rack_live) {
-            if !fxo.is_neutral(chain.is_empty()) {
+        if let Some((_, chain)) = chain.filter(|_| rack_live)
+            && !fxo.is_neutral(chain.is_empty()) {
                 // the rack gets the track's two channels only: the pre-fader send's dry sound
                 // waiting in channels 2 and 3 stays as it is (moved aside, nothing allocated)
                 let held = if tmp.len() > 2 {
@@ -2577,7 +2580,6 @@ fn track_signal(
                 }
                 any = true;
             }
-        }
     TrackSignal { any, pre, t0, tap }
 }
 

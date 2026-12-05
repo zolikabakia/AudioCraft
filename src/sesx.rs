@@ -21,6 +21,8 @@ fn esc(s: &str) -> String {
 // XML is read with craft-xml (craft-libs): a strict read (a damaged file is refused, not half
 // read), names by their local part, matched without regard to letter case as before.
 type El = craft_xml::El;
+/// A track's send: (where to, on, pre-fader, level in dB).
+type SendOf<R> = (R, bool, bool, f32);
 
 fn attr_f64(n: &El, names: &[&str]) -> Option<f64> {
     names
@@ -199,11 +201,10 @@ fn read_params(n: &El) -> Params {
                     p.pan = Some(v);
                 }
                 p.pan_keys.extend(keyframes(par));
-            } else if is_mute {
-                if let Some(v) = val {
+            } else if is_mute
+                && let Some(v) = val {
                     p.mute = Some(v >= 0.5);
                 }
-            }
         }
     }
     p.keys.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -396,11 +397,10 @@ fn map_effect(name: &str, params: &[(String, f64)]) -> Effect {
         };
     }
     // effects AudioCraft has under the same name (default settings; their stored scales aren't known yet)
-    if !matches!(lname.as_str(), "reverb" | "chorus" | "delay" | "flanger") {
-        if let Some(e) = crate::menus::effect_named(name) {
+    if !matches!(lname.as_str(), "reverb" | "chorus" | "delay" | "flanger")
+        && let Some(e) = crate::menus::effect_named(name) {
             return e;
         }
-    }
     if lname.contains("reverb") {
         let wet = match (
             get("Wet Output Level"),
@@ -614,7 +614,7 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     let mut next_id = 100u64;
     // routing is resolved once every track is read: (track index, output, send) by file ids
     let mut ids: Vec<(String, u64)> = vec![];
-    let mut routes: Vec<(usize, Option<Route>, Option<(Route, bool, bool, f32)>)> = vec![];
+    let mut routes: Vec<(usize, Option<Route>, Option<SendOf<Route>>)> = vec![];
     for (ti, tn) in tracks_node.elements().enumerate() {
         let tag = tn.local().to_lowercase();
         if tag == "mastertrack" || tag == "mastertrackparameters" {
@@ -872,12 +872,12 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             Route::Nothing => "None".into(),
         }
     };
-    let resolved: Vec<(usize, Option<String>, Option<(String, bool, bool, f32)>)> = routes
+    let resolved: Vec<(usize, Option<String>, Option<SendOf<String>>)> = routes
         .iter()
         .map(|(i, o, sd)| {
             (
                 *i,
-                o.as_ref().map(&resolve),
+                o.as_ref().map(resolve),
                 sd.as_ref().map(|(r, on, pre, lv)| (resolve(r), *on, *pre, *lv)),
             )
         })
@@ -888,15 +888,14 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             // a bus may feed another bus (a loop is broken below, as it plays)
             t.io.output = o;
         }
-        if let Some((target, on, pre, lv)) = sd {
-            if !t.bus {
+        if let Some((target, on, pre, lv)) = sd
+            && !t.bus {
                 let ok = target.starts_with("bus:");
                 t.send.target = if ok { target } else { "None".into() };
                 t.send.on = on && ok;
                 t.send.pre_fader = pre;
                 t.send.level_db = lv;
             }
-        }
     }
     // busses that route into each other in a loop: one goes to the Master, as it plays
     s.break_bus_loops();
@@ -1354,7 +1353,9 @@ mod tests {
         assert_eq!(r.master.vol_env.len(), 2);
         assert!((r.master.vol_env[0].1 + 3.0).abs() < 0.01);
         // the mix routes the same way: track 0 into the bus, not the Master
-        let route = |x: &Session| -> Vec<(Option<usize>, Option<(usize, bool)>, bool)> {
+        // (output bus, send (bus, on), into the Master)
+        type Routing = Vec<(Option<usize>, Option<(usize, bool)>, bool)>;
+        let route = |x: &Session| -> Routing {
             x.snapshot(&|_| None)
                 .tracks
                 .iter()

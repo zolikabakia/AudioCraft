@@ -640,12 +640,11 @@ impl App {
                     self.dock_column(&mut body, Region::Over(i));
                     ui.allocate_rect(rest, Sense::hover());
                 });
-            if let Some(r) = shown.map(|s| s.response.rect) {
-                if let Some(f) = self.ws.layout.floats.iter_mut().find(|f| f.id == id) {
+            if let Some(r) = shown.map(|s| s.response.rect)
+                && let Some(f) = self.ws.layout.floats.iter_mut().find(|f| f.id == id) {
                     f.pos = [r.left(), r.top()];
                     f.size = [r.width().max(220.0), r.height().max(140.0)];
                 }
-            }
             if !open {
                 close.push(id);
             }
@@ -740,7 +739,7 @@ impl App {
                                     continue;
                                 }
                                 let here = self.ws.layout.windows.iter().find(|w| w.id == id).map(|w| w.groups.iter().any(|g| g.tabs.contains(&p))).unwrap_or(false);
-                                if crate::cmenu::item(ui, !here, &*(p.title()), "", "").clicked() {
+                                if crate::cmenu::item(ui, !here, p.title(), "", "").clicked() {
                                     self.ws.layout.add_to_window(id, p);
                                     ui.close();
                                 }
@@ -769,11 +768,10 @@ impl App {
                         self.dock_column(ui, Region::Float(i));
                     }
                 });
-                if let Some(r) = ui.ctx().input(|i| i.viewport().inner_rect) {
-                    if let Some(w) = self.ws.layout.windows.iter_mut().find(|w| w.id == id) {
+                if let Some(r) = ui.ctx().input(|i| i.viewport().inner_rect)
+                    && let Some(w) = self.ws.layout.windows.iter_mut().find(|w| w.id == id) {
                         w.size = [r.width().max(260.0), r.height().max(180.0)];
                     }
-                }
                 ui.ctx().input(|i| i.viewport().close_requested())
             });
             if closed {
@@ -909,11 +907,10 @@ impl App {
                 };
                 let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), row.rect);
                 let owner = egui::Id::unique(("ac_row_drop", region.key(), gi));
-                if let Some((title, at)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
-                    if let Some(p) = PanelId::from_title(&title) {
+                if let Some((title, at)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target)
+                    && let Some(p) = PanelId::from_title(&title) {
                         self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side: DropSide::IntoAt(at) });
                     }
-                }
             }
             // the body under the tab row takes tabs dragged from any group
             let body = Rect::from_min_max(pos2(rect.left(), row.rect.bottom().max(rect.top())), rect.max);
@@ -921,11 +918,10 @@ impl App {
                 let target = GroupTarget { body, stacks: region.stacks() };
                 let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), body);
                 let owner = egui::Id::unique(("ac_group_drop", region.key(), gi));
-                if let Some((title, side)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target) {
-                    if let Some(p) = PanelId::from_title(&title) {
+                if let Some((title, side)) = craft_ui::runtime::drag::zone_target(ui, owner, zone, &target)
+                    && let Some(p) = PanelId::from_title(&title) {
                         self.extra.tab_drop = Some(TabDrop { panel: p, region, gi, side });
                     }
-                }
             }
             set_skip_headers(ui.ctx(), true);
             self.panel_content(ui, a);
@@ -1129,27 +1125,24 @@ impl App {
                 .unwrap_or(0.0)
         };
         // stopped: ask for the exact frame under the playhead at a sharper size
-        if !playing && self.prefs.video_preview {
-            if let VideoState::Ready(m) = &self.video {
-                if m.info.width > 0 {
+        if !playing && self.prefs.video_preview
+            && let VideoState::Ready(m) = &self.video
+                && m.info.width > 0 {
                     let ctx = ui.ctx().clone();
                     let seeker = self
                         .extra
                         .seeker
                         .get_or_insert_with(|| crate::video::FrameSeeker::new(Some(ctx)));
-                    if seeker.wants(&m.path, t, m.info.fps) {
-                        if let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
+                    if seeker.wants(&m.path, t, m.info.fps)
+                        && let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
                             seeker.request(exe, &m.path, t, &m.info, m.converted);
                         }
-                    }
                 }
-            }
-        }
         // playing: a stream decodes every frame from the playhead on at full frame rate
         let mut play_key: Option<usize> = None;
         if playing && self.prefs.video_preview {
-            if let VideoState::Ready(m) = &self.video {
-                if m.info.width > 0 {
+            if let VideoState::Ready(m) = &self.video
+                && m.info.width > 0 {
                     // frames as wide as the panel shows them (in steps, so resizing doesn't restart)
                     let px =
                         ((r.width() * ui.ctx().pixels_per_point()) / 160.0).ceil() as u32 * 160;
@@ -1168,8 +1161,8 @@ impl App {
                         .as_ref()
                         .filter(|s| ok && s.flowing_for() > 2.0 && s.behind(t) > 0.6)
                         .map(|s| (s.fps, s.width));
-                    if !ok || lagging.is_some() {
-                        if let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
+                    if (!ok || lagging.is_some())
+                        && let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
                             let (fps, width) = match lagging {
                                 Some((f, w)) => ((f / 2.0).max(12.0), (w * 3 / 4).max(480)),
                                 None => self
@@ -1199,7 +1192,6 @@ impl App {
                             ps.lead = lead;
                             self.extra.play_stream = Some(ps);
                         }
-                    }
                     if let Some(ps) = &mut self.extra.play_stream {
                         ps.advance(t);
                         if let Some(s) = ps.startup {
@@ -1210,7 +1202,6 @@ impl App {
                         }
                     }
                 }
-            }
         } else {
             self.extra.play_stream = None;
         }
@@ -1375,8 +1366,8 @@ impl App {
                         _ => None,
                     },
                 };
-                if let Some(f) = frame {
-                    if f.rgba.len() == f.width as usize * f.height as usize * 4 {
+                if let Some(f) = frame
+                    && f.rgba.len() == f.width as usize * f.height as usize * 4 {
                         // opaque pixels: no alpha conversion needed; the texture is updated in place
                         let img = egui::ColorImage::from_rgba_premultiplied(
                             [f.width.max(1) as usize, f.height.max(1) as usize],
@@ -1399,7 +1390,6 @@ impl App {
                             }
                         }
                     }
-                }
             }
             if let Some((_, tex)) = &self.video_tex {
                 // the picture above, one caption line below it: name (shortened to fit) and time on
@@ -1609,11 +1599,10 @@ impl App {
         if touched {
             s.touch();
         }
-        if let Some(id) = run {
-            if let Err(e) = self.exec(id, &ctx) {
+        if let Some(id) = run
+            && let Err(e) = self.exec(id, &ctx) {
                 self.status = e;
             }
-        }
     }
 
     /// Metadata of the current file: one tab per schema, each with its own fields. RIFF INFO,
@@ -2119,12 +2108,10 @@ impl App {
                                 .tooltip("Select this problem in the editor")
                                 .show(ui)
                                 .clicked()
-                            {
-                                if let Some(f) = self.cur_mut() {
+                                && let Some(f) = self.cur_mut() {
                                     f.selection = Some((*a as f64 / rate, *b as f64 / rate));
                                     f.cursor = *a as f64 / rate;
                                 }
-                            }
                             crate::panels::cell_text(format!("{:.3} s", (b - a) as f64 / rate)).show(ui);
                             crate::panels::cell_text(if *c == usize::MAX {
                                 "All".to_string()
@@ -2306,20 +2293,20 @@ impl App {
                         .size(craft_theme::ControlSize::Sm)
                         .show(ui)
                         .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
-                    if crate::cmenu::item(ui, true, &*("Reset to Saved Layout"), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, "Reset to Saved Layout", "", "").clicked() {
                         action = Some("reset");
                         ui.close();
                     }
-                    if crate::cmenu::item(ui, true, &*("Save Changes to this Workspace"), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, "Save Changes to this Workspace", "", "").clicked() {
                         action = Some("save");
                         ui.close();
                     }
-                    if crate::cmenu::item(ui, true, &*("Save as New Workspace..."), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, "Save as New Workspace...", "", "").clicked() {
                         action = Some("new");
                         ui.close();
                     }
                     crate::cmenu::sep(ui);
-                    if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, "Edit Workspaces...", "", "").clicked() {
                         action = Some("edit");
                         ui.close();
                     }
@@ -2334,13 +2321,13 @@ impl App {
             .show(ui)
             .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
             for n in names.iter().filter(|n| !shown.contains(n)) {
-                if crate::cmenu::radio(ui, true, *n == current, &*(n), "").clicked() {
+                if crate::cmenu::radio(ui, true, *n == current, n, "").clicked() {
                     pick = Some(n.clone());
                     ui.close();
                 }
             }
             crate::cmenu::sep(ui);
-            if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Edit Workspaces...", "", "").clicked() {
                 action = Some("edit");
                 ui.close();
             }
@@ -2518,33 +2505,33 @@ impl App {
                 }
             }
             crate::cmenu::sep(ui);
-            if crate::cmenu::item(ui, true, &*("Reset to Saved Layout"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Reset to Saved Layout", "", "").clicked() {
                 self.ws.reset();
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Save Changes to this Workspace"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Save Changes to this Workspace", "", "").clicked() {
                 self.ws.save_current();
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Save as New Workspace..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Save as New Workspace...", "", "").clicked() {
                 self.dialog = Some(crate::app::Dialog::NewWorkspace {
                     name: format!("{} copy", self.ws.current),
                 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Edit Workspaces..."), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Edit Workspaces...", "", "").clicked() {
                 self.dialog = Some(crate::app::Dialog::EditWorkspaces);
                 ui.close();
             }
         });
-        if crate::cmenu::item(ui, true, &*("New Window"), "", "")
+        if crate::cmenu::item(ui, true, "New Window", "", "")
             .on_hover_text("A new window to put panels in")
             .clicked()
         {
             let _ = self.exec("window.new_window", ui.ctx());
             ui.close();
         }
-        if crate::cmenu::item(ui, !self.ws.layout.windows.is_empty(), &*("Dock All Windows"), "", "")
+        if crate::cmenu::item(ui, !self.ws.layout.windows.is_empty(), "Dock All Windows", "", "")
             .clicked()
         {
             let _ = self.exec("window.dock_all", ui.ctx());
@@ -2561,7 +2548,7 @@ impl App {
             }
         }
         crate::cmenu::sep(ui);
-        if crate::cmenu::item(ui, true, &*("Editor: Mixer"), "", "").clicked() {
+        if crate::cmenu::item(ui, true, "Editor: Mixer", "", "").clicked() {
             self.open_mixer();
             ui.close();
         }
@@ -2589,11 +2576,10 @@ impl App {
             .filter(|f| f.dirty() && f.data.frames() > 0)
             .map(|f| CloseItem::File(f.id))
             .collect();
-        if let Some(s) = &self.session {
-            if s.unsaved() && s.tracks.iter().any(|t| !t.clips.is_empty()) {
+        if let Some(s) = &self.session
+            && s.unsaved() && s.tracks.iter().any(|t| !t.clips.is_empty()) {
                 v.push(CloseItem::Session);
             }
-        }
         v
     }
 
@@ -2859,7 +2845,7 @@ impl App {
                 }
             }
             Some(4) => {
-                let rest: Vec<CloseItem> = queue.drain(..).collect();
+                let rest: Vec<CloseItem> = std::mem::take(&mut queue);
                 if rest.contains(&CloseItem::Session) {
                     self.session_let_go = true;
                 }
@@ -2897,12 +2883,11 @@ impl App {
                     .session
                     .as_ref()
                     .is_some_and(|s| s.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)));
-                if !in_session {
-                    if let Some(i) = self.extra.close_also.iter().position(|x| *x == id) {
+                if !in_session
+                    && let Some(i) = self.extra.close_also.iter().position(|x| *x == id) {
                         self.extra.close_also.remove(i);
                         self.close_file(id);
                     }
-                }
             }
             return;
         }
@@ -3075,9 +3060,7 @@ mod tests {
             clicks.iter().any(|(a, b, _)| *a <= 10000 && *b > 10000),
             "{clicks:?}"
         );
-        for i in 20000..20010 {
-            d.ch[0][i] = 1.0;
-        }
+        d.ch[0][20000..20010].fill(1.0);
         assert!(!diagnose(&d, 1).is_empty());
         let (l, r, p) = measure(&d);
         assert!(l < r && p > -0.1);

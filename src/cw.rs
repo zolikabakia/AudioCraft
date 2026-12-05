@@ -201,10 +201,7 @@ thread_local! {
 /// the same stack address (one slider after another) looked like one value, so an edit of the
 /// second changed "a value the first had read" and egui laid every frame of the drag out twice
 /// (with a red "request_discard" warning over the window).
-pub fn in_place<T: 'static, R>(key: egui::Id, value: T, f: impl FnOnce(&mut T) -> R) -> (T, R)
-where
-    T: Clone,
-{
+pub fn in_place<T: 'static + Clone, R>(key: egui::Id, value: T, f: impl FnOnce(&mut T) -> R) -> (T, R) {
     let taken = PLACES.with(|p| p.borrow_mut().remove(&key)).and_then(|b| b.downcast::<T>().ok());
     let mut place = match taken {
         Some(mut b) => {

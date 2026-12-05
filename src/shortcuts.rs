@@ -160,11 +160,10 @@ pub fn action_of(id: &str) -> String {
             if BINDINGS.iter().any(|(_, a)| *a == want) {
                 continue;
             }
-            if let Some(k) = canon(c.shortcut) {
-                if let Some((_, a)) = BINDINGS.iter().find(|(ch, a)| !a.starts_with("cmd:") && canon(ch).as_deref() == Some(k.as_str())) {
+            if let Some(k) = canon(c.shortcut)
+                && let Some((_, a)) = BINDINGS.iter().find(|(ch, a)| !a.starts_with("cmd:") && canon(ch).as_deref() == Some(k.as_str())) {
                     m.insert(c.id.to_string(), a.to_string());
                 }
-            }
         }
         m
     });
@@ -332,11 +331,10 @@ mod tests {
         for (chord, action) in BINDINGS {
             let Some(id) = action.strip_prefix("cmd:") else { continue };
             assert_eq!(for_command(id), display(chord), "{id}");
-            if let Some(c) = crate::commands::find(id) {
-                if !c.shortcut.is_empty() {
+            if let Some(c) = crate::commands::find(id)
+                && !c.shortcut.is_empty() {
                     assert_eq!(display(c.shortcut), display(chord), "{id}: the command list says {}", c.shortcut);
                 }
-            }
         }
         assert_eq!(display("Ctrl+Shift+Z"), Chord::parse("Cmd+Shift+Z").map(|c| c.display(craft_keymap::Platform::current())).unwrap_or_default());
         assert_eq!(display("Ctrl+Click"), "Ctrl+Click", "a gesture stays as written");

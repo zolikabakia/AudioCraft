@@ -265,8 +265,8 @@ impl App {
             Some(s) => s,
             None => return (0, 0.0),
         };
-        if let (Some(p), Some((lanes, rows, view))) = (p, &self.multi_drag.geom) {
-            if lanes.contains(p) {
+        if let (Some(p), Some((lanes, rows, view))) = (p, &self.multi_drag.geom)
+            && lanes.contains(p) {
                 let t = (view.0
                     + ((p.x - lanes.left()) / lanes.width().max(1.0)) as f64 * (view.1 - view.0))
                     .max(0.0);
@@ -276,7 +276,6 @@ impl App {
                     .unwrap_or(s.tracks.len());
                 return (tk, t);
             }
-        }
         (s.selected_track.min(s.tracks.len()), s.cursor)
     }
 }
@@ -358,13 +357,11 @@ pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl:
         }
     } else if ctrl {
         // the current track counts as picked when Ctrl+click starts a set
-        if s.picked_tracks.is_empty() {
-            if let Some(cur) = s.tracks.get(s.selected_track).map(|t| t.id) {
-                if cur != id {
+        if s.picked_tracks.is_empty()
+            && let Some(cur) = s.tracks.get(s.selected_track).map(|t| t.id)
+                && cur != id {
                     s.picked_tracks.push(cur);
                 }
-            }
-        }
         match s.picked_tracks.iter().position(|p| *p == id) {
             Some(i) => {
                 s.picked_tracks.remove(i);
@@ -1111,12 +1108,11 @@ impl App {
                 }
             }
         }
-        if resp.clicked() {
-            if let Some(pp) = resp.interact_pointer_pos() {
+        if resp.clicked()
+            && let Some(pp) = resp.interact_pointer_pos() {
                 self.multi_drag.scroll_y =
                     ((pp.y - inner.top()) / scale.max(1e-6) - view_h / 2.0).max(0.0);
             }
-        }
         // which edge of the visible window stays put while the tracks change height: the bottom
         // when the top grip is dragged (so it stretches upward), the top for the bottom grip and
         // for the wheel (what the view shows at its top stays there)
@@ -1275,12 +1271,11 @@ fn fader(ui: &mut egui::Ui, rect: Rect, db: &mut f32) -> (bool, bool) {
         }
     };
     let mut changed = false;
-    if resp.dragged() {
-        if let Some(p) = resp.interact_pointer_pos() {
+    if resp.dragged()
+        && let Some(p) = resp.interact_pointer_pos() {
             *db = from_pos(p.y);
             changed = true;
         }
-    }
     if resp.double_clicked() {
         *db = 0.0;
         changed = true;
@@ -1359,11 +1354,9 @@ impl App {
                 // the keyframe's own track stays the current track, but no clip stays selected
                 if let Some(T::ClipVol(id) | T::ClipPan(id) | T::FadeIn(id) | T::FadeOut(id)) =
                     keys_now.target
-                {
-                    if let Some((ti, _)) = s.find_clip(id) {
+                    && let Some((ti, _)) = s.find_clip(id) {
                         s.selected_track = ti;
                     }
-                }
                 s.clear_selected_clips();
             }
         } else if clips_changed && clips_on && keys_on {
@@ -1435,12 +1428,11 @@ impl App {
                         15.0,
                     );
                     self.multi_drag.tool_spots.push((4, metro.rect));
-                    if metro.clicked() {
-                        if let Some(s) = self.session.as_mut() {
+                    if metro.clicked()
+                        && let Some(s) = self.session.as_mut() {
                             s.metronome.on = !metro_on;
                             s.touch();
                         }
-                    }
                     let stretch = head_tool_sized(
                         &mut r2,
                         HeadGlyph::Stretch,
@@ -2494,22 +2486,22 @@ impl App {
                                     )
                                     .min_size(vec2(w, 18.0))
                                     .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
-                                    if crate::cmenu::radio(ui, true, tr.send.target == "None", &*("None"), "")
+                                    if crate::cmenu::radio(ui, true, tr.send.target == "None", "None", "")
                                         .clicked()
                                     {
                                         tr.send.target = "None".into();
                                         ui.close();
                                     }
                                     if busses.is_empty() {
-                                        crate::cmenu::item(ui, false, &*(if is_bus {
+                                        crate::cmenu::item(ui, false, if is_bus {
                                                 "A bus has no send: its output (to the Master, a hardware output or another bus) is its way on"
                                             } else {
                                                 "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
-                                            }), "", "");
+                                            }, "", "");
                                     }
                                     for (bid, bname) in &busses {
                                         let key = crate::session::Session::bus_name_for(*bid);
-                                        if crate::cmenu::radio(ui, true, tr.send.target == key, &*(bname), "").clicked() {
+                                        if crate::cmenu::radio(ui, true, tr.send.target == key, bname, "").clicked() {
                                             tr.send.target = key;
                                             // a send to a bus is meant to be heard: on, and at
                                             // unity if it was still at its silent default
@@ -2664,7 +2656,7 @@ impl App {
                                     )
                                     .min_size(vec2(w, io_h))
                                     .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
-                                    if crate::cmenu::radio(ui, true, tr.io.input == "None", &*("None"), "").clicked()
+                                    if crate::cmenu::radio(ui, true, tr.io.input == "None", "None", "").clicked()
                                     {
                                         tr.io.input = "None".into();
                                         tr.arm = false;
@@ -2675,7 +2667,7 @@ impl App {
                                     crate::cmenu::submenu(ui, "Stereo", |ui| {
                                         for n in in_names.iter().filter(|n| !n.starts_with("Mono"))
                                         {
-                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, &*(n), "").clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, n, "").clicked() {
                                                 tr.io.input = n.clone();
                                                 touched = true;
                                                 ui.close();
@@ -2684,7 +2676,7 @@ impl App {
                                     });
                                     crate::cmenu::submenu(ui, "Mono", |ui| {
                                         for n in in_names.iter().filter(|n| n.starts_with("Mono")) {
-                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, &*(n), "").clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, n, "").clicked() {
                                                 tr.io.input = n.clone();
                                                 touched = true;
                                                 ui.close();
@@ -2692,7 +2684,7 @@ impl App {
                                         }
                                     });
                                     crate::cmenu::sep(ui);
-                                    if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
+                                    if crate::cmenu::item(ui, true, "Audio Hardware...", "", "").clicked() {
                                         *eq_open = Some(u64::MAX);
                                         ui.close();
                                     }
@@ -2727,7 +2719,7 @@ impl App {
                                         .min_size(vec2(w, io_h))
                                         .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
                                         for n in ["None", "Master"] {
-                                            if crate::cmenu::radio(ui, true, tr.io.output == n, &*(n), "").clicked() {
+                                            if crate::cmenu::radio(ui, true, tr.io.output == n, n, "").clicked() {
                                                 tr.io.output = n.into();
                                                 touched = true;
                                                 ui.close();
@@ -2736,15 +2728,15 @@ impl App {
                                         }
                                         crate::cmenu::submenu(ui, "Bus", |ui| {
                                             if busses.is_empty() {
-                                                crate::cmenu::item(ui, false, &*(if is_bus {
+                                                crate::cmenu::item(ui, false, if is_bus {
                                                         "No other bus to feed"
                                                     } else {
                                                         "No bus yet (Multitrack > Track > Add Stereo Bus Track)"
-                                                    }), "", "");
+                                                    }, "", "");
                                             }
                                             for (bid, bname) in &busses {
                                                 let key = crate::session::Session::bus_name_for(*bid);
-                                                if crate::cmenu::radio(ui, true, tr.io.output == key, &*(bname), "")
+                                                if crate::cmenu::radio(ui, true, tr.io.output == key, bname, "")
                                                     .on_hover_text("The whole track goes into this bus instead of the Master")
                                                     .clicked()
                                                 {
@@ -2758,7 +2750,7 @@ impl App {
                                         crate::cmenu::sep(ui);
                                         crate::cmenu::submenu(ui, "Hardware output", |ui| {
                                             for n in out_pairs.iter() {
-                                                if crate::cmenu::radio(ui, true, tr.io.output == *n, &*(n), "")
+                                                if crate::cmenu::radio(ui, true, tr.io.output == *n, n, "")
                                                     .on_hover_text("Straight to these outputs of your audio interface, skipping the Master (mixdowns and exports still include the track)")
                                                     .clicked()
                                                 {
@@ -2769,7 +2761,7 @@ impl App {
                                             }
                                         });
                                         crate::cmenu::sep(ui);
-                                        if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
+                                        if crate::cmenu::item(ui, true, "Audio Hardware...", "", "").clicked() {
                                             *eq_open = Some(u64::MAX);
                                             ui.close();
                                         }
@@ -2884,7 +2876,7 @@ impl App {
                 header_picked = true;
             }
             crate::cmenu::context(ui, "Track", &hresp, |ui| {
-                if crate::cmenu::item(ui, true, &*("Add Stereo Track Below"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Add Stereo Track Below", "", "").clicked() {
                     let id = s.id();
                     let mut t = s.tracks[ti].clone();
                     t.id = id;
@@ -2895,18 +2887,18 @@ impl App {
                     hist = Some("Add Track");
                     ui.close();
                 }
-                if crate::cmenu::item(ui, true, &*("Delete Track"), "", "").clicked() {
+                if crate::cmenu::item(ui, true, "Delete Track", "", "").clicked() {
                     s.tracks.remove(ti);
                     s.selected_track = 0;
                     hist = Some("Delete Track");
                     ui.close();
                 }
                 crate::cmenu::sep(ui);
-                if crate::cmenu::item(ui, true, &*(if s.tracks.get(ti).map(|t| t.minimized).unwrap_or(false) {
+                if crate::cmenu::item(ui, true, if s.tracks.get(ti).map(|t| t.minimized).unwrap_or(false) {
                         "Restore Track"
                     } else {
                         "Minimize Track"
-                    }), "", "")
+                    }, "", "")
                     .clicked()
                 {
                     if let Some(t) = s.tracks.get_mut(ti) {
@@ -2915,7 +2907,7 @@ impl App {
                     ui.close();
                 }
                 for (h, l) in [(64.0, "Small"), (96.0, "Medium"), (150.0, "Large")] {
-                    if crate::cmenu::item(ui, true, &*(format!("Height: {l}")), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, &format!("Height: {l}"), "", "").clicked() {
                         if let Some(t) = s.tracks.get_mut(ti) {
                             t.height = h;
                             t.minimized = false;
@@ -2940,8 +2932,8 @@ impl App {
                 .iter()
                 .position(|r| y < r.center().y)
                 .unwrap_or(lane_rects.len());
-            if let Some(s) = self.session.as_mut() {
-                if let Some(src) = s.tracks.get(from).cloned() {
+            if let Some(s) = self.session.as_mut()
+                && let Some(src) = s.tracks.get(from).cloned() {
                     let (tid, mut nid) = (s.id(), s.next_id + 1);
                     let copy = crate::workflows::duplicate_track(&src, format!("{} copy", src.name), tid, &mut nid);
                     s.next_id = nid.max(s.next_id);
@@ -2952,15 +2944,14 @@ impl App {
                     s.touch();
                     hist = Some("Duplicate Track");
                 }
-            }
         } else if let Some((from, y, false)) = track_drop {
             // the track goes where it was dropped (between the rows around the pointer)
             let to = lane_rects
                 .iter()
                 .position(|r| y < r.center().y)
                 .unwrap_or(lane_rects.len());
-            if let Some(s) = self.session.as_mut() {
-                if from < s.tracks.len() {
+            if let Some(s) = self.session.as_mut()
+                && from < s.tracks.len() {
                     let to = if to > from { to - 1 } else { to }.min(s.tracks.len() - 1);
                     if to != from {
                         let t = s.tracks.remove(from);
@@ -2970,11 +2961,10 @@ impl App {
                         hist = Some("Move Track");
                     }
                 }
-            }
         }
         // while a track is dragged, a line shows where it will land
-        if let MDrag::TrackMove { .. } = self.multi_drag.drag {
-            if let Some(pp) = ui.ctx().pointer_latest_pos() {
+        if let MDrag::TrackMove { .. } = self.multi_drag.drag
+            && let Some(pp) = ui.ctx().pointer_latest_pos() {
                 let to = lane_rects
                     .iter()
                     .position(|r| pp.y < r.center().y)
@@ -2989,7 +2979,6 @@ impl App {
                     Stroke::new(2.0, theme::accent()),
                 );
             }
-        }
         if let Some((ti, slot)) = want_slot {
             if let Some(s) = &mut self.session {
                 s.selected_track = ti;
@@ -3144,8 +3133,8 @@ impl App {
                             ));
                         }
                     }
-                    if let MDrag::StretchL { id, .. } | MDrag::StretchR { id, .. } = drag_now {
-                        if id == c.id {
+                    if let MDrag::StretchL { id, .. } | MDrag::StretchR { id, .. } = drag_now
+                        && id == c.id {
                             clip_painter.text(
                                 pos2(cr.center().x, cr.center().y),
                                 egui::Align2::CENTER_CENTER,
@@ -3154,7 +3143,6 @@ impl App {
                                 Color32::WHITE,
                             );
                         }
-                    }
                     // waveform
                     if let Some(f) = self.file(c.file_id) {
                         let body = Rect::from_min_max(pos2(cr.left(), hb.bottom()), cr.max);
@@ -3704,8 +3692,8 @@ impl App {
                         }
                     };
                 }
-                if zr.dragged() {
-                    if let (Some(pp), Some(s)) = (zr.interact_pointer_pos(), self.session.as_mut())
+                if zr.dragged()
+                    && let (Some(pp), Some(s)) = (zr.interact_pointer_pos(), self.session.as_mut())
                     {
                         match self.multi_drag.drag {
                             MDrag::TrackH {
@@ -3730,7 +3718,6 @@ impl App {
                             _ => {}
                         }
                     }
-                }
                 if zr.drag_stopped() {
                     // a resized track is its own undo step, so undoing a later change keeps the height
                     if matches!(self.multi_drag.drag, MDrag::TrackH { .. }) {
@@ -3782,8 +3769,8 @@ impl App {
                 s.touch();
                 Some(i)
             };
-            if aresp.clicked() {
-                if let Some(pp) = aresp.interact_pointer_pos() {
+            if aresp.clicked()
+                && let Some(pp) = aresp.interact_pointer_pos() {
                     if on_line(pp) && !locked {
                         let i = self.session.as_mut().and_then(|s| add(s, pp));
                         if let Some(i) = i {
@@ -3798,25 +3785,19 @@ impl App {
                         }
                     }
                 }
-            }
-            if aresp.drag_started() && !locked {
-                if let Some(pp) = ui
+            if aresp.drag_started() && !locked
+                && let Some(pp) = ui
                     .input(|i| i.pointer.press_origin())
                     .or(aresp.interact_pointer_pos())
-                {
-                    if on_line(pp) {
-                        if let Some(idx) = self.session.as_mut().and_then(|s| add(s, pp)) {
+                    && on_line(pp)
+                        && let Some(idx) = self.session.as_mut().and_then(|s| add(s, pp)) {
                             self.multi_drag.key_sel.only(target, idx);
                             self.multi_drag.drag = MDrag::AutoPoint { track: *ti, idx };
                         }
-                    }
-                }
-            }
-            if aresp.dragged() {
-                if let (Some(pp), MDrag::AutoPoint { track, idx }) =
+            if aresp.dragged()
+                && let (Some(pp), MDrag::AutoPoint { track, idx }) =
                     (aresp.interact_pointer_pos(), self.multi_drag.drag)
-                {
-                    if track == *ti {
+                    && track == *ti {
                         // Shift locks the point to the main 8 directions, like clips and keyframes
                         let pp = if ui.input(|i| i.modifiers.shift) {
                             ui.input(|i| i.pointer.press_origin())
@@ -3839,8 +3820,6 @@ impl App {
 
                         auto_hist = Some("Edit Automation");
                     }
-                }
-            }
             if aresp.drag_stopped()
                 && matches!(self.multi_drag.drag, MDrag::AutoPoint { track, .. } if track == *ti)
             {
@@ -4024,12 +4003,11 @@ impl App {
                 }),
                 _ => None,
             };
-            if let Some((id, right)) = edge {
-                if let Some(r) = hits.iter().find(|h| h.1 == id).map(|h| h.0).filter(|r| r.is_positive()) {
+            if let Some((id, right)) = edge
+                && let Some(r) = hits.iter().find(|h| h.1 == id).map(|h| h.0).filter(|r| r.is_positive()) {
                     let p = ui.painter().with_clip_rect(lanes.intersect(tracks_rect));
                     paint_trim_bracket(&p, r, lanes, right, theme::accent());
                 }
-            }
         }
         let snap_px = self.prefs.snapping_distance();
         let snap_prefs = self.prefs.clone();
@@ -4216,11 +4194,10 @@ impl App {
                 };
                 // several picked clips drag as one unit: record who moves with the clip
                 // in hand, and where each of them sits now
-                if let MDrag::Move { id, .. } = self.multi_drag.drag {
-                    if self.multi_drag.crew.is_empty() {
+                if let MDrag::Move { id, .. } = self.multi_drag.drag
+                    && self.multi_drag.crew.is_empty() {
                         self.multi_drag.crew = s.drag_crew(id);
                     }
-                }
                 // Alt+drag moves a copy of the whole unit and leaves the originals in place
                 if let (
                     MDrag::Move {
@@ -4297,8 +4274,8 @@ impl App {
                 }
             }
         }
-        if resp.dragged() && !middle {
-            if let Some(pp) = resp.interact_pointer_pos() {
+        if resp.dragged() && !middle
+            && let Some(pp) = resp.interact_pointer_pos() {
                 let drag = self.multi_drag.drag;
                 // the readout stays by the real pointer
                 let real_pp = pp;
@@ -4563,8 +4540,8 @@ impl App {
                         let body = hits.iter().find(|h| h.1 == id).map(|h| {
                             Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
                         });
-                        if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            if idx < c.env.len() {
+                        if let (Some(c), Some(body)) = (s.clip_mut(id), body)
+                            && idx < c.env.len() {
                                 let lo = if idx > 0 { c.env[idx - 1].0 } else { 0.0 };
                                 let hi = if idx + 1 < c.env.len() {
                                     c.env[idx + 1].0
@@ -4585,7 +4562,6 @@ impl App {
                                 s.touch();
                                 self.multi_drag.changed = true;
                             }
-                        }
                     }
                     MDrag::FadePt { id, out, idx } => {
                         let (efin, efout) = eff.get(&id).map(|e| (e.0, e.1)).unwrap_or((0.0, 0.0));
@@ -4625,8 +4601,8 @@ impl App {
                         let body = hits.iter().find(|h| h.1 == id).map(|h| {
                             Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
                         });
-                        if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            if idx < c.pan_env.len() {
+                        if let (Some(c), Some(body)) = (s.clip_mut(id), body)
+                            && idx < c.pan_env.len() {
                                 let lo = if idx > 0 { c.pan_env[idx - 1].0 } else { 0.0 };
                                 let hi = if idx + 1 < c.pan_env.len() {
                                     c.pan_env[idx + 1].0
@@ -4645,7 +4621,6 @@ impl App {
                                 s.touch();
                                 self.multi_drag.changed = true;
                             }
-                        }
                     }
                     MDrag::TimeSel { anchor } => {
                         let (a, b) = if t < anchor { (t, anchor) } else { (anchor, t) };
@@ -4664,7 +4639,6 @@ impl App {
                 }
                 ui.ctx().request_repaint();
             }
-        }
         if resp.drag_stopped() {
             let label = match self.multi_drag.drag {
                 MDrag::Move { .. } => Some(if self.multi_drag.crew.len() > 1 {
@@ -4689,8 +4663,8 @@ impl App {
             self.multi_drag.crew.clear();
             self.multi_drag.drag = MDrag::None;
         }
-        if resp.clicked() {
-            if let Some(pp) = resp.interact_pointer_pos() {
+        if resp.clicked()
+            && let Some(pp) = resp.interact_pointer_pos() {
                 let t = t_of(pp.x).max(0.0);
                 let (h, track) = hit_test(self.session.as_ref().unwrap(), pp);
                 let (shift, ctrl) =
@@ -4825,9 +4799,8 @@ impl App {
                     }
                 }
             }
-        }
-        if resp.double_clicked() {
-            if let Some(pp) = resp.interact_pointer_pos() {
+        if resp.double_clicked()
+            && let Some(pp) = resp.interact_pointer_pos() {
                 let h = hit_test(self.session.as_ref().unwrap(), pp).0;
                 if let Hit::PanPoint(id, idx) = h {
                     if let Some(c) = self.session.as_mut().and_then(|s| s.clip_mut(id)) {
@@ -4846,7 +4819,6 @@ impl App {
                     self.pending_cmd = Some("editsource");
                 }
             }
-        }
         self.multi_drag.geom = Some((lanes.intersect(tracks_rect), lane_rects.clone(), view));
         // drop from Files panel: the clip's start snaps to the session start, the playhead and the
         // edges of the clips already on that track when it comes within a few pixels of them
@@ -4888,8 +4860,8 @@ impl App {
                     None => (t, false),
                 }
             };
-        if let Some(fid) = resp.dnd_hover_payload::<u64>() {
-            if let Some(hp) = ui.ctx().pointer_hover_pos() {
+        if let Some(fid) = resp.dnd_hover_payload::<u64>()
+            && let Some(hp) = ui.ctx().pointer_hover_pos() {
                 let tk = lane_rects
                     .iter()
                     .position(|r| hp.y >= r.top() && hp.y < r.bottom());
@@ -4954,9 +4926,8 @@ impl App {
                     }
                 }
             }
-        }
-        if let Some(fid) = resp.dnd_release_payload::<u64>() {
-            if let Some(hp) = ui
+        if let Some(fid) = resp.dnd_release_payload::<u64>()
+            && let Some(hp) = ui
                 .ctx()
                 .pointer_interact_pos()
                 .or(ui.ctx().pointer_hover_pos())
@@ -4969,54 +4940,52 @@ impl App {
                 let (t, _) = drop_start(self.session.as_ref().unwrap(), hp, tk, len);
                 self.place_file(*fid, tk, t);
             }
-        }
         crate::cmenu::context(ui, "Track", &resp, |ui| {
             let has = self
                 .session
                 .as_ref()
                 .and_then(|s| s.selected_clip)
                 .is_some();
-            if crate::cmenu::item(ui, has, &*("Split at Playhead"), "Ctrl+K", "")
+            if crate::cmenu::item(ui, has, "Split at Playhead", "Ctrl+K", "")
                 .clicked()
             {
                 self.pending_cmd = Some("split");
                 ui.close();
             }
-            if crate::cmenu::item(ui, has, &*("Delete Clip"), "Del", "")
+            if crate::cmenu::item(ui, has, "Delete Clip", "Del", "")
                 .clicked()
             {
                 self.pending_cmd = Some("delete");
                 ui.close();
             }
-            if crate::cmenu::item(ui, has, &*("Mute / Unmute Clip"), "", "")
+            if crate::cmenu::item(ui, has, "Mute / Unmute Clip", "", "")
                 .clicked()
             {
-                if let Some(s) = &mut self.session {
-                    if let Some(c) = s.selected_clip.and_then(|id| s.clip_mut(id)) {
+                if let Some(s) = &mut self.session
+                    && let Some(c) = s.selected_clip.and_then(|id| s.clip_mut(id)) {
                         c.muted = !c.muted;
                     }
-                }
                 hist = Some("Mute Clip");
                 ui.close();
             }
-            if crate::cmenu::item(ui, has, &*("Edit Source File"), "", "")
+            if crate::cmenu::item(ui, has, "Edit Source File", "", "")
                 .clicked()
             {
                 self.pending_cmd = Some("editsource");
                 ui.close();
             }
-            if crate::cmenu::item(ui, has, &*("Edit Original"), "", "")
+            if crate::cmenu::item(ui, has, "Edit Original", "", "")
                 .clicked()
             {
                 self.pending_cmd = Some("clip.edit_original");
                 ui.close();
             }
             crate::cmenu::sep(ui);
-            if crate::cmenu::item(ui, true, &*("Add Marker"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Add Marker", "", "").clicked() {
                 self.pending_cmd = Some("marker");
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, &*("Mixdown Session to New File"), "", "").clicked() {
+            if crate::cmenu::item(ui, true, "Mixdown Session to New File", "", "").clicked() {
                 self.pending_cmd = Some("mixdown");
                 ui.close();
             }
@@ -5227,14 +5196,14 @@ impl App {
                         .truncate()
                         .min_size(vec2(w, 18.0))
                         .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
-                    if crate::cmenu::radio(ui, true, true, &*(format!("Stereo: {dev}")), "")
+                    if crate::cmenu::radio(ui, true, true, &format!("Stereo: {dev}"), "")
                         .clicked()
                     {
                         s.master.output = "Default Output".into();
                         ui.close();
                     }
                     crate::cmenu::sep(ui);
-                    if crate::cmenu::item(ui, true, &*("Audio Hardware..."), "", "").clicked() {
+                    if crate::cmenu::item(ui, true, "Audio Hardware...", "", "").clicked() {
                         open_hw = true;
                         ui.close();
                     }
@@ -5354,8 +5323,8 @@ impl App {
                         egui::CursorIcon::Default
                     });
                 }
-                if aresp.clicked() {
-                    if let Some(pp) = aresp.interact_pointer_pos() {
+                if aresp.clicked()
+                    && let Some(pp) = aresp.interact_pointer_pos() {
                         if on_line(pp) {
                             if let Some(s) = self.session.as_mut() {
                                 let i = curves::insert_key(
@@ -5373,14 +5342,12 @@ impl App {
                             self.multi_drag.key_sel.clear();
                         }
                     }
-                }
-                if aresp.drag_started() {
-                    if let Some(pp) = ui
+                if aresp.drag_started()
+                    && let Some(pp) = ui
                         .input(|i| i.pointer.press_origin())
                         .or(aresp.interact_pointer_pos())
-                    {
-                        if on_line(pp) {
-                            if let Some(s) = self.session.as_mut() {
+                        && on_line(pp)
+                            && let Some(s) = self.session.as_mut() {
                                 let idx = curves::insert_key(
                                     &mut s.master.vol_env,
                                     &mut s.master.vol_h,
@@ -5395,14 +5362,10 @@ impl App {
                                     idx,
                                 };
                             }
-                        }
-                    }
-                }
-                if aresp.dragged() {
-                    if let (Some(pp), MDrag::AutoPoint { track, idx }) =
+                if aresp.dragged()
+                    && let (Some(pp), MDrag::AutoPoint { track, idx }) =
                         (aresp.interact_pointer_pos(), self.multi_drag.drag)
-                    {
-                        if track == usize::MAX {
+                        && track == usize::MAX {
                             // Shift locks the point to the main 8 directions, like clips and keyframes
                             let pp = if ui.input(|i| i.modifiers.shift) {
                                 ui.input(|i| i.pointer.press_origin())
@@ -5422,8 +5385,6 @@ impl App {
                             }
                             auto_hist = Some("Edit Master Volume Automation");
                         }
-                    }
-                }
                 if aresp.drag_stopped()
                     && matches!(self.multi_drag.drag, MDrag::AutoPoint { track, .. } if track == usize::MAX)
                 {
@@ -5522,14 +5483,13 @@ impl App {
                 | MDrag::StretchR { .. } => self.multi_drag.edge_snap.map(x_of),
                 _ => None,
             };
-            if let Some(x) = snap_x {
-                if x >= lanes.left() && x <= lanes.right() {
+            if let Some(x) = snap_x
+                && x >= lanes.left() && x <= lanes.right() {
                     p.line_segment(
                         [pos2(x, ruler.top()), pos2(x, tracks_rect.bottom())],
                         Stroke::new(2.0, theme::snap_line()),
                     );
                 }
-            }
         }
         // vertical navigator: a miniature of the tracks with the visible window; drag the window to
         // scroll, stretch its top/bottom grips (or use the wheel over it) to make the tracks taller
@@ -5630,11 +5590,10 @@ impl App {
                             s.selected_track = ti;
                             self.ws.layout.show(crate::workspace::PanelId::EffectsRack);
                         }
-                        if touched {
-                            if let Some(s) = self.session.as_mut() {
+                        if touched
+                            && let Some(s) = self.session.as_mut() {
                                 s.touch();
                             }
-                        }
                     }
                 });
             });

@@ -305,9 +305,10 @@ first `Session::id()`, `src/session.rs:860`).
 `saturating_add` in `Session::id`. **Test:** a session with that id opens (or errors) without a panic,
 and adding a track works.
 
-### - [ ] 94. Save As .sesx drops the Master rack and Track EQ (High)
+### - [x] 94. Save As .sesx drops the Master rack and Track EQ (High)
 
-- **Status:** Fixed in part, see #218
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is items 218 and 273. Test: see #273
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. .sesx keeps the Master rack and mute, Track EQ and the metronome, but the compatibility window now opens on every save (#218) and slot Mix is still lost (#226). Round 2, part 4.
 
@@ -667,9 +668,10 @@ works but MP3 export fails.
 **Fix:** one shared search in the same order (chosen folders, bundled, downloaded, PATH, guessed) for
 both. **Test:** with only a downloaded build in a stand-in decoders folder, `find()` returns it.
 
-### - [ ] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
+### - [x] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
 
-- **Status:** Fixed in part, see #273
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 273. Test: see #273
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #273
@@ -876,9 +878,10 @@ file. The pattern of items 111 and 150, not covered by item 8's fix.
 **Fix:** read the array entry by entry keeping strings; on a read error, don't save over the file until
 it has been read. **Test:** `["a.sesx", 5, "b.sesx"]` loads a.sesx and b.sesx.
 
-### - [ ] 234. Save As over another open file (High)
+### - [x] 234. Save As over another open file (High)
 
-- **Status:** Fixed in part, see #277
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): the rest is item 277. Test: see #277
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #277
@@ -986,9 +989,10 @@ any line starting with "Name," is skipped as the header, so a marker called "Nam
 **Fix:** parse quoted fields across lines and skip only an exact header on the first line. **Test:**
 `markers_from_csv(&markers_to_csv(&ms))` equals `ms` for those two names.
 
-### - [ ] 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
+### - [x] 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): clip groups never open the compatibility window and the conversion keeps them (they are simply not written). Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/compat.rs:123`: Save with Convert runs `convert` only on `pend.copy`, so the open session keeps
@@ -1000,9 +1004,10 @@ its groups and `issues()` asks again at every save. Preview Conversion and the
 copy written; never clear them in the open session. **Test:** a session with a clip group saves as
 .sesx twice without the window, and Preview Conversion leaves `groups` unchanged.
 
-### - [ ] 277. Ctrl+S refused when a file is open under two spellings (Medium)
+### - [x] 277. Ctrl+S refused when a file is open under two spellings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): Save to the file's own path skips the open-file guard (`save_file_at`). Test: `tests_review::item277_save_to_its_own_path_is_never_refused`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/app.rs:2538`: `open_file_at_write_except(&path, Some(id))` runs for Save as well as Save As, and
@@ -1014,9 +1019,10 @@ Same kind of over-reach as item 259.
 **Fix:** refuse only when the target is not this file's own path, or offer to close or reload the
 other entry. **Test:** two entries for one disk file: Save on the first succeeds.
 
-### - [ ] 280. Write guards query the disk for every open file (Low)
+### - [x] 280. Write guards query the disk for every open file (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): each open file keeps its disk identity from open, save and relink (`AudioFile::disk_id`); a write looks up only the target, once (`open_file_at_write_with`); `may_be_same_file` is gone. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/library.rs:435`: `open_file_at_write_except` calls `may_be_same_file` for every open file, and
@@ -1027,9 +1033,10 @@ that went offline: every Save As or Export waits for the SMB timeout.
 opened, or look them up off the UI thread with a time limit. **Test:** with a stand-in identity
 lookup that sleeps, the guard calls it once per write, not once per open file.
 
-### - [ ] 282. The write guards' same-file rule is not documented or tested (Low)
+### - [x] 282. The write guards' same-file rule is not documented or tested (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-04, branch `fix/review-items-3` (not committed yet): docs/PATHS-AND-RECENT.md P2 has the write-guard rule. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 
 `src/library.rs:435`: `may_be_same_file` asks the disk when the text differs, against P2 ("Different

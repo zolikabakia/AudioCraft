@@ -117,38 +117,6 @@ fn write_help(out: &mut impl std::io::Write) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod help_tests {
-    /// A writer that takes `room` bytes, then fails as a closed pipe does.
-    struct ClosesAfter {
-        room: usize,
-    }
-    impl std::io::Write for ClosesAfter {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            if self.room == 0 {
-                return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"));
-            }
-            let n = buf.len().min(self.room);
-            self.room -= n;
-            Ok(n)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// `audiocraft --help | head` closed the pipe and the help panicked (seen on Fedora).
-    #[test]
-    fn help_into_a_closed_pipe_ends_without_a_panic() {
-        let mut out = ClosesAfter { room: 40 };
-        assert!(super::write_help(&mut out).is_err(), "it stops at the closed pipe");
-        let mut all = Vec::new();
-        assert!(super::write_help(&mut all).is_ok());
-        let text = String::from_utf8_lossy(&all);
-        assert!(text.starts_with(&format!("AudioCraft {}", env!("CARGO_PKG_VERSION"))), "the help starts with the version");
-    }
-}
-
 /// When the process started (for `AUDIOCRAFT_STARTUP_TIME=1`, which prints the time to the first frame).
 pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
@@ -491,5 +459,37 @@ fn app_icon(size: u32) -> egui::IconData {
         rgba: icon::rgba(size),
         width: size,
         height: size,
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    /// A writer that takes `room` bytes, then fails as a closed pipe does.
+    struct ClosesAfter {
+        room: usize,
+    }
+    impl std::io::Write for ClosesAfter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.room == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"));
+            }
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `audiocraft --help | head` closed the pipe and the help panicked (seen on Fedora).
+    #[test]
+    fn help_into_a_closed_pipe_ends_without_a_panic() {
+        let mut out = ClosesAfter { room: 40 };
+        assert!(super::write_help(&mut out).is_err(), "it stops at the closed pipe");
+        let mut all = Vec::new();
+        assert!(super::write_help(&mut all).is_ok());
+        let text = String::from_utf8_lossy(&all);
+        assert!(text.starts_with(&format!("AudioCraft {}", env!("CARGO_PKG_VERSION"))), "the help starts with the version");
     }
 }

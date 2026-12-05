@@ -240,11 +240,10 @@ impl eframe::App for App {
             theme::sync_title_bar(self.plug_dock.main);
         }
         self.apply_ui_prefs(&ctx);
-        if self.frame_count == 1 && std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some() {
-            if let Some(t) = crate::STARTED.get() {
+        if self.frame_count == 1 && std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some()
+            && let Some(t) = crate::STARTED.get() {
                 eprintln!("first frame after {} ms", t.elapsed().as_millis());
             }
-        }
         // open the audio device once the window is up, so it never holds up the first frame
         if self.frame_count == 2 && self.screenshot.is_none() {
             let before = self.engine.lock().out_rate;
@@ -253,11 +252,10 @@ impl eframe::App for App {
                 self.engine.lock().reset_chains();
                 self.mix_key = (u64::MAX, 0, 0);
             }
-            if std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some() {
-                if let Some(t) = crate::STARTED.get() {
+            if std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some()
+                && let Some(t) = crate::STARTED.get() {
                     eprintln!("audio ready after {} ms", t.elapsed().as_millis());
                 }
-            }
         }
         // AUDIOCRAFT_IDLE_TEST=seconds: print frames drawn per second, then close (diagnostics)
         if let Some(secs) = std::env::var("AUDIOCRAFT_IDLE_TEST")
@@ -303,8 +301,8 @@ impl eframe::App for App {
         let t = ctx.input(|i| i.time);
         self.update_meter_hold(t);
         // a press anywhere but the Effects Rack hands Delete back to the editor
-        if ctx.input(|i| i.pointer.primary_pressed()) {
-            if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
+        if ctx.input(|i| i.pointer.primary_pressed())
+            && let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
                 let on_panels = ctx
                     .layer_id_at(p)
                     .map(|l| l.order == egui::Order::Background)
@@ -317,7 +315,6 @@ impl eframe::App for App {
                 self.files_focus =
                     on_panels && self.files_drop_rects_last.iter().any(|r| r.contains(p));
             }
-        }
         if self.is_playing() || self.is_recording() || self.engine.lock().files_preview.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -402,11 +399,10 @@ impl eframe::App for App {
         if self.dialog.is_none() {
             if let Some(d) = self.extra.dialog_queue.pop_front() {
                 self.dialog = Some(d);
-            } else if !self.screen_busy() {
-                if let Some((id, track, at)) = self.extra.mismatch_queue.pop_front() {
+            } else if !self.screen_busy()
+                && let Some((id, track, at)) = self.extra.mismatch_queue.pop_front() {
                     self.place_file(id, track, at);
                 }
-            }
         }
         // files double-clicked while AudioCraft runs: opened here, and the window comes forward
         let handed: Vec<std::path::PathBuf> = match &self.extra.open_requests {
@@ -714,9 +710,9 @@ impl App {
             "trazor" => self.tool = Tool::Razor,
             "tslip" => self.tool = Tool::Slip,
             "tsel" => self.tool = Tool::TimeSel,
-            "tmarquee" | "tlasso" | "tbrush" | "theal" => {
+            "tmarquee" | "tlasso" | "tbrush" | "theal"
                 // the spectral tools work on the spectral display of the Waveform Editor
-                if self.mode == Mode::Waveform {
+                if self.mode == Mode::Waveform => {
                     self.tool = match c {
                         "tmarquee" => Tool::Marquee,
                         "tlasso" => Tool::Lasso,
@@ -725,7 +721,6 @@ impl App {
                     };
                     self.spectral = true;
                 }
-            }
             _ => {}
         }
     }
@@ -841,10 +836,7 @@ impl App {
             self.panels.stats = false;
             return true;
         }
-        if self.extra.help_topic.take().is_some() {
-            return true;
-        }
-        false
+        self.extra.help_topic.take().is_some()
     }
 
     fn handle_dropped(&mut self, ctx: &egui::Context) {
@@ -1107,7 +1099,7 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_default();
-                        if crate::cmenu::item(ui, true, &*(name), "", "")
+                        if crate::cmenu::item(ui, true, &(name), "", "")
                             .on_hover_text(p.display().to_string())
                             .clicked()
                         {
@@ -1324,11 +1316,10 @@ impl App {
                         {
                             let on = en.get(i).copied().unwrap_or(false);
                             let exists = i < en.len();
-                            if crate::cmenu::check(ui, exists, on, label, "").clicked() {
-                                if let Err(e) = this.exec(id, &ctx) {
+                            if crate::cmenu::check(ui, exists, on, label, "").clicked()
+                                && let Err(e) = this.exec(id, &ctx) {
                                     this.status = e;
                                 }
-                            }
                         }
                     });
                 });
@@ -2113,8 +2104,8 @@ impl App {
                     e.end = 1e9;
                     e.looping = true;
                 }
-                if self.frame_count == 70 {
-                    if let Some(id) = self.current {
+                if self.frame_count == 70
+                    && let Some(id) = self.current {
                         let t = crate::rack::RackTarget::File(id);
                         if let Some((_, mut slots, _)) = self.rack_get(t) {
                             if let Some(crate::dsp::EffectSlot {
@@ -2129,7 +2120,6 @@ impl App {
                             self.rack_set(t, slots, None);
                         }
                     }
-                }
                 let mut e = self.engine.lock();
                 e.render(800);
                 if self.frame_count == 69 || self.frame_count == 109 {
@@ -2172,11 +2162,9 @@ impl App {
                         .embed
                         .as_ref()
                         .and_then(|e| crate::plugdock::native::capture(e.window()))
-                    {
-                        if let Some(img) = image::RgbaImage::from_raw(cw, ch, px) {
+                        && let Some(img) = image::RgbaImage::from_raw(cw, ch, px) {
                             let _ = img.save(path.with_file_name("plugin-editor.png"));
                         }
-                    }
                 }
                 let np = path.with_file_name(format!(
                     "{}-native.png",
@@ -2195,7 +2183,7 @@ impl App {
         // AUDIOCRAFT_SHOT_FRAME picks the frame (default 120), to photograph a moment after the
         // scripted clicks (AUDIOCRAFT_SHOT_CLICKS)
         let shot_frame = std::env::var("AUDIOCRAFT_SHOT_FRAME").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(120);
-        if self.frame_count as u64 >= shot_frame && !self.shot_requested {
+        if self.frame_count >= shot_frame && !self.shot_requested {
             self.shot_requested = true;
             let done = self.shot_done.clone();
             ctx.request_screenshot(move |img| {
@@ -2207,11 +2195,10 @@ impl App {
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
-                    if let Err(e) = buf.save(&path) {
+                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes)
+                    && let Err(e) = buf.save(&path) {
                         eprintln!("screenshot save failed: {e}");
                     }
-                }
                 done.store(true, Ordering::SeqCst);
             });
         }
@@ -2245,15 +2232,15 @@ impl App {
 
     fn update_meter_hold(&mut self, t: f64) {
         let m = self.engine.lock().meter;
-        for c in 0..2 {
+        for (c, &level) in m.iter().enumerate() {
             // Only a level above 0 dBFS lights the clip indicator: a file touching full scale
             // (e.g. a 16-bit -32768 sample) is not clipping, and a quiet file must never
             // inherit a red light from earlier playback.
-            if crate::theme::is_over(m[c]) {
+            if crate::theme::is_over(level) {
                 self.meter_clip[c] = true;
             }
-            if m[c] >= self.meter_hold[c] || t - self.meter_hold_time[c] > 1.5 {
-                self.meter_hold[c] = m[c];
+            if level >= self.meter_hold[c] || t - self.meter_hold_time[c] > 1.5 {
+                self.meter_hold[c] = level;
                 self.meter_hold_time[c] = t;
             }
         }
@@ -2302,12 +2289,12 @@ impl App {
                             n => format!("{n} ch"),
                         };
                         let bits = if f.float { "32-bit (float)".to_string() } else { format!("{}-bit", f.bits) };
-                        (format!("{} Hz \u{2022} {} \u{2022} {}", f.data.rate, bits, chs), f.size_bytes() as u64, f.data.duration())
+                        (format!("{} Hz \u{2022} {} \u{2022} {}", f.data.rate, bits, chs), f.size_bytes(), f.data.duration())
                     }),
                     Mode::Multitrack => self.session.as_ref().map(|s| {
                         // the audio the session uses, as it sits in memory
                         let used: std::collections::HashSet<u64> = s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).collect();
-                        let bytes: u64 = self.files.iter().filter(|f| used.contains(&f.id)).map(|f| f.size_bytes() as u64).sum();
+                        let bytes: u64 = self.files.iter().filter(|f| used.contains(&f.id)).map(|f| f.size_bytes()).sum();
                         (format!("{} Hz \u{2022} {} \u{2022} 32-bit Mixing", s.rate, if s.bits == 32 { "32-bit (float)".to_string() } else { format!("{}-bit", s.bits) }), bytes, s.length())
                     }),
                 };
@@ -2344,18 +2331,16 @@ impl App {
                     // keep the reading fresh while nothing else redraws
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
                 }
-                if on[4] {
-                    if let Some(m) = sys.mem {
+                if on[4]
+                    && let Some(m) = sys.mem {
                         item(ui, format!("RAM {}", fmt_bytes(m)));
                         sep(ui);
                     }
-                }
-                if on[3] {
-                    if let Some(f) = sys.disk_free {
+                if on[3]
+                    && let Some(f) = sys.disk_free {
                         item(ui, format!("{} free", fmt_bytes(f)));
                         sep(ui);
                     }
-                }
                 if let Some((fmt, size, dur)) = info {
                     if on[2] {
                         item(ui, audio::fmt_time(dur));
@@ -2442,8 +2427,7 @@ impl App {
         let zone = craft_ui::runtime::drag::DropZone::new(ui.layer_id(), body);
         if let Some((title, edge)) =
             craft_ui::runtime::drag::zone_target(ui, egui::Id::unique("ac_editor_drop"), zone, &target)
-        {
-            if let Some(p) = crate::workspace::PanelId::from_title(&title) {
+            && let Some(p) = crate::workspace::PanelId::from_title(&title) {
                 self.extra.tab_drop = Some(crate::dock::TabDrop {
                     panel: p,
                     region: crate::dock::Region::Left,
@@ -2451,7 +2435,6 @@ impl App {
                     side: crate::dock::DropSide::Editor(edge),
                 });
             }
-        }
         ui.allocate_rect(avail, egui::Sense::hover());
     }
 

@@ -13,21 +13,13 @@ pub struct Snapshot {
     pub cpu: Option<f32>,
 }
 
+#[derive(Default)]
 pub struct Monitor {
     last: Option<(Instant, u64)>,
     pub snap: Snapshot,
     at: Option<Instant>,
 }
 
-impl Default for Monitor {
-    fn default() -> Self {
-        Monitor {
-            last: None,
-            snap: Snapshot::default(),
-            at: None,
-        }
-    }
-}
 
 impl Monitor {
     /// Refresh about once a second.

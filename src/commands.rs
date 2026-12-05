@@ -1622,18 +1622,16 @@ impl App {
                     return Err("Add a marker first (M).".into());
                 };
                 if self.mode == Mode::Multitrack {
-                    if let Some(s) = self.session.as_mut() {
-                        if i < s.markers.len() {
+                    if let Some(s) = self.session.as_mut()
+                        && i < s.markers.len() {
                             s.markers.remove(i);
                             s.touch();
                         }
-                    }
                     self.session_push("Delete Marker");
-                } else if let Some(f) = self.cur_mut() {
-                    if i < f.markers.len() {
+                } else if let Some(f) = self.cur_mut()
+                    && i < f.markers.len() {
                         f.markers.remove(i);
                     }
-                }
                 self.status = "Marker deleted".into();
             }
             "marker.export" => {
@@ -1789,13 +1787,12 @@ impl App {
             "clip.fade_in" | "clip.fade_out" => {
                 self.ensure_session();
                 let mut applied = false;
-                if let Some(s) = self.session.as_mut() {
-                    if let Some(c) = s.selected_clip.and_then(|id| s.clip_mut(id)) {
+                if let Some(s) = self.session.as_mut()
+                    && let Some(c) = s.selected_clip.and_then(|id| s.clip_mut(id)) {
                         crate::workflows::fade_clip(c, id == "clip.fade_in", 0.25);
                         applied = true;
                         s.touch();
                     }
-                }
                 if !applied {
                     return Err("Select a clip to fade.".into());
                 }
@@ -1829,11 +1826,10 @@ impl App {
                         crate::workflows::crossfade_pair(&mut tail[0], &mut head[j], 2.0)
                     }
                 };
-                if overlap.is_some() {
-                    if let Some(s) = self.session.as_mut() {
+                if overlap.is_some()
+                    && let Some(s) = self.session.as_mut() {
                         s.touch();
                     }
-                }
                 let Some(secs) = overlap else {
                     return Err("The clips do not overlap (drag them together first).".into());
                 };
@@ -1912,8 +1908,8 @@ impl App {
             "track.delete" => {
                 self.ensure_session();
                 let mut removed = false;
-                if let Some(s) = self.session.as_mut() {
-                    if !s.tracks.is_empty() {
+                if let Some(s) = self.session.as_mut()
+                    && !s.tracks.is_empty() {
                         let i = s.selected_track.min(s.tracks.len() - 1);
                         s.tracks.remove(i);
                         s.selected_track = i.min(s.tracks.len().saturating_sub(1));
@@ -1921,7 +1917,6 @@ impl App {
                         s.touch();
                         removed = true;
                     }
-                }
                 if !removed {
                     return Err("The session has no tracks to delete.".into());
                 }

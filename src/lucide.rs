@@ -223,7 +223,7 @@ pub fn parse(d: &str) -> Vec<(Vec<Pos2>, bool)> {
                 last_c = None;
             }
             'C' | 'S' => {
-                let smooth = cmd.to_ascii_uppercase() == 'S';
+                let smooth = cmd.eq_ignore_ascii_case(&'S');
                 let (c1x, c1y) = if smooth {
                     match last_c {
                         Some((lx, ly)) => (2.0 * x - lx, 2.0 * y - ly),
@@ -262,7 +262,7 @@ pub fn parse(d: &str) -> Vec<(Vec<Pos2>, bool)> {
                 y = ey;
             }
             'Q' | 'T' => {
-                let smooth = cmd.to_ascii_uppercase() == 'T';
+                let smooth = cmd.eq_ignore_ascii_case(&'T');
                 let (qx, qy) = if smooth {
                     match last_c {
                         Some((lx, ly)) => (2.0 * x - lx, 2.0 * y - ly),
@@ -375,8 +375,8 @@ fn arc(
     let cx = cp * cxp - sp * cyp + (x1 + x2) / 2.0;
     let cy = sp * cxp + cp * cyp + (y1 + y2) / 2.0;
     let ang = |ux: f32, uy: f32, vx: f32, vy: f32| {
-        let a = (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
-        a
+        
+        (ux * vy - uy * vx).atan2(ux * vx + uy * vy)
     };
     let t1 = ang(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
     let mut dt = ang(

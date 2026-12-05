@@ -78,23 +78,30 @@ pub fn bundled() -> Option<PathBuf> {
         Some(Path::new(env!("CARGO_MANIFEST_DIR"))),
         cfg!(debug_assertions),
     );
-    bundled_in(&roots)
+    bundled_in(&roots, &own_folders(exe.as_deref()))
+}
+
+/// The program's own folders: the one it is in, and a macOS bundle's `Resources`.
+pub fn own_folders(exe: Option<&Path>) -> Vec<PathBuf> {
+    let mut own = Vec::new();
+    if let Some(dir) = exe.and_then(|e| e.parent()) {
+        own.push(dir.to_path_buf());
+        if let Some(contents) = dir.parent().filter(|_| cfg!(target_os = "macos")) {
+            own.push(contents.join("Resources"));
+        }
+    }
+    own
 }
 
 /// The folders `bundled()` searches: the program's own folder (and a macOS bundle's
 /// `Resources`); with `dev` (a debug build) also the folders above it, the working folder and
 /// the source folder.
 pub fn bundled_roots(exe: Option<&Path>, cwd: Option<&Path>, manifest: Option<&Path>, dev: bool) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = exe.and_then(|e| e.parent()) {
-        roots.push(dir.to_path_buf());
-        if let Some(contents) = dir.parent().filter(|_| cfg!(target_os = "macos")) {
-            roots.push(contents.join("Resources"));
-        }
-        if dev {
+    let mut roots: Vec<PathBuf> = own_folders(exe);
+    if let Some(dir) = exe.and_then(|e| e.parent())
+        && dev {
             roots.extend(dir.ancestors().skip(1).take(5).map(Path::to_path_buf));
         }
-    }
     if dev {
         roots.extend(cwd.map(Path::to_path_buf));
         roots.extend(manifest.map(Path::to_path_buf));
@@ -103,15 +110,11 @@ pub fn bundled_roots(exe: Option<&Path>, cwd: Option<&Path>, manifest: Option<&P
 }
 
 /// The first `vendor/ffmpeg/bin/ffmpeg` under `roots` that is a file AudioCraft trusts. The
-/// program's own folder (and a macOS bundle's `Resources`) holds what was installed with it; a
-/// development build's other roots get the full check.
-pub fn bundled_in(roots: &[PathBuf]) -> Option<PathBuf> {
+/// program's own folders (`own`, from `own_folders`: given, never guessed from the running
+/// program, REVIEW item 272) hold what was installed with it; a development build's other
+/// roots get the full check.
+pub fn bundled_in(roots: &[PathBuf], own: &[PathBuf]) -> Option<PathBuf> {
     let rel = relative_path();
-    let own: Vec<PathBuf> = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
-        .map(|d| vec![d.clone(), d.parent().map(|c| c.join("Resources")).unwrap_or_default()])
-        .unwrap_or_default();
     roots.iter().find_map(|r| {
         let c = r.join(&rel);
         let ok = if own.contains(r) { trusted_own(&c) } else { trusted(&c) };
@@ -119,10 +122,12 @@ pub fn bundled_in(roots: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
-/// On Unix, a program to run outside AudioCraft's own folder must not be a link, and it and
-/// every folder above it must belong to the person running AudioCraft (its effective user id,
-/// never `$HOME`'s owner) or to root and be writable by no one else: one planted by another
-/// account is refused (REVIEW items 26, 191). Elsewhere: any file.
+/// On Unix, a program to run outside AudioCraft's own folder must belong to the person running
+/// AudioCraft (its effective user id, never `$HOME`'s owner) or to root and be writable by no
+/// one else, and so must every folder above it: one planted by another account is refused
+/// (REVIEW items 26, 191). A link (Homebrew's `bin/ffmpeg` leads into its `Cellar`) is followed:
+/// the link itself and the folders it sits in, and the file it leads to and the folders that
+/// one sits in, all pass the same rules (item 271). Elsewhere: any file.
 #[cfg(unix)]
 pub fn trusted(p: &Path) -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail
@@ -134,16 +139,22 @@ pub fn trusted(p: &Path) -> bool {
 #[cfg(unix)]
 pub fn trusted_by(p: &Path, me: u32) -> bool {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let Ok(m) = std::fs::symlink_metadata(p) else { return false };
-    if m.file_type().is_symlink() {
-        return false;
-    }
-    let ok = |m: &std::fs::Metadata| (m.uid() == 0 || m.uid() == me) && m.permissions().mode() & 0o022 == 0;
-    ok(&m)
-        && p.ancestors()
+    let owner_ok = |m: &std::fs::Metadata| m.uid() == 0 || m.uid() == me;
+    let ok = |m: &std::fs::Metadata| owner_ok(m) && m.permissions().mode() & 0o022 == 0;
+    let folders_ok = |p: &Path| {
+        p.ancestors()
             .skip(1)
             .filter(|d| !d.as_os_str().is_empty())
             .all(|d| std::fs::metadata(d).map(|m| ok(&m)).unwrap_or(false))
+    };
+    let Ok(m) = std::fs::symlink_metadata(p) else { return false };
+    // a link: its owner (a link's own permission bits mean nothing) and where it sits
+    if m.file_type().is_symlink() && !(owner_ok(&m) && folders_ok(p)) {
+        return false;
+    }
+    // the real file and every folder on its real path
+    let Ok(real) = std::fs::canonicalize(p) else { return false };
+    std::fs::metadata(&real).is_ok_and(|m| m.is_file() && ok(&m)) && folders_ok(&real)
 }
 
 #[cfg(not(unix))]

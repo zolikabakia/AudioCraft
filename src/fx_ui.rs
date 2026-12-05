@@ -91,6 +91,7 @@ pub fn db_ticks(lo: f32, hi: f32, step: f32) -> Vec<(f32, String)> {
 
 /// A round control like the ones in Audition's effect windows. Drag up/down to change, hold Shift
 /// for fine steps, double-click to go back to `default`. Returns true if the value changed.
+#[allow(clippy::too_many_arguments)] // a knob's range, unit, scale and default
 pub fn knob(
     ui: &mut egui::Ui,
     label: &str,

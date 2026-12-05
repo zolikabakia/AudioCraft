@@ -91,11 +91,10 @@ pub fn installed_voices() -> Vec<String> {
                 })
                 .unwrap_or_default();
             names.dedup();
-            if let Some(c) = LIST.get() {
-                if let Ok(mut g) = c.lock() {
+            if let Some(c) = LIST.get()
+                && let Ok(mut g) = c.lock() {
                     *g = Some(names);
                 }
-            }
         });
         Mutex::new(None)
     });

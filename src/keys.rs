@@ -110,7 +110,7 @@ pub fn key_menu(
 ) {
     use curves::Interp;
     let mut item = |ui: &mut egui::Ui, on: bool, label: &str, sc: &str, a: KeyMenu| {
-        if crate::cmenu::item(ui, on, &*(label), sc, "")
+        if crate::cmenu::item(ui, on, label, sc, "")
             .clicked()
         {
             *act = Some(a);
@@ -311,7 +311,12 @@ impl KeyView {
 }
 
 /// The envelope (keyframes and their handles) a target names.
-pub fn env_of(s: &Session, t: EnvTarget) -> Option<(&Vec<(f64, f32)>, &Vec<Handles>)> {
+/// An envelope: its keyframes and their handles.
+pub type Envelope<'a> = (&'a Vec<(f64, f32)>, &'a Vec<Handles>);
+/// An envelope to change.
+pub type EnvelopeMut<'a> = (&'a mut Vec<(f64, f32)>, &'a mut Vec<Handles>);
+
+pub fn env_of(s: &Session, t: EnvTarget) -> Option<Envelope<'_>> {
     match t {
         EnvTarget::ClipVol(id) => s
             .find_clip(id)
@@ -349,7 +354,7 @@ pub fn env_of(s: &Session, t: EnvTarget) -> Option<(&Vec<(f64, f32)>, &Vec<Handl
     }
 }
 
-pub fn env_mut(s: &mut Session, t: EnvTarget) -> Option<(&mut Vec<(f64, f32)>, &mut Vec<Handles>)> {
+pub fn env_mut(s: &mut Session, t: EnvTarget) -> Option<EnvelopeMut<'_>> {
     match t {
         EnvTarget::ClipVol(id) => s.clip_mut(id).map(|c| (&mut c.env, &mut c.curves.env_h)),
         EnvTarget::ClipPan(id) => s
@@ -438,6 +443,7 @@ pub enum KeyDrag {
 
 /// Draw one keyframe: a small square (a diamond when it has handles), brighter and larger under
 /// the pointer, filled with the selection colour when selected.
+#[allow(clippy::too_many_arguments)] // the states a keyframe is drawn in
 pub fn paint_key(
     p: &egui::Painter,
     c: Pos2,
@@ -560,8 +566,8 @@ impl App {
                             });
                             self.multi_drag.key_sel.only(v.target, i);
                         }
-                        if r.dragged() {
-                            if let (
+                        if r.dragged()
+                            && let (
                                 Some(pp),
                                 Some(KeyDrag::Handle {
                                     target,
@@ -570,8 +576,7 @@ impl App {
                                     alone,
                                 }),
                             ) = (r.interact_pointer_pos(), self.multi_drag.key_drag.clone())
-                            {
-                                if target == v.target && idx == i {
+                                && target == v.target && idx == i {
                                     // Ctrl held: the handle follows at a fifth of the speed
                                     let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
                                     let real_pp = pp;
@@ -586,8 +591,6 @@ impl App {
                                     self.move_handle(v, idx, side, alone, pp);
                                     self.handle_readout(v, idx, side == Side::In, real_pp);
                                 }
-                            }
-                        }
                         if r.drag_stopped() {
                             if matches!(self.multi_drag.key_drag, Some(KeyDrag::Handle { target, idx, .. }) if target == v.target && idx == i)
                             {
@@ -643,11 +646,10 @@ impl App {
                 let spline = n > 1 && (0..n).all(|k| curves::h_at(&hs, n, k).on);
                 let mut act: Option<KeyMenu> = None;
                 crate::cmenu::context(ui, "Keyframe", &r, |ui| { key_menu(ui, h.interp(), sel_n, n, spline, &mut act); });
-                if let Some(a) = act {
-                    if let Some(l) = self.apply_key_menu(v.target, a) {
+                if let Some(a) = act
+                    && let Some(l) = self.apply_key_menu(v.target, a) {
                         hist = Some(l);
                     }
-                }
                 if r.double_clicked() {
                     if let Some(s) = self.session.as_mut() {
                         if let Some((e, h)) = env_mut(s, v.target) {

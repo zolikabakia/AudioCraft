@@ -43,7 +43,8 @@ fn item26_release_finds_no_planted_ffmpeg() {
     }
     let cwd = d.join("cwd");
     let release = bundled_roots(Some(&exe), Some(&cwd), Some(&d), false);
-    assert_eq!(bundled_in(&release), None, "neither planted copy is found");
+    let own_dirs = crate::ffmpeg::own_folders(Some(&exe));
+    assert_eq!(bundled_in(&release, &own_dirs), None, "neither planted copy is found");
     assert!(!release.contains(&cwd), "the working folder is not searched");
     // the copy beside the program is the bundled one
     let own = program.join(&rel);
@@ -54,7 +55,9 @@ fn item26_release_finds_no_planted_ffmpeg() {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    assert_eq!(bundled_in(&release), Some(own));
+    // item 272: the program's own folder (under a world-writable /tmp in this test) is
+    // trusted as the install, wherever the test runner itself is
+    assert_eq!(bundled_in(&release, &own_dirs), Some(own));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -353,8 +356,10 @@ fn item150_one_bad_preference_keeps_the_rest() {
 /// Item 111: a workspace with a panel this build doesn't know is left out; the others stay.
 #[test]
 fn item111_one_bad_workspace_keeps_the_others() {
-    let mut w = crate::workspace::Workspaces::default();
-    w.saved = vec![("Mine".into(), crate::workspace::preset("Default"))];
+    let w = crate::workspace::Workspaces {
+        saved: vec![("Mine".into(), crate::workspace::preset("Default"))],
+        ..Default::default()
+    };
     let mut v = serde_json::to_value(&w).unwrap();
     let good = v["saved"][0].clone();
     let mut bad = good.clone();
@@ -376,10 +381,11 @@ fn item218_no_compatibility_window_for_what_needs_no_conversion() {
     s.tracks[0].eq_on = true;
     s.metronome.on = true;
     assert!(crate::compat::issues(&s).is_empty(), "{:?}", crate::compat::issues(&s));
+    // item 273: clip groups are simply not written: no window, and a conversion keeps them
     s.groups.insert(1, 1);
-    assert!(!crate::compat::issues(&s).is_empty());
+    assert!(crate::compat::issues(&s).is_empty(), "{:?}", crate::compat::issues(&s));
     crate::compat::convert(&mut s, 0.5);
-    assert!(crate::compat::issues(&s).is_empty(), "nothing left after conversion");
+    assert_eq!(s.groups.get(&1), Some(&1), "the open session keeps its groups");
 }
 
 /// Item 238: Apply with the rack switched off keeps the rack's effects.
@@ -412,13 +418,14 @@ fn item234_save_as_never_writes_over_another_open_file() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let id1 = h.app.add_file("take1.wav".into(), Some(take1.clone()), data.clone(), 16, false, "test");
     let id2 = h.app.add_file("take2.wav".into(), Some(take2.clone()), data, 16, false, "test");
-    // another spelling of take2's path (a "." step): still take2
-    let other = d.join(".").join("take2.wav");
+    // another spelling of take2 that only the disk can match (a hard link; item 281)
+    let other = d.join("take2-link.wav");
+    std::fs::hard_link(&take2, &other).unwrap();
+    assert!(!crate::library::same_file(&take2, &other));
     assert_eq!(h.app.open_file_at_write(&other), Some(id2));
-    // take1 saved to take2's path (as a Save As would, once the dialog answered with it)
-    h.app.file_mut(id1).unwrap().path = Some(other.clone());
+    // take1 saved as take2 (the Save As dialog answered with take2's other spelling)
     h.app.file_mut(id1).unwrap().saved_pos = None;
-    let saved = h.app.save_file(id1, false);
+    let saved = h.app.save_file_at(id1, other.clone(), true);
     assert!(!saved, "refused");
     assert_eq!(std::fs::read(&take2).unwrap(), before, "take2 on disk is unchanged");
     let _ = std::fs::remove_dir_all(&d);
@@ -431,17 +438,177 @@ fn item234_save_as_never_writes_over_another_open_file() {
 fn item191_trust_follows_the_process_not_home() {
     use crate::ffmpeg::trusted_by;
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let d = temp("trust");
+    // a folder no one else can write to (beside the test program, not /tmp) so that the
+    // user's own file can pass (item 281)
+    let base = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let d = base.join(format!("ac-trust-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
     std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
     let exe = d.join("ffmpeg");
     std::fs::write(&exe, b"x").unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
     let me = std::fs::metadata(&exe).unwrap().uid();
-    // the folders above the temporary folder may be writable by others (/tmp): check only the
-    // file's own rules through a link and an owner mismatch
+    let safe = |p: &Path| {
+        p.ancestors().all(|a| {
+            a.as_os_str().is_empty()
+                || std::fs::metadata(a).is_ok_and(|m| (m.uid() == 0 || m.uid() == me) && m.permissions().mode() & 0o022 == 0)
+        })
+    };
+    if !safe(&d) {
+        eprintln!("item191: {} sits in a folder others can write to; skipped", d.display());
+        let _ = std::fs::remove_dir_all(&d);
+        return;
+    }
+    assert!(trusted_by(&exe, me), "the user's own file passes");
+    assert!(!trusted_by(&exe, me.wrapping_add(12345)) || me == 0, "another account's file is refused");
+    // item 271: a link (Homebrew's bin/ffmpeg) is followed: to a safe file it passes
     let link = d.join("link");
     std::os::unix::fs::symlink(&exe, &link).unwrap();
-    assert!(!trusted_by(&link, me), "a link is refused");
-    assert!(!trusted_by(&exe, me.wrapping_add(12345)) || me == 0, "another account's file is refused");
+    assert!(trusted_by(&link, me), "a link to the user's own file passes");
+    // a link into a folder others can write to does not
+    let open = d.join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let planted = open.join("ffmpeg");
+    std::fs::write(&planted, b"x").unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bad = d.join("badlink");
+    std::os::unix::fs::symlink(&planted, &bad).unwrap();
+    assert!(!trusted_by(&bad, me), "a link into a world-writable folder is refused");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A stand-in for a plug-in's own window: it holds `state` (a sample loaded in it, say).
+struct FakeEditor(bool);
+
+impl soundcraft_dsp::PluginEditor for FakeEditor {
+    fn open(&mut self) -> Result<(), String> {
+        self.0 = true;
+        Ok(())
+    }
+    fn close(&mut self) {
+        self.0 = false;
+    }
+    fn is_open(&self) -> bool {
+        self.0
+    }
+    fn idle(&mut self) -> Vec<(String, f32)> {
+        vec![]
+    }
+}
+
+/// An open editor window on rack `t`'s instance `uid` (at `slot`), holding `state`.
+fn fake_window(t: crate::rack::RackTarget, slot: usize, uid: u64, track: Option<u64>, state: &[u8]) -> crate::plugdock::PlugWin {
+    let st = state.to_vec();
+    let reader: Box<dyn soundcraft_dsp::PluginStateReader> = Box::new(move || Some(st.clone()));
+    crate::plugdock::PlugWin {
+        target: t,
+        slot,
+        slot_uid: uid,
+        track_id: track,
+        name: "Fake".into(),
+        ed: crate::plugins::OpenEditor::open_live(Box::new(FakeEditor(false)), Some(reader)).expect("a fake editor opens"),
+        embed: None,
+        host: 0,
+        live: 0,
+        shield: 0,
+    }
+}
+
+fn plug_slot(id: &str) -> crate::dsp::EffectSlot {
+    crate::dsp::EffectSlot::new(crate::dsp::Effect::Plugin { id: id.into(), name: id.into(), params: vec![], state: None })
+}
+
+fn plug_state(s: &crate::dsp::EffectSlot) -> Option<Vec<u8>> {
+    match &s.effect {
+        crate::dsp::Effect::Plugin { state, .. } => state.clone(),
+        _ => None,
+    }
+}
+
+/// Item 274: two copies of one plug-in with equal settings, swapped, are a change (each
+/// running instance must move with its slot).
+#[test]
+fn item274_swapped_equal_instances_are_a_change() {
+    let (a, b) = (plug_slot("vst:Q"), plug_slot("vst:Q"));
+    assert!(crate::dsp::same_instances(&[a.clone(), b.clone()], &[a.clone(), b.clone()]));
+    assert_eq!(vec![a.clone(), b.clone()], vec![b.clone(), a.clone()], "equal settings");
+    assert!(!crate::dsp::same_instances(&[a.clone(), b.clone()], &[b, a]), "but not the same instances");
+}
+
+/// Items 276, 244: Save's flush finds an editor's slot after a move the frame loop has not
+/// seen yet, and stores its state there (never in the slot now at its old place).
+#[test]
+fn item276_flush_follows_a_moved_slot_before_storing() {
+    use crate::rack::RackTarget;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let (a, b) = (plug_slot("vst:Q"), plug_slot("vst:Q"));
+    let ub = b.uid;
+    h.app.file_mut(id).unwrap().rack = vec![a.clone(), b.clone()];
+    h.app.plug_dock.wins.push(fake_window(RackTarget::File(id), 1, ub, None, b"sample"));
+    // B dragged above A, no frame drawn since
+    h.app.file_mut(id).unwrap().rack = vec![b, a];
+    h.app.plug_flush_states();
+    let rack = &h.app.file(id).unwrap().rack;
+    assert_eq!(rack[0].uid, ub);
+    assert_eq!(plug_state(&rack[0]).as_deref(), Some(&b"sample"[..]), "B's editor state went to B");
+    assert_eq!(plug_state(&rack[1]), None, "A is untouched");
+    assert_eq!(h.app.plug_dock.wins[0].slot, 0, "the window follows B");
+}
+
+/// Items 278, 244: Copy takes an open editor's state into the copy, and leaves the rack (and
+/// so the file's or session's changed mark) as it is.
+#[test]
+fn item278_copy_takes_the_editor_state_without_touching_the_rack() {
+    use crate::rack::RackTarget;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let a = plug_slot("vst:Q");
+    let ua = a.uid;
+    h.app.file_mut(id).unwrap().rack = vec![a];
+    h.app.plug_dock.wins.push(fake_window(RackTarget::File(id), 0, ua, None, b"sample"));
+    h.app.current = Some(id);
+    h.app.rack_selected = Some(0);
+    assert!(h.app.copy_effects());
+    assert_eq!(plug_state(&h.app.extra.fx_clipboard[0]).as_deref(), Some(&b"sample"[..]));
+    assert_eq!(plug_state(&h.app.file(id).unwrap().rack[0]), None, "the rack is left as it is");
+}
+
+/// Item 279: a mixdown renders what an open editor holds.
+#[test]
+fn item279_a_mixdown_takes_the_open_editors_state() {
+    use crate::rack::RackTarget;
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let a = plug_slot("vst:Q");
+    let ua = a.uid;
+    s.tracks[0].rack = vec![a];
+    let tid = s.tracks[0].id;
+    h.app.session = Some(s);
+    h.app.plug_dock.wins.push(fake_window(RackTarget::Track(0), 0, ua, Some(tid), b"sample"));
+    let _ = h.app.mix_job_source(0.0, 1.0);
+    let rack = &h.app.session.as_ref().unwrap().tracks[0].rack;
+    assert_eq!(plug_state(&rack[0]).as_deref(), Some(&b"sample"[..]));
+}
+
+/// Item 277: a file open twice under two spellings still saves to its own path.
+#[test]
+fn item277_save_to_its_own_path_is_never_refused() {
+    let d = temp("ownsave");
+    let p = d.join("take.wav");
+    let other = d.join("take-link.wav");
+    let data = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&p, &data, 16, false).unwrap();
+    std::fs::hard_link(&p, &other).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id1 = h.app.add_file("take.wav".into(), Some(p.clone()), data.clone(), 16, false, "test");
+    let _id2 = h.app.add_file("take-link.wav".into(), Some(other), data, 16, false, "test");
+    h.app.file_mut(id1).unwrap().saved_pos = None;
+    assert!(h.app.save_file(id1, false), "Save writes the file's own path");
+    assert_eq!(h.app.file(id1).unwrap().saved_pos, Some(h.app.file(id1).unwrap().hist_pos));
     let _ = std::fs::remove_dir_all(&d);
 }

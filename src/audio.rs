@@ -450,7 +450,7 @@ impl Peaks {
                 let bs = BLOCKS[l];
                 let lv = self.levels.get(l)?.get(c)?;
                 let ia = a / bs;
-                let ib = ((b + bs - 1) / bs).min(lv.len());
+                let ib = b.div_ceil(bs).min(lv.len());
                 if ib <= ia {
                     return None;
                 }
@@ -1097,10 +1097,12 @@ mod codec_tests {
     }
 
     fn with_dither<T>(lsb: f32, f: impl FnOnce() -> T) -> T {
-        let mut p = crate::prefs::Prefs::default();
-        p.dither_on = lsb > 0.0;
-        p.dither_depth = lsb;
-        p.interpret_float_clip = false;
+        let p = crate::prefs::Prefs {
+            dither_on: lsb > 0.0,
+            dither_depth: lsb,
+            interpret_float_clip: false,
+            ..Default::default()
+        };
         crate::prefs::set_live(&p);
         let r = f();
         crate::prefs::set_live(&crate::prefs::Prefs::default());
@@ -1156,8 +1158,10 @@ mod codec_tests {
             assert_eq!(f.data.ch, d.ch, "{chs} ch: float samples bit for bit, 1.5 kept");
             assert_eq!((f.bits, f.float), (32, true));
             // Preferences > Data: clip float files above 0 dBFS on open
-            let mut p2 = crate::prefs::Prefs::default();
-            p2.interpret_float_clip = true;
+            let p2 = crate::prefs::Prefs {
+                interpret_float_clip: true,
+                ..Default::default()
+            };
             crate::prefs::set_live(&p2);
             let clipped = load(&p).expect("load");
             crate::prefs::set_live(&crate::prefs::Prefs::default());

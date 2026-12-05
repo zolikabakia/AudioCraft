@@ -396,11 +396,10 @@ impl App {
         let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
         if cancel || !open || escaped {
             // Cancel: undo the changes that were already showing
-            if let Some(before) = self.prefs_before.take() {
-                if before != self.prefs {
+            if let Some(before) = self.prefs_before.take()
+                && before != self.prefs {
                     self.apply_prefs_live(before);
                 }
-            }
             self.device_lists = None;
             return;
         }
@@ -538,11 +537,10 @@ impl App {
                     ui.horizontal(|ui| {
                         pref_label(ui, "Location");
                         text_field(ui, &mut p.default_save_folder, "(Documents/AudioCraft)", 220.0, 1);
-                        if craft_ui::buttons::Button::new("Browse...").show(ui).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().ask_folder() {
+                        if craft_ui::buttons::Button::new("Browse...").show(ui).clicked()
+                            && let Some(d) = rfd::FileDialog::new().ask_folder() {
                                 p.default_save_folder = d.to_string_lossy().to_string();
                             }
-                        }
                     });
                 }
                 note(ui, "Where new files and sessions are saved by default.");
@@ -737,11 +735,10 @@ impl App {
                 ui.horizontal(|ui| {
                     pref_label(ui, "Temporary folder");
                     text_field(ui, &mut p.temp_folder, "(system default)", 220.0, 1);
-                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked() {
-                        if let Some(d) = rfd::FileDialog::new().ask_folder() {
+                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked()
+                        && let Some(d) = rfd::FileDialog::new().ask_folder() {
                             p.temp_folder = d.to_string_lossy().to_string();
                         }
-                    }
                 });
                 slider(
                     ui,
@@ -1034,14 +1031,13 @@ impl App {
                 ui.horizontal(|ui| {
                     let shown = p.recordings_dir().display().to_string();
                     craft_ui::display::Text::new(shown.clone()).sample(shown).role(craft_ui::style::TypeRole::Mono).show(ui);
-                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked() {
-                        if let Some(d) = rfd::FileDialog::new()
+                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked()
+                        && let Some(d) = rfd::FileDialog::new()
                             .set_directory(p.recordings_dir())
                             .ask_folder()
                         {
                             p.recordings_folder = d.display().to_string();
                         }
-                    }
                     let custom_dir = !p.recordings_folder.is_empty();
                     if craft_ui::buttons::Button::new("Default").enabled(custom_dir).show(ui).clicked() && custom_dir {
                         p.recordings_folder.clear();
@@ -1115,9 +1111,9 @@ impl App {
                 );
                 ui.horizontal(|ui| {
                     pref_label(ui, "Pitch display range");
-                    num_field(ui, "Value", &mut p.pitch_min_hz, (20.0) as f64, (2000.0) as f64, " Hz");
+                    num_field(ui, "Value", &mut p.pitch_min_hz, 20.0_f64, 2000.0_f64, " Hz");
                     pref_text(ui, "to");
-                    num_field(ui, "Value", &mut p.pitch_max_hz, (60.0) as f64, (8000.0) as f64, " Hz");
+                    num_field(ui, "Value", &mut p.pitch_max_hz, 60.0_f64, 8000.0_f64, " Hz");
                 });
                 if p.pitch_max_hz < p.pitch_min_hz * 2.0 {
                     p.pitch_max_hz = p.pitch_min_hz * 2.0;
@@ -1233,11 +1229,10 @@ impl App {
                         path => p.video_decoder_exe = path.to_string(),
                     }
                 }
-                if browse {
-                    if let Some(f) = rfd::FileDialog::new().add_filter("FFmpeg", &["exe", ""]).ask_file() {
+                if browse
+                    && let Some(f) = rfd::FileDialog::new().add_filter("FFmpeg", &["exe", ""]).ask_file() {
                         p.video_decoder_exe = f.to_string_lossy().to_string();
                     }
-                }
                 ui.horizontal(|ui| {
                     if craft_ui::buttons::Button::new("Test Selected").tooltip("Run the chosen decoder once and show its version").show(ui).clicked() {
                         let exe = crate::video::ensure_decoder(p);
@@ -1307,11 +1302,10 @@ impl App {
                 ui.horizontal(|ui| {
                     pref_label(ui, "Decoder folder");
                     text_field(ui, &mut p.video_decoder_folder, "", 230.0, 1);
-                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked() {
-                        if let Some(f) = rfd::FileDialog::new().ask_folder() {
+                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked()
+                        && let Some(f) = rfd::FileDialog::new().ask_folder() {
                             p.video_decoder_folder = f.to_string_lossy().to_string();
                         }
-                    }
                 });
                 pref_text(ui, "More decoder folders (one per line)");
                 text_field(ui, &mut p.video_decoder_repos, "C:\\Tools\\ffmpeg\\bin\n/usr/local/bin", 430.0, 2);

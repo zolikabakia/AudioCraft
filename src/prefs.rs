@@ -481,7 +481,7 @@ pub fn auto_scroll_mode() -> u8 {
 /// furthest the view may start (a file's end minus the view's width).
 pub fn follow_view(view: (f64, f64), cursor: f64, max_start: Option<f64>, mode: u8) -> Option<(f64, f64)> {
     let w = view.1 - view.0;
-    if !(w > 0.0) {
+    if w.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return None;
     }
     let clamp = |a: f64| {

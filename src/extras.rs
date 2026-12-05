@@ -390,8 +390,8 @@ impl App {
         // punch-in (Preferences > Playback and Recording): with a time selection, recording
         // starts the pre-roll before it, keeps only the selection and stops after the post-roll
         self.punch = None;
-        if self.mode == Mode::Multitrack && self.prefs.record_punch && !self.is_playing() {
-            if let Some((a, b)) = self
+        if self.mode == Mode::Multitrack && self.prefs.record_punch && !self.is_playing()
+            && let Some((a, b)) = self
                 .session
                 .as_ref()
                 .and_then(|s| s.selection)
@@ -403,7 +403,6 @@ impl App {
                     s.cursor = (a - pre).max(0.0);
                 }
             }
-        }
         let at = self.cursor();
         let track = if self.mode == Mode::Multitrack {
             self.session
@@ -544,8 +543,8 @@ impl App {
         let recording = self.is_recording();
         let mut monitors = Vec::new();
         let mut armed = false;
-        if self.mode == Mode::Multitrack {
-            if let Some(s) = &self.session {
+        if self.mode == Mode::Multitrack
+            && let Some(s) = &self.session {
                 for t in &s.tracks {
                     if !t.can_record() {
                         continue;
@@ -560,7 +559,6 @@ impl App {
                     }
                 }
             }
-        }
         let need = recording || self.extra.record_ready || armed;
         {
             let mut s = self.engine.lock();
@@ -756,11 +754,10 @@ impl App {
         if !open {
             self.extra.help_topic = None;
         }
-        if let Some(c) = run {
-            if let Err(e) = self.exec(c, ctx) {
+        if let Some(c) = run
+            && let Err(e) = self.exec(c, ctx) {
                 self.message("Cannot run command", &e);
             }
-        }
     }
 
     // ------------------------------------------------------------ Batch Processor
@@ -787,11 +784,10 @@ impl App {
         std::thread::spawn(move || {
             let msg =
                 crate::commands::run_files_with(&inputs, &steps, &out_dir, &suffix, &|i, s| {
-                    if let Ok(mut v) = st.lock() {
-                        if let Some(x) = v.get_mut(i) {
+                    if let Ok(mut v) = st.lock()
+                        && let Some(x) = v.get_mut(i) {
                             *x = s;
                         }
-                    }
                     if let Some(c) = &ctx {
                         c.request_repaint();
                     }
@@ -828,13 +824,12 @@ impl App {
     /// Start speaking `text` on a worker; `then` 1 = preview it, 2 = insert it as a file.
     pub fn speech_start(&mut self, text: &str, voice: &str, rate: i32, pitch: f32, then: u8) {
         let key = hash_of(&[text, voice, &rate.to_string(), &format!("{pitch:.2}")]);
-        if let Some((k, d)) = &self.extra.speech_result {
-            if *k == key {
+        if let Some((k, d)) = &self.extra.speech_result
+            && *k == key {
                 let d = d.clone();
                 self.speech_finish(d, then);
                 return;
             }
-        }
         if self.extra.speech_job.is_some() {
             self.extra.speech_then = then;
             return;
@@ -994,49 +989,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn track_inputs_map_to_device_channels() {
-        assert_eq!(input_channels("Default Stereo Input"), [0, 1]);
-        assert_eq!(input_channels("Mono: Left"), [0, 0]);
-        assert_eq!(input_channels("Mono: Right"), [1, 1]);
-        assert_eq!(input_channels("Mono In 3"), [2, 2]);
-        assert_eq!(input_channels("Stereo In 3/4"), [2, 3]);
-        assert_eq!(input_channels("Stereo In 1/2"), [0, 1]);
-        assert_eq!(input_channels("Stereo: USB Mic"), [0, 1]);
-    }
-
-    #[test]
-    fn help_search_finds_commands_by_title_and_description() {
-        let hits = App::help_matches("fade");
-        assert!(!hits.is_empty());
-        assert!(
-            hits[0].title.to_lowercase().contains("fade"),
-            "{}",
-            hits[0].title
-        );
-        assert!(App::help_matches("").is_empty());
-        assert!(App::help_matches("zzzz-no-such-thing").is_empty());
-        assert!(
-            App::help_matches("new window")
-                .iter()
-                .any(|c| c.id == "window.new_window")
-        );
-    }
-
-    #[test]
-    fn extra_commands_are_unique() {
-        let mut ids: Vec<&str> = crate::commands::all().map(|c| c.id).collect();
-        let n = ids.len();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(n, ids.len());
-    }
-}
-
 /// The picture range that follows a sound range: the same times in the video (it starts with
 /// the session), kept within the video's length.
 pub fn video_follow(a0: f64, a1: f64, video_len: f64) -> (f64, f64) {
@@ -1056,11 +1008,13 @@ impl App {
 
     /// The sound from `a` to `b` seconds: the multitrack mixdown of that range, or that part of
     /// the open file.
-    pub fn export_mix_audio_range(&self, a: f64, b: f64) -> Option<crate::audio::AudioData> {
+    pub fn export_mix_audio_range(&mut self, a: f64, b: f64) -> Option<crate::audio::AudioData> {
         let (a, b) = (a.max(0.0), b.max(0.0));
-        if !(b - a > 0.0005) {
+        if (b - a).partial_cmp(&0.0005) != Some(std::cmp::Ordering::Greater) {
             return None;
         }
+        // what open plug-in windows hold is in the mix (REVIEW item 279)
+        self.plug_flush_states();
         match self.mode {
             crate::app::Mode::Multitrack => {
                 let s = self.session.as_ref()?;
@@ -1118,7 +1072,7 @@ impl App {
         if self.extra.video_export.is_some() {
             return Err("A video is being exported already.".into());
         }
-        if !(v1 - v0 > 0.001) {
+        if (v1 - v0).partial_cmp(&0.001) != Some(std::cmp::Ordering::Greater) {
             return Err("The picture's To must come after its From.".into());
         }
         let audio = self
@@ -1349,5 +1303,48 @@ impl App {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn track_inputs_map_to_device_channels() {
+        assert_eq!(input_channels("Default Stereo Input"), [0, 1]);
+        assert_eq!(input_channels("Mono: Left"), [0, 0]);
+        assert_eq!(input_channels("Mono: Right"), [1, 1]);
+        assert_eq!(input_channels("Mono In 3"), [2, 2]);
+        assert_eq!(input_channels("Stereo In 3/4"), [2, 3]);
+        assert_eq!(input_channels("Stereo In 1/2"), [0, 1]);
+        assert_eq!(input_channels("Stereo: USB Mic"), [0, 1]);
+    }
+
+    #[test]
+    fn help_search_finds_commands_by_title_and_description() {
+        let hits = App::help_matches("fade");
+        assert!(!hits.is_empty());
+        assert!(
+            hits[0].title.to_lowercase().contains("fade"),
+            "{}",
+            hits[0].title
+        );
+        assert!(App::help_matches("").is_empty());
+        assert!(App::help_matches("zzzz-no-such-thing").is_empty());
+        assert!(
+            App::help_matches("new window")
+                .iter()
+                .any(|c| c.id == "window.new_window")
+        );
+    }
+
+    #[test]
+    fn extra_commands_are_unique() {
+        let mut ids: Vec<&str> = crate::commands::all().map(|c| c.id).collect();
+        let n = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(n, ids.len());
     }
 }
