@@ -1538,8 +1538,8 @@ mod tests {
     fn zero_crossings_move_the_selection_onto_a_sign_change() {
         let mut d = AudioData::new(1000, 1, 1000);
         // a 10 Hz sine: zero at every 50 samples
-        for i in 0..1000 {
-            d.ch[0][i] = (i as f32 * std::f32::consts::TAU / 100.0).sin();
+        for (i, v) in d.ch[0].iter_mut().enumerate().take(1000) {
+            *v = (i as f32 * std::f32::consts::TAU / 100.0).sin();
         }
         let a = zero_crossing(&d, 20, 1);
         assert!((a as i64 - 50).abs() <= 1, "{a}");

@@ -2307,9 +2307,9 @@ fn frequency_band_splitter_separates_low_and_high_tones() {
     let rate = 48000;
     let n = rate as usize;
     let mut src = AudioData::new(rate, 1, n);
-    for i in 0..n {
+    for (i, v) in src.ch[0].iter_mut().enumerate().take(n) {
         let t = i as f32 / rate as f32;
-        src.ch[0][i] = (std::f32::consts::TAU * 200.0 * t).sin() * 0.4
+        *v = (std::f32::consts::TAU * 200.0 * t).sin() * 0.4
             + (std::f32::consts::TAU * 6000.0 * t).sin() * 0.4;
     }
     let bands = dsp::split_bands(&src, &[1000.0]);

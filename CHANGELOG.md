@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.23.3 (2026-12-05)
+
+### Fixed (the automated review's fix list for commit `c11a004`)
+- Eleven loops that walked a channel by index are iterator loops (the preview player, the
+  playback engine, Automatic Phase Correction, the waveform drawing, and tests); one
+  needless `if ... { return true } false` is a plain expression. Clippy reports nothing.
+- The five "unmaintained" notices (chrono, ttf-parser, zbus_names, zvariant, zvariant_derive)
+  come through craft-libs, egui and winit and stay until those move.
+
 ## 0.23.2 (2026-12-04)
 
 ### Fixed (REVIEW items 268-282, the review of the second fix batch)

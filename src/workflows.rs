@@ -345,9 +345,7 @@ mod tests {
             rate: 8000,
             ch: vec![vec![0.2; 40]],
         };
-        for i in 10..=20 {
-            d.ch[0][i] = 1.0;
-        }
+        d.ch[0][10..=20].fill(1.0);
         d.ch[0][9] = 0.1;
         d.ch[0][21] = 0.6;
         let n = declip(&mut d, 0, 40, 0.999);

@@ -147,9 +147,9 @@ pub fn phase_correct(d: &mut AudioData, a: usize, b: usize, max_ms: f32) -> isiz
     let lag = best.0;
     if lag != 0 {
         let src = d.ch[1].clone();
-        for i in a..b {
+        for (i, v) in d.ch[1].iter_mut().enumerate().take(b).skip(a) {
             let j = i as isize + lag;
-            d.ch[1][i] = if j >= 0 && (j as usize) < src.len() {
+            *v = if j >= 0 && (j as usize) < src.len() {
                 src[j as usize]
             } else {
                 0.0

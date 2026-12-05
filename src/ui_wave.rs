@@ -559,10 +559,10 @@ pub fn draw_wave(
             .min(d.frames() as i64)
             .max(0) as usize;
         let mut pts = Vec::with_capacity(b.saturating_sub(a));
-        for i in a..b {
+        for (i, &v) in d.ch[c].iter().enumerate().take(b).skip(a) {
             let t = i as f64 / rate;
             let x = lane.left() + ((t - v0) / span) as f32 * lane.width();
-            pts.push(pos2(x, yv(d.ch[c][i])));
+            pts.push(pos2(x, yv(v)));
         }
         if pts.len() >= 2 {
             p.add(egui::Shape::line(pts.clone(), Stroke::new(1.3, color)));

@@ -282,15 +282,14 @@ impl Shared {
             t += dt;
         }
         p.pos = t;
-        for i in 0..n {
-            for ch in 0..2 {
+        for (ch, out) in self.scratch.iter_mut().enumerate().take(2) {
+            for (i, o) in out.iter_mut().enumerate().take(n) {
                 let v = p.tmp[0].get(i).copied().unwrap_or(0.0);
-                let v = if ch == 1 {
+                *o = if ch == 1 {
                     p.tmp[1.min(chans - 1)].get(i).copied().unwrap_or(v)
                 } else {
                     v
                 };
-                self.scratch[ch][i] = v;
             }
         }
         // a short block is the last one: with under a sample left it rendered nothing, the
@@ -408,8 +407,8 @@ impl Shared {
                     if looping && t >= self.end {
                         t = self.loop_start;
                     }
-                    for c in 0..chs {
-                        self.tmp[c][i] = sample_at(&d, c, t);
+                    for (c, tc) in self.tmp.iter_mut().enumerate().take(chs) {
+                        tc[i] = sample_at(&d, c, t);
                     }
                     t += dt;
                 }

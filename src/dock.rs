@@ -3060,9 +3060,7 @@ mod tests {
             clicks.iter().any(|(a, b, _)| *a <= 10000 && *b > 10000),
             "{clicks:?}"
         );
-        for i in 20000..20010 {
-            d.ch[0][i] = 1.0;
-        }
+        d.ch[0][20000..20010].fill(1.0);
         assert!(!diagnose(&d, 1).is_empty());
         let (l, r, p) = measure(&d);
         assert!(l < r && p > -0.1);

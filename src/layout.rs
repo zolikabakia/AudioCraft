@@ -836,10 +836,7 @@ impl App {
             self.panels.stats = false;
             return true;
         }
-        if self.extra.help_topic.take().is_some() {
-            return true;
-        }
-        false
+        self.extra.help_topic.take().is_some()
     }
 
     fn handle_dropped(&mut self, ctx: &egui::Context) {

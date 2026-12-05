@@ -625,8 +625,8 @@ mod tests {
     fn heal_removes_a_short_burst() {
         let mut d = dsp::gen_tone(48000, 1, 1.0, 300.0, Wave::Sine, -20.0);
         let base = level(&d, 22000, 26000);
-        for i in 24000..24200 {
-            d.ch[0][i] += if i % 2 == 0 { 0.8 } else { -0.8 };
+        for (i, v) in d.ch[0].iter_mut().enumerate().take(24200).skip(24000) {
+            *v += if i % 2 == 0 { 0.8 } else { -0.8 };
         }
         assert!(level(&d, 23800, 24400) > base * 3.0);
         apply(

@@ -67,8 +67,8 @@ fn lossless_files_decode_exactly() {
     }
     // the integers really are the tone at that depth
     for (f, step) in [(&s16, 1.0 / 32_768.0), (&s24, 1.0 / 8_388_608.0)] {
-        for c in 0..2 {
-            for (i, v) in f.data.ch[c].iter().enumerate() {
+        for (c, ch) in f.data.ch.iter().enumerate().take(2) {
+            for (i, v) in ch.iter().enumerate() {
                 assert!(((*v as f64) / step).fract() == 0.0, "an integer sample");
                 // FFmpeg's sine source is close to, not exactly, a mathematical sine
                 let err = (*v as f64 - tone(c, i)).abs();
