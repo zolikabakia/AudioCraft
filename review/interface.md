@@ -78,7 +78,7 @@ removed. **Test:** open a session, remove a marker through `markers_panel`'s pat
 
 ### - [x] 138. Marker and metronome edits are outside Undo (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #290
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
@@ -401,3 +401,15 @@ stores 10. `count_slider` (`:326`) snaps first, then clamps.
 
 **Fix:** clamp after snapping, as `count_slider` does. **Test:** `number` with lo 2, hi 9, step 2 and
 input 9 stores at most 9.
+
+### - [ ] 290. Multitrack M marker is lost by the next Undo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/app.rs:3324`: markers are now in the session undo history, but `add_marker` only sets
+`s.dirty = true`; no `s.touch()` or `session_push`. Move a clip, press M, Ctrl+Z: the step restored
+predates the marker, so it disappears, and Redo restores a step without it too.
+
+**Fix:** call `s.touch()` (or `session_push("Add Marker")`) as marker.delete and marker.import do.
+**Test:** add a marker with M after an edit; Undo removes only the marker, Redo brings it back.

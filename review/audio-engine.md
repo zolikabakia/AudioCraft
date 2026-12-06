@@ -86,7 +86,7 @@ of `continue`. Test: `render` with `looping`, `loop_start == end` returns.
 
 ### - [x] 22. Effect automation rebuilds effects inside the audio callback (High)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #295
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): automation sets values in place on the chain's own copy of the rack (no rack copy per block, a lane that holds still costs nothing); a processor that can't take a value in place gets one made by the effect builder thread (`dsp::start_effect_builder`), whose settings it takes over (`retune`), and what is left over is dropped there: live playback builds and frees no processor on the audio thread. Offline renders still build in place. Test: `tests_auto::live_automation_builds_nothing_on_the_audio_thread`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
@@ -159,7 +159,7 @@ bus input by reference. Same family as items 1, 5 and 19.
 
 ### - [x] 25. The delay-compensation read-ahead renders in one callback (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #296
 - **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): live playback feeds the read-ahead one block's worth per callback (`ChainCache::preroll_step`); the blocks before are silent and the position waits. Offline renders still feed it at once. Test: `tests_review::item25_preroll_is_spread_over_blocks`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
@@ -195,7 +195,7 @@ and `4e14` return 0.0; a mix with a clip at offset 1e300 renders a block.
 
 ### - [x] 42. A lost audio device is never noticed or reopened (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #297
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a stream error meaning the device is gone sets a flag; the interface keeps a recording's take, stops, reopens the devices and says so (`App::follow_audio_devices`). Test: `tests_review::item42_a_lost_device_is_noticed`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
@@ -347,7 +347,7 @@ silence: no state value `is_subnormal`.
 
 ### - [x] 51. Automation looked up by linear scan per sample (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #298
 - **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): `env_db` finds its keys by halving (`partition_point`), and the master automation gain is worked out once per frame for all channels. Test: `tests_review::item51_envelope_lookup_matches_the_walk`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
@@ -363,7 +363,7 @@ frame. **Test:** `env_db` on 100 000 points matches the linear version; a 1-seco
 
 ### - [x] 52. Dry delay keeps the old latency (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #294
 - **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): a part-wet slot's dry line takes the processor's current latency each block (drops the oldest when shorter, silence first when longer). Test: `dsp::denormal_tests::a_latency_change_keeps_dry_and_wet_in_step`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
@@ -538,7 +538,7 @@ and a render of one block allocates at most a few MB.
 
 ### - [x] 188. Extra-output, monitor and scope queues grow inside the callbacks (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #293
 - **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): the monitor ring gets its full room when monitoring is set (`Shared::set_monitors`, interface thread), an extra output's ring is made at `extra_cap` frames, and both and the scope drop old values before taking new ones (`push_scope`), so no callback grows them. Test: `tests_review::item188_audio_queues_never_grow_in_the_callbacks`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
@@ -635,3 +635,82 @@ start. Stop and Record within the helper's 100 ms sleep leave the old helper run
 **Fix:** `thread::Builder::spawn` with an error (or the UI top-up as fallback); give each take a
 number the helper checks, so an old helper exits. **Test:** start/stop/start within 100 ms leaves one
 live helper; a failing spawner gives an error, not a panic.
+
+### - [ ] 293. Monitor queue still grows inside the input callback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/engine.rs:647`: `set_monitors` reserves room from `in_channels`, but the app calls it before
+`set_listening` opens the input, while `in_channels` is 0 (taken as 1). Monitor a stereo track with the
+input closed: about 8256 floats reserved, `push_monitor` keeps up to `MON_FRAMES * stride` (16384), so
+the `VecDeque` reallocates in the input callback under the engine lock; `set_monitors` is not called again.
+
+**Fix:** reserve when the input opens (where `in_channels` is set), or reserve `MON_FRAMES * 64`
+once. **Test:** the monitor queue's capacity after opening a stereo input covers `MON_FRAMES * 2`.
+
+### - [ ] 294. Part-wet dry delay allocates inside the audio callback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/dsp.rs:4434`: `Chain::delay_dry` rebuilds `rack_dry` with `collect()` in the callback on first
+use and on every latency change; its `push_back` before `pop_front` overflows a deque built at
+exactly `lat`, so it reallocates on the first sample. The engine's `dry_buf.resize`/`extend_from_slice`
+(`engine.rs` ~447) and the `push_front` padding in `Chain::process` also grow in the callback. Rack Mix
+50% over a 4096-sample plug-in: two 4096-sample deques allocated, then reallocated, on every latency change.
+
+**Fix:** size these on the UI thread (`Chain::update`/sync) with room for latency + 1 and only rotate
+them in the callback. **Test:** an allocation-counting test of a latency change allocates nothing in `process`.
+
+### - [ ] 295. Live automation still allocates on the audio thread (High)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/session.rs:2681`: `set_auto_param` round-trips the whole effect through `serde_json::Value`,
+`Chain::automate` does `clone_from` (a full clone for effects that hold a `Vec`) and `request_build`
+clones the effect. A Graphic EQ band or Reverb setting under a moving lane does this in every
+512-frame callback, under the engine lock: heap traffic on the real-time thread, dropouts under load.
+
+**Fix:** a direct numeric setter per effect, or prepare the automated settings off the audio thread
+so the callback only swaps values. **Test:** an allocation-counting test of a block with a moving
+lane allocates nothing.
+
+### - [ ] 296. Scrub jumps restart the pre-roll badly (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/engine.rs:381`: a scrub jump sets `cache.primed = false` but keeps `cache.pre_done`, unlike
+`flush()`, so a jump during an unfinished pre-roll feeds only the tail of the new range and the delayed
+tracks hold audio from the old position. Every jump also silences scrubbing until `lead` frames are
+fed: with a 1 s-latency plug-in, dragging the playhead stays silent.
+
+**Fix:** reset `pre_done` on a jump (a small `reprime()`), and consider skipping the pre-roll while
+scrubbing. **Test:** a jump mid pre-roll feeds the whole new range.
+
+### - [ ] 297. Any lost device stops playback and reopens the output (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/app.rs:3801`: one device-lost flag for every stream. Unplug a USB microphone listed as an extra
+input during playback: playback stops, the output reopens and "sound device was disconnected"
+appears though the output is fine. An error callback from a stream already replaced can set the flag
+again: a second restart and message.
+
+**Fix:** separate lost flags for output and inputs, and restart only the side that failed; ignore
+errors from replaced streams. **Test:** a lost extra input leaves playback running.
+
+### - [ ] 298. A replaced automation lane can skip its value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/session.rs:2681`: `auto_last` is matched to lanes by position and resized only when the lane
+count changes. A track automates `fx.0.mix` at 0.5; the lane is deleted and a `fx.1.gain_db` lane at 0.5
+added: the count stays 1, `auto_last[0] == 0.5`, so the new parameter is never set during playback.
+
+**Fix:** clear `auto_last` when the lane list changes (`sync`/`refresh_mix`), or key it by (slot,
+path). **Test:** replace a lane with one at the same value; playback sets the new parameter.

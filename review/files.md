@@ -474,7 +474,7 @@ render and effect buffers 83 000x too big and aborts.
 
 ### - [x] 105. Session open decodes on the UI thread (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #291
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a session's media open at once as placeholders and decode in the background; their clips sound when each arrives, and a file that can't be read becomes an offline placeholder with the reason in Relink Media. Test: `tests_rules::a_source_there_but_unreadable_says_why`, `tests_app::a_session_opens_after_its_library_folder_moves`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
@@ -678,7 +678,7 @@ or keep a `.bak` and warn before saving over it. **Test:** text with one wrongly
 
 ### - [x] 195. Export and video import search for FFmpeg differently (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #300
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): export finds FFmpeg in video import's order: the chosen one, the chosen folders, bundled and downloaded builds, then PATH. Test: `tests_review::item195_export_finds_the_decoder_video_import_finds`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
@@ -1087,7 +1087,7 @@ the rule and its test.
 
 ### - [x] 283. Opening a file on a slow share freezes the window (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #299
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): opening a file asks the disk nothing: an import's worker looks the identity up (`ImportEvent::disk_id`), other files when a write guard first needs it. Test: `tests_rules::p2_write_guards_never_ask_other_volumes_or_the_interface_at_open`
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 
@@ -1143,3 +1143,42 @@ an unrelated path.
 **Fix:** refresh the identity when the file's modification time or size changes, or write the limit
 into P2 of docs/PATHS-AND-RECENT.md. **Test:** replace an open file by rename; a write to it under
 another spelling is still refused.
+
+### - [ ] 291. Renders right after opening a session can be silent (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/app.rs:2250`: session media now decode in the background and start as 0-frame placeholders,
+and nothing waits for them. File > Export > Multitrack Mixdown (or Bounce, `mix_job_source`,
+`mixdown_range`, an MCP mixdown) before the imports finish writes silence for those clips and reports
+success.
+
+**Fix:** refuse or hold mix renders while `extra.session_media` is not empty, or wait for those
+imports first. **Test:** a mixdown asked for while session media are pending is refused or waits.
+
+### - [ ] 299. A failed identity lookup is never retried by the write guard (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/app.rs:1786`: `Some(None) => false`. Identities now come from the import worker, so one failed
+lookup (a slow share, a locked file) means Save As or Export to another spelling of that path is never
+matched: `\\nas\audio\take.wav` opened while the share is slow, then Save As to `Z:\audio\take.wav`
+(the same file) writes over an open file that still shows as saved.
+
+**Fix:** ask again for same-volume files whose identity is `Some(None)`, or store failures only for
+offline placeholders. **Test:** a file whose first lookup failed is still matched by a later write.
+
+### - [ ] 300. FFmpeg on PATH is used without a probe (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/ffmpeg.rs:311`: `find()` takes `installed().into_iter().next()`, and `installed()` ends with
+`on_path()` with no `usable()` probe; the final `on_path().filter(usable)` branch can never run. With no
+bundled or downloaded build and a stub `ffmpeg` on PATH, MP3 export picks the stub and fails with a
+confusing decoder error instead of "no decoder".
+
+**Fix:** probe the PATH entry inside `installed()`, or keep PATH out of that branch. **Test:** a stub
+`ffmpeg` on PATH is not returned by `find()`.

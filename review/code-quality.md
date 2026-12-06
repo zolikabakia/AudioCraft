@@ -40,3 +40,17 @@ comment, so "Gives every channel of a take the first channel's length: cut, or p
 documents the constant and `even_out` (`:921`) has none.
 
 **Fix:** move the line back above `pub fn even_out`. **Test:** none needed (`cargo doc` shows it).
+
+### - [ ] 301. Doc comments moved onto the wrong items (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/audio.rs:81` (`without_ranges` gets `without`'s doc), `engine.rs:845` (`device_channels` gets
+`safe_out`'s), `library.rs:52` and ~103 (`dot_slash`, `network_host`), `plugins.rs:389`
+(`MAX_PLUGIN_LATENCY` takes `PluginProc`'s), `fx3.rs:219` (`AUTO_PITCH_LINE`), `spectral.rs:391`
+(`memory_needed`), `procs.rs:237` (`can_auto_heal`), `mcp.rs:1232`, 2666, ~1969 (`mcp_forget_rack_picks`,
+`tool_args`, a stray line on `note_changes`). Hover help and rustdoc mislead; no runtime effect.
+
+**Fix:** move each doc back onto its own item. **Test:** none (clippy's `doc_lazy_continuation`
+and a read of the listed places).

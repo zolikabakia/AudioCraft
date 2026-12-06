@@ -175,7 +175,7 @@ level after 10 s is below -40 dB.
 
 ### - [x] 124. List settings get a 0..1 range (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #292
 - **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a list item's range comes from its list: Graphic EQ bands -20..20 dB, notch and curve-point frequencies 20..20000 Hz, curve values -180..180. Test: `tests_review::item124_list_settings_get_their_lists_range`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
@@ -769,3 +769,16 @@ save (item 278's symptom). The flush walks every window, so a Waveform Apply cha
 **Fix:** for renders, put editor states into the snapshot or copy (as `copy_effects` does with
 `editor_state`), not into the live rack. **Test:** a mixdown with a fake open editor leaves the session
 unchanged and renders the editor's state.
+
+### - [ ] 292. FFT Filter points accept +180 dB (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/dsp.rs:294`: the range rule gives every `points.N.1` -180..180, meant for the Phase Shifter's
+degrees; FFT Filter points are gains (editor range -60..+20 dB), and `safe_value` has no limit for a
+leaf named "1". MCP `set_effect` `points.2.1` = 180 on an FFT Filter is stored, the FIR gets +180 dB at
+that frequency and the output hits the ±4 safety clip: an exported file at full-scale distortion.
+
+**Fix:** pick the range by effect (FFT Filter -60..20, Phase Shifter ±180 or ±360) and limit it in
+`safe_value`/`set_auto_param`. **Test:** setting an FFT Filter point to 180 stores 20.

@@ -150,19 +150,20 @@ one stays as the record.
 Every finding, by category and then priority. Work from the top of a category, or take all the
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
-its section and tick its box; fill in **Verified** once it is checked. On 2026-12-05 the list
-holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 open.
+its section and tick its box; fill in **Verified** once it is checked. On 2026-12-06 the list
+holds 22 High, 131 Medium and 148 Low findings: 179 fixed, 14 fixed in part, 108 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 1 | Audio engine | High | Recording grows a `Vec` one sample at a time inside the audio input callback | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 22 | Audio engine | High | Effect automation rebuilds effects and copies the rack inside the audio callback | Fixed | 2026-12-03 | 2026-12-05 |  |
+| 22 | Audio engine | High | Effect automation rebuilds effects and copies the rack inside the audio callback | Fixed in part, see #295 | 2026-12-03 | 2026-12-05 |  |
 | 41 | Audio engine | High | A clip offset or speed from a session file panics `sample_at` (playback, mixdown) | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 182 | Audio engine | High | A recording drops input when the UI stalls for ~11 s (less at high rates), and the rest of the take lands early | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 258 | Audio engine | High | A recording loses input about 11 s after the window is minimized (or covered on macOS) | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 295 | Audio engine | High | Live automation still serializes and clones effects on the audio thread every block a lane moves (item 22's fix) | Open | 2026-12-05 |  |  |
 | 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Fixed in part | 2026-12-03 | 2026-12-05 |  |
 | 23 | Audio engine | Medium | Every chain update resets the dry delay of part-wet effects (crackle under automation) | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 42 | Audio engine | Medium | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Fixed | 2026-12-03 | 2026-12-05 |  |
+| 42 | Audio engine | Medium | A lost output device is never noticed: playback goes silent, a recording is cut short without a word | Fixed in part, see #297 | 2026-12-03 | 2026-12-05 |  |
 | 43 | Audio engine | Medium | Choosing another output device leaves every effect at the old sample rate | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 45 | Audio engine | Medium | Input monitoring is pitch-shifted and broken up when input and output run at different rates | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 46 | Audio engine | Medium | Looping in Multitrack plays audio from past the loop end when a track has latency | Fixed | 2026-12-03 | 2026-12-05 |  |
@@ -175,23 +176,28 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 187 | Audio engine | Medium | A plug-in's reported latency has no upper limit and sizes buffers on the audio thread | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 268 | Audio engine | Medium | Paying back missed samples writes them one by one inside the input callback (a dropout after a long gap) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 269 | Audio engine | Medium | The recording pool reserves 20 s per channel at Record: close to 1 GB for wide or high-rate inputs, twice that with two fillers | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 297 | Audio engine | Medium | Any lost device, an extra input or the microphone included, stops playback and reopens the main output (item 42's fix) | Open | 2026-12-05 |  |  |
 | 18 | Audio engine | Low | Monitored input piles up when no output stream drains it | Fixed | 2026-12-03 | 2026-12-06 |  |
 | 19 | Audio engine | Low | The input callback allocates on every buffer | Fixed | 2026-12-03 | 2026-12-06 |  |
 | 20 | Audio engine | Low | A loop shorter than one sample would hang the audio thread (hardening) | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 24 | Audio engine | Low | The multitrack render allocates on every block | Open | 2026-12-03 |  |  |
-| 25 | Audio engine | Low | The read-ahead for delay compensation renders in one callback | Fixed | 2026-12-03 | 2026-12-06 |  |
+| 25 | Audio engine | Low | The read-ahead for delay compensation renders in one callback | Fixed in part, see #296 | 2026-12-03 | 2026-12-06 |  |
 | 44 | Audio engine | Low | A rate change keeps clip effect chains at the old rate | Fixed | 2026-12-03 | 2026-12-06 |  |
-| 51 | Audio engine | Low | Automation is found by a linear scan per sample: dense lanes cost more and more | Fixed | 2026-12-03 | 2026-12-06 |  |
-| 52 | Audio engine | Low | A plug-in's latency change leaves a part-wet slot's dry part at the old delay | Fixed | 2026-12-03 | 2026-12-06 |  |
+| 51 | Audio engine | Low | Automation is found by a linear scan per sample: dense lanes cost more and more | Fixed in part, see #298 | 2026-12-03 | 2026-12-06 |  |
+| 52 | Audio engine | Low | A plug-in's latency change leaves a part-wet slot's dry part at the old delay | Fixed in part, see #294 | 2026-12-03 | 2026-12-06 |  |
 | 53 | Audio engine | Low | An input device whose widest layout is 64-bit float cannot be opened | Fixed | 2026-12-03 | 2026-12-06 |  |
 | 57 | Audio engine | Low | The Multitrack output callback allocates its render buffer every block | Fixed | 2026-12-03 | 2026-12-06 |  |
 | 58 | Audio engine | Low | A panicking `par::map` worker silently drops its results: uneven channels panic later | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 59 | Audio engine | Low | Extra-device warnings in Preferences repeat or vanish | Fixed | 2026-12-03 | 2026-12-06 |  |
 | 60 | Audio engine | Low | `build_out` does not guard a 0-channel config (hardening) | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 61 | Audio engine | Low | `remap_channels` divides by zero for audio with no channels (hardening) | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 188 | Audio engine | Low | Three queues start too small and grow inside the audio callbacks (extra outputs, monitoring, scope) | Fixed | 2026-12-04 | 2026-12-06 |  |
+| 188 | Audio engine | Low | Three queues start too small and grow inside the audio callbacks (extra outputs, monitoring, scope) | Fixed in part, see #293 | 2026-12-04 | 2026-12-06 |  |
 | 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 270 | Audio engine | Low | The recording helper thread is spawned unchecked, and old helpers survive a quick Stop/Record | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 293 | Audio engine | Low | The monitor queue is sized before the input opens, so it still grows inside the input callback (item 188's fix) | Open | 2026-12-05 |  |  |
+| 294 | Audio engine | Low | The part-wet dry delay builds and grows its buffers inside the audio callback (item 52's fix) | Open | 2026-12-05 |  |  |
+| 296 | Audio engine | Low | Scrubbing with a latency plug-in is silent and a jump during the pre-roll feeds old audio (item 25's fix) | Open | 2026-12-05 |  |  |
+| 298 | Audio engine | Low | A replaced automation lane keeps the old lane's last value, so its first value can be skipped (item 51's fix) | Open | 2026-12-05 |  |  |
 | 26 | Security and network | High | The "bundled" FFmpeg is looked for in the working folder and in folders above the program, so a planted `ffmpeg` runs | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 63 | Security and network | High | On Windows a video import can run an `ffmpeg.exe` planted under `C:\opt`, `C:\usr` (guessed Unix folders) | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 27 | Security and network | Medium | On Linux and macOS the hand-over and MCP tokens are in files other accounts can read | Fixed | 2026-12-03 | 2026-12-05 |  |
@@ -281,12 +287,12 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 101 | Files: open, import, export | Medium | Exports and mixdowns include the metronome clicks when the metronome is on | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 103 | Files: open, import, export | Medium | Opening many files at once decodes them all in parallel and defeats the memory check | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 104 | Files: open, import, export | Medium | The native session loader trusts the file's sample rate, bit depth and track heights | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 105 | Files: open, import, export | Medium | Opening a session decodes all its media on the interface thread: frozen window, no cancel | Fixed | 2026-12-03 | 2026-12-05 |  |
+| 105 | Files: open, import, export | Medium | Opening a session decodes all its media on the interface thread: frozen window, no cancel | Fixed in part, see #291 | 2026-12-03 | 2026-12-05 |  |
 | 108 | Files: open, import, export | Medium | Import Application Settings is undone by the running app; the export bundles the MCP token | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 111 | Files: open, import, export | Medium | One unreadable entry in workspaces.json throws away all saved workspaces, for good at the next save | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 117 | Files: open, import, export | Medium | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 150 | Files: open, import, export | Medium | One unreadable value in preferences.json resets every preference, for good at the next save | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 195 | Files: open, import, export | Medium | On Automatic, MP3/AAC export ignores downloaded decoders and chosen folders that video import uses | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 195 | Files: open, import, export | Medium | On Automatic, MP3/AAC export ignores downloaded decoders and chosen folders that video import uses | Fixed in part, see #300 | 2026-12-04 | 2026-12-05 |  |
 | 220 | Files: open, import, export | Medium | A preferences or workspaces file that cannot be read at start-up is still thrown away for good | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 221 | Files: open, import, export | Medium | Export and Save Selection As miss the open file when its path is spelled another way (mapped drive, UNC, link, 8.3) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 222 | Files: open, import, export | Medium | A native session with an unknown field or a wrongly typed value (e.g. `"rate": 44100.0`) loses it silently and counts as saved | Fixed | 2026-12-04 | 2026-12-05 |  |
@@ -301,7 +307,8 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 262 | Files: open, import, export | Medium | The Batch Processor overwrites its own inputs, open files and its earlier outputs without a word | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 273 | Files: open, import, export | Medium | Item 218 in part: clip groups still open the compatibility window on every .sesx save, and Preview Conversion deletes them | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 277 | Files: open, import, export | Medium | Item 234's guard blocks plain Ctrl+S when one disk file is open under two spellings | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 283 | Files: open, import, export | Medium | Opening or importing a file on a slow network share freezes the window (disk identity looked up on the UI thread) | Fixed | 2026-12-05 | 2026-12-05 |  |
+| 283 | Files: open, import, export | Medium | Opening or importing a file on a slow network share freezes the window (disk identity looked up on the UI thread) | Fixed in part, see #299 | 2026-12-05 | 2026-12-05 |  |
+| 291 | Files: open, import, export | Medium | Export, mixdown and Bounce right after opening a session render clips whose media have not loaded as silence (item 105's fix) | Open | 2026-12-05 |  |  |
 | 8 | Files: open, import, export | Low | Recent files and workspaces are not written atomically | Fixed | 2026-12-03 | 2026-12-04 |  |
 | 11 | Files: open, import, export | Low | Paths with non-UTF-8 names are changed when saved or opened | Open | 2026-12-03 |  |  |
 | 16 | Files: open, import, export | Low | AIFF files over 4 GB are written with wrong sizes, without a warning | Open | 2026-12-03 |  |  |
@@ -334,6 +341,8 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 282 | Files: open, import, export | Low | The write guards' new same-file rule is not in docs/PATHS-AND-RECENT.md P2 or `tests_rules.rs` (AGENTS.md) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 285 | Files: open, import, export | Low | Save to a file's own path skips the open-file guard, so a second entry for the same disk file stays marked saved | Fixed | 2026-12-05 | 2026-12-05 |  |
 | 289 | Files: open, import, export | Low | The disk identity kept for an open file goes stale when another program replaces the file | Fixed | 2026-12-05 | 2026-12-05 |  |
+| 299 | Files: open, import, export | Low | The write guard never asks again about a file whose identity lookup once failed (item 283's fix) | Open | 2026-12-05 |  |  |
+| 300 | Files: open, import, export | Low | FFmpeg on PATH is used for export without the `usable()` probe (item 195's fix) | Open | 2026-12-05 |  |  |
 | 118 | Effects and plug-ins | High | A plug-in editor can save its state into another plug-in's slot after the rack changes | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 238 | Effects and plug-ins | High | With the rack switched off, Apply deletes every effect in the file's rack, with no undo (item 125's fix) | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 240 | Effects and plug-ins | High | With two copies of the same plug-in, an editor still saves its state into the other copy (item 118 by plug-in id) | Fixed | 2026-12-04 | 2026-12-04 |  |
@@ -344,7 +353,7 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 120 | Effects and plug-ins | Medium | `set_auto_param` never clamps: an automation value from a file sizes an allocation on the audio thread | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 122 | Effects and plug-ins | Medium | DeHummer harmonics from a file have no limit: freeze, or the program ends | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 123 | Effects and plug-ins | Medium | Delay and Flanger feedback can reach 1.0 through MCP or automation: echoes never die | Fixed | 2026-12-04 | 2026-12-04 |  |
-| 124 | Effects and plug-ins | Medium | List settings (Graphic EQ bands, notch frequencies, curve points) get a 0..1 range in MCP and automation | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 124 | Effects and plug-ins | Medium | List settings (Graphic EQ bands, notch frequencies, curve points) get a 0..1 range in MCP and automation | Fixed in part, see #292 | 2026-12-04 | 2026-12-05 |  |
 | 125 | Effects and plug-ins | Medium | Apply writes the rack's effects into the file when the rack's power is off | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 126 | Effects and plug-ins | Medium | A spectral edit holds the whole selection's spectrum in memory, with no memory check | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 184 | Effects and plug-ins | Medium | `safe_value` forces every feedback into 0..0.95: Phaser negative feedback and Analog Delay 0.97 are changed on every load | Fixed | 2026-12-04 | 2026-12-05 |  |
@@ -358,6 +367,7 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 275 | Effects and plug-ins | Medium | A saved rack preset brings back the old slots' instance ids: an open editor survives and overwrites the preset | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 276 | Effects and plug-ins | Medium | Item 244 in part: the flush before saving skips editors whose slot moved (minimized window, MCP edits) | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 279 | Effects and plug-ins | Medium | Export, mixdown, Bounce and Apply render plug-ins from stored state, missing what was done in an open editor | Fixed | 2026-12-04 | 2026-12-04 |  |
+| 292 | Effects and plug-ins | Medium | Automation and MCP can set an FFT Filter point to +180 dB (the Phase Shifter's degree range applies to every `points.N.1`) (item 124's fix) | Open | 2026-12-05 |  |  |
 | 5 | Effects and plug-ins | Low | Dry/wet copies the whole block on the audio thread | Open | 2026-12-03 |  |  |
 | 10 | Effects and plug-ins | Low | Speech Linux/macOS: text that starts with `-` is read as an option | Open | 2026-12-03 |  |  |
 | 38 | Effects and plug-ins | Low | Some effects allocate on every block or FFT frame on the audio thread | Open | 2026-12-03 |  |  |
@@ -387,7 +397,7 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 70 | Interface | Medium | Testing or detecting a decoder can freeze the window: `-version` runs with no time limit on the UI thread | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 136 | Interface | Medium | Diagnostics keeps scan results across files and edits: Delete All cuts another file's ranges | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 137 | Interface | Medium | Markers panel edits in Multitrack never mark the session changed: closing loses them | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 138 | Interface | Medium | Marker and metronome edits are outside Undo: Ctrl+Z undoes an earlier, unrelated edit | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 138 | Interface | Medium | Marker and metronome edits are outside Undo: Ctrl+Z undoes an earlier, unrelated edit | Fixed in part, see #290 | 2026-12-04 | 2026-12-05 |  |
 | 139 | Interface | Medium | Showing the Properties panel changes the selected track's height and clip's gain | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 141 | Interface | Medium | The Rack Effect window follows a track index: after a delete it edits another track | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 142 | Interface | Medium | Undo keeps the keyframe selection by index: Delete then removes other keyframes | Fixed | 2026-12-04 | 2026-12-05 |  |
@@ -397,6 +407,7 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 260 | Interface | Medium | Auto Heal that heals nothing undoes the last edit (the session's, in Multitrack) and clears Redo | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 261 | Interface | Medium | Keyframes selected in one session stay selected in the next: Delete removes the new session's keyframes | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 264 | Interface | Medium | Reveal in Explorer fails for paths with spaces or commas; explorer/open/xdg-open found by bare name (unconfirmed) | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 290 | Interface | Medium | A marker added with M in Multitrack records no undo step, so Ctrl+Z removes it for good (item 138's fix) | Open | 2026-12-05 |  |  |
 | 39 | Interface | Low | The Leveler graph's `clamp` panics for a negative maximum gain from a file | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 40 | Interface | Low | Files at a very low sample rate (under about 80 Hz) panic the spectral and pitch displays | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 140 | Interface | Low | Dragging a clip below the last track adds several tracks | Open | 2026-12-04 |  |  |
@@ -443,18 +454,19 @@ holds 21 High, 127 Medium and 141 Low findings: 190 fixed, 3 fixed in part, 96 o
 | 175 | CI | Low | A clippy run that cannot build reports "0 lint findings" | Open | 2026-12-04 |  |  |
 | 12 | Code quality | Low | About 430 clippy findings, 22 of them worth a look | Fixed | 2026-12-03 | 2026-12-05 |  |
 | 190 | Code quality | Low | `even_out`'s doc comment now sits on `REC_CHUNK` | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 301 | Code quality | Low | New items were put between doc comments and their items, so about a dozen docs describe the wrong item | Open | 2026-12-05 |  |  |
 | 13 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed | 2026-12-03 | 2026-12-05 |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (37)
+- [Audio engine](review/audio-engine.md) (43)
 - [Security and network](review/security-and-network.md) (30)
 - [MCP](review/mcp.md) (36)
-- [Files: open, import, export](review/files.md) (76)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (50)
-- [Interface](review/interface.md) (28)
+- [Files: open, import, export](review/files.md) (79)
+- [Effects and plug-ins](review/effects-and-plug-ins.md) (51)
+- [Interface](review/interface.md) (29)
 - [Tests and startup](review/tests-and-startup.md) (18)
 - [Build and release](review/build-and-release.md) (9)
 - [CI](review/ci.md) (2)
-- [Code quality](review/code-quality.md) (2)
+- [Code quality](review/code-quality.md) (3)
 - [Dependencies](review/dependencies.md) (1)
