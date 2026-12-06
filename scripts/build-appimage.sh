@@ -6,7 +6,7 @@
 #   bash scripts/build-appimage.sh --no-build  packs the release that is already built
 #
 # It uses tools/appimage/appimagetool-x86_64.AppImage and tools/appimage/runtime-x86_64 (the
-# official AppImage tools, MIT licence, in this folder so nothing is downloaded). appimagetool
+# official AppImage tools, see tools/appimage/SOURCE.md, kept so nothing is downloaded). appimagetool
 # is unpacked and run from its folder, so FUSE is not needed to build. Set CARGO_TARGET_DIR as
 # for build-linux.sh.
 set -euo pipefail
@@ -24,6 +24,11 @@ for need in "$TOOL" "$RUNTIME"; do
     exit 1
   fi
 done
+# the tools are the files tools/appimage/SOURCE.md describes, or nothing is built (REVIEW 179)
+if ! (cd "$ROOT/tools/appimage" && sha256sum -c --quiet SHA256SUMS); then
+  echo "The AppImage tools in tools/appimage do not match SHA256SUMS (see tools/appimage/SOURCE.md)." >&2
+  exit 1
+fi
 
 if [ "${1:-}" != "--no-build" ]; then
   bash scripts/build-linux.sh --no-deps
@@ -50,6 +55,10 @@ if [ -d "$OUT/icons" ]; then
 fi
 mkdir -p "$APPDIR/usr/share/doc/audiocraft"
 cp README.md LICENSE CHANGELOG.md "$APPDIR/usr/share/doc/audiocraft/"
+# every crate's licence and the vendored notices (REVIEW item 168)
+python3 scripts/third-party-licenses.py "$APPDIR/usr/share/doc/audiocraft/THIRD-PARTY-LICENSES.txt"
+# the runtime that starts the AppImage: its parts and their licences (libfuse is LGPL-2.1)
+cp tools/appimage/SOURCE.md "$APPDIR/usr/share/doc/audiocraft/APPIMAGE-RUNTIME.md"
 
 # AppStream metadata, so software centres and appimagetool know what this is
 cat > "$APPDIR/usr/share/metainfo/audiocraft.appdata.xml" <<XML

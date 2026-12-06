@@ -297,12 +297,17 @@ pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, h
         f.show(ui);
     });
     if let Some(x) = n.filter(|x| x.is_finite()) {
-        let x = x.clamp(lo, hi);
-        // a stepped count (an order of 2, 4, 6 ...) stays on its steps
-        let x = if step > 1.0 { lo + ((x - lo) / step).round() * step } else { x };
-        *v = T::from_f64(x);
+        *v = T::from_f64(snap_number(x, lo, hi, step));
     }
     *v != before
+}
+
+/// A typed number kept in `lo..=hi`, on its steps when `step` is above 1 (an order of 2, 4, 6
+/// ...). Snapped first and limited after: limited first, it could round past `hi` (lo 2, hi 9,
+/// step 2 and 9 typed stored 10; REVIEW item 266).
+pub(crate) fn snap_number(x: f64, lo: f64, hi: f64, step: f64) -> f64 {
+    let x = if step > 1.0 { lo + ((x - lo) / step).round() * step } else { x };
+    crate::audio::fit(x, lo, hi)
 }
 
 /// A labelled craft slider (with its number field) over a count, stepped by `step`.

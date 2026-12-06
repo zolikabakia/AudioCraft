@@ -13,10 +13,45 @@ pub struct PreparedImport {
     pub peaks: Peaks,
 }
 
+/// How many files decode at the same time.
+pub const MAX_DECODES: usize = 2;
+
+static DECODING: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// One of the `MAX_DECODES` places to decode in; waits for one, gives it back when dropped.
+pub struct DecodeSlot;
+
+impl DecodeSlot {
+    pub fn take() -> DecodeSlot {
+        let (m, cv) = &DECODING;
+        let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
+        while *n >= MAX_DECODES {
+            n = cv.wait(n).unwrap_or_else(|e| e.into_inner());
+        }
+        *n += 1;
+        DecodeSlot
+    }
+}
+
+impl Drop for DecodeSlot {
+    fn drop(&mut self) {
+        let (m, cv) = &DECODING;
+        let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
+        *n = n.saturating_sub(1);
+        cv.notify_one();
+    }
+}
+
 pub struct ImportEvent {
     pub id: u64,
     pub path: PathBuf,
     pub result: Result<PreparedImport, String>,
+    /// The file's disk identity (`library::file_id`), looked up here on the worker so opening a
+    /// file on a slow share never waits on the interface thread (REVIEW item 283).
+    pub disk_id: Option<crate::library::FileId>,
+    /// A WAV's Broadcast Wave flag and LIST/INFO fields, read here on the worker (the
+    /// interface thread read the whole file again for them; REVIEW item 14).
+    pub wav_meta: Option<(bool, std::collections::BTreeMap<String, String>)>,
 }
 
 pub struct ImportQueue {
@@ -95,14 +130,37 @@ impl ImportQueue {
     ) {
         let tx = self.tx.clone();
         self.pending.insert(id, path.clone());
-        std::thread::spawn(move || {
-            let result = work();
+        let (tx2, path2) = (tx.clone(), path.clone());
+        // `Builder::spawn`: a refused thread is an error for this file, not a panic on the
+        // interface thread (REVIEW item 237)
+        let started = std::thread::Builder::new().name("import".into()).spawn(move || {
+            // a few decode at once: each checks the free memory before it allocates, which
+            // means something only when the others are not all allocating too (REVIEW 103)
+            let slot = DecodeSlot::take();
+            // a decoder that panics is reported, so the file never waits for ever (REVIEW 102)
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+                Err(format!("Reading {} stopped with an internal error.", path.display()))
+            });
+            drop(slot);
+            let disk_id = crate::library::file_id(&path);
+            let is_wav = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+            let wav_meta = (is_wav && result.is_ok()).then(|| (crate::audio::has_bext(&path), crate::audio::read_wav_meta(&path)));
             // Closing a file before its import finishes is harmless: App drops stale events.
-            let _ = tx.send(ImportEvent { id, path, result });
+            let _ = tx.send(ImportEvent { id, path, result, disk_id, wav_meta });
             if let Some(ctx) = ctx {
                 ctx.request_repaint();
             }
         });
+        if let Err(e) = started {
+            let result = Err(format!("Could not start reading {}: {e}", path2.display()));
+            let _ = tx2.send(ImportEvent { id, path: path2, result, disk_id: None, wav_meta: None });
+        }
+    }
+
+    /// For tests: an import whose decoder panics (REVIEW item 102).
+    #[cfg(test)]
+    pub fn start_test(&mut self, id: u64, path: PathBuf) {
+        self.start_with(id, path, None, || -> Result<PreparedImport, String> { panic!("decoder failed on purpose") });
     }
 
     pub fn drain(&mut self) -> Vec<ImportEvent> {
@@ -120,6 +178,34 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
     use std::time::Duration;
+
+    #[test]
+    fn only_a_few_files_decode_at_once() {
+        // REVIEW item 103: 12 imports, never more than MAX_DECODES loaders at the same time
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NOW: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        let mut q = ImportQueue::default();
+        for id in 0..12u64 {
+            q.start_with(1000 + id, PathBuf::from(format!("f{id}.wav")), None, move || {
+                let n = NOW.fetch_add(1, Ordering::SeqCst) + 1;
+                MOST.fetch_max(n, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(15));
+                NOW.fetch_sub(1, Ordering::SeqCst);
+                let data = AudioData::new(8000, 1, 10);
+                let peaks = Peaks::build(&data);
+                Ok(PreparedImport { data, bits: 16, float: false, peaks })
+            });
+        }
+        let mut got = 0;
+        let start = std::time::Instant::now();
+        while got < 12 && start.elapsed() < Duration::from_secs(10) {
+            got += q.drain().len();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(got, 12);
+        assert!(MOST.load(Ordering::SeqCst) <= MAX_DECODES, "{} at once", MOST.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn worker_finishes_independently_and_peaks_are_ready() {

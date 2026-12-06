@@ -281,7 +281,11 @@ fn read_rack(n: &El) -> (Vec<EffectSlot>, RackOpts) {
             EffectSlot {
                 effect,
                 enabled,
-                mix: 1.0,
+                // AudioCraft's own slot Mix (REVIEW item 226); other programs' slots are full wet
+                mix: attr_f64(slot, &["audiocraftMix"])
+                    .filter(|m| m.is_finite())
+                    .map(|m| m.clamp(0.0, 1.0) as f32)
+                    .unwrap_or(1.0),
                 uid: crate::dsp::next_slot_uid(),
             },
         ));
@@ -837,6 +841,11 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
                 // a stretched clip covers a different stretch of source than of timeline
                 speed: speed_now,
             });
+            if let Some(g) = child(cn, "audiocraftClipGroup").and_then(|g| g.attr("group")).and_then(|v| v.trim().parse::<u64>().ok())
+                && let Some(c) = track.clips.last()
+            {
+                s.groups.insert(c.id, g);
+            }
         }
         s.tracks.push(track);
     }
@@ -899,7 +908,8 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     }
     // busses that route into each other in a loop: one goes to the Master, as it plays
     s.break_bus_loops();
-    s.next_id = next_id + 1;
+    // clip groups draw their ids from the same counter (REVIEW item 227)
+    s.next_id = next_id.max(s.groups.values().copied().max().unwrap_or(0)).saturating_add(1);
     s.path = Some(path.to_path_buf());
     // every effect setting, clip time and speed at safe values (REVIEW item 34)
     s.sanitize_loaded();
@@ -921,7 +931,8 @@ fn write_rack(x: &mut String, ind: &str, slots: &[EffectSlot], o: &RackOpts) {
     x.push_str(&format!("{ind}  <component id=\"rackOutput\" powered=\"true\">\n{ind}    <parameter index=\"0\" parameterValue=\"{}\"/>\n{ind}  </component>\n", lin(o.out_db)));
     for (i, s) in slots.iter().enumerate() {
         let json = serde_json::to_string(&s.effect).unwrap_or_default();
-        x.push_str(&format!("{ind}  <slot powered=\"{}\" slotIndex=\"{i}\">\n{ind}    <component name=\"{}\" audiocraft=\"{}\"/>\n{ind}  </slot>\n", s.enabled, esc(s.effect.name()), esc(&json)));
+        // the slot's Mix in AudioCraft's own attribute (REVIEW item 226)
+        x.push_str(&format!("{ind}  <slot powered=\"{}\" slotIndex=\"{i}\" audiocraftMix=\"{}\">\n{ind}    <component name=\"{}\" audiocraft=\"{}\"/>\n{ind}  </slot>\n", s.enabled, s.mix, esc(s.effect.name()), esc(&json)));
     }
     x.push_str(&format!("{ind}</effectsRack>\n"));
 }
@@ -1086,6 +1097,10 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
                 ci
             ));
             write_rack(&mut x, "          ", &c.rack, &c.fx);
+            // its clip group in AudioCraft's own element (other programs ignore it; REVIEW 284)
+            if let Some(g) = s.groups.get(&c.id) {
+                x.push_str(&format!("          <audiocraftClipGroup group=\"{g}\"/>\n"));
+            }
             if fin > 0.0 {
                 x.push_str(&format!(
                     "          <fadeIn startPoint=\"0\" endPoint=\"{}\" {}/>\n",
@@ -1200,7 +1215,7 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
         let rel = crate::library::relative(&dir, &p).unwrap_or_default();
         // media beside the session as "./rain.wav": a real relative path, never taken for an
         // older save's bare-name stand-in (a copy on another drive keeps its own media)
-        let rel = if !rel.is_empty() && !rel.contains('/') && rel != "." { format!("./{rel}") } else { rel };
+        let rel = crate::library::dot_slash(rel);
         x.push_str(&format!("    <file absolutePath=\"{}\" id=\"{}\" mediaHandler=\"AmioWav\" relativePath=\"{}\"/>\n", esc(&f.replace('\\', "/")), i, esc(&rel)));
     }
     x.push_str("  </files>\n</sesx>\n");

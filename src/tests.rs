@@ -3421,7 +3421,9 @@ fn the_fir_filter_matches_the_plain_sum() {
             assert!((taps[i] - want).abs() < 1e-4, "tap {i}: {} instead of {want}", taps[i]);
         }
     }
-    let lat = crate::dsp::Processor::latency(&fir);
+    // the reported latency is the convolver's block plus the taps' own centre (REVIEW item 241);
+    // the plain sum below is the convolution, so it lines up after the block alone
+    let lat = crate::dsp::Processor::latency(&fir) - taps.len() / 2;
     let x: Vec<f32> = (0..3000).map(|i| ((i * 7919) % 2003) as f32 / 1001.0 - 1.0).collect();
     let mut out = Vec::new();
     let mut at = 0;

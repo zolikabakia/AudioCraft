@@ -27,7 +27,8 @@ callback and assert no callback took longer than its buffer.
 
 ### - [ ] 2. The audio callbacks wait on the interface's lock (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the output callback waits for the engine's lock a quarter of its buffer at most, then fades out from the last frame instead of leaving the sound card without samples; the input callbacks still wait, and the slow work under the lock is not moved out yet. Test: none (needs a sound card)
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -43,9 +44,10 @@ build new state on the UI thread and swap it in with a short lock or a message (
 `crossbeam` channel the callback drains). For `stop_recording`, `mem::take` the take under the
 lock and run `even_out` after dropping it.
 
-### - [ ] 18. Monitored input piles up with no output stream (Low)
+### - [x] 18. Monitored input piles up with no output stream (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): the input callback puts frames on the monitor ring through `Shared::push_monitor`, which drops the oldest past `MON_FRAMES` frames, so the ring stays bounded with no output taking from it. Test: `tests_review::item18_monitor_ring_stays_bounded_without_output`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -56,9 +58,10 @@ a track's input is monitored, the ring grows for as long as the input runs.
 **Fix:** trim in the input callback too (drop the oldest frames past the same cap). Test: push
 frames through the input path with no `render` call; the ring stays under its cap.
 
-### - [ ] 19. The input callback allocates on every buffer (Low)
+### - [x] 19. The input callback allocates on every buffer (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): the input callback's per-channel peaks are a `[f32; MAX_CHANNELS]` on the stack, as `build_extra_in` does. Test: none (no allocation; covered by the build and item 188's test)
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -66,9 +69,10 @@ frames through the input path with no `render` call; the ring stays under its ca
 item 1 (smaller): use a fixed `[f32; MAX_CHANNELS]` as `build_extra_in` does (`:1298`). Fix it with
 item 1.
 
-### - [ ] 20. A loop shorter than one sample would hang the audio thread (Low, hardening)
+### - [x] 20. A loop shorter than one sample would hang the audio thread (Low, hardening)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a loop shorter than one sample (or the wrong way round) plays silence for the rest of the block instead of spinning the audio thread. Test: `tests_review::item20_a_loop_shorter_than_a_sample_does_not_hang`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -80,9 +84,10 @@ the output callback. Today every caller keeps the range at least about 24 sample
 **Fix:** after the reset, if `(end - loop_start) / dt < 1`, stop looping (or play silence) instead
 of `continue`. Test: `render` with `looping`, `loop_start == end` returns.
 
-### - [ ] 22. Effect automation rebuilds effects inside the audio callback (High)
+### - [x] 22. Effect automation rebuilds effects inside the audio callback (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): automation sets values in place on the chain's own copy of the rack (no rack copy per block, a lane that holds still costs nothing); a processor that can't take a value in place gets one made by the effect builder thread (`dsp::start_effect_builder`), whose settings it takes over (`retune`), and what is left over is dropped there: live playback builds and frees no processor on the audio thread. Offline renders still build in place. Test: `tests_auto::live_automation_builds_nothing_on_the_audio_thread`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -117,9 +122,10 @@ UI thread already). Test: a render with an automated delay time and reverb size 
 to `Effect::make` after the first block (a test counter in `make`), and its output matches the
 current one within a tolerance.
 
-### - [ ] 23. Every chain update resets the dry delay of part-wet effects (Medium)
+### - [x] 23. Every chain update resets the dry delay of part-wet effects (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `Chain::update` keeps a slot's dry line when the same instance with the same latency is still there. Test: `dsp::denormal_tests::a_chain_update_keeps_the_dry_line`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -151,9 +157,10 @@ them in the cache; keep the per-block vectors in the cache and `clear()` them; k
 per track (a `Vec` indexed like the tracks) instead of moving them through a `HashMap`; read the
 bus input by reference. Same family as items 1, 5 and 19.
 
-### - [ ] 25. The delay-compensation read-ahead renders in one callback (Low)
+### - [x] 25. The delay-compensation read-ahead renders in one callback (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): live playback feeds the read-ahead one block's worth per callback (`ChainCache::preroll_step`); the blocks before are silent and the position waits. Offline renders still feed it at once. Test: `tests_review::item25_preroll_is_spread_over_blocks`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -186,9 +193,10 @@ lock; Mixdown or Export panics on the UI thread and unsaved work is lost.
 empty; clamp clip offset and speed on load (item 34). **Test:** `sample_at(&d, 0, 1e300)`, `INFINITY`
 and `4e14` return 0.0; a mix with a clip at offset 1e300 renders a block.
 
-### - [ ] 42. A lost audio device is never noticed or reopened (Medium)
+### - [x] 42. A lost audio device is never noticed or reopened (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a stream error meaning the device is gone sets a flag; the interface keeps a recording's take, stops, reopens the devices and says so (`App::follow_audio_devices`). Test: `tests_review::item42_a_lost_device_is_noticed`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -202,9 +210,10 @@ short take with no warning. A changed system default device is never followed.
 the stream (`restart_output` / the input) and shows the error; while recording, say the take was
 cut. **Test:** with a stand-in, set the flag; `ensure_output` rebuilds the stream and sets `error`.
 
-### - [ ] 43. A device switch leaves effects at the old sample rate (Medium)
+### - [x] 43. A device switch leaves effects at the old sample rate (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `start_output` rebuilds every chain when the rate changes and the interface re-syncs the mix. Test: `tests_review::item42_a_lost_device_is_noticed`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -220,9 +229,10 @@ pre-renders and delay compensation out of step until every rack is edited or the
 lock and have the app re-sync the mix (`mix_key`). **Test:** a rack built at 48000, restart at
 44100: the chain's rate (or a delay's length in frames) matches 44100.
 
-### - [ ] 44. Clip effect chains keep the old rate after a rate change (Low)
+### - [x] 44. Clip effect chains keep the old rate after a rate change (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): `ChainCache::sync` clears the clip chains on a rate change too. Test: `tests_review::item44_clip_chains_follow_a_rate_change`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -234,9 +244,10 @@ play at the wrong rate.
 **Fix:** `self.clips.clear()` in the rate-change branch (and size `path_delays` again). **Test:** sync a
 mix with a clip Delay at 48000, then at 44100: the clip chain's rate is 44100.
 
-### - [ ] 45. Input monitoring at different input and output rates (Medium)
+### - [x] 45. Input monitoring at different input and output rates (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): input monitoring reads the input at its own rate against the output's (linear between frames), so a 44.1 kHz input heard at 48 kHz keeps its pitch, without gaps. Test: `engine::multichannel_tests::monitoring_follows_the_input_rate`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -250,9 +261,10 @@ the read step to hold the ring at a target fill; at least refuse monitoring and 
 **Test:** feed the ring at 44100 frames/s, render at 48000: the sine's frequency is unchanged and no
 block has a gap.
 
-### - [ ] 46. A Multitrack loop with latency plays past its end (Medium)
+### - [x] 46. A Multitrack loop with latency plays past its end (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): while looping, the tracks' read-ahead wraps to the loop's start (`ChainCache::loop_range`); a scrub jump primes the delayed effects again. Test: `tests_auto::a_loop_with_latency_plays_its_start_after_each_wrap`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -267,9 +279,10 @@ scrub jump set `cache.primed = false`. **Test:** a 1000-frame-latency test proce
 `loop_start`, looping 0.5 s: after the first wrap the click is at the loop start and nothing past
 `end` is heard.
 
-### - [ ] 47. A part-wet rack with latency comb-filters (Medium)
+### - [x] 47. A part-wet rack with latency comb-filters (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rack Mix's dry sound is held back by the chain's latency (`Chain::delay_dry`), on tracks and on the file rack (whose dry copy is now kept between blocks). Test: `dsp::denormal_tests::a_part_wet_rack_blends_in_step`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -282,9 +295,10 @@ plug-in at rack Mix 50 %: dry and wet 10 ms apart, a comb at multiples of about 
 the audio thread). **Test:** an impulse through a latent rack at Mix 50 % gives one peak at the
 latency, not two.
 
-### - [ ] 48. NaN and infinite samples reach the sound card (Medium)
+### - [x] 48. NaN and infinite samples reach the sound card (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the output callback turns NaN and infinities into silence and limits every sample to +-4 (`engine::safe_out`). Test: `dsp::denormal_tests::output_samples_are_finite_and_limited`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -298,9 +312,10 @@ device: a full-scale blast, or the system output muted until the stream restarts
 ±4.0) before `from_sample`. **Test:** render a File source holding `INFINITY` and `NaN`: every output
 sample is finite.
 
-### - [ ] 49. The audio callbacks wait on egui's lock (Medium)
+### - [x] 49. The audio callbacks wait on egui's lock (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the audio callbacks only set a flag; a small thread (`Engine::start_waker`) asks egui to redraw. Test: none (timing)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -314,9 +329,10 @@ input overruns. Adds to item 2.
 `request_repaint_after` while playing. **Test:** hold egui's write lock on one thread and time the
 callback path on another: it does not wait.
 
-### - [ ] 50. Denormals in reverb and delay tails (Medium)
+### - [x] 50. Denormals in reverb and delay tails (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): delay, comb and allpass feedback is flushed below 1e-20 (`dsp::flush_denormal`). Test: `dsp::denormal_tests::a_reverb_tail_never_goes_subnormal`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -329,9 +345,10 @@ does not set FTZ/DAZ (the vendored DSP crates flush their own state). On x86 sub
 or flush the feedback state in these processors. **Test:** Freeverb on an impulse then 30 s of
 silence: no state value `is_subnormal`.
 
-### - [ ] 51. Automation looked up by linear scan per sample (Low)
+### - [x] 51. Automation looked up by linear scan per sample (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): `env_db` finds its keys by halving (`partition_point`), and the master automation gain is worked out once per frame for all channels. Test: `tests_review::item51_envelope_lookup_matches_the_walk`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -344,9 +361,10 @@ with tens of thousands of points on several tracks: late in the session the load
 frame. **Test:** `env_db` on 100 000 points matches the linear version; a 1-second render with
 50 000-point lanes stays in a time budget.
 
-### - [ ] 52. Dry delay keeps the old latency (Low)
+### - [x] 52. Dry delay keeps the old latency (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): a part-wet slot's dry line takes the processor's current latency each block (drops the oldest when shorter, silence first when longer). Test: `dsp::denormal_tests::a_latency_change_keeps_dry_and_wet_in_step`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -358,9 +376,10 @@ queues keep the old length: dry and wet drift apart until Stop.
 if it needs memory). **Test:** a test processor going from 256 to 64 frames at mix 0.5: the dry
 impulse lines up with the wet one after the change.
 
-### - [ ] 53. F64 inputs are chosen but cannot be opened (Low)
+### - [x] 53. F64 inputs are chosen but cannot be opened (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): `open_input` and `open_extra_inputs` open F64 inputs (`build_in::<f64>`, `build_extra_in::<f64>`), as `widest` and `at_rate` allow. Test: none (needs an F64 input device)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -371,9 +390,10 @@ format f64", although the default format would have worked.
 **Fix:** add `build_in::<f64>` / `build_extra_in::<f64>`, or leave F64 out of `ours` for inputs.
 **Test:** `widest` with an F64-only wider range, then the input format match handles it.
 
-### - [ ] 57. The Multitrack callback allocates `part` every block (Low)
+### - [x] 57. The Multitrack callback allocates `part` every block (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): the Multitrack block buffer `part` is kept in `Shared` between callbacks. Test: `tests_review::item57_multitrack_part_buffer_is_kept`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -383,9 +403,10 @@ format f64", although the default format would have worked.
 **Fix:** keep `part` in `Shared`, as `scratch` and `tmp` are. **Test:** a counting allocator shows no
 allocation in `render` after the first block.
 
-### - [ ] 58. `par::map` drops a failed worker's results (Low)
+### - [x] 58. `par::map` drops a failed worker's results (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `par::map_min` waits for every worker and hands a worker's panic to the caller, as with one thread, instead of returning fewer results. Test: `tests_review::item58_a_failed_worker_is_not_a_shorter_result`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -397,9 +418,10 @@ from the cause. With one thread the panic goes straight to the caller instead.
 **Fix:** return `Option`/`Result` from `map_min` when a join fails, and report it. **Test:** a `map`
 whose `f` panics for one index returns an error, not a shorter `Vec`.
 
-### - [ ] 59. Extra-device notes repeat and vanish (Low)
+### - [x] 59. Extra-device notes repeat and vanish (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): output and input notes are separate lists (`extra_out_note`, `extra_in_note`), each cleared when its side reopens; Preferences shows both (`Engine::extra_note`). Test: `tests_review::item59_device_notes_are_kept_per_side`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -410,9 +432,10 @@ included, on every output restart.
 **Fix:** separate output and input note lists, each cleared when its side reopens. **Test:** open the
 input twice with a missing extra device: the note appears once.
 
-### - [ ] 60. `build_out` and a 0-channel config (hardening) (Low)
+### - [x] 60. `build_out` and a 0-channel config (hardening) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): every device stream's channel count goes through `engine::device_channels`, never 0. Test: `tests_review::item60_zero_device_channels_count_as_one`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -423,9 +446,10 @@ channels.
 **Fix:** `let chans = (config.channels as usize).max(1);`. **Test:** the frame-mapping loop, factored
 out, with 0 channels.
 
-### - [ ] 61. `remap_channels` and empty audio (hardening) (Low)
+### - [x] 61. `remap_channels` and empty audio (hardening) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `remap_channels` of audio with no channels gives silence of the asked shape. Test: `tests_review::item61_remap_of_no_channels_is_silence`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -474,9 +498,10 @@ an audible glitch in monitoring, extra outputs or the next playback.
 **Test:** a test hook that counts the lock's hold time around `stop_recording` with a large take: the
 lock is held for a constant time, not proportional to the take.
 
-### - [ ] 186. A rate change makes automation rebuild plug-in chains on the audio thread (Medium)
+### - [x] 186. A rate change makes automation rebuild plug-in chains on the audio thread (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): automation never updates a chain built for another rate on the audio thread. Test: none (audio thread)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/dsp.rs:4233`: `Chain::update` replaces the whole chain (`*self = Chain::new(slots, rate)`) when
@@ -493,9 +518,10 @@ cached chain's rate differs), and rebuild chains in `start_output` (item 43). **
 plug-in counting instantiations per thread, a rate change during a render makes none on the render
 thread.
 
-### - [ ] 187. Unlimited plug-in latency sizes buffers on the audio thread (Medium)
+### - [x] 187. Unlimited plug-in latency sizes buffers on the audio thread (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a plug-in latency past 2 s at 192 kHz (`MAX_PLUGIN_LATENCY`) is taken as none. Test: none (needs a plug-in)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/plugins.rs:428`: `PluginProc::latency` returns whatever the plug-in reports (the VST3 host
@@ -510,9 +536,10 @@ the program aborts.
 0 with a note. **Test:** a stand-in plug-in reporting `u32::MAX` gives a chain latency within the cap,
 and a render of one block allocates at most a few MB.
 
-### - [ ] 188. Extra-output, monitor and scope queues grow inside the callbacks (Low)
+### - [x] 188. Extra-output, monitor and scope queues grow inside the callbacks (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-4` (not committed yet): the monitor ring gets its full room when monitoring is set (`Shared::set_monitors`, interface thread), an extra output's ring is made at `extra_cap` frames, and both and the scope drop old values before taking new ones (`push_scope`), so no callback grows them. Test: `tests_review::item188_audio_queues_never_grow_in_the_callbacks`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:714`: `ExtraOut::new` makes its ring with `VecDeque::new()` (`:708`), so `push`

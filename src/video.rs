@@ -228,7 +228,9 @@ impl VideoQueue {
         let cancel = Arc::new(AtomicBool::new(false));
         self.jobs.insert(path.clone(), cancel.clone());
         let tx = self.tx.clone();
-        std::thread::spawn(move || {
+        let (tx2, path2) = (tx.clone(), path.clone());
+        // a refused thread ends this import with an error, not a panic (REVIEW item 237)
+        let started = std::thread::Builder::new().name("video-import".into()).spawn(move || {
             let p2 = path.clone();
             let send = move |msg: VideoMsg| {
                 let _ = tx.send(VideoEvent {
@@ -241,6 +243,10 @@ impl VideoQueue {
             };
             import_stream(&path, &exe, &opts, &cancel, &send);
         });
+        if let Err(e) = started {
+            let msg = VideoMsg::Done(Err(format!("Could not start reading the video: {e}")));
+            let _ = tx2.send(VideoEvent { path: path2, msg });
+        }
     }
 
     pub fn drain(&mut self) -> Vec<VideoEvent> {
@@ -354,6 +360,9 @@ pub fn configure_decoder(prefs: &mut Prefs) -> Result<String, String> {
     Ok(format!("Using {} — {}", exe.display(), version))
 }
 
+/// The longest video AudioCraft takes (two days).
+pub const MAX_VIDEO_SECONDS: f64 = 48.0 * 3600.0;
+
 /// Parse the `Duration: HH:MM:SS.ss` line FFmpeg prints on stderr.
 pub fn parse_duration(stderr: &str) -> Option<f64> {
     for line in stderr.lines() {
@@ -368,7 +377,10 @@ pub fn parse_duration(stderr: &str) -> Option<f64> {
         let h: f64 = parts[0].trim().parse().ok()?;
         let m: f64 = parts[1].trim().parse().ok()?;
         let s: f64 = parts[2].trim().parse().ok()?;
-        return Some(h * 3600.0 + m * 60.0 + s);
+        let d = h * 3600.0 + m * 60.0 + s;
+        // never infinite, negative or past two days: a damaged or crafted header's length
+        // sized allocations until the program ended (REVIEW item 96)
+        return (d.is_finite() && (0.0..=MAX_VIDEO_SECONDS).contains(&d)).then_some(d);
     }
     None
 }
@@ -477,7 +489,9 @@ pub fn parse_audio_line(stderr: &str) -> Option<(u32, usize)> {
     } else {
         2
     };
-    Some((rate.max(1000), ch))
+    // a rate past 768 kHz (a damaged or crafted header) sized allocations for hours of it
+    // (REVIEW item 230); FFmpeg resamples to whatever is asked
+    Some((rate.clamp(1000, 768_000), ch))
 }
 
 pub fn parse_probe(stderr: &str) -> Option<VideoInfo> {
@@ -676,6 +690,9 @@ fn stream_audio(
     duration: f64,
     cancel: &AtomicBool,
 ) -> Option<AudioData> {
+    // what the decoded sound will need, checked before anything is read (REVIEW item 97)
+    let need = (duration.clamp(0.0, MAX_VIDEO_SECONDS) * rate as f64 * channels.max(1) as f64 * 4.0 * 1.1) as u64;
+    crate::audio::ensure_room(need).ok()?;
     let parts = if duration > 120.0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -771,31 +788,49 @@ fn stream_audio_part(
         .spawn()
         .ok()?;
     let mut out = child.stdout.take()?;
-    let mut bytes: Vec<u8> = Vec::new();
+    // straight into the channels as it comes: never all the bytes and all the samples at
+    // once (twice the memory; REVIEW item 97)
+    let frame = 4 * channels;
+    let mut ch: Vec<Vec<f32>> = (0..channels).map(|_| Vec::new()).collect();
     let mut buf = vec![0u8; 1 << 20];
+    let mut carry: Vec<u8> = Vec::with_capacity(frame);
     loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
             return None;
         }
-        match out.read(&mut buf) {
+        let n = match out.read(&mut buf) {
             Ok(0) | Err(_) => break,
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Ok(n) => n,
+        };
+        let mut data = &buf[..n];
+        // a frame split between two reads
+        if !carry.is_empty() {
+            let take = (frame - carry.len()).min(data.len());
+            carry.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if carry.len() == frame {
+                for (c, v) in ch.iter_mut().enumerate() {
+                    let o = c * 4;
+                    v.push(f32::from_le_bytes([carry[o], carry[o + 1], carry[o + 2], carry[o + 3]]));
+                }
+                carry.clear();
+            }
         }
+        let whole = data.len() / frame * frame;
+        for f in data[..whole].chunks_exact(frame) {
+            for (c, v) in ch.iter_mut().enumerate() {
+                let o = c * 4;
+                v.push(f32::from_le_bytes([f[o], f[o + 1], f[o + 2], f[o + 3]]));
+            }
+        }
+        carry.extend_from_slice(&data[whole..]);
     }
     let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-    let frame = 4 * channels;
-    let frames = bytes.len() / frame;
+    let frames = ch.first().map(|v| v.len()).unwrap_or(0);
     if !ok && frames == 0 {
         return None;
-    }
-    let mut ch: Vec<Vec<f32>> = (0..channels).map(|_| Vec::with_capacity(frames)).collect();
-    for f in bytes.chunks_exact(frame) {
-        for (c, v) in ch.iter_mut().enumerate() {
-            let o = c * 4;
-            v.push(f32::from_le_bytes([f[o], f[o + 1], f[o + 2], f[o + 3]]));
-        }
     }
     Some(ch)
 }
@@ -808,7 +843,11 @@ pub fn prepare_timeline_audio(
     duration: f64,
 ) -> PreparedImport {
     let mut data = data;
-    let target = (duration.max(0.0) * data.rate as f64).round() as usize;
+    // to the picture's length, but never more than a few seconds past the sound that was
+    // decoded: the header's length is only a claim (REVIEW item 96)
+    let decoded = data.frames();
+    let claimed = (duration.clamp(0.0, MAX_VIDEO_SECONDS) * data.rate as f64).round() as usize;
+    let target = claimed.min(decoded + 5 * data.rate as usize);
     for c in &mut data.ch {
         if c.len() < target {
             c.resize(target, 0.0);
@@ -959,6 +998,14 @@ pub fn pick_encoder(exe: &Path, ext: &str) -> Option<Vec<String>> {
     encoder_args(&String::from_utf8_lossy(&o.stdout), ext)
 }
 
+/// Where a video export is written until it is complete: beside `out`, ending in the same
+/// extension (the decoder picks the container from it).
+pub fn partial_path(out: &Path) -> std::path::PathBuf {
+    let stem = out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
+    let ext = out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "mp4".into());
+    out.with_file_name(format!("{stem}.partial.{ext}"))
+}
+
 /// The decoder's arguments for a video with a new soundtrack: the picture of `video` from
 /// `cut.start`, copied as it is (no quality lost, no time spent) or encoded again for an exact
 /// cut, the sound from `wav` (AAC; Opus in WebM), the whole `cut.len` seconds long (a shorter
@@ -1025,7 +1072,10 @@ pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, s
     let wav = std::env::temp_dir().join(format!("audiocraft-mux-{}-{}.wav", std::process::id(), crate::video::mux_serial()));
     crate::audio::save_wav(&wav, audio, 24, false)?;
     progress(0.02);
-    let mut args = mux_args(video, &wav, out, &cut);
+    // written beside the target and moved over it only once it is complete: a failed or
+    // cancelled export over an existing file leaves that file as it was (REVIEW item 36)
+    let partial = partial_path(out);
+    let mut args = mux_args(video, &wav, &partial, &cut);
     // the decoder's progress report on its output, between its options and the file name
     let at = args.len().saturating_sub(1);
     args.splice(at..at, ["-progress", "pipe:1", "-nostats"].iter().map(|s| s.to_string()));
@@ -1075,14 +1125,23 @@ pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, s
     let err = errs.and_then(|h| h.join().ok()).unwrap_or_default();
     let _ = std::fs::remove_file(&wav);
     if cancelled {
-        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(&partial);
         return Err(MUX_CANCELLED.into());
     }
     let ok = status.map(|s| s.success()).unwrap_or(false);
     if !ok {
+        let _ = std::fs::remove_file(&partial);
         let err = err.trim().to_string();
         return Err(if err.is_empty() { "The decoder could not write the video.".into() } else { err });
     }
+    if std::fs::metadata(&partial).map(|m| m.len() == 0).unwrap_or(true) {
+        let _ = std::fs::remove_file(&partial);
+        return Err("The decoder finished without writing the video.".into());
+    }
+    std::fs::rename(&partial, out).map_err(|e| {
+        let _ = std::fs::remove_file(&partial);
+        format!("Could not put the video in place at {}: {e}", out.display())
+    })?;
     if std::fs::metadata(out).map(|m| m.len() == 0).unwrap_or(true) {
         return Err("The decoder finished without writing the video.".into());
     }
@@ -1099,8 +1158,14 @@ pub fn mux_serial() -> u64 {
 /// A silent, low-rate track used only when a video has no audio. It gives the transport a
 /// timebase without allocating an hour of 48 kHz samples.
 pub fn silent_track(duration: f64) -> AudioData {
-    let frames = (duration.max(0.0) * 1000.0).round() as usize;
-    AudioData::new(1000, 1, frames)
+    let frames = (duration.clamp(0.0, MAX_VIDEO_SECONDS) * 1000.0).round() as usize;
+    // asked for, never assumed: no memory means a short track, never an end of the program
+    let mut v: Vec<f32> = Vec::new();
+    if v.try_reserve_exact(frames).is_err() {
+        return AudioData::new(1000, 1, 0);
+    }
+    v.resize(frames, 0.0);
+    AudioData { rate: 1000, ch: vec![v] }
 }
 
 /// Decodes the exact frame under a stopped playhead at a sharper size, newest request first.

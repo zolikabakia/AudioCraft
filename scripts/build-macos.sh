@@ -46,6 +46,8 @@ strip -x "$APP/Contents/MacOS/audiocraft" 2>/dev/null || true
 cp "$OUT/audiocraft.icns" "$APP/Contents/Resources/audiocraft.icns"
 mkdir -p "$APP/Contents/Resources/doc"
 cp README.md LICENSE CHANGELOG.md "$APP/Contents/Resources/doc/"
+# every crate's licence and the vendored notices (REVIEW item 168)
+python3 scripts/third-party-licenses.py "$APP/Contents/Resources/doc/THIRD-PARTY-LICENSES.txt"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -63,23 +65,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>AudioCraft records from your audio input.</string>
-    <key>CFBundleDocumentTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleTypeName</key><string>Audio file</string>
-            <key>CFBundleTypeExtensions</key>
-            <array><string>wav</string><string>flac</string><string>mp3</string><string>ogg</string><string>aif</string><string>aiff</string><string>m4a</string></array>
-            <key>CFBundleTypeRole</key><string>Editor</string>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key><string>Multitrack session</string>
-            <key>CFBundleTypeExtensions</key><array><string>sesx</string></array>
-            <key>CFBundleTypeRole</key><string>Editor</string>
-        </dict>
-    </array>
 </dict>
 </plist>
 PLIST
+
+# No CFBundleDocumentTypes: Finder hands files over as Apple Events (application:openURLs:),
+# which AudioCraft does not receive yet, so "Open With > AudioCraft" opened an empty editor.
+# Finder offers AudioCraft for audio files again once that event is handled (REVIEW item 164).
 
 codesign --force --deep --sign "${SIGN_IDENTITY:--}" "$APP"
 

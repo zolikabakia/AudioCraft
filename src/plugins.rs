@@ -385,6 +385,9 @@ pub const PLUGIN_BLOCK: usize = 1024;
 /// prepared for stereo: mono audio is fed to both of its inputs and its outputs are averaged,
 /// so the audio thread never has to re-activate it. Settings and saved states arriving later
 /// are applied to this same instance, so a live edit never rebuilds it.
+/// The most latency a hosted plug-in may report (2 s at 192 kHz).
+pub const MAX_PLUGIN_LATENCY: usize = 384_000;
+
 pub struct PluginProc {
     plugin: Option<Box<dyn Plugin>>,
     id: String,
@@ -425,7 +428,9 @@ impl PluginProc {
 
 impl Processor for PluginProc {
     fn latency(&self) -> usize {
-        self.plugin.as_ref().map(|p| p.latency()).unwrap_or(0)
+        // a latency past two seconds at 192 kHz is a plug-in not ready yet or broken (some
+        // report u32::MAX): taken as none, since it sizes buffers on the audio thread (REVIEW 187)
+        self.plugin.as_ref().map(|p| p.latency()).filter(|&l| l <= MAX_PLUGIN_LATENCY).unwrap_or(0)
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let Some(p) = self.plugin.as_mut() else {

@@ -199,7 +199,7 @@ impl Layout {
     /// Float a panel over the main window at `pos` (points); returns the float's id.
     pub fn float(&mut self, p: PanelId, pos: [f32; 2]) -> u64 {
         self.remove(p);
-        let id = self.floats.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        let id = free_id(self.floats.iter().map(|f| f.id));
         self.floats.push(FloatPanel {
             id,
             groups: vec![Group { tabs: vec![p], active: 0, weight: 1.0 }],
@@ -240,7 +240,7 @@ impl Layout {
 
     /// Open a new, empty window for panels; returns its id.
     pub fn new_window(&mut self, tabs: Vec<PanelId>) -> u64 {
-        let id = self.windows.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+        let id = free_id(self.windows.iter().map(|w| w.id));
         let groups = if tabs.is_empty() {
             vec![]
         } else {
@@ -652,13 +652,16 @@ fn store_path() -> Option<PathBuf> {
     Some(crate::prefs::config_dir()?.join("workspaces.json"))
 }
 
+/// The workspaces file could not be read this run: it is never written over.
+pub static WORKSPACES_UNREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl Workspaces {
     pub fn load() -> Self {
         if cfg!(test) {
             return Workspaces::default();
         }
         let Some(p) = store_path() else { return Workspaces::default() };
-        let Ok(text) = std::fs::read_to_string(&p) else { return Workspaces::default() };
+        let Some(text) = crate::prefs::read_settings_file(&p, &WORKSPACES_UNREAD) else { return Workspaces::default() };
         let (w, dropped) = Workspaces::parse_lenient(&text);
         if dropped {
             // the file as it was is kept beside it before a save writes over what was left out
@@ -693,7 +696,8 @@ impl Workspaces {
     }
 
     pub fn persist(&self) {
-        if cfg!(test) {
+        // a workspaces file that could not be read this run is never written over (REVIEW 220)
+        if cfg!(test) || WORKSPACES_UNREAD.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         if let Some(p) = store_path() {
@@ -786,6 +790,18 @@ impl Workspaces {
             self.switch("Default");
         }
         self.persist();
+    }
+}
+
+
+/// The next id after the highest in use, or (when that is the largest there is, from a damaged
+/// or imported workspaces.json) the first one free: `max + 1` overflowed (REVIEW item 235).
+pub(crate) fn free_id(ids: impl Iterator<Item = u64>) -> u64 {
+    let used: std::collections::BTreeSet<u64> = ids.collect();
+    match used.last() {
+        None => 1,
+        Some(m) if *m < u64::MAX => m + 1,
+        Some(_) => (1..).find(|k| !used.contains(k)).unwrap_or(1),
     }
 }
 

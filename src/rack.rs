@@ -478,6 +478,18 @@ impl App {
                         s.master.rack = slots;
                         s.touch();
                     } else if let Some(tr) = s.tracks.get_mut(i) {
+                        // each effect's automation follows its effect (by instance) whatever
+                        // moved it: a drag, Remove, Cut, Paste, a preset or an assistant; an
+                        // effect gone takes its lanes along (REVIEW item 119)
+                        let old: Vec<u64> = tr.rack.iter().map(|x| x.uid).collect();
+                        let new: Vec<u64> = slots.iter().map(|x| x.uid).collect();
+                        if old != new {
+                            let same_len = old.len() == new.len();
+                            tr.remap_fx_automation(|k| {
+                                let u = old.get(k)?;
+                                new.iter().position(|n| n == u).or(if same_len { Some(k) } else { None })
+                            });
+                        }
                         tr.rack = slots;
                         s.touch();
                     }
@@ -698,8 +710,9 @@ impl App {
     /// caller); false when there was nothing to apply, and the rack must stay as it is (REVIEW
     /// item 238).
     pub fn apply_rack(&mut self, id: u64) -> bool {
-        // what open plug-in windows hold is applied too (REVIEW item 279)
-        self.plug_flush_states();
+        // what open plug-in windows hold is applied too (REVIEW item 279), read into the slots
+        // applied, never written into any rack (item 286)
+        let states = self.editor_states();
         let entire = self.rack_entire;
         let Some(f) = self.file(id) else { return false };
         // a rack switched off is heard as nothing: Apply bakes nothing in either (REVIEW item
@@ -708,7 +721,8 @@ impl App {
             self.status = "The Effects Rack is switched off: nothing to apply".into();
             return false;
         }
-        let slots: Vec<EffectSlot> = f.rack.iter().filter(|s| s.enabled).cloned().collect();
+        let mut slots: Vec<EffectSlot> = f.rack.iter().filter(|s| s.enabled).cloned().collect();
+        crate::plugdock::with_states(&mut slots, &states);
         let (gi, go, mix) = (
             audio::undb(f.rack_in_db),
             audio::undb(f.rack_out_db),
@@ -721,6 +735,9 @@ impl App {
         };
         let enabled = f.enabled_ch.clone();
         let mut d = (*f.data).clone();
+        // a selection starting past the end (a marker range) is empty, never a reversed slice
+        // (REVIEW item 253)
+        let (a, b) = d.span(a, b);
         let dry = d.slice(a, b);
         for c in d.ch.iter_mut() {
             for s in c[a..b].iter_mut() {
@@ -738,7 +755,8 @@ impl App {
         }
         if let Some(f) = self.file_mut(id) {
             f.push("Effects Rack", d);
-            f.rack.clear();
+            // only what was applied leaves the rack: a bypassed slot was never applied (REVIEW 239)
+            f.rack.retain(|s| !s.enabled);
         }
         self.rack_window = None;
         self.status = "Effects Rack applied".into();

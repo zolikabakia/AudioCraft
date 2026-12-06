@@ -240,18 +240,15 @@ impl eframe::App for App {
             theme::sync_title_bar(self.plug_dock.main);
         }
         self.apply_ui_prefs(&ctx);
+        self.follow_audio_devices();
+        self.follow_rack_window();
         if self.frame_count == 1 && std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some()
             && let Some(t) = crate::STARTED.get() {
                 eprintln!("first frame after {} ms", t.elapsed().as_millis());
             }
         // open the audio device once the window is up, so it never holds up the first frame
         if self.frame_count == 2 && self.screenshot.is_none() {
-            let before = self.engine.lock().out_rate;
             self.engine.ensure_output();
-            if self.engine.lock().out_rate != before {
-                self.engine.lock().reset_chains();
-                self.mix_key = (u64::MAX, 0, 0);
-            }
             if std::env::var_os("AUDIOCRAFT_STARTUP_TIME").is_some()
                 && let Some(t) = crate::STARTED.get() {
                     eprintln!("audio ready after {} ms", t.elapsed().as_millis());
@@ -364,6 +361,12 @@ impl eframe::App for App {
         self.handle_panel_request(&ctx);
         let down = ctx.input(|i| i.pointer.any_down());
         self.session_hist_catch_up(down);
+        // the Waveform editor's markers in its file's undo history (REVIEW item 138)
+        if self.mode == Mode::Waveform
+            && let Some(f) = self.cur_mut()
+        {
+            f.marker_catch_up(down);
+        }
         self.close_guard(&ctx);
         self.dialogs(&ctx);
         self.continue_save_all();

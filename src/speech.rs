@@ -78,7 +78,7 @@ pub fn installed_voices() -> Vec<String> {
         std::thread::spawn(|| {
             let script =
                 format!("{SAPI_TOKENS}; $all | ForEach-Object {{ $_.GetAttribute('Name') }}");
-            let mut cmd = crate::ffmpeg::command("powershell.exe");
+            let mut cmd = crate::ffmpeg::command(crate::ffmpeg::system_program(r"WindowsPowerShell\v1.0\powershell.exe"));
             cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
             let mut names: Vec<String> = cmd
                 .output()
@@ -198,7 +198,7 @@ fn synthesize_with(text: &str, voice: &str, rate: i32, semis: f32) -> Result<Aud
     {
         let script = windows_script(text, voice, rate, semis, &out);
         // the shared quiet command: no console window flashes while speaking
-        let mut cmd = crate::ffmpeg::command("powershell.exe");
+        let mut cmd = crate::ffmpeg::command(crate::ffmpeg::system_program(r"WindowsPowerShell\v1.0\powershell.exe"));
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")

@@ -124,8 +124,10 @@ fn prop_number(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::Ran
         }
         f.show(ui);
     });
-    if let Some(x) = n.filter(|x| x.is_finite()) {
-        *v = x.clamp(*range.start(), *range.end());
+    // only what was typed is written back (and kept in range): showing a value outside the
+    // field's range never changes it (REVIEW item 139)
+    if let Some(x) = n.filter(|x| x.is_finite() && *x != before) {
+        *v = x.max(*range.start()).min(*range.end());
     }
     *v != before
 }
@@ -793,6 +795,7 @@ impl App {
             muted(ui, "Nothing open.");
             return;
         };
+        let before = markers.clone();
         ui.horizontal(|ui| {
             if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("flag"))
                 .label("Add Marker")
@@ -843,6 +846,14 @@ impl App {
             });
         if let Some(i) = remove {
             markers.remove(i);
+        }
+        // a marker renamed, moved or removed here changes the session: it is marked changed
+        // (Save Changes asks) and the undo safety net records the step (REVIEW items 137, 138)
+        let changed = *markers != before;
+        if changed && multi
+            && let Some(s) = &mut self.session
+        {
+            s.touch();
         }
         if add {
             self.add_marker();
@@ -903,7 +914,8 @@ impl App {
                                     changed |= prop_time(ui, "Source Offset", &mut c.offset, fmt, rate);
                                     changed |= prop_time(ui, "Duration", &mut c.len, fmt, rate);
                                     let mut g = c.gain_db as f64;
-                                    if prop_number(ui, "Clip Gain", &mut g, -60.0..=24.0, "dB") {
+                                    // the range the gain drag and Clip Gain Up allow
+                                    if prop_number(ui, "Clip Gain", &mut g, -96.0..=48.0, "dB") {
                                         c.gain_db = g as f32;
                                         changed = true;
                                     }
@@ -951,12 +963,16 @@ impl App {
                                     crate::theme::colour_button(ui, "track_prop_color", &mut t.color);
                                     changed |= before != t.color;
                                 });
-                                let mut h = t.height as f64;
+                                // the heights resizing a track allows; written back only when moved
+                                // (a 400 px track snapped to 220 px on showing; REVIEW item 139)
+                                let lo = crate::session::MIN_TRACK_H as f64;
+                                let before = t.height as f64;
+                                let mut h = before;
                                 craft_ui::form::Field::new("Height").show(ui, |ui, _| {
-                                    craft_ui::value_drag::Slider::new(Bind::bound(&mut h), 50.0..=220.0).label("Height").show(ui);
+                                    craft_ui::value_drag::Slider::new(Bind::bound(&mut h), lo..=600.0).label("Height").show(ui);
                                 });
-                                if h.is_finite() {
-                                    t.height = h.clamp(50.0, 220.0) as f32;
+                                if h.is_finite() && h != before {
+                                    t.height = h.max(lo).min(600.0) as f32;
                                 }
                             });
                         });

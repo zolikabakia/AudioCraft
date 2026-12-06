@@ -416,6 +416,10 @@ pub fn append(a: &AudioData, b: &AudioData) -> AudioData {
     if out.channels() == 0 {
         return b;
     }
+    // nothing to add from audio with no channels (it indexed channel 0 - 1; REVIEW item 113)
+    if b.channels() == 0 {
+        return out;
+    }
     for (ci, c) in out.ch.iter_mut().enumerate() {
         c.extend_from_slice(&b.ch[ci.min(b.channels() - 1)]);
     }
@@ -1242,16 +1246,22 @@ impl App {
                     };
                     self.mode = Mode::Multitrack;
                     if let Some(fid) = fid {
-                        self.place_file(fid, track, at);
+                        // still decoding: its clip is placed when the import ends, at its real
+                        // length (a clip now would be zero frames long; REVIEW item 228)
+                        if self.imports.is_pending(fid) {
+                            self.pending_placements.push((fid, track, at));
+                        } else {
+                            self.place_file(fid, track, at);
+                        }
                         track += 1;
                     }
                 }
             }
             "multitrack.bounce_track" | "multitrack.bounce_selection" => {
                 let whole_track = id == "multitrack.bounce_track";
-                // what open plug-in windows hold is in the bounce (REVIEW item 279)
-                self.plug_flush_states();
-                let s = self.session.as_ref().ok_or("No session is open.")?;
+                // what open plug-in windows hold is in the bounce (REVIEW items 279, 286)
+                let base = self.session_for_render().ok_or("No session is open.")?;
+                let s = &base;
                 let mut copy = s.clone();
                 let (a, b, name) = if whole_track {
                     let ti = s.selected_track;
@@ -1263,6 +1273,13 @@ impl App {
                         tr.solo = false;
                         tr.mute = i != ti;
                     }
+                    // the track as it sounds itself, straight out: a bus it feeds is muted in
+                    // the copy, so its output goes to the Master and its send is off (a track
+                    // routed to a bus bounced as silence; REVIEW item 100)
+                    if let Some(tr) = copy.tracks.get_mut(ti) {
+                        tr.io.output = "Master".into();
+                        tr.send.on = false;
+                    }
                     let end = t.clips.iter().map(|c| c.end()).fold(0.0, f64::max);
                     (0.0, end, format!("{} Bounce.wav", t.name))
                 } else {
@@ -1272,22 +1289,26 @@ impl App {
                         .ok_or("Make a time selection first.")?;
                     (a, b, format!("{} Bounce.wav", s.name))
                 };
+                crate::session::mix_room(copy.rate, a, b)?;
+                // the Master's effects, fader and automation are not baked in: the new track
+                // plays through the Master again (REVIEW item 100)
+                copy.master = crate::session::MasterTrack { output: copy.master.output.clone(), ..Default::default() };
+                copy.master_db = 0.0;
                 let files = &self.files;
                 let mut mix = copy
                     .snapshot(&|fid| files.iter().find(|f| f.id == fid).map(|f| f.data.clone()));
                 // a bounce holds the tracks, never the metronome's clicks (REVIEW item 101)
                 mix.metronome = None;
-                let d = crate::session::mixdown(&mix, copy.rate, a, b);
-                let stereo = d.channels() > 1;
-                let fid = self.add_file(name, None, d, 32, true, "Bounce");
-                let ti = self
-                    .session
-                    .as_mut()
-                    .map(|s| s.add_track(stereo))
-                    .unwrap_or(0);
-                self.add_clip_at(fid, ti, a);
-                self.mode = Mode::Multitrack;
-                self.status = "Bounced to a new track".into();
+                // rendered on a worker with progress and Cancel, never on the interface thread
+                // (REVIEW item 236); the clip is placed when it is done (`export_service`)
+                let mut render = crate::session::MixRender::new(&mix, copy.rate, a, b);
+                render.set_parallel(crate::par::threads() > 1);
+                let uid = s.uid;
+                self.start_render_job(
+                    crate::export::JobSource::Mix(Box::new((render, mix))),
+                    crate::export::JobTarget::Bounce { name, at: a, session: uid },
+                );
+                self.status = "Bouncing...".into();
             }
 
             // ---- Clip --------------------------------------------------------------------

@@ -31,9 +31,8 @@ pub struct Pending {
 /// What in `s` a `.sesx` file cannot hold, in words.
 pub fn issues(s: &Session) -> Vec<String> {
     let mut out = vec![];
-    // Track EQ and the metronome are written in AudioCraft's own elements, and clip groups are
-    // simply not written (the open session keeps them): nothing to convert, so none of them
-    // opens the window (REVIEW items 218, 273).
+    // Track EQ, the metronome and clip groups are written in AudioCraft's own elements: nothing
+    // to convert, so none of them opens the window (REVIEW items 218, 273, 284).
     for t in &s.tracks {
         for c in &t.clips {
             let k = &c.curves;

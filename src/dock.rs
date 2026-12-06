@@ -2045,6 +2045,14 @@ impl App {
         let mut kind: usize = ui.data(|d| d.get_temp(kid)).unwrap_or(0);
         let mut found: Vec<(usize, usize, usize)> =
             ui.data(|d| d.get_temp(rid)).unwrap_or_default();
+        // the results belong to the file and audio they were found in: another file, or an
+        // edit since, lets them go (Delete All cut file A's ranges out of file B; REVIEW 136)
+        let wid = ui.make_persistent_id("diag_for");
+        let now: Option<(u64, usize)> = self.cur().map(|f| (f.id, std::sync::Arc::as_ptr(&f.data) as usize));
+        let found_for: Option<(u64, usize)> = ui.data(|d| d.get_temp(wid)).flatten();
+        if found_for != now {
+            found.clear();
+        }
         let names = ["DeClicker", "DeClipper", "Delete Silence", "Mark Audio"];
         let mut scan = false;
         let mut repair_all = false;
@@ -2088,6 +2096,7 @@ impl App {
                 .map(|f| diagnose(&f.data, kind))
                 .unwrap_or_default();
         }
+        let mut found_for = now;
         ui.separator();
         let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000).max(1) as f64;
         egui::ScrollArea::vertical()
@@ -2135,14 +2144,14 @@ impl App {
                                 duration: (*b - *a) as f64 / rate,
                             });
                         }
+                        // in time order, so next and previous marker go the right way
+                        f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
                     }
                 }
                 2 => {
                     if let Some(f) = self.cur_mut() {
-                        let mut d = (*f.data).clone();
-                        for (a, b, _) in found.iter().rev() {
-                            d = d.without(*a, *b);
-                        }
+                        let cuts: Vec<(usize, usize)> = found.iter().map(|(a, b, _)| (*a, *b)).collect();
+                        let d = f.data.without_ranges(&cuts);
                         f.push("Delete Silence", d);
                     }
                 }
@@ -2158,10 +2167,12 @@ impl App {
                 }
             }
             found.clear();
+            found_for = None;
         }
         ui.data_mut(|d| {
             d.insert_temp(kid, kind);
             d.insert_temp(rid, found);
+            d.insert_temp(wid, found_for);
         });
     }
 

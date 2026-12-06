@@ -119,6 +119,14 @@ pub struct Extras {
     /// Effects picked in the Effects Rack (Ctrl+click adds one, Shift+click a run), with the
     /// rack they are in: what Ctrl+C copies and Delete removes.
     pub rack_picked: (Option<crate::rack::RackTarget>, Vec<usize>),
+    /// The track the Rack Effect window was opened on: (its place then, its `Track::id`), so
+    /// the window follows the track, not the place (REVIEW item 141).
+    pub rack_window_track: Option<(usize, u64)>,
+    /// A session's media files still decoding in the background (REVIEW item 105).
+    pub session_media: std::collections::HashSet<u64>,
+    /// Files a session brought in when it opened (not ones the person opened themselves):
+    /// only these close with it (REVIEW item 259).
+    pub session_brought: std::collections::HashSet<u64>,
     /// Effects copied from a rack (Ctrl+C there), with every setting: Ctrl+V in a rack inserts
     /// them at the picked slot.
     pub fx_clipboard: Vec<crate::dsp::EffectSlot>,
@@ -165,6 +173,10 @@ pub struct Extras {
     pub help_topic: Option<&'static str>,
     pub download: Option<(String, Receiver<Result<PathBuf, String>>)>,
     pub download_status: String,
+    /// A download just finished: the Video page takes it as the choice once (REVIEW item 64).
+    pub download_fresh: bool,
+    /// Set to stop the running decoder download (its Cancel button).
+    pub download_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// A colour-space warning already shown for this video.
     pub color_asked: Option<PathBuf>,
     /// Decoders found for Preferences > Video (refreshed on demand).
@@ -230,6 +242,9 @@ impl Default for Extras {
             export_job: None,
             save_background: false,
             rack_picked: (None, Vec::new()),
+            rack_window_track: None,
+            session_media: Default::default(),
+            session_brought: Default::default(),
             fx_clipboard: Vec::new(),
             stretch_settings: None,
             stretch_shown: None,
@@ -242,6 +257,8 @@ impl Default for Extras {
             help_topic: None,
             download: None,
             download_status: String::new(),
+            download_fresh: false,
+            download_cancel: Default::default(),
             color_asked: None,
             decoder_list: None,
             speech_previewing: false,
@@ -563,7 +580,7 @@ impl App {
         {
             let mut s = self.engine.lock();
             if s.monitors != monitors {
-                s.monitors = monitors;
+                s.set_monitors(monitors);
             }
         }
         if !need || !self.engine.input_failed() {
@@ -928,8 +945,10 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let id2 = id.to_string();
         let ctx = self.engine.ctx.clone();
+        self.extra.download_cancel = Default::default();
+        let cancel = self.extra.download_cancel.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(crate::ffmpeg::download(&id2));
+            let _ = tx.send(crate::ffmpeg::download_with(&id2, &cancel));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
@@ -946,6 +965,7 @@ impl App {
         match rx.try_recv() {
             Ok(Ok(exe)) => {
                 self.extra.download = None;
+                self.extra.download_fresh = true;
                 self.extra.download_status = format!("Installed {} — now selected", exe.display());
                 let s = exe.to_string_lossy().to_string();
                 if let Some((p, _, _)) = &mut self.prefs_edit {
@@ -1013,11 +1033,11 @@ impl App {
         if (b - a).partial_cmp(&0.0005) != Some(std::cmp::Ordering::Greater) {
             return None;
         }
-        // what open plug-in windows hold is in the mix (REVIEW item 279)
-        self.plug_flush_states();
         match self.mode {
             crate::app::Mode::Multitrack => {
-                let s = self.session.as_ref()?;
+                // what open plug-in windows hold is in the mix (REVIEW items 279, 286)
+                let s = &self.session_for_render()?;
+                crate::session::mix_room(s.rate, a, b).ok()?;
                 let files = &self.files;
                 let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
                 mix.metronome = None;
@@ -1093,7 +1113,10 @@ impl App {
             return Ok(());
         };
         let out = with_video_ext(out, &ext);
-        if out == src {
+        // the same file however it is spelled (letter case, a link, an 8.3 name): the disk
+        // decides (docs/PATHS-AND-RECENT.md; REVIEW item 36)
+        let same_disk = matches!((crate::library::file_id(&out), crate::library::file_id(&src)), (Some(a), Some(b)) if a == b);
+        if crate::library::same_file(&out, &src) || same_disk {
             return Err("Choose another name: the video being exported is read from this file.".into());
         }
         self.start_video_export(exe, src, audio, out, v0, v1 - v0);

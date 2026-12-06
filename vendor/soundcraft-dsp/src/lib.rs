@@ -81,9 +81,12 @@ impl ParamInfo {
     /// NaN becomes the default; toggles and choices round to whole numbers.
     pub fn clamp(&self, value: f32) -> f32 {
         let v = if value.is_nan() { self.default } else { value };
-        let v = v.clamp(self.min, self.max);
+        // `max`/`min`, not `clamp`: a plug-in's reversed or NaN range panicked `clamp`
+        // (AudioCraft REVIEW item 246)
+        let (lo, hi) = if self.min <= self.max { (self.min, self.max) } else { (self.max, self.min) };
+        let v = v.max(lo).min(hi);
         match self.unit {
-            Unit::Toggle | Unit::Choice => v.round().clamp(self.min, self.max),
+            Unit::Toggle | Unit::Choice => v.round().max(lo).min(hi),
             _ => v,
         }
     }

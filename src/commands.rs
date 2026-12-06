@@ -2445,7 +2445,10 @@ pub fn run_files_with(
     let mut errors: Vec<String> = Vec::new();
     for (i, input) in inputs.iter().enumerate() {
         report(i, "Processing...".into());
-        let output = crate::workflows::batch_output(input, out_dir, suffix);
+        // never over a file that is there: an input (an empty suffix into its own folder), an
+        // open file, an earlier output, or one this run wrote for another input of the same
+        // name: a free name instead, "take_fixed (2).wav" (REVIEW item 262)
+        let output = crate::library::free_name(&crate::workflows::batch_output(input, out_dir, suffix));
         match run_batch(input, steps, &output) {
             Ok(_) => {
                 done += 1;

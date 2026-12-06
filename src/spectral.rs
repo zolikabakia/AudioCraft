@@ -386,6 +386,19 @@ const HOP: usize = 512;
 
 /// Apply `op` to the cells of `shape` in the channels marked in `chans` (all when empty).
 /// Cells outside the shape come back unchanged.
+/// The memory a spectral edit of `shape` needs on `d` (its spectrum, about 32 bytes an audio
+/// sample a channel, the cells' weights and mask, and the copy of the file it works on).
+pub fn memory_needed(d: &AudioData, shape: &SpecShape) -> u64 {
+    let (t0, t1, _, _) = shape.bounds();
+    let rate = d.rate.max(1) as f64;
+    let span = (((t1 - t0).max(0.0) * rate) as u64).saturating_add(2 * N as u64).min(d.frames() as u64 + 2 * N as u64);
+    let chans = d.channels().max(1) as u64;
+    let cells = (span / HOP as u64 + 2) * (N as u64 / 2 + 1);
+    span.saturating_mul(32).saturating_mul(chans)
+        .saturating_add(cells.saturating_mul(5))
+        .saturating_add((d.frames() as u64).saturating_mul(4).saturating_mul(chans))
+}
+
 pub fn apply(d: &mut AudioData, shape: &SpecShape, chans: &[bool], op: SpecOp) {
     if shape.is_empty() || d.frames() == 0 {
         return;

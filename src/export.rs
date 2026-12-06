@@ -221,15 +221,42 @@ pub fn doppler(d: &mut AudioData, a: usize, b: usize, p: &Doppler) {
 // ------------------------------------------------------------------ Application Settings
 
 /// Every settings file of AudioCraft's settings folder, in one JSON file.
+/// Settings files that belong to this computer and this run, never exported or imported: the
+/// hand-over file (its port and token; REVIEW item 108).
+const NOT_SETTINGS: [&str; 1] = ["instance.json"];
+
+/// Blank every access token in a settings file's content: a settings file is meant for another
+/// computer or person, never a key to this AudioCraft (REVIEW item 108).
+fn without_secrets(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                if k.to_ascii_lowercase().contains("token") && x.is_string() {
+                    *x = serde_json::Value::String(String::new());
+                } else {
+                    without_secrets(x);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(without_secrets),
+        _ => {}
+    }
+}
+
 pub fn export_settings(dir: &Path, out: &Path) -> Result<usize, String> {
     let mut files = serde_json::Map::new();
     let rd =
         std::fs::read_dir(dir).map_err(|e| format!("Could not read the settings folder: {e}"))?;
     for e in rd.flatten() {
         let p = e.path();
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if NOT_SETTINGS.contains(&name.as_str()) {
+            continue;
+        }
         if p.extension().map(|x| x == "json").unwrap_or(false)
             && let Ok(text) = std::fs::read_to_string(&p)
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) {
+                    without_secrets(&mut v);
                     files.insert(
                         p.file_name()
                             .map(|n| n.to_string_lossy().to_string())
@@ -264,7 +291,8 @@ pub fn import_settings(dir: &Path, input: &Path) -> Result<usize, String> {
             .file_name()
             .map(|f| f.to_string_lossy() == name.as_str())
             .unwrap_or(false)
-            && name.ends_with(".json");
+            && name.ends_with(".json")
+            && !NOT_SETTINGS.contains(&name.as_str());
         if !safe {
             continue;
         }
@@ -293,6 +321,13 @@ pub(crate) enum JobTarget {
         meta: std::collections::BTreeMap<String, String>,
         /// MP3/AAC bit rate, kbit/s.
         kbps: u32,
+    },
+    /// Bounce to New Track: the render becomes a file and a clip on a new track at `at`
+    /// seconds, in the session it was made from (`session`, its uid).
+    Bounce {
+        name: String,
+        at: f64,
+        session: u64,
     },
     Editor {
         name: String,
@@ -334,6 +369,8 @@ pub struct ExportJob {
     to_editor: bool,
     /// A Save: the file and the edit it counts as saved at once written.
     saving: Option<(u64, usize)>,
+    /// A bounce: where its clip goes (seconds) and the session's uid.
+    bounce: Option<(f64, u64)>,
     progress: std::sync::Arc<std::sync::atomic::AtomicU32>,
     stage: std::sync::Arc<std::sync::atomic::AtomicU8>,
     pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -476,9 +513,13 @@ impl App {
     /// The render made for a session mixdown of `a..b` (its effects made here, on the interface
     /// thread), to run on a worker.
     pub(crate) fn mix_job_source(&mut self, a: f64, b: f64) -> Option<JobSource> {
-        // what open plug-in windows hold is in the render (REVIEW item 279)
-        self.plug_flush_states();
-        let s = self.session.as_ref()?;
+        // what open plug-in windows hold is in the render (REVIEW item 279), from a copy: the
+        // session's racks and changed mark stay as they are (item 286)
+        let s = &self.session_for_render()?;
+        if let Err(e) = crate::session::mix_room(s.rate, a, b) {
+            self.message("Not enough memory", &e);
+            return None;
+        }
         let files = &self.files;
         let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
         // the metronome is for playing along, never part of a delivered mix (REVIEW item 101)
@@ -498,8 +539,12 @@ impl App {
         }
         let (path, to_editor, saving) = match &target {
             JobTarget::File { path, .. } => (path.clone(), false, None),
-            JobTarget::Editor { name } => (PathBuf::from(name), true, None),
+            JobTarget::Editor { name } | JobTarget::Bounce { name, .. } => (PathBuf::from(name), true, None),
             JobTarget::Save { id, path, at, .. } => (path.clone(), false, Some((*id, *at))),
+        };
+        let bounce = match &target {
+            JobTarget::Bounce { at, session, .. } => Some((*at, *session)),
+            _ => None,
         };
         let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let stage = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(STAGE_RENDER));
@@ -529,7 +574,7 @@ impl App {
                 }
             };
             match target {
-                JobTarget::Editor { .. } => {
+                JobTarget::Editor { .. } | JobTarget::Bounce { .. } => {
                     set(1.0);
                     let _ = tx.send((Ok(Some(data)), back));
                 }
@@ -564,7 +609,7 @@ impl App {
         if saving.is_some() {
             self.status = format!("Saving {}...", path.display());
         }
-        self.extra.export_job = Some(ExportJob { path, to_editor, saving, progress, stage, cancel, done: rx, started: std::time::Instant::now() });
+        self.extra.export_job = Some(ExportJob { path, to_editor, saving, bounce, progress, stage, cancel, done: rx, started: std::time::Instant::now() });
     }
 
     /// Each frame: the export's progress window, and its end (the file noted, or the error).
@@ -574,10 +619,25 @@ impl App {
             Ok((result, back)) => {
                 let path = job.path.clone();
                 let saving = job.saving;
+                let bounce = job.bounce;
                 self.extra.export_job = None;
                 // the render's effects close here, where they were made
                 drop(back);
                 match result {
+                    // a bounce: a new track with the clip, in the session it came from
+                    Ok(Some(data)) if bounce.is_some() => {
+                        let (at, uid) = bounce.unwrap_or_default();
+                        let stereo = data.channels() > 1;
+                        let fid = self.add_file(path.display().to_string(), None, data, 32, true, "Bounce");
+                        if self.session.as_ref().is_some_and(|s| s.uid == uid) {
+                            let ti = self.session.as_mut().map(|s| s.add_track(stereo)).unwrap_or(0);
+                            self.add_clip_at(fid, ti, at);
+                            self.mode = crate::app::Mode::Multitrack;
+                            self.status = "Bounced to a new track".into();
+                        } else {
+                            self.status = "Bounced (the session changed meanwhile: the bounce is in Files)".into();
+                        }
+                    }
                     Ok(Some(data)) => {
                         let name = path.display().to_string();
                         self.add_file(name, None, data, 32, true, "Mixdown");
@@ -681,8 +741,19 @@ impl App {
                 return Ok(());
             };
             let n = import_settings(&dir, &inp)?;
+            // the running AudioCraft takes them now: what it holds would otherwise be written
+            // back over them at its next save (a panel moved, a file opened; REVIEW item 108).
+            // The access token stays this computer's own.
+            let token = std::mem::take(&mut self.prefs.mcp_token);
             self.prefs = crate::prefs::load();
-            self.message("Import Application Settings", &format!("Imported {n} settings files. Preferences apply now; workspaces and favorites apply the next time AudioCraft starts."));
+            if self.prefs.mcp_token.is_empty() {
+                self.prefs.mcp_token = token;
+            }
+            crate::prefs::set_live(&self.prefs);
+            crate::prefs::save(&self.prefs);
+            self.ws = crate::workspace::Workspaces::load();
+            self.recent = crate::app::load_recent();
+            self.message("Import Application Settings", &format!("Imported {n} settings files. They apply now."));
         }
         Ok(())
     }

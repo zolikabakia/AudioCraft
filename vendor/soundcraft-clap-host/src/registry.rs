@@ -145,8 +145,10 @@ fn param_info(inst: &Instance, p: &RawParam) -> ParamInfo {
     ParamInfo {
         id: leak(p.id.to_string()),
         name: leak(name),
-        min: p.min as f32,
-        max: p.max as f32,
+        // a plug-in's range as stated, made usable: reversed ends swapped, a non-finite one
+        // 0..1 (AudioCraft REVIEW item 246)
+        min: clap_range(p.min, p.max).0,
+        max: clap_range(p.min, p.max).1,
         default: p.default as f32,
         unit,
         taper: Taper::Linear,
@@ -221,4 +223,16 @@ pub fn plugin_info(id: &str) -> Option<&'static PluginInfo> {
     }
     // Instantiate once to learn the parameters (CLAP exposes them only on an instance).
     instantiate_raw(id).ok().map(|(_, info)| info)
+}
+
+/// A parameter's range made usable: reversed ends swapped, a non-finite end making it 0..1.
+fn clap_range(min: f64, max: f64) -> (f32, f32) {
+    let (a, b) = (min as f32, max as f32);
+    if !(a.is_finite() && b.is_finite()) {
+        (0.0, 1.0)
+    } else if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }

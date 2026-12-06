@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.23.3"
+version = "0.23.12"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -73,7 +73,7 @@ winit = "0.30"
 # The Plug-ins panel docks VST3/CLAP editor windows inside the main window (Win32 child windows).
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.dev]
 # the app itself is optimised too: video frames, peaks and audio loops must run at full speed

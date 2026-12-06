@@ -91,10 +91,17 @@ impl App {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Missing media".into());
+        // a few samples of silence: a clip reads silence past a file's end anyway, and a crafted
+        // session listing thousands of missing files at a high rate asked for gigabytes (REVIEW 224)
         let rate = rate.max(1);
-        let data = crate::audio::AudioData::new(rate, 1, rate as usize);
+        let data = crate::audio::AudioData::new(rate, 1, 16);
         let id = self.add_file(name, Some(expected.clone()), data, 24, false, "Offline");
+        // missing: a write guard never asks the disk about it (it may sit on a share that's gone)
+        if let Some(f) = self.file(id) {
+            f.keep_identity(None);
+        }
         self.offline.insert(id, Offline { expected });
+        self.extra.session_brought.insert(id);
         id
     }
 
@@ -202,7 +209,8 @@ impl App {
         let ids: Vec<u64> = st.rows.iter().map(|r| r.file_id).collect();
         let d = st.detect;
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        // a refused thread drops `tx`: the poll sees the search end (REVIEW item 237)
+        let _ = std::thread::Builder::new().name("relink-search".into()).spawn(move || {
             let (found, stopped) = library::find_limited(&root, &names, d, SEARCH_LIMIT);
             let _ = tx.send((ids.into_iter().zip(found).collect(), stopped));
         });
@@ -310,10 +318,11 @@ impl App {
                     f.cursor = 0.0;
                     f.selection = None;
                     f.history = vec![("Relink".to_string(), data)];
+                    f.marker_hist = vec![f.markers.clone()];
                     f.hist_pos = 0;
                     f.saved_pos = Some(0);
                     f.path = Some(event.path.clone());
-                    f.refresh_disk_identity();
+                    f.keep_identity(event.disk_id);
                     f.name = event
                         .path
                         .file_name()

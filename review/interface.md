@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 39. The Leveler graph panics for a negative maximum gain (Low)
+### - [x] 39. The Leveler graph panics for a negative maximum gain (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the Leveler graph's curve (`dsp::leveler_curve`) limits by the bound's size with `audio::fit`. Test: `tests_review::item39_leveler_graph_with_a_negative_maximum`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -16,9 +17,10 @@ program panics when the effect's window draws. AGENTS.md: no `clamp` with bounds
 **Fix:** `audio::fit` (or `.abs()` the bound), plus item 34. Test: the graph function with
 `max_gain_db = -6` returns.
 
-### - [ ] 40. A very low sample rate panics the spectral and pitch displays (Low)
+### - [x] 40. A very low sample rate panics the spectral and pitch displays (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the pitch display's range and the frequency zoom use `audio::fit`. Test: `tests_review::item40_a_very_low_rate_frequency_axis_zooms`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
@@ -30,9 +32,10 @@ rate of 0, and low-rate WAVs exist (sensor and scientific data). **Fix:** `audio
 places (its doc already names this case). Test: open a 50 Hz WAV, show the pitch display and
 zoom the frequency axis.
 
-### - [ ] 70. Decoder probes can hang the window (Medium)
+### - [x] 70. Decoder probes can hang the window (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `-version` probes stop the program after 5 s (`ffmpeg::probe_version`). Test: `tests_review::item70_a_hanging_decoder_probe_is_stopped`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -44,9 +47,10 @@ clicking Test Selected hangs AudioCraft.
 **Fix:** spawn, wait with a deadline (`try_wait` loop for about 5 s, then kill), and run the probes on
 a worker. **Test:** `version()` of a helper that sleeps 60 s returns "does not run" in under 10 s.
 
-### - [ ] 136. Diagnostics repairs or deletes in the wrong file (Medium)
+### - [x] 136. Diagnostics repairs or deletes in the wrong file (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Diagnostics' results are kept with the file and audio they were found in and let go when either changes; Mark All sorts the markers. Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/dock.rs:2096`: the Diagnostics panel keeps its scan results (`diag_found`, frame ranges) in egui
@@ -59,9 +63,10 @@ appends markers without sorting, so next/previous marker jump in the wrong order
 Repair/Delete/Mark All) when either changes; sort markers after Mark All. **Test:** scan a file, make
 another file current, run the repair path: B is unchanged and the results list is empty.
 
-### - [ ] 137. Markers panel edits in Multitrack are never saved (Medium)
+### - [x] 137. Markers panel edits in Multitrack are never saved (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a marker renamed, moved or removed in the Markers panel marks the session changed (and the undo safety net records it). Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:852`: removing (`markers.remove(i)`), renaming or retiming a marker writes into
@@ -71,9 +76,11 @@ in a saved session and close AudioCraft: no Save Changes question, and the file 
 **Fix:** call `s.touch()` (and record an undo step, item 138) whenever a marker row changes or is
 removed. **Test:** open a session, remove a marker through `markers_panel`'s path: `unsaved()` is true.
 
-### - [ ] 138. Marker and metronome edits are outside Undo (Medium)
+### - [x] 138. Marker and metronome edits are outside Undo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -87,9 +94,10 @@ clip jumps back and the tempo stays.
 (for files, keep markers with each history entry). **Test:** push a clip move, run
 `metronome.tempo_up`, `undo()`: the bpm is back and the clip has not moved.
 
-### - [ ] 139. Showing the Properties panel changes the selected track and clip (Medium)
+### - [x] 139. Showing the Properties panel changes the selected track and clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Height and Clip Gain are written back only when changed, in the ranges the other controls allow. Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:967`: Track Height is written back every frame as `h.clamp(50, 220)`, while drag-resize
@@ -115,9 +123,10 @@ two empty, even after dragging back up.
 leaves it before release). **Test:** two drag frames 300 px below the last lane raise the track count by
 exactly one.
 
-### - [ ] 141. The Rack Effect window follows a track index, not a track (Medium)
+### - [x] 141. The Rack Effect window follows a track index, not a track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the Rack Effect window follows its track by id each frame and closes when it goes (`App::follow_rack_window`); a session switch closes it. Test: `tests_review::item141_the_rack_window_follows_its_track`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
 
@@ -131,9 +140,10 @@ track 3.
 removes or reorders tracks and in `restore_session_hist`. **Test:** open `rack_window` on Track(2),
 remove track 1, run `rack_windows`: the window is closed or still edits the original track.
 
-### - [ ] 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
+### - [x] 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): undo, redo and history restores clear the keyframe selection. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -161,9 +171,10 @@ the clip's line, the UI thread panics. AGENTS.md: no `clamp` whose bounds can cr
 non-positive `len` on load (with item 41). **Test:** a session with `len = -1` opens, and adding an
 envelope point to that clip does not panic (or the clip is refused at load).
 
-### - [ ] 144. Delete Silence copies the whole file once per pause (Medium)
+### - [x] 144. Delete Silence copies the whole file once per pause (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Delete Silence and Diagnostics' Delete All cut every range in one pass (`AudioData::without_ranges`). Test: `tests_review::item144_cutting_many_ranges_at_once_matches_one_by_one`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -174,9 +185,10 @@ loops the same way. A 1-hour stereo podcast with 2000 pauses copies terabytes; t
 **Fix:** build the result in one pass, copying the kept ranges into one new buffer per channel.
 **Test:** `delete_silence` with N spans makes one copy per channel, with the same output as today.
 
-### - [ ] 145. Fade and Gain Envelope sort the curve for every sample (Medium)
+### - [x] 145. Fade and Gain Envelope sort the curve for every sample (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the envelope's points are sorted once, not per sample. Test: existing envelope tests
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -325,9 +337,10 @@ AGENTS.md: every feature is a command runnable through `App::exec`.
 `_large`), route the menu through `exec`, regenerate docs/COMMANDS.md. **Test:**
 `commands::find("track.add_below")` is Some and `exec` runs it.
 
-### - [ ] 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
+### - [x] 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Auto Heal runs only in the Waveform editor and checks it can heal before recording a step (`procs::can_auto_heal`). Test: `tests_review::item260_auto_heal_that_heals_nothing_changes_nothing`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/menus.rs:287`: `auto_heal` always pushes a file step through `process` and, if nothing was healed,
@@ -342,9 +355,10 @@ outside the Waveform editor. **Test:** with a session step pushed and a file sel
 `exec("process.auto_heal")` in Multitrack leaves `session_hist_pos` and the file's `history.len()`
 unchanged.
 
-### - [ ] 261. A keyframe selection survives opening another session (Medium)
+### - [x] 261. A keyframe selection survives opening another session (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `forget_session_work` clears the keyframe selection, rack drag, picked effects and track rack window. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/app.rs:4839`: `forget_session_work` does not clear `multi_drag.key_sel` or `rack_drag`
@@ -358,9 +372,10 @@ Effect window keyed by track index (item 141) also carries over a session replac
 `forget_session_work`. **Test:** with `key_sel` = `MasterVol` [0, 1], `try_load_session` on a session
 whose master has 3 keys, then `delete_selected_keys()` returns false and the envelope keeps 3 points.
 
-### - [ ] 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
+### - [x] 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Explorer gets `/select,"path"` as its exact command line; explorer, open and xdg-open run by full path. Test: `tests_review::item264_reveal_keeps_the_whole_path`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/sysui.rs:67`: the argument `/select,C:\My Music\a.wav` contains a space, so Rust's argument
@@ -374,9 +389,10 @@ running it.
 `%SystemRoot%\explorer.exe` by full path. **Test:** factor out the argument builder; for a path with a
 space and a comma the raw command line is `/select,"<path>"`.
 
-### - [ ] 266. A stepped number field can store a value above its maximum (Low)
+### - [x] 266. A stepped number field can store a value above its maximum (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `number` snaps to its step first and limits after (`fx_ui::snap_number`). Test: `tests_review::item266_a_stepped_number_stays_below_its_maximum`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/fx_ui.rs:301`: `number` clamps to `lo..=hi`, then snaps to `lo + round((x - lo) / step) * step`,

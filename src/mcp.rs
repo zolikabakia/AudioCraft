@@ -134,7 +134,13 @@ pub struct McpRequest {
     pub msg: Value,
     /// `None`: nothing to answer (only notifications).
     pub reply: mpsc::Sender<Option<Value>>,
+    /// When it came in: past `REPLY_WAIT` its client was told 504 and has given up, so it is
+    /// never run (a retry would otherwise run twice; REVIEW item 80).
+    pub arrived: Instant,
 }
+
+/// How long the HTTP side waits for an answer before telling the client 504.
+pub const REPLY_WAIT: Duration = Duration::from_secs(75);
 
 /// The HTTP server thread; dropping it stops it.
 pub struct McpServer {
@@ -389,14 +395,14 @@ fn serve(
     }
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     let (rtx, rrx) = mpsc::channel();
-    if tx.send(McpRequest { msg, reply: rtx }).is_err() {
+    if tx.send(McpRequest { msg, reply: rtx, arrived: Instant::now() }).is_err() {
         return respond(&mut stream, "503 Service Unavailable", "text/plain", "", "");
     }
     if let Some(ctx) = ctx {
         ctx.request_repaint();
     }
     // an edit may wait for the person to allow it
-    match rrx.recv_timeout(CONFIRM_TIMEOUT + Duration::from_secs(15)) {
+    match rrx.recv_timeout(REPLY_WAIT) {
         Ok(Some(v)) => {
             // a successful initialize starts a session
             let mut extra = String::new();
@@ -566,6 +572,11 @@ pub struct McpState {
     pub server: Option<McpServer>,
     /// The (port, token) the server was started with.
     pub running_with: Option<(u16, String)>,
+    /// When a start that failed was last tried (it is tried again every 250 ms).
+    pub retry_at: Option<Instant>,
+    /// The (level, ask before each change) "Allow all" was given under: changing either ends
+    /// it (REVIEW item 208).
+    pub confirm_with: Option<(u8, bool)>,
     pub status: String,
     /// Recent calls, newest last.
     pub log: VecDeque<String>,
@@ -608,6 +619,16 @@ pub fn command_level(id: &str) -> Option<u8> {
     if cmd.title.trim_end().ends_with("...") || cmd.title.ends_with('\u{2026}') {
         return None;
     }
+    // commands whose titles don't show it: one hands a file to another program, one opens the
+    // preferences window, one opens the plug-in manager (REVIEW items 31, 205)
+    if matches!(id, "clip.edit_original" | "edit.preferences" | "window.plugin_manager") {
+        return None;
+    }
+    // the microphone, and files written in the settings folder, are no navigation: asked when
+    // "Ask me before each change" is on, like any edit (REVIEW item 31)
+    if matches!(id, "transport.record" | "transport.record_ready" | "window.workspace_save" | "window.workspace_reset") {
+        return Some(2);
+    }
     let group = id.split('.').next().unwrap_or("");
     match group {
         "help" | "plugins" | "video" => return None,
@@ -619,12 +640,23 @@ pub fn command_level(id: &str) -> Option<u8> {
         }
         _ => {}
     }
+    // navigation outside those groups is a fixed list: a word in an id ("select" in
+    // clip.trim_selection or multitrack.bounce_selection) is no sign of it (REVIEW item 204)
     let navigate = matches!(group, "view" | "transport" | "tool" | "window")
-        || id.contains("select")
-        || id.contains("zoom")
-        || id.contains("next")
-        || id.contains("prev")
-        || id.contains("goto");
+        || matches!(
+            id,
+            "edit.select_all"
+                | "edit.deselect"
+                | "edit.select_view"
+                | "edit.select_to_start"
+                | "edit.select_to_end"
+                | "edit.select_track_clips"
+                | "keyframes.deselect"
+                | "spectral.select_all"
+                | "spectral.deselect"
+                | "marker.next"
+                | "marker.previous"
+        );
     Some(if navigate { 1 } else { 2 })
 }
 
@@ -844,10 +876,15 @@ impl App {
         if self.mcp.running_with != want {
             self.mcp.server = None;
             self.mcp.allow_all = false;
-            // waiting changes are answered: the settings they were asked under are gone
+            // waiting changes are answered: the settings they were asked under are gone; so are
+            // edits held during a drag, which must not run after MCP is turned off (REVIEW 209)
             for p in std::mem::take(&mut self.mcp.pending) {
                 let _ = p.reply.send(refuse(&p.msg, "MCP settings changed"));
             }
+            for (r, _) in std::mem::take(&mut self.mcp.held) {
+                let _ = r.reply.send(refuse(&r.msg, "MCP settings changed"));
+            }
+            let mut started = true;
             self.mcp.status = match &want {
                 None => "Off".into(),
                 Some((port, token)) => match McpServer::start(*port, token.clone(), Some(ctx.clone())) {
@@ -856,10 +893,32 @@ impl App {
                         self.mcp.server = Some(s);
                         st
                     }
-                    Err(e) => e,
+                    Err(e) => {
+                        started = false;
+                        e
+                    }
                 },
             };
-            self.mcp.running_with = want;
+            // a start that failed (the old server still letting go of the port) is tried again
+            // a moment later, never given up on (REVIEW item 78)
+            if started {
+                self.mcp.running_with = want;
+            } else if self.mcp.retry_at.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
+                self.mcp.retry_at = Some(Instant::now());
+                ctx.request_repaint_after(Duration::from_millis(250));
+            }
+        }
+        // a new level or "Ask me before each change" ends "Allow all" and answers what waits
+        // (REVIEW item 208)
+        let confirm_now = (self.prefs.mcp_level, self.prefs.mcp_confirm);
+        if self.mcp.confirm_with != Some(confirm_now) {
+            if self.mcp.confirm_with.is_some() {
+                self.mcp.allow_all = false;
+                for p in std::mem::take(&mut self.mcp.pending) {
+                    let _ = p.reply.send(refuse(&p.msg, "MCP settings changed"));
+                }
+            }
+            self.mcp.confirm_with = Some(confirm_now);
         }
         // what the person changed since the last frame goes into the list as theirs
         self.note_changes("you");
@@ -870,19 +929,27 @@ impl App {
         // an edit that arrives while the person drags something waits until the mouse is let go
         // (or a few seconds), so the assistant never moves what the person holds
         let dragging = ctx.input(|i| i.pointer.primary_down());
-        if !dragging || self.mcp.held.front().is_some_and(|(_, at)| at.elapsed() > HOLD_WHILE_DRAGGING) {
-            let mut released: Vec<McpRequest> = self.mcp.held.drain(..).map(|(r, _)| r).collect();
-            released.append(&mut incoming);
-            incoming = released;
-        }
         let mut ready = Vec::new();
-        for req in incoming {
-            if dragging && self.mcp.held.len() < 64 && is_edit(&req.msg) && self.mcp.held.iter().all(|(_, at)| at.elapsed() <= HOLD_WHILE_DRAGGING) {
+        // held edits run once the mouse is let go or their time is up: straight to `ready`, never
+        // held again (a long drag held them until it ended; REVIEW item 79)
+        if !dragging || self.mcp.held.front().is_some_and(|(_, at)| at.elapsed() > HOLD_WHILE_DRAGGING) {
+            ready.extend(self.mcp.held.drain(..).map(|(r, _)| r));
+        }
+        for req in incoming.drain(..) {
+            if dragging && self.mcp.held.len() < 64 && is_edit(&req.msg) {
                 self.mcp.held.push_back((req, Instant::now()));
             } else {
                 ready.push(req);
             }
         }
+        // a request its client gave up on (answered 504) is never run
+        ready.retain(|r| {
+            let fresh = r.arrived.elapsed() < REPLY_WAIT;
+            if !fresh {
+                let _ = r.reply.send(None);
+            }
+            fresh
+        });
         if !self.mcp.held.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -930,14 +997,22 @@ impl App {
     }
 
     /// A change that must wait for the person ("Ask me before each change"): what it is.
-    fn mcp_waits_for_person(&self, msg: &Value) -> Option<String> {
+    pub(crate) fn mcp_waits_for_person(&self, msg: &Value) -> Option<String> {
         if !self.prefs.mcp_confirm || self.mcp.allow_all {
             return None;
         }
+        self.mcp_waits_for_person_unchecked(msg)
+    }
+
+    /// The changes in `msg` the person is asked about, described as they would run now.
+    fn mcp_waits_for_person_unchecked(&self, msg: &Value) -> Option<String> {
         let msgs: Vec<&Value> = match msg.as_array() {
             Some(a) => a.iter().collect(),
             None => vec![msg],
         };
+        // every change of a batch is shown: Allow runs them all, so the person sees them all
+        // (one harmless-looking change could carry others; REVIEW item 30)
+        let mut changes: Vec<String> = vec![];
         for m in msgs {
             if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") {
                 continue;
@@ -947,10 +1022,17 @@ impl App {
             let args = p.get("arguments").cloned().unwrap_or(Value::Null);
             let lvl = call_level(name, &args);
             if lvl.is_some_and(|l| l >= 2 && l <= self.prefs.mcp_level) {
-                return Some(describe_call(name, &args));
+                changes.push(self.mcp_describe(name, &args));
             }
         }
-        None
+        match changes.len() {
+            0 => None,
+            1 => changes.pop(),
+            n => Some(format!(
+                "{n} changes at once:\n{}",
+                changes.iter().map(|c| format!("\u{2022} {c}")).collect::<Vec<_>>().join("\n")
+            )),
+        }
     }
 
     /// The Allow / Deny window for a waiting change.
@@ -959,6 +1041,11 @@ impl App {
             return;
         };
         let what = p.what.clone();
+        let undo = if self.mcp_undoable(&p.msg) {
+            "It can be undone with Ctrl+Z."
+        } else {
+            "This cannot be undone with Ctrl+Z (it saves to disk, or changes the open file's effects or markers)."
+        };
         let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
         let more = self.mcp.pending.len() - 1;
         let mut choice: Option<u8> = None;
@@ -975,7 +1062,7 @@ impl App {
                 crate::cw::text_as(ui, &what, crate::cw::Look::new().strong());
                 ui.add_space(4.0);
                 crate::cw::text_as(ui, format!(
-                        "It can be undone with Ctrl+Z. Declined in {left} s if you don't answer.{}",
+                        "{undo} Declined in {left} s if you don't answer.{}",
                         if more > 0 { format!(" ({more} more waiting)") } else { String::new() }
                     ), crate::cw::Look::new().caption().muted());
                 ui.add_space(6.0);
@@ -1010,19 +1097,32 @@ impl App {
             let _ = p.reply.send(refuse(&p.msg, "the person declined this change"));
             return;
         }
-        self.mcp_log(format!("allowed: {}", p.what));
-        let a = self.mcp_handle(&p.msg, ctx);
-        let _ = p.reply.send(a);
+        if c == 2 {
+            self.mcp.allow_all = true;
+        }
+        self.mcp_run_allowed(p, ctx);
         if c == 2 {
             // "Allow all": the changes already waiting are allowed too (the window asked about
             // each of them again)
-            self.mcp.allow_all = true;
             while let Some(p) = self.mcp.pending.pop_front() {
-                self.mcp_log(format!("allowed: {}", p.what));
-                let a = self.mcp_handle(&p.msg, ctx);
-                let _ = p.reply.send(a);
+                self.mcp_run_allowed(p, ctx);
             }
         }
+    }
+
+    /// Run an allowed change, unless the session changed while the person was asked (a track
+    /// deleted or renamed): what would run is then no longer what was shown, and it is refused
+    /// (REVIEW item 212).
+    fn mcp_run_allowed(&mut self, p: McpPending, ctx: &egui::Context) {
+        let now = self.mcp_waits_for_person_unchecked(&p.msg);
+        if now.is_some() && now.as_deref() != Some(p.what.as_str()) {
+            self.mcp_log(format!("refused (the session changed): {}", p.what));
+            let _ = p.reply.send(refuse(&p.msg, "the session changed while the person was asked; look again and ask again"));
+            return;
+        }
+        self.mcp_log(format!("allowed: {}", p.what));
+        let a = self.mcp_handle(&p.msg, ctx);
+        let _ = p.reply.send(a);
     }
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
@@ -1127,7 +1227,58 @@ impl App {
 
     /// Run one tool, with every guardrail.
     /// A text answer is a JSON string; any other value is data (sent as structured content).
+    /// Slots in rack `t` moved or went: the Rack Effect window, the picked effects and the rack
+    /// selection there no longer point at what the person chose, so they are let go (REVIEW 207).
+    fn mcp_forget_rack_picks(&mut self, t: crate::rack::RackTarget) {
+        if self.rack_window.is_some_and(|(w, _)| w == t) {
+            self.rack_window = None;
+        }
+        if self.extra.rack_picked.0 == Some(t) {
+            self.extra.rack_picked = (None, Vec::new());
+        }
+        if self.rack_target() == Some(t) {
+            self.rack_selected = None;
+        }
+    }
+
+    /// Whether every change in `msg` can be undone with Ctrl+Z: a save writes to disk, and the
+    /// open file's rack and markers are in no history (REVIEW item 85).
+    fn mcp_undoable(&self, msg: &Value) -> bool {
+        let msgs: Vec<&Value> = match msg.as_array() {
+            Some(a) => a.iter().collect(),
+            None => vec![msg],
+        };
+        msgs.iter().all(|m| {
+            let p = &m["params"];
+            let name = p["name"].as_str().unwrap_or("");
+            let args = &p["arguments"];
+            let on_file = args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file"));
+            !(name == "run_command" && args["id"].as_str().is_some_and(|id| id.starts_with("file."))
+                || on_file
+                || name == "add_marker" && self.mode == crate::app::Mode::Waveform)
+        })
+    }
+
+    /// `describe_call` with the tracks the call names (index and name, as they are now).
+    fn mcp_describe(&self, name: &str, args: &Value) -> String {
+        let mut d = describe_call(name, args);
+        if let (Some(i), Some(s)) = (args.get("track").and_then(|v| v.as_u64()), self.session.as_ref())
+            && let Some(t) = s.tracks.get(i as usize)
+        {
+            d.push_str(&format!(" (track {i}: \"{}\")", t.name));
+        }
+        d
+    }
+
     pub fn mcp_call(&mut self, name: &str, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
+        // only the arguments a tool declares: an unknown one could pad the Allow window's text
+        // and hide what the call does (REVIEW item 212)
+        if let (Some(obj), Some(known)) = (args.as_object(), tool_args(name)) {
+            let unknown: Vec<&str> = obj.keys().map(String::as_str).filter(|k| !known.iter().any(|x| x == k)).collect();
+            if !unknown.is_empty() {
+                return Err(format!("{name} takes no argument {}", unknown.join(", ")));
+            }
+        }
         // the person is answering a Save Changes question: only looking is allowed meanwhile
         if self.question_up() && call_level(name, args).is_some_and(|l| l >= 1) {
             return Err("the person is answering a Save Changes question in AudioCraft; try again in a moment".into());
@@ -1171,6 +1322,11 @@ impl App {
             }
             "run_command" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                // a window waiting for the person (a Sample Rate question, a half-filled New
+                // File) is never replaced by an assistant's command (REVIEW item 206)
+                if self.dialog.is_some() {
+                    return Err("a window in AudioCraft is waiting for the person; try again once it is closed".into());
+                }
                 if id == "file.save" {
                     let has_place = match self.mode {
                         crate::app::Mode::Multitrack => self.session.as_ref().is_some_and(|s| s.path.is_some()),
@@ -1292,7 +1448,24 @@ impl App {
                     .or_else(|| self.files.iter().find(|f| stem(&f.name) == stem(want)))
                     .map(|f| f.id)
                     .ok_or_else(|| format!("no open file is called {want} (see get_state's files)"))?;
+                // a file at another rate would play fast or slow: the person decides (the Sample
+                // Rate Mismatch question), never the assistant (REVIEW item 83)
+                let (fr, sr) = (
+                    self.file(id).map(|f| f.data.rate).unwrap_or(0),
+                    self.session.as_ref().map(|s| s.rate).unwrap_or(0),
+                );
+                if fr != sr {
+                    return Err(format!(
+                        "{want} is {fr} Hz and the session is {sr} Hz: it would play at the wrong speed. Ask the person to convert it (Edit > Convert Sample Type) or to add it themselves."
+                    ));
+                }
+                // the person's selection stays theirs (REVIEW item 211)
+                let kept = self.session.as_ref().map(|s| (s.selected_track, s.selected_clip));
                 self.add_clip_at(id, track, start);
+                if let (Some(s), Some((t, c))) = (self.session.as_mut(), kept) {
+                    s.selected_track = t;
+                    s.selected_clip = c;
+                }
                 self.name_last_step("Assistant: Insert Clip");
                 let clip = self.session.as_ref().and_then(|s| s.tracks.get(track)).map(|t| t.clips.len().saturating_sub(1)).unwrap_or(0);
                 Ok(json!({"track": track, "clip": clip}))
@@ -1310,6 +1483,10 @@ impl App {
                     return Err(format!("track {ti} has no clip {ci}"));
                 }
                 let mut c = t.clips.remove(ci);
+                // the person's selected clip moved: its track is selected with it, as a drag does
+                if s.selected_clip == Some(c.id) {
+                    s.selected_track = to;
+                }
                 c.start = start;
                 s.tracks[to].clips.push(c);
                 let at = s.tracks[to].clips.len() - 1;
@@ -1405,8 +1582,8 @@ impl App {
                         let s = self.session.as_mut().ok_or("no session is open")?;
                         s.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
                         s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
-                        // as the person's markers: part of the session, not an undo step
-                        s.dirty = true;
+                        // an undo step, as the Allow window promises (REVIEW item 85)
+                        self.session_push("Assistant: Add Marker");
                     }
                     crate::app::Mode::Waveform => {
                         let n = self.cur().ok_or("no file is open")?.markers.len();
@@ -1475,11 +1652,17 @@ impl App {
                         let names: Vec<String> = knobs(&e.effect).into_iter().map(|k| k.path).collect();
                         format!("{} has no knob {want}; its knobs: {}", e.effect.name(), names.join(", "))
                     })?;
-                    let v = (v as f32).clamp(k.min.min(k.max), k.max.max(k.min));
+                    // `fit`: a plug-in's NaN or reversed range made `clamp` panic (REVIEW 214)
+                    if !(k.min.is_finite() && k.max.is_finite()) {
+                        return Err(format!("{} reports no usable range for {}", e.effect.name(), k.path));
+                    }
+                    let v = crate::audio::fit(v as f32, k.min.min(k.max), k.max.max(k.min));
                     if !e.effect.set_auto_param(&k.path, v) {
                         return Err(format!("{} could not take {} = {v}", e.effect.name(), k.path));
                     }
-                    changed.push(format!("{} {v}", k.name));
+                    // what was stored, after the effect's own safe limits (REVIEW item 201)
+                    let stored = e.effect.auto_params().into_iter().find(|p| p.0 == k.path).map(|p| p.2).unwrap_or(v);
+                    changed.push(format!("{} {stored}", k.name));
                 } else if args.get("value").is_some() {
                     return Err("give `param` with `value` (see get_effects)".into());
                 }
@@ -1506,12 +1689,9 @@ impl App {
                     return Err(format!("there is no effect in slot {slot}"));
                 }
                 let gone = slots.remove(slot);
-                self.mcp_remap_automation(target, |i| match i.cmp(&slot) {
-                    std::cmp::Ordering::Less => Some(i),
-                    std::cmp::Ordering::Equal => None,
-                    std::cmp::Ordering::Greater => Some(i - 1),
-                });
+                // (`rack_set` moves the automation with the effects)
                 self.mcp_rack_set(target, slots, "Assistant: Remove Effect");
+                self.mcp_forget_rack_picks(target);
                 Ok(format!("removed {}", gone.effect.name()).into())
             }
             "move_effect" => {
@@ -1529,19 +1709,9 @@ impl App {
                 let e = slots.remove(slot);
                 let label = e.effect.name().to_string();
                 slots.insert(to, e);
-                // every effect keeps its automation
-                self.mcp_remap_automation(target, |i| {
-                    Some(if i == slot {
-                        to
-                    } else if slot < to && i > slot && i <= to {
-                        i - 1
-                    } else if to < slot && i >= to && i < slot {
-                        i + 1
-                    } else {
-                        i
-                    })
-                });
+                // every effect keeps its automation (`rack_set` moves it with the effects)
                 self.mcp_rack_set(target, slots, "Assistant: Move Effect");
+                self.mcp_forget_rack_picks(target);
                 Ok(format!("{label} moved from slot {slot} to slot {to}").into())
             }
             "remove_track" => {
@@ -1565,6 +1735,10 @@ impl App {
                     }
                 }
                 s.picked_tracks.retain(|id| *id != t.id);
+                // the person's selected track stays the same track (REVIEW item 84)
+                if i < s.selected_track {
+                    s.selected_track -= 1;
+                }
                 s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
                 if s.selected_clip.is_some_and(|c| t.clips.iter().any(|x| x.id == c)) {
                     s.selected_clip = None;
@@ -1593,21 +1767,37 @@ impl App {
                 if is_bus && send_args.iter().any(|k| args.get(*k).is_some()) {
                     return Err("a bus has no send".into());
                 }
-                let mut changed = vec![];
-                if let Some(v) = args.get("output") {
-                    let out = route_named(s, v, &hardware, true)?;
-                    if is_bus {
-                        // a bus may feed another bus, never one that leads back to it
-                        if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id))
-                            && (target == i || s.bus_path(target).contains(&i)) {
-                                return Err("that would route the bus back into itself".into());
-                            }
+                // every argument is checked before anything changes: an error never leaves half
+                // a routing behind (REVIEW item 82)
+                let out = match args.get("output") {
+                    Some(v) => {
+                        let out = route_named(s, v, &hardware, true)?;
+                        if is_bus {
+                            // a bus may feed another bus, never one that leads back to it
+                            if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id))
+                                && (target == i || s.bus_path(target).contains(&i)) {
+                                    return Err("that would route the bus back into itself".into());
+                                }
+                        }
+                        Some(out)
                     }
+                    None => None,
+                };
+                let to = match args.get("send_to") {
+                    Some(v) => Some(route_named(s, v, &[], false)?),
+                    None => None,
+                };
+                if args.get("send_on").and_then(|v| v.as_bool()) == Some(true)
+                    && to.as_deref().unwrap_or(s.tracks[i].send.target.as_str()) == "None"
+                {
+                    return Err("the send has no bus yet: give send_to".into());
+                }
+                let mut changed = vec![];
+                if let Some(out) = out {
                     s.tracks[i].io.output = out;
                     changed.push(format!("output {}", s.route_label(&s.tracks[i].io.output)));
                 }
-                if let Some(v) = args.get("send_to") {
-                    let to = route_named(s, v, &[], false)?;
+                if let Some(to) = to {
                     let t = &mut s.tracks[i];
                     // choosing a bus switches the send on, as in the send menu
                     t.send.on = to != "None";
@@ -1616,9 +1806,6 @@ impl App {
                 }
                 let t = &mut s.tracks[i];
                 if let Some(on) = args.get("send_on").and_then(|v| v.as_bool()) {
-                    if on && t.send.target == "None" {
-                        return Err("the send has no bus yet: give send_to".into());
-                    }
                     t.send.on = on;
                     changed.push(format!("send {}", if on { "on" } else { "off" }));
                 }
@@ -1780,13 +1967,6 @@ impl App {
     }
 
     /// A track rack's effect automation follows its effects (other racks have none).
-    fn mcp_remap_automation(&mut self, t: crate::rack::RackTarget, map: impl Fn(usize) -> Option<usize>) {
-        if let crate::rack::RackTarget::Track(i) = t
-            && let Some(tr) = self.session.as_mut().and_then(|s| s.tracks.get_mut(i)) {
-                tr.remap_fx_automation(map);
-            }
-    }
-
     /// Bring the list of changes up to date: whatever changed in the project since it was last
     /// looked at is `who`'s (the person's at the start of a frame, the assistant's straight after
     /// one of its tools ran).
@@ -2482,6 +2662,13 @@ fn refuse(msg: &Value, why: &str) -> Option<Value> {
 }
 
 /// A short readable description of a tool call for the log and the Allow window.
+/// The argument names tool `name` declares (its input schema's properties).
+fn tool_args(name: &str) -> Option<Vec<String>> {
+    let tools = tool_list();
+    let t = tools.as_array()?.iter().find(|t| t["name"] == name)?;
+    Some(t["inputSchema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
+}
+
 fn describe_call(name: &str, args: &Value) -> String {
     match name {
         "run_command" => {

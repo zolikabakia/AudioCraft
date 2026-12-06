@@ -2463,10 +2463,13 @@ impl App {
                     }
                     Err(e) => {
                         // keep the session in memory, but tell the person why it was not saved
+                        let old_media = self.session_media();
                         self.forget_session_work();
                         self.session_hist = vec![("New Session".into(), s.hist_state())];
                         self.session_hist_pos = 0;
                         self.session = Some(s);
+                        // the replaced session's media close here too (REVIEW item 219)
+                        self.release_session_media(old_media, &[]);
                         self.mode = Mode::Multitrack;
                         self.center_tab = CenterTab::Editor;
                         self.status = format!(

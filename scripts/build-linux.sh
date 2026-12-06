@@ -106,6 +106,8 @@ mkdir -p dist
 cp "$OUT/audiocraft" dist/audiocraft-linux-x86_64
 chmod +x dist/audiocraft-linux-x86_64
 cp README.md LICENSE dist/
+# every crate's licence and the vendored notices (REVIEW item 168)
+python3 scripts/third-party-licenses.py dist/THIRD-PARTY-LICENSES.txt
 # the same icon every build uses, in the icon theme's sizes, a desktop entry, and the
 # installer that puts them where the desktop finds them (sh install.sh)
 cp "$OUT/audiocraft.png" "$OUT/audiocraft.desktop" dist/ 2>/dev/null || true
@@ -114,7 +116,7 @@ cp -r "$OUT/icons" dist/icons 2>/dev/null || true
 cp packaging/linux/install.sh packaging/linux/uninstall.sh dist/
 chmod +x dist/install.sh dist/uninstall.sh
 if [ -f docs/COMMANDS.md ]; then cp docs/COMMANDS.md dist/; fi
-tar -czf dist/audiocraft-linux-x86_64.tar.gz -C dist audiocraft-linux-x86_64 README.md LICENSE \
+tar -czf dist/audiocraft-linux-x86_64.tar.gz -C dist audiocraft-linux-x86_64 README.md LICENSE THIRD-PARTY-LICENSES.txt \
   install.sh uninstall.sh \
   $( [ -f dist/audiocraft.png ] && echo audiocraft.png audiocraft.desktop || true ) \
   $( [ -d dist/icons ] && echo icons || true ) \

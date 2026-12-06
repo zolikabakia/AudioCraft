@@ -2,5 +2,7 @@
 vendor/crates/** -text
 # shell scripts run on Linux: Unix line endings in every checkout
 *.sh text eol=lf
+# checked with sha256sum -c on Linux (REVIEW item 179)
+tools/appimage/SHA256SUMS text eol=lf
 # (last, so it wins over *.sh above: vendored scripts keep their bytes too)
 vendor/crates/** -text

@@ -274,6 +274,11 @@ impl App {
 
     /// Auto Heal Selection: rebuild a short selection from the audio around it.
     pub fn auto_heal(&mut self) {
+        // a file's command: in Multitrack it would heal the hidden file (REVIEW item 260)
+        if self.mode != Mode::Waveform {
+            self.message("Auto Heal Selection", "Auto Heal works on a file: open it in the Waveform editor and select the problem area.");
+            return;
+        }
         let ok = self.cur().map(|f| {
             let (a, b) = f.range();
             f.selection.is_some() && b > a && (b - a) <= f.data.rate as usize * 2
@@ -282,17 +287,22 @@ impl App {
             self.message("Auto Heal Selection", "Select a short problem area first (up to about 2 seconds), such as a click or a cough.");
             return;
         }
-        let mut healed = false;
-        self.process("Auto Heal", |d, a, b| {
-            healed = crate::procs::auto_heal(d, a, b)
+        // asked first, so a heal that can't happen records no step (an undo here took back
+        // another edit and cleared Redo; REVIEW item 260)
+        let can = self.cur().is_some_and(|f| {
+            let (a, b) = f.range();
+            crate::procs::can_auto_heal(f.data.frames(), a, b)
         });
-        if !healed {
-            self.undo();
+        if !can {
             self.message(
                 "Auto Heal Selection",
                 "There isn't enough audio around the selection to heal it from.",
             );
+            return;
         }
+        self.process("Auto Heal", |d, a, b| {
+            crate::procs::auto_heal(d, a, b);
+        });
     }
 
     pub fn effects_menu(&mut self, ui: &mut egui::Ui) {

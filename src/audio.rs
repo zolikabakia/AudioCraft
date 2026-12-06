@@ -75,6 +75,40 @@ impl AudioData {
         }
     }
     /// Remove a range and return the remainder.
+    /// This audio without every range in `cuts` (any order; overlaps join), built in one pass:
+    /// one copy per channel however many ranges go (cutting them one at a time copied the whole
+    /// file once per pause; REVIEW item 144).
+    pub fn without_ranges(&self, cuts: &[(usize, usize)]) -> AudioData {
+        let n = self.frames();
+        let mut cs: Vec<(usize, usize)> = cuts.iter().map(|&(a, b)| (a.min(n), b.min(n))).filter(|(a, b)| b > a).collect();
+        cs.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(cs.len());
+        for (a, b) in cs {
+            match merged.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        let gone: usize = merged.iter().map(|(a, b)| b - a).sum();
+        AudioData {
+            rate: self.rate,
+            ch: self
+                .ch
+                .iter()
+                .map(|c| {
+                    let mut v = Vec::with_capacity(c.len().saturating_sub(gone));
+                    let mut at = 0;
+                    for &(a, b) in &merged {
+                        v.extend_from_slice(&c[at.min(c.len())..a.min(c.len())]);
+                        at = b;
+                    }
+                    v.extend_from_slice(&c[at.min(c.len())..]);
+                    v
+                })
+                .collect(),
+        }
+    }
+
     pub fn without(&self, a: usize, b: usize) -> AudioData {
         let n = self.frames();
         let a = a.min(n);
@@ -150,6 +184,10 @@ pub fn remap_channels(d: &AudioData, channels: usize) -> AudioData {
     let channels = channels.max(1);
     if d.channels() == channels {
         return d.clone();
+    }
+    // no channels to take from: silence of the asked shape, never a division by zero (61)
+    if d.ch.is_empty() {
+        return AudioData::new(d.rate, channels, 0);
     }
     let n = d.frames();
     let mut out = AudioData::new(d.rate, channels, n);
@@ -283,6 +321,7 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file_len = file.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
     let source = ReadSeekSource::new(file).map_err(|e| e.to_string())?;
     let hint = (!ext.is_empty()).then_some(ext.as_str());
     let mut dec = Decoder::open(source, hint, &DecodeOptions::default()).map_err(|e| match e {
@@ -290,6 +329,10 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
         e => e.to_string(),
     })?;
     let info = dec.info().clone();
+    // a sample rate of 0 sized buffers by infinity and divided by zero (REVIEW item 21)
+    if info.sample_rate == 0 {
+        return Err("The file states a sample rate of 0 Hz.".into());
+    }
     let chs = usize::from(info.channels).max(1);
     // a WAV reports its own sample format; every other file opens as 32-bit float
     let (bits, float) = match (info.container, info.sample_format) {
@@ -303,10 +346,23 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
     let mut planar: Vec<Vec<f32>> = vec![Vec::new(); chs];
     // the length is in the header: check the memory first, then fill the channels directly
     if dec.length_known() {
-        let frames = usize::try_from(info.frames).unwrap_or(usize::MAX);
+        // never more than the file can hold: a damaged header claiming 2^32 frames of 64
+        // channels asked for about 1 TB, and where the free memory is unknown (macOS) nothing
+        // stopped it (REVIEW item 55). Uncompressed audio holds at least a byte a sample;
+        // compressed audio is allowed far more frames than bytes.
+        let per_frame: u64 = match (info.container, info.sample_format) {
+            (Container::Wav | Container::Aiff, SampleFormat::Int8) => chs as u64,
+            (Container::Wav | Container::Aiff, SampleFormat::Int16) => 2 * chs as u64,
+            (Container::Wav | Container::Aiff, SampleFormat::Int24) => 3 * chs as u64,
+            (Container::Wav | Container::Aiff, _) => 4 * chs as u64,
+            _ => 0,
+        };
+        let can_hold = file_len.checked_div(per_frame).unwrap_or_else(|| file_len.saturating_mul(64));
+        let frames = usize::try_from(info.frames.min(can_hold)).unwrap_or(usize::MAX);
         ensure_room((frames as u64).saturating_mul(chs as u64).saturating_mul(4))?;
         for p in planar.iter_mut() {
-            p.reserve_exact(frames);
+            // asked for, never assumed: no room is a message, not an end of the program
+            p.try_reserve_exact(frames).map_err(|_| "Not enough memory to open this file.".to_string())?;
         }
     }
     let mut failed_reads = 0u32;
@@ -351,10 +407,15 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
     let frames = planar.iter().map(|p| p.len()).min().unwrap_or(0);
     for p in planar.iter_mut() {
         p.truncate(frames);
+        // a header that overstated the length leaves no idle memory behind
+        if p.capacity() > 2 * p.len().max(1) {
+            p.shrink_to_fit();
+        }
     }
     Ok(LoadedFile {
         data: AudioData {
             rate: info.sample_rate,
+            // (a rate of 0 is refused above, REVIEW item 21)
             ch: planar,
         },
         bits,
@@ -523,6 +584,27 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
             format!("could not replace {}: {e}", path.display())
         }
     })
+}
+
+/// `write_atomic` for a file only this account may read (the preferences and the hand-over
+/// file hold access tokens): on Unix the file is `0600` and its folder `0700`, an existing file
+/// tightened before it is replaced (the replacement keeps the old file's mode). REVIEW item 27.
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+        if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d);
+            let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+        }
+        if path.is_file() {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    craft_atomic::WriteOptions::default()
+        .with_new_file_permissions(craft_atomic::NewFilePermissions::Private)
+        .atomic_write(path, bytes)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// The container a path's extension asks for.
@@ -880,38 +962,57 @@ fn add_ixml(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>)
 
 /// Read the RIFF INFO fields of a WAV file into a metadata map (empty when there are none).
 pub fn read_wav_meta(path: &Path) -> std::collections::BTreeMap<String, String> {
+    match std::fs::File::open(path) {
+        Ok(f) => read_wav_meta_from(&mut std::io::BufReader::new(f)),
+        Err(_) => Default::default(),
+    }
+}
+
+/// `read_wav_meta` from a reader: the chunk headers are walked with seeks and only the
+/// LIST/INFO body is read (reading the whole file, a 2 GB WAV cost seconds and 2 GB more
+/// memory; REVIEW item 14).
+pub fn read_wav_meta_from<R: std::io::Read + std::io::Seek>(r: &mut R) -> std::collections::BTreeMap<String, String> {
+    use std::io::SeekFrom;
     let mut m = std::collections::BTreeMap::new();
-    let Ok(b) = std::fs::read(path) else { return m };
-    if b.len() < 12 || &b[0..4] != b"RIFF" {
+    let mut head = [0u8; 12];
+    if r.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" {
         return m;
     }
-    let mut i = 12;
-    while i + 8 <= b.len() {
-        let id = &b[i..i + 4];
-        let len = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
-        let body = i + 8;
-        if body + len > b.len() {
+    let mut ch = [0u8; 8];
+    // a bounded walk: a damaged file never loops for ever
+    for _ in 0..10_000 {
+        if r.read_exact(&mut ch).is_err() {
             break;
         }
-        if id == b"LIST" && len >= 4 && &b[body..body + 4] == b"INFO" {
-            let mut j = body + 4;
-            while j + 8 <= body + len {
-                let sid = &b[j..j + 4];
-                let sl = u32::from_le_bytes([b[j + 4], b[j + 5], b[j + 6], b[j + 7]]) as usize;
-                let s0 = j + 8;
-                if s0 + sl > body + len {
-                    break;
-                }
-                if let Some((k, _)) = RIFF_INFO.iter().find(|(_, c)| c.as_slice() == sid) {
-                    let v = String::from_utf8_lossy(&b[s0..s0 + sl])
-                        .trim_end_matches('\0')
-                        .to_string();
-                    m.insert(k.to_string(), v);
-                }
-                j = s0 + sl + (sl & 1);
+        let len = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]) as u64;
+        let padded = len + (len & 1);
+        if &ch[0..4] == b"LIST" && (4..=(1 << 20)).contains(&len) {
+            let mut body = vec![0u8; len as usize];
+            if r.read_exact(&mut body).is_err() {
+                break;
             }
+            if len & 1 == 1 && r.seek(SeekFrom::Current(1)).is_err() {
+                break;
+            }
+            if &body[0..4] == b"INFO" {
+                let mut j = 4;
+                while j + 8 <= body.len() {
+                    let sid = &body[j..j + 4];
+                    let sl = u32::from_le_bytes([body[j + 4], body[j + 5], body[j + 6], body[j + 7]]) as usize;
+                    let s0 = j + 8;
+                    if s0 + sl > body.len() {
+                        break;
+                    }
+                    if let Some((k, _)) = RIFF_INFO.iter().find(|(_, c)| c.as_slice() == sid) {
+                        let v = String::from_utf8_lossy(&body[s0..s0 + sl]).trim_end_matches('\0').to_string();
+                        m.insert(k.to_string(), v);
+                    }
+                    j = s0 + sl + (sl & 1);
+                }
+            }
+        } else if r.seek(SeekFrom::Current(padded as i64)).is_err() {
+            break;
         }
-        i = body + len + (len & 1);
     }
     m
 }

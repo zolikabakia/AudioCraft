@@ -9,6 +9,195 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.23.12 (2026-12-06)
+
+### Fixed (REVIEW items, audio engine)
+- **Playback start:** with a high-latency effect (a linear-phase EQ, a look-ahead plug-in) in
+  Multitrack, the delay-compensation read-ahead is fed over the first blocks instead of all in
+  the first one: playback starts a moment later instead of with a dropout (25).
+- **Input monitoring:** the monitored input no longer piles up when no output takes it (18); the
+  input, monitor, scope and extra-output buffers are made in advance, so the audio callbacks no
+  longer allocate memory as they fill (19, 57, 188).
+- **Effects:** clip effects follow a change of the sample rate (44); a part-wet effect whose
+  latency changes in its own window keeps its dry sound in step (52).
+- **Automation:** long written lanes are looked up by halving instead of from the start on every
+  sample, and the master automation once per frame (51).
+- **Devices:** an input whose widest format is 64-bit float opens (53); notes about extra
+  devices that could not open no longer repeat, and input notes no longer vanish when the output
+  restarts (59).
+
+## 0.23.11 (2026-12-05)
+
+### Fixed (REVIEW items, crash hardening)
+- **Playback:** a loop shorter than one sample no longer freezes the audio (20); a sound card that
+  reports no channels no longer stops it (60).
+- **Files:** a file stating a sample rate of 0 Hz is refused with a message (21); audio with no
+  channels can be converted and appended without a crash (61, 113).
+- **Effects:** an empty curve in a curve editor opens as the flat default (121); the EQ, the
+  Leveler graph and stepped number fields stay within their ranges whatever a session file holds
+  (128, 39, 266); a plug-in with a reversed or missing parameter range no longer crashes Generic
+  Controls or the assistant (246, 214); Apply in the Effects Rack with a selection past the end of
+  the file does nothing instead of crashing (253).
+- **Spectral and pitch displays:** files below 80 Hz show and zoom without a crash (40).
+- **Imports:** a file whose reading fails unexpectedly is reported instead of waiting for ever
+  (102); when the system refuses a new thread, that file (or video, or relink search) ends with
+  a message instead of closing AudioCraft (237); a worker failing in a multi-core job is reported
+  at its cause (58).
+- **Workspaces:** a workspaces file with the largest possible ids no longer crashes undocking (235).
+- Clippy reports no warnings; `url` and `pin-project-lite` are current (12, 13); smaller tidying
+  (190, 200).
+
+## 0.23.10 (2026-12-05)
+
+### Fixed (REVIEW items, next batch)
+- **Input monitoring** at another input rate than the output's keeps its pitch, without gaps: a
+  44.1 kHz microphone heard through a 48 kHz output no longer sounds 1.5 semitones high (45).
+- **Undo:** a file's markers are part of its undo history (a marker added, moved or removed in the
+  Waveform editor can be undone, and Undo of an edit brings its markers back) (138).
+- **Settings:** one bad entry in a list setting (a shortcut override) keeps every other entry
+  (220, 111, 150).
+- **Memory:** a spectral edit checks the memory it needs first instead of ending the program (126).
+- **Sessions:** New Session into a folder that can't be made closes the old session's media too
+  (219, 117).
+- **Command line (Windows):** `audiocraft --version`, `--help`, `--list-commands`,
+  `--inspect-session` and `--batch` print in the console they were started from (163).
+- **Packages:** every package carries THIRD-PARTY-LICENSES.txt with every crate's licence and the
+  vendored notices (168); the AppImage tools' source, hashes and the runtime's parts (libfuse is
+  LGPL 2.1) are recorded, checked before every build and shipped in the AppImage (179); the macOS
+  bundle no longer offers "Open With" for files it can't receive yet (164, in part).
+
+## 0.23.9 (2026-12-05)
+
+### Fixed (REVIEW items, next batch)
+- **Bounce** takes the track as it sounds itself: a track routed to a bus is no longer bounced as
+  silence, and the Master's effects and fader are not baked in (100).
+- **Files you are editing stay open** when another session opens: only the files a session
+  brought in close with it (259). **The Batch Processor never writes over a file** (an input,
+  an open file, an earlier output): it picks a free name (262). **A failed or cancelled video
+  export keeps the old file** (36).
+- **Opening large or damaged files:** a WAV's metadata is read without reading the whole file
+  again, off the interface thread (14); a header claiming a huge length, or a video claiming an
+  absurd length or sound rate, no longer sizes huge allocations (55, 96, 230); a video's sound is
+  imported without a second full copy, after a memory check (97).
+- **Sessions:** native sessions write media beside them as `./name`, so a copied project plays its
+  own media (95).
+- **Settings:** an exported settings file carries no access token and no hand-over file, and an
+  import takes effect at once instead of being written over (108); a settings file that can't be
+  read is never replaced with defaults (220, in part). **MP3/AAC export finds FFmpeg** wherever
+  video import finds it (195).
+
+## 0.23.8 (2026-12-05)
+
+### Fixed (the heavier REVIEW items)
+- **Automation never builds effects on the audio thread (22):** automated settings are set in
+  place, without copying the rack every block; an effect that can't take a new value in place
+  gets a new processor from a helper thread, whose settings the playing one takes over. Long
+  automation ramps no longer cause dropouts that grew with the rack.
+- **Opening a session no longer freezes the window (105):** its media decode in the background
+  and their clips sound as each file arrives; at most two files decode at once, so the memory
+  check means something (103).
+- **Bounce runs in the background (236)** with progress and Cancel, and places its track when
+  done. **Mixdowns and exports check the memory first (32)** instead of ending the program.
+- **Sound:** a rack Mix below 100 % over an effect with latency no longer comb-filters (47);
+  looping a Multitrack range with latent effects plays the loop's start after each wrap, not
+  what follows its end (46); the output never waits long for the interface: if it must, it
+  fades out instead of clicking (2, in part).
+
+## 0.23.7 (2026-12-05)
+
+### Fixed (REVIEW items still open, third batch)
+- **Effect settings:** a Phaser's negative feedback and an Analog Delay at 0.97 survive opening
+  a session (184); a reverb damping, mix, width or compressor ratio from a file or an automation
+  lane is kept safe (185, 243); list settings (Graphic EQ bands, notch frequencies, curve points)
+  get their real ranges for automation and assistants (124).
+- **Effects in time:** the FFT Filter and Automatic Pitch Correction report all of their delay,
+  so Apply, track alignment and part-wet mixing line up (241, 242); Automatic Phase Correction
+  crossfades when its measured lag changes instead of clicking (247).
+- **Effects Rack:** an effect's automation follows it when it is moved, removed, cut, pasted or
+  replaced by a preset (119); Apply keeps bypassed effects it did not apply (239); opening an
+  older Graphic Phase Shifter setting no longer changes its sound (252).
+- **Editing:** Delete Silence and Diagnostics' Delete All cut every pause in one pass instead of
+  copying the file once per pause (144); Fade and Gain Envelope no longer sort the curve for every
+  sample (145); Diagnostics' results never act on another file or an edited one (136); the
+  metronome and session markers are part of Undo (138, in part).
+- **Reveal in Explorer** works for paths with spaces and commas, and the system's opener runs by
+  its full path (264).
+- **Installer:** uninstalling removes only what was installed (never your own files in the
+  folder), from the folder it was installed to, and the folder only once it is empty (160, 161);
+  the installer script packs the release it just built (CARGO_TARGET_DIR) and checks FFmpeg's
+  hash (166).
+
+## 0.23.6 (2026-12-05)
+
+### Fixed (REVIEW items still open, second batch)
+- **Safety:** tokens are kept in files only this account can read on Linux and macOS (27);
+  opening a session never contacts a network server its media names unless the session came
+  from that server (35); PowerShell, curl, tar and the installer's helpers run from the system
+  folder, never a copy beside AudioCraft (135, 162, 193); a development build no longer looks for
+  FFmpeg in the working folder (192).
+- **Decoders:** testing a program that never answers stops after 5 seconds (70); a download
+  that stalls ends by itself and can be cancelled, and follows only https (69); a finished
+  download no longer overrides the decoder chosen afterwards (64).
+- **AI assistants (MCP):** the Allow window lists every change of a batch, says when a change
+  can't be undone, and names the tracks; a change whose track moved while waiting is refused
+  (30, 85, 212). Recording and saving workspaces need the Edit level; opening another program,
+  Preferences or the plug-in manager is never allowed; trimming and bouncing are no longer
+  "navigation" (31, 204, 205). "Allow all" ends when the level or confirmation setting changes
+  (208). Assistant edits never replace a window the person is filling in, keep the person's
+  selection, track and rack window, change nothing when an argument is wrong, refuse unknown
+  arguments and files at another sample rate, answer the value really stored, and add no undo
+  step when they change nothing (206, 207, 211, 84, 82, 83, 201, 81). Requests a client gave up
+  on never run; edits held during a drag run once, and not after MCP is turned off; the server
+  restarts after a settings change (80, 79, 209, 78). Automation curves never play outside their
+  range (203).
+- **Builds:** CI actions and the toolchain are pinned, no build runs next to a write token (165).
+
+## 0.23.5 (2026-12-05)
+
+### Fixed (REVIEW items still open, first batch)
+- **Sound output:** a NaN or infinite sample never reaches the sound card, and every sample is
+  limited to a safe level (48); a disconnected sound device is noticed, reopened and reported,
+  and a recording through it keeps what was recorded (42); switching to a device at another rate
+  rebuilds every effect for it (43); reverb and delay tails no longer slow the computer down as
+  they fade (50); the audio threads never wait on the window's drawing (49).
+- **Effects while playing:** an effect change no longer gaps a part-wet slot's dry sound (23);
+  automation never rebuilds plug-ins on the audio thread after a rate change (186); a plug-in
+  reporting an absurd latency is ignored instead of sizing huge buffers (187).
+- **Automation (found by tests that were never built, 158):** Mute and rack-power lanes honour
+  Hold keyframes; a step reads its new value at its own time; automation ranges stay inside each
+  setting's safe limits.
+- **Sessions:** a wrongly typed value refuses the session instead of being read as a default;
+  settings this version doesn't know are listed when it opens (222, 92); gains from a file are
+  kept in range (225); .sesx keeps each effect's Mix (226); new clip groups never merge with old
+  ones after reopening (227); missing media no clip uses gets no placeholder, and placeholders are
+  tiny (224); Insert Files waits for a file to finish decoding before placing it (228); backups
+  are always written inside the Backups folder (229).
+- **Editing:** Markers panel edits mark the session changed and can be undone (137); showing the
+  Properties panel no longer changes a track's height or a clip's gain (139); the Rack Effect
+  window follows its track when tracks are removed or moved (141); keyframe selections never
+  carry over an undo or another session, where Delete removed the wrong points (142, 261); Auto
+  Heal that can't heal changes nothing, and only runs in the Waveform editor (260).
+- **Tests and releases:** the tests pass on Linux and CI runs them all (4); a release is
+  published only when the tests pass (159); a check reports source files nothing builds (158).
+
+## 0.23.4 (2026-12-05)
+
+### Fixed (REVIEW items 283-289, the review of the third fix batch)
+- **.sesx keeps clip groups:** each grouped clip carries AudioCraft's own
+  `<audiocraftClipGroup>` element (other programs ignore it), so groups come back on reopening
+  instead of being dropped without a word (284).
+- **Opening files never waits on the disk:** a file's disk identity is looked up by the import
+  worker, not on the interface thread, so opening a file on a slow share no longer freezes the
+  window (283). The write guards ask again about the open files on the target's own volume, so
+  a file another program replaced is still protected, and never ask about other volumes (289).
+- **Saving a file open twice:** saving one entry marks the other entry for the same disk file
+  changed and says so (285).
+- **Renders leave the session alone:** Export, mixdown, Bounce, the video's mix and Apply take
+  open plug-in editors' states into a copy, so they no longer change the racks or mark the
+  session changed (286).
+- **FFmpeg trust:** every link of a chain is checked, not only the first and the last (287).
+- The FFmpeg trust test no longer passes by skipping itself (288).
+
 ## 0.23.3 (2026-12-05)
 
 ### Fixed (the automated review's fix list for commit `c11a004`)

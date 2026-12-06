@@ -114,6 +114,10 @@ def main():
     os.makedirs(DIST, exist_ok=True)
     shutil.copyfile(exe, os.path.join(DIST, NAME))
     files = [NAME]
+    # every crate's licence and the vendored notices (REVIEW item 168)
+    subprocess.run([sys.executable, os.path.join(APP, "scripts", "third-party-licenses.py"),
+                    os.path.join(DIST, "THIRD-PARTY-LICENSES.txt")], check=True)
+    files.append("THIRD-PARTY-LICENSES.txt")
     for name, src in [("README.md", os.path.join(APP, "README.md")),
                       ("LICENSE", os.path.join(APP, "LICENSE")),
                       ("COMMANDS.md", os.path.join(APP, "docs", "COMMANDS.md")),

@@ -58,6 +58,8 @@ mod tests;
 #[cfg(test)]
 mod tests_app;
 #[cfg(test)]
+mod tests_auto;
+#[cfg(test)]
 mod tests_codec;
 #[cfg(test)]
 mod tests_dsp_golden;
@@ -104,7 +106,28 @@ Usage:
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot
 
+On Windows, `start /wait audiocraft --batch ...` waits for it to finish and gives its exit code.
+
 Batch steps:";
+
+/// The options that print to the console (and the batch run, whose result is printed).
+#[cfg(windows)]
+const CONSOLE_OPTIONS: [&str; 9] =
+    ["--help", "-h", "--version", "-V", "--list-commands", "--inspect-session", "--batch", "--craft-theme-json", "--probe-plugin"];
+
+/// On Windows the program has no console of its own (it is a window program): when started with
+/// an option that prints, it writes to the console it was started from, so `audiocraft --version`
+/// in cmd or PowerShell shows its answer (REVIEW item 163).
+fn attach_console_for_output() {
+    #[cfg(windows)]
+    if std::env::args().skip(1).any(|a| CONSOLE_OPTIONS.contains(&a.as_str())) {
+        // SAFETY: no preconditions; it fails harmlessly when there is no parent console or the
+        // output is already redirected to a file or a pipe
+        unsafe {
+            windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
+        }
+    }
+}
 
 /// The `--help` text (with the version and the batch steps) into `out`; an output that closes
 /// early (`audiocraft --help | head`) ends it with an error instead of a panic.
@@ -122,6 +145,7 @@ pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLoc
 
 fn main() -> eframe::Result<()> {
     STARTED.get_or_init(std::time::Instant::now);
+    attach_console_for_output();
     let mut args = std::env::args().skip(1);
     let mut screenshot: Option<PathBuf> = None;
     let mut demo = false;

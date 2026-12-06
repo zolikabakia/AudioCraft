@@ -1281,10 +1281,15 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         note(ui, &self.extra.download_status.clone());
+                        if craft_ui::buttons::Button::new("Cancel").show(ui).clicked() {
+                            self.extra.download_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                     });
                 } else if !self.extra.download_status.is_empty() {
                     note(ui, &self.extra.download_status.clone());
-                    if self.extra.download_status.starts_with("Installed") {
+                    // taken as the choice once: the person can pick another one afterwards,
+                    // and the folders are not scanned again every frame (REVIEW item 64)
+                    if std::mem::take(&mut self.extra.download_fresh) {
                         self.extra.decoder_list = None;
                         p.video_decoder_exe = self.prefs.video_decoder_exe.clone();
                     }
@@ -1456,7 +1461,7 @@ impl App {
                 crate::cw::Look::new().caption().muted(),
             );
         }
-        for n in self.engine.extra_note.clone() {
+        for n in self.engine.extra_note() {
             crate::cw::text_as(ui, n, crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
         }
         changed

@@ -47,6 +47,16 @@ fn same_part(a: &Component, b: &Component) -> bool {
 /// `to` written relative to the folder `from`, '/'-separated with `..` steps
 /// (`C:/smt/stm/ggg` → `C:/smt/stm/rain.wav` gives `../rain.wav`). `None` when the two share
 /// no root (another drive), so nothing relative can reach it.
+/// A relative media path as a session writes it (rule P3): a bare name (media beside the
+/// session) gets `./`, so it is never taken for an older save's stand-in.
+pub fn dot_slash(rel: String) -> String {
+    if !rel.is_empty() && !rel.contains('/') && !rel.contains('\\') && rel != "." && rel != ".." {
+        format!("./{rel}")
+    } else {
+        rel
+    }
+}
+
 pub fn relative(from: &Path, to: &Path) -> Option<String> {
     let (nf, nt) = (normalize(from), normalize(to));
     let f: Vec<Component> = nf.components().collect();
@@ -90,6 +100,37 @@ pub fn library_root(session_dir: &Path, media: &[PathBuf]) -> PathBuf {
 /// Where a session's media file is expected, and whether it is there: first relative to the
 /// session (it moves with the library), then the absolute path it was saved with, then a file
 /// of the same name beside the session. When none exists the relative place is the expected one.
+/// The server a Windows network path names (`\\host\share\...`, `//host/share/...`,
+/// `\\?\UNC\host\...`), lower-cased; None for any other path, and on other systems.
+pub fn network_host(p: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        // Windows takes `//host/share` as a network path too (a .sesx stores '/')
+        let text = p.to_string_lossy().replace('/', "\\");
+        match Path::new(&text).components().next() {
+            Some(Component::Prefix(pre)) => match pre.kind() {
+                Prefix::UNC(host, _) | Prefix::VerbatimUNC(host, _) => Some(host.to_string_lossy().to_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        None
+    }
+}
+
+/// Whether `p` is on a network server the session in `session_dir` did not come from. Opening
+/// a session never touches such a path: on Windows that connects to the server and hands it
+/// the person's credentials, so a session someone sent could name any server (REVIEW item 35).
+/// The file shows as missing, for Relink Media.
+pub fn foreign_share(session_dir: &Path, p: &Path) -> bool {
+    network_host(p).is_some_and(|h| network_host(session_dir).as_deref() != Some(h.as_str()))
+}
+
 pub fn resolve(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> (PathBuf, bool) {
     let rel_p = rel
         .filter(|r| !r.trim().is_empty())
@@ -112,7 +153,7 @@ pub fn resolve(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> (Pa
         .into_iter()
         .flatten()
     {
-        if p.is_file() {
+        if !foreign_share(session_dir, &p) && p.is_file() {
             return (p, true);
         }
     }
@@ -234,6 +275,18 @@ pub const KNOWN_EXTS: &[&str] = &["sesx", "acsession", "audiocraft", "xml"];
 fn is_known_ext(e: &str) -> bool {
     let e = e.to_ascii_lowercase();
     KNOWN_EXTS.contains(&e.as_str()) || AUDIO_EXTS.contains(&e.as_str())
+}
+
+/// `name` as one plain file name in a folder: path separators, a drive's `:`, the characters
+/// Windows refuses and control characters become `_`; leading and trailing dots and spaces go;
+/// nothing left (or `.`/`..`) is "Session". Never a path to elsewhere (REVIEW item 229).
+pub fn safe_file_stem(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
+    let t = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if t.is_empty() { "Session".into() } else { t.chars().take(120).collect() }
 }
 
 /// A name without any trailing known extensions ("xyz.sesx.sesx" -> "xyz"; "my.song" stays).

@@ -215,6 +215,9 @@ pub fn difference_fn(x: &[f32], w: usize, max_lag: usize, plans: &(std::sync::Ar
 
 /// Automatic pitch correction: finds the pitch of the sound, picks the nearest note of the
 /// chosen scale and key, and moves the pitch towards it at the attack speed.
+/// Frames in Automatic Pitch Correction's delay line.
+const AUTO_PITCH_LINE: usize = 2048;
+
 pub struct AutoPitch {
     rate: f32,
     scale: u8,
@@ -335,13 +338,18 @@ impl AutoPitch {
 }
 
 impl Processor for AutoPitch {
+    /// The read heads sit half the delay line back (REVIEW item 242); the line is made on
+    /// the first block, so its fixed size is used.
+    fn latency(&self) -> usize {
+        AUTO_PITCH_LINE / 2
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let nch = buf.len();
         if nch == 0 {
             return;
         }
         let n = buf[0].len();
-        let size = 2048usize;
+        let size = AUTO_PITCH_LINE;
         if self.line.len() != nch {
             self.line = vec![vec![0.0; size]; nch];
         }
@@ -641,18 +649,33 @@ pub struct PhaseCorrection {
     max: usize,
     hist: [Vec<f32>; 2],
     lag: i64,
-    line: [std::collections::VecDeque<f32>; 2],
+    /// Each channel's last `max + 1` samples (a ring written at `w`), read at its delay.
+    ring: [Vec<f32>; 2],
+    w: usize,
+    /// Each channel's delay now, the one it fades from, and the samples of the fade left: a
+    /// new lag crossfades instead of jumping (a jump clicked or dropped samples; REVIEW 247).
+    delay: [usize; 2],
+    from: [usize; 2],
+    fade: usize,
     count: usize,
 }
+
+/// Samples a change of Phase Correction's delay fades over.
+const PHASE_FADE: usize = 256;
 
 impl PhaseCorrection {
     pub fn new(rate: f32, max_ms: f32) -> Self {
         let max = ((max_ms.clamp(0.1, 20.0) / 1000.0) * rate) as usize;
+        let max = max.max(1);
         PhaseCorrection {
-            max: max.max(1),
+            max,
             hist: [vec![], vec![]],
             lag: 0,
-            line: [Default::default(), Default::default()],
+            ring: [vec![0.0; max + 1], vec![0.0; max + 1]],
+            w: 0,
+            delay: [0, 0],
+            from: [0, 0],
+            fade: 0,
             count: 0,
         }
     }
@@ -719,16 +742,25 @@ impl Processor for PhaseCorrection {
         } else {
             (1usize, (-self.lag) as usize)
         };
-        for (c, ch) in buf.iter_mut().enumerate().take(2) {
-            let delay = if c == lead { d } else { 0 };
-            let line = &mut self.line[c];
-            for s in ch.iter_mut() {
-                line.push_back(*s);
-                while line.len() > delay + 1 {
-                    line.pop_front();
-                }
-                *s = if line.len() > delay { line[0] } else { 0.0 };
+        let d = d.min(self.max);
+        let want = [if lead == 0 { d } else { 0 }, if lead == 1 { d } else { 0 }];
+        if want != self.delay {
+            self.from = self.delay;
+            self.delay = want;
+            self.fade = PHASE_FADE;
+        }
+        let len = self.max + 1;
+        let (left, right) = buf.split_at_mut(1);
+        for (l, r) in left[0].iter_mut().zip(right[0].iter_mut()) {
+            let g = 1.0 - self.fade as f32 / PHASE_FADE as f32;
+            for (c, s) in [l, r].into_iter().enumerate() {
+                let ring = &mut self.ring[c];
+                ring[self.w] = *s;
+                let at = |dl: usize| ring[(self.w + len - dl.min(len - 1)) % len];
+                *s = if self.fade > 0 { at(self.from[c]) * (1.0 - g) + at(self.delay[c]) * g } else { at(self.delay[c]) };
             }
+            self.w = (self.w + 1) % len;
+            self.fade = self.fade.saturating_sub(1);
         }
     }
 }
@@ -737,6 +769,32 @@ impl Processor for PhaseCorrection {
 mod tests {
     use super::*;
     use crate::dsp::{self, Wave};
+
+    /// REVIEW item 247: a new lag fades in; the output never jumps more than the input does.
+    #[test]
+    fn phase_correction_fades_between_delays() {
+        let rate = 48000.0;
+        let mut pc = PhaseCorrection::new(rate, 5.0);
+        let tone = |i: usize| (i as f32 * std::f32::consts::TAU * 1000.0 / rate).sin() * 0.5;
+        let biggest_in = (1..4096).map(|i| (tone(i) - tone(i - 1)).abs()).fold(0.0f32, f32::max);
+        let mut prev: Option<f32> = None;
+        let mut t = 0usize;
+        for lag in [0i64, 37, 36, -12, 0] {
+            for _ in 0..6 {
+                pc.lag = lag;
+                pc.count = 0;
+                let mut b = vec![(t..t + 512).map(tone).collect::<Vec<f32>>(), (t..t + 512).map(tone).collect()];
+                pc.process(&mut b);
+                for v in &b[0] {
+                    if let Some(p) = prev {
+                        assert!((v - p).abs() <= biggest_in * 1.05 + 1e-6, "a jump of {} at lag {lag}", (v - p).abs());
+                    }
+                    prev = Some(*v);
+                }
+                t += 512;
+            }
+        }
+    }
 
     #[test]
     fn pitch_correction_finds_the_nearest_scale_note() {

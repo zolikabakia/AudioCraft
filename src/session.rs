@@ -6,7 +6,7 @@ use crate::dsp::{Chain, EffectSlot, RackOpts};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub name: String,
     pub time: f64,
@@ -223,19 +223,16 @@ pub fn env_db(env: &[(f64, f32)], rel: f64) -> f32 {
             if rel <= env[0].0 {
                 return env[0].1;
             }
-            for w in env.windows(2) {
-                let (t0, d0) = w[0];
-                let (t1, d1) = w[1];
-                if rel <= t1 {
-                    let f = if t1 - t0 > 1e-9 {
-                        ((rel - t0) / (t1 - t0)) as f32
-                    } else {
-                        1.0
-                    };
-                    return d0 + (d1 - d0) * f;
-                }
-            }
-            env[env.len() - 1].1
+            // the first key after `rel`, found by halving (keys are in time order); a walk from
+            // the first key on every sample loaded long written lanes heavily (REVIEW item 51).
+            // At a step (two keys at one time) the new value holds from its own time.
+            let j = env.partition_point(|k| k.0 <= rel).max(1);
+            let Some(&(t1, d1)) = env.get(j) else {
+                return env[env.len() - 1].1;
+            };
+            let (t0, d0) = env[j - 1];
+            let f = if t1 - t0 > 1e-9 { ((rel - t0) / (t1 - t0)) as f32 } else { 1.0 };
+            d0 + (d1 - d0) * f
         }
     }
 }
@@ -312,10 +309,10 @@ impl Clip {
     /// The volume envelope with its curves as straight-line keyframes (what plays, and what a
     /// .sesx file can hold).
     pub fn baked_env(&self, tol: f32) -> Vec<(f64, f32)> {
-        curves::bake(&self.env, &self.curves.env_h, false, tol)
+        bake_within(&self.env, &self.curves.env_h, false, tol, -96.0, 48.0)
     }
     pub fn baked_pan(&self, tol: f32) -> Vec<(f64, f32)> {
-        curves::bake(&self.pan_env, &self.curves.pan_h, false, tol)
+        bake_within(&self.pan_env, &self.curves.pan_h, false, tol, -1.0, 1.0)
     }
 }
 
@@ -772,13 +769,16 @@ pub fn next_session_uid() -> u64 {
 }
 
 /// What one undo step of a session holds: the tracks (clips, envelopes, effects, automation
-/// lanes), the master track (its effects and automation) and the clip groups.
+/// lanes), the master track (its effects and automation), the clip groups, the markers and the
+/// metronome (REVIEW item 138: Ctrl+Z undid an earlier edit and left a tempo change).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistState {
     pub tracks: Vec<Track>,
     pub master: MasterTrack,
     pub master_db: f32,
     pub groups: std::collections::BTreeMap<u64, u64>,
+    pub markers: Vec<Marker>,
+    pub metronome: Metronome,
 }
 
 impl Session {
@@ -789,6 +789,8 @@ impl Session {
             master: self.master.clone(),
             master_db: self.master_db,
             groups: self.groups.clone(),
+            markers: self.markers.clone(),
+            metronome: self.metronome.clone(),
         }
     }
 
@@ -798,6 +800,8 @@ impl Session {
         self.master = h.master.clone();
         self.master_db = h.master_db;
         self.groups = h.groups.clone();
+        self.markers = h.markers.clone();
+        self.metronome = h.metronome.clone();
         self.touch();
     }
 
@@ -882,8 +886,23 @@ impl Session {
             }
         }
         let t_ok = |x: f64, hi: f64| if x.is_finite() { x.max(0.0).min(hi) } else { 0.0 };
+        // gains and pans as the controls allow them: a gain of 1e39 dB (infinity as f32) made
+        // the whole mix infinite or NaN (REVIEW item 225)
+        let db = |x: f32, lo: f32, hi: f32| if x.is_finite() { x.max(lo).min(hi) } else { 0.0 };
+        self.master_db = db(self.master_db, TRACK_DB_MIN, TRACK_DB_MAX);
+        self.metronome.volume_db = db(self.metronome.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
+        self.metronome.pan = db(self.metronome.pan, -1.0, 1.0);
         fix(&mut self.master.rack);
         for t in self.tracks.iter_mut() {
+            t.volume_db = db(t.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
+            t.pan = db(t.pan, -1.0, 1.0);
+            t.send.level_db = db(t.send.level_db, -96.0, 24.0);
+            t.eq_master = db(t.eq_master, -48.0, 24.0);
+            for b in t.eq.iter_mut() {
+                b.gain_db = db(b.gain_db, -48.0, 48.0);
+                b.freq = if b.freq.is_finite() { b.freq.clamp(10.0, 40_000.0) } else { 1000.0 };
+                b.q = if b.q.is_finite() { b.q.clamp(0.01, 100.0) } else { 1.0 };
+            }
             fix(&mut t.rack);
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
             t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
@@ -894,6 +913,13 @@ impl Session {
                 c.speed = if c.speed.is_finite() && c.speed > 0.0 { c.speed.clamp(0.1, 10.0) } else { 1.0 };
                 c.fade_in = t_ok(c.fade_in, c.len);
                 c.fade_out = t_ok(c.fade_out, c.len);
+                c.gain_db = db(c.gain_db, -96.0, 48.0);
+                for k in c.env.iter_mut() {
+                    k.1 = db(k.1, -96.0, 48.0);
+                }
+                for k in c.pan_env.iter_mut() {
+                    k.1 = db(k.1, -1.0, 1.0);
+                }
                 fix(&mut c.rack);
             }
         }
@@ -1332,9 +1358,9 @@ impl Session {
                     rack,
                     fx,
                     mono: !t.stereo,
-                    vol_env: curves::bake(&t.vol_env, &t.auto.vol_h, false, 0.01),
+                    vol_env: bake_within(&t.vol_env, &t.auto.vol_h, false, 0.01, -96.0, TRACK_DB_MAX),
                     automation: t.io.automation,
-                    pan_env: curves::bake(&t.auto.pan_env, &t.auto.pan_h, false, 0.001),
+                    pan_env: bake_within(&t.auto.pan_env, &t.auto.pan_h, false, 0.001, -1.0, 1.0),
                     vol,
                     polarity,
                     extra: track_mix_auto(t, rack_len_before_eq),
@@ -1367,7 +1393,7 @@ impl Session {
             } else {
                 undb(self.master_db)
             },
-            master_env: curves::bake(&self.master.vol_env, &self.master.vol_h, false, 0.01),
+            master_env: bake_within(&self.master.vol_env, &self.master.vol_h, false, 0.01, -96.0, TRACK_DB_MAX),
             master_automation: self.master.automation,
             length: self.length(),
             master_rack: self.master.rack.clone(),
@@ -1376,6 +1402,29 @@ impl Session {
             mono_out: self.mix == 0,
         }
     }
+}
+
+/// `curves::bake`, every value kept within `lo..=hi`: a Bezier handle may bend a curve past its
+/// lane's range (a volume curve near +200 dB), which is never played (REVIEW item 203).
+pub fn bake_within(env: &[(f64, f32)], hs: &[curves::Handles], closed: bool, tol: f32, lo: f32, hi: f32) -> Vec<(f64, f32)> {
+    let mut v = curves::bake(env, hs, closed, tol);
+    for k in v.iter_mut() {
+        k.1 = crate::audio::fit(k.1, lo, hi);
+    }
+    v
+}
+
+/// An on/off lane as played: curve handles mean nothing there, but a keyframe set to Hold
+/// keeps its value until the next keyframe's time (a step, not a ramp), as on any other lane.
+fn hold_steps(env: &[(f64, f32)], hs: &[curves::Handles]) -> Vec<(f64, f32)> {
+    let mut out = Vec::with_capacity(env.len() * 2);
+    for (i, &(t, v)) in env.iter().enumerate() {
+        if i > 0 && hs.get(i - 1).is_some_and(|h| h.hold) {
+            out.push((t, env[i - 1].1));
+        }
+        out.push((t, v));
+    }
+    out
 }
 
 /// The parameter automation a track plays (nothing while its automation mode is Off). `eq_slot`
@@ -1392,10 +1441,11 @@ fn track_mix_auto(t: &Track, eq_slot: usize) -> MixAuto {
         let tol = ((p.max - p.min).abs() * 0.002).max(1e-4);
         // on/off lanes (Mute, rack power) hold their keyframes: curve handles mean nothing there,
         // so a stray handle must not move the switch point
+        // every lane's values in its own range, as the file may hold anything (REVIEW item 185)
         let env = if p.binary() {
-            p.env.clone()
+            hold_steps(&p.env, &p.hs).into_iter().map(|(t, v)| (t, crate::audio::fit(v, 0.0, 1.0))).collect()
         } else {
-            curves::bake(&p.env, &p.hs, false, tol)
+            bake_within(&p.env, &p.hs, false, tol, p.min.min(p.max), p.max.max(p.min))
         };
         match p.key.as_str() {
             "mute" => m.mute = env,
@@ -1811,6 +1861,14 @@ pub struct ChainCache {
     /// The effects have been fed the audio before the play position (see `preroll`); false
     /// after a flush, so playing from a new place first runs the delayed effects up to it.
     pub primed: bool,
+    /// Frames of the read-ahead already fed since the flush (live playback feeds it a block at
+    /// a time; REVIEW item 25), and a buffer for it kept between blocks.
+    pub pre_done: usize,
+    pre_buf: Vec<Vec<f32>>,
+    /// Live playback of a loop (start, end): what the tracks read ahead for delay
+    /// compensation wraps to the loop's start, so their delayed effects are fed the loop's
+    /// beginning, never what follows its end (REVIEW item 46).
+    pub loop_range: Option<(f64, f64)>,
     /// Offline renders (export, mixdown): the tracks' own sound renders on several cores.
     /// Live playback leaves this off (the audio thread starts no threads).
     pub parallel: bool,
@@ -1819,6 +1877,24 @@ pub struct ChainCache {
 }
 
 impl ChainCache {
+    /// Hand the processors the effect builder made to the chains that asked (by instance), and
+    /// what they leave over back to be dropped off the audio thread (REVIEW item 22).
+    pub fn take_built(&mut self) {
+        let ChainCache { chains, master, clips, .. } = self;
+        crate::dsp::take_built(|uid, e, p| {
+            let mut job = Err((e, p));
+            for c in std::iter::once(&mut master.1).chain(chains.iter_mut().map(|c| &mut c.1)).chain(clips.values_mut().map(|c| &mut c.1)) {
+                job = match job {
+                    Err((e, p)) => c.take_built(uid, e, p),
+                    done => done,
+                };
+            }
+            match job {
+                Ok(left) | Err((_, left)) => crate::dsp::drop_later(left),
+            }
+        });
+    }
+
     /// The live playback cache: it routes tracks sent to hardware outputs.
     pub fn live() -> Self {
         ChainCache {
@@ -1896,23 +1972,51 @@ impl ChainCache {
     /// Feed the delayed effects the audio just before `t0`, so playback or a render starting
     /// there has every track on time from its first frame. Once per flush.
     pub fn preroll(&mut self, mix: &Mix, rate: f32, t0: f64, tmp: &mut Vec<Vec<f32>>, peaks: &mut Vec<[f32; 2]>) {
+        while !self.preroll_step(mix, rate, t0, tmp, peaks, usize::MAX) {}
+    }
+
+    /// One part of the pre-roll, at most `most` frames: true once it is all fed (then playback
+    /// renders from `t0`). Live playback feeds a block's worth per callback, so a chain with a
+    /// long latency delays the start a little instead of rendering it all in the first
+    /// callback, which dropped out (REVIEW item 25).
+    pub fn preroll_step(
+        &mut self,
+        mix: &Mix,
+        rate: f32,
+        t0: f64,
+        tmp: &mut Vec<Vec<f32>>,
+        peaks: &mut Vec<[f32; 2]>,
+        most: usize,
+    ) -> bool {
         if self.primed {
-            return;
+            return true;
         }
-        self.primed = true;
         let lead = self.max_lead(mix);
-        if lead == 0 {
-            return;
+        if self.pre_done >= lead {
+            self.primed = true;
+            self.pre_done = 0;
+            return true;
         }
-        let mut scratch = vec![];
+        let n = (lead - self.pre_done).min(most.max(1));
+        let from = t0 - (lead - self.pre_done) as f64 / rate.max(1.0) as f64;
+        let mut buf = std::mem::take(&mut self.pre_buf);
         let (direct, rd) = (std::mem::take(&mut self.direct), self.route_direct);
-        render_mix(mix, self, rate, t0 - lead as f64 / rate as f64, lead, &mut scratch, tmp, peaks);
+        render_mix(mix, self, rate, from, n, &mut buf, tmp, peaks);
         self.direct = direct;
         self.route_direct = rd;
+        self.pre_buf = buf;
+        self.pre_done += n;
+        if self.pre_done >= lead {
+            self.primed = true;
+            self.pre_done = 0;
+            return true;
+        }
+        false
     }
 
     pub fn flush(&mut self) {
         self.primed = false;
+        self.pre_done = 0;
         for (_, a, b) in self.path_delays.iter_mut() {
             a.clear();
             b.clear();
@@ -1928,6 +2032,8 @@ impl ChainCache {
     pub fn sync(&mut self, mix: &Mix, rate: f32) {
         if (self.rate - rate).abs() > 0.5 {
             self.chains.clear();
+            // clip chains too: one kept with an unchanged rack played at the old rate (REVIEW 44)
+            self.clips.clear();
             self.master = (vec![], Chain::default());
             self.rate = rate;
         }
@@ -1995,6 +2101,9 @@ pub fn render_mix(
     tmp: &mut Vec<Vec<f32>>,
     track_peaks: &mut Vec<[f32; 2]>,
 ) {
+    if cache.route_direct {
+        cache.take_built();
+    }
     out.resize(2, vec![]);
     for c in out.iter_mut() {
         c.clear();
@@ -2103,7 +2212,7 @@ pub fn render_mix(
                 handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect::<Vec<_>>()
             })
         } else {
-            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry) };
+            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
             let out = run(work, &mut scratch);
             cache.cbuf = scratch.cbuf;
             cache.dry = scratch.dry;
@@ -2123,7 +2232,7 @@ pub fn render_mix(
                 let input = cache.bus_in.get(ti).cloned();
                 let mut clips: std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)> =
                     t.clips.iter().filter_map(|c| cache.clips.remove(&c.id).map(|e| (c.id, e))).collect();
-                let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry) };
+                let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
                 let chain = cache.chains.get_mut(ti);
                 let sig = track_signal(mix, ti, rate, t0, n, &lead_own, &lead_after, chain, &mut clips, &mut scratch, &mut bufs[slot], input.as_ref());
                 cache.cbuf = scratch.cbuf;
@@ -2256,12 +2365,13 @@ pub fn render_mix(
             *b = m;
         }
     }
-    for c in out.iter_mut() {
-        for (i, s) in c.iter_mut().enumerate() {
-            // `i` is the frame, not the channel: master automation must follow every frame
-            // of the block, or a quiet passage can be rendered at a loud gain (and vice versa).
-            let ag = automation_gain(&mix.master_env, t0 + i as f64 * dt, mix.master_automation);
-            *s *= mix.master * ag;
+    // master automation follows every frame of the block (or a quiet passage can be rendered
+    // at a loud gain), worked out once a frame for all channels (REVIEW item 51)
+    let frames = out.iter().map(|c| c.len()).min().unwrap_or(0);
+    for i in 0..frames {
+        let g = mix.master * automation_gain(&mix.master_env, t0 + i as f64 * dt, mix.master_automation);
+        for c in out.iter_mut() {
+            c[i] *= g;
         }
     }
 }
@@ -2364,6 +2474,12 @@ impl Delay {
 pub struct Scratch {
     cbuf: Vec<Vec<f32>>,
     dry: Vec<Vec<f32>>,
+    /// Live playback (the audio thread): automation never builds a processor here, it asks
+    /// the effect builder (REVIEW item 22). Offline renders build in place.
+    live: bool,
+    /// The loop being played (start, end): the tracks' read-ahead wraps to its start too
+    /// (REVIEW item 46).
+    wrap: Option<(f64, f64)>,
 }
 
 /// What a track's own render leaves for the mix: whether it sounds, whether its fader comes
@@ -2435,10 +2551,19 @@ fn track_signal(
         let rack_live = use_pre.is_none() || !t.fx.pre_fader;
         let lead = after + if rack_live { own } else { 0.0 };
         let (t0, t1) = (t0 + lead, t1 + lead);
+        // a loop: read times past its end come from its start
+        let wrap = scratch.wrap;
+        let wraps = wrap.is_some_and(|(ls, le)| le > ls && t1 > le);
+        let at = |x: f64| -> f64 {
+            match wrap {
+                Some((ls, le)) if le > ls && x >= le => ls + (x - le).rem_euclid(le - ls),
+                _ => x,
+            }
+        };
         if let Some(pr) = use_pre {
             if let [tl, tr, ..] = &mut tmp[..] {
                 for (i, (a, b)) in tl.iter_mut().zip(tr.iter_mut()).enumerate().take(n) {
-                    (*a, *b) = pr.frame_at(t0 + i as f64 * dt);
+                    (*a, *b) = pr.frame_at(at(t0 + i as f64 * dt));
                 }
             }
             any = true;
@@ -2447,7 +2572,7 @@ fn track_signal(
             if use_pre.is_some() {
                 break;
             }
-            if c.start >= t1 || c.start + c.len <= t0 {
+            if !wraps && (c.start >= t1 || c.start + c.len <= t0) {
                 continue;
             }
             any = true;
@@ -2465,7 +2590,7 @@ fn track_signal(
             // `i` is the sample's time and its place in one of two buffers, picked per clip
             #[allow(clippy::needless_range_loop)]
             for i in 0..n {
-                let tt = t0 + i as f64 * dt;
+                let tt = at(t0 + i as f64 * dt);
                 let rel = tt - c.start;
                 if rel < 0.0 || rel >= c.len {
                     continue;
@@ -2537,7 +2662,7 @@ fn track_signal(
         }
         if !pre && let [tl, tr, ..] = &mut tmp[..] {
             for (i, (a, b)) in tl.iter_mut().zip(tr.iter_mut()).enumerate().take(n) {
-                let tt = t0 + i as f64 * dt;
+                let tt = at(t0 + i as f64 * dt);
                 let ag = automation_gain(&t.vol_env, tt, t.automation);
                 let (gl, gr) = t.gains(tt);
                 *a *= gl * ag;
@@ -2545,19 +2670,47 @@ fn track_signal(
             }
         }
         // automated effect settings: the rack's chain follows them, block by block
-        if !t.extra.fx.is_empty() && rack_live {
-            let mut rack = t.rack.clone();
-            for (slot, name, path, env) in &t.extra.fx {
-                if let Some(s) = rack.get_mut(*slot)
-                    && s.effect.name() == name.as_str() {
-                        s.effect.set_auto_param(path, env_db(env, t0));
-                    }
+        // set in place on the chain's own copy of the rack: no copy of the rack (plug-in states
+        // and all) every block, and live, no processor built or freed on the audio thread
+        // (REVIEW item 22); never at another rate than the chain's (item 186)
+        if !t.extra.fx.is_empty() && rack_live
+            && let Some(entry) = chain.as_deref_mut()
+            && (entry.1.rate() - rate).abs() <= 0.5
+        {
+            if entry.1.auto_last.len() != t.extra.fx.len() {
+                entry.1.auto_last.resize(t.extra.fx.len(), f32::NAN);
             }
-            if let Some(entry) = chain.as_deref_mut()
-                && !crate::dsp::same_instances(&entry.0, &rack) {
-                    entry.1.update(&rack, rate);
-                    entry.0 = rack;
+            let mut rebuild = false;
+            for (k, (slot, name, path, env)) in t.extra.fx.iter().enumerate() {
+                let v = env_db(env, t0);
+                if entry.1.auto_last[k] == v {
+                    continue;
                 }
+                let Some(s) = entry.0.get_mut(*slot).filter(|s| s.effect.name() == name.as_str()) else {
+                    continue;
+                };
+                if !s.effect.set_auto_param(path, v) {
+                    continue;
+                }
+                let applied = match entry.1.automate(s.uid, &s.effect) {
+                    Some(true) | None => true,
+                    Some(false) if scratch.live => crate::dsp::request_build(s.uid, &s.effect, rate),
+                    Some(false) => {
+                        rebuild = true;
+                        true
+                    }
+                };
+                // asked again next block when the builder was busy
+                if applied {
+                    entry.1.auto_last[k] = v;
+                }
+            }
+            // offline renders (export, mixdown) may build in place
+            if rebuild {
+                let rack = entry.0.clone();
+                entry.1.update(&rack, rate);
+                entry.1.auto_last.clear();
+            }
         }
         let fx_now = t.extra.rack_opts(&t.fx, t0);
         let fxo = fx_now.as_ref().unwrap_or(&t.fx);
@@ -2656,6 +2809,19 @@ pub struct MixRender {
     res: AudioData,
 }
 
+/// Whether a stereo mix of `a..b` seconds at `rate` fits in memory (it is held whole, and once
+/// more while it is handed over): a session whose last clip sits days out grew until an
+/// allocation failed and the program ended (REVIEW item 32).
+pub fn mix_room(rate: u32, a: f64, b: f64) -> Result<(), String> {
+    let secs = (b - a).max(0.0);
+    if !secs.is_finite() {
+        return Err("The range to mix has no end.".into());
+    }
+    let frames = secs * rate.max(1) as f64;
+    let bytes = (frames * 2.0 * 4.0 * 2.0).min(u64::MAX as f64) as u64;
+    crate::audio::ensure_room(bytes)
+}
+
 impl MixRender {
     pub const BLOCK: usize = 4096;
 
@@ -2665,6 +2831,11 @@ impl MixRender {
         cache.sync(mix, rate as f32);
         cache.preroll(mix, rate as f32, a, &mut vec![], &mut vec![]);
         let total = ((b - a).max(0.0) * rate as f64) as usize;
+        // the result's room, taken once (its callers checked it fits: `mix_room`)
+        let mut res = AudioData::new(rate, 2, 0);
+        for c in res.ch.iter_mut() {
+            let _ = c.try_reserve_exact(total);
+        }
         Self {
             cache,
             rate,
@@ -2674,7 +2845,7 @@ impl MixRender {
             out: vec![],
             tmp: vec![],
             peaks: vec![],
-            res: AudioData::new(rate, 2, 0),
+            res,
         }
     }
 

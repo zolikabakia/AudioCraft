@@ -27,45 +27,48 @@ impl Ask for rfd::FileDialog {
     }
 }
 
-/// Start the system's opener: `(program, arguments)` per platform.
-fn launch(
-    windows: (&str, Vec<String>),
-    macos: (&str, Vec<String>),
-    other: (&str, Vec<String>),
-) -> std::io::Result<()> {
+/// Start the system's opener, by its full path (never a copy beside AudioCraft; REVIEW item
+/// 264): on Windows `explorer.exe` from the Windows folder with `windows_raw` as its exact
+/// command line (Explorer reads its own quoting, not the usual one), `/usr/bin/open` on macOS,
+/// `xdg-open` from an absolute PATH folder elsewhere.
+fn launch(windows_raw: String, macos: Vec<String>, other: Vec<String>) -> std::io::Result<()> {
     if cfg!(test) {
         return Ok(());
     }
-    let (prog, args) = if cfg!(target_os = "windows") {
-        windows
-    } else if cfg!(target_os = "macos") {
-        macos
-    } else {
-        other
-    };
-    std::process::Command::new(prog)
-        .args(args)
-        .spawn()
-        .map(|_| ())
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let _ = (macos, other);
+        let windows_dir = crate::ffmpeg::system_folder().parent().map(Path::to_path_buf).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        std::process::Command::new(windows_dir.join("explorer.exe")).raw_arg(windows_raw).spawn().map(|_| ())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = windows_raw;
+        let (prog, args) = if cfg!(target_os = "macos") {
+            (std::path::PathBuf::from("/usr/bin/open"), macos)
+        } else {
+            (crate::ffmpeg::system_program("xdg-open"), other)
+        };
+        std::process::Command::new(prog).args(args).spawn().map(|_| ())
+    }
+}
+
+/// Explorer's command line that selects `p`: the path in quotes after `/select,`, so a space or
+/// a comma in it never splits it.
+pub fn reveal_arg(p: &Path) -> String {
+    format!("/select,\"{}\"", p.display())
 }
 
 /// Open a file (or folder) with the operating system's default application.
 pub fn open_external(p: &Path) -> std::io::Result<()> {
     let s = p.display().to_string();
-    launch(
-        ("explorer", vec![s.clone()]),
-        ("open", vec![s.clone()]),
-        ("xdg-open", vec![s]),
-    )
+    launch(format!("\"{s}\""), vec![s.clone()], vec![s])
 }
 
 /// Show a file in the system's file browser (its folder, on systems that cannot select it).
 pub fn reveal(p: &Path) -> std::io::Result<()> {
     let s = p.display().to_string();
     let dir = p.parent().unwrap_or(p).display().to_string();
-    launch(
-        ("explorer", vec![format!("/select,{s}")]),
-        ("open", vec!["-R".into(), s]),
-        ("xdg-open", vec![dir]),
-    )
+    launch(reveal_arg(p), vec!["-R".into(), s], vec![dir])
 }

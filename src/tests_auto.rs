@@ -1,11 +1,9 @@
 //! Tests for track parameter automation (Show Envelopes), keyframe interpolation and the
 //! generic effect-parameter access the automation uses.
 
-use crate::audio::AudioData;
 use crate::curves::{self, Handles, Interp};
 use crate::dsp::{Effect, EffectSlot};
 use crate::session::{Clip, Session, mixdown};
-use std::sync::Arc;
 
 use crate::tests::dc_file as dc;
 
@@ -59,7 +57,8 @@ fn mute_rack_and_effect_automation_are_heard() {
     tr.auto.params[m].env = vec![(0.0, 0.0), (1.5, 1.0)];
     tr.auto.params[m].hs = vec![Handles { hold: true, ..Default::default() }, Default::default()];
     let out = mixdown(&s.snapshot(&|_| Some(data.clone())), 48000, 0.0, 2.0);
-    assert!(out.ch[0][48000].abs() > 0.3 && out.ch[0][90000].abs() < 1e-6);
+    let (on, off) = (out.ch[0][48000].abs(), out.ch[0][90000].abs());
+    assert!(on > 0.3 && off < 1e-6, "mute automation: {on} before, {off} after; extra.mute {:?}", s.snapshot(&|_| Some(data.clone())).tracks[0].extra.mute);
     // rack output automation
     let tr = &mut s.tracks[0];
     tr.auto.params.clear();
@@ -85,5 +84,77 @@ fn hold_and_interpolation_choices() {
     // a held keyframe plays as a step once baked
     let baked = curves::bake(&env, &hs, false, 0.01);
     assert!((crate::session::env_db(&baked, 0.99) - 0.0).abs() < 1e-3);
-    assert!((crate::session::env_db(&baked, 1.0) + 12.0).abs() < 1e-3);
+    let at1 = crate::session::env_db(&baked, 1.0);
+    assert!((at1 + 12.0).abs() < 1e-3, "{at1}: {:?}", &baked[..baked.len().min(8)]);
+}
+
+/// REVIEW item 22: live playback of an automated effect builds no processor on the audio
+/// thread; the effect builder makes them and the chain takes their settings over.
+#[test]
+fn live_automation_builds_nothing_on_the_audio_thread() {
+    use crate::session::{ChainCache, render_mix};
+    crate::dsp::start_effect_builder();
+    let data = dc(4.0);
+    let mut s = Session::new("auto", 48000, 1);
+    s.tracks[0].clips.push(clip(4.0));
+    s.tracks[0].rack.push(EffectSlot::new(Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 }));
+    let tr = &mut s.tracks[0];
+    let i = tr.auto.param_mut("fx.0.time_ms", "Delay: Time", "Delay", 0.0, 2000.0);
+    tr.auto.params[i].env = vec![(0.0, 100.0), (4.0, 900.0)];
+    let mix = s.snapshot(&|_| Some(data.clone()));
+    let mut cache = ChainCache::live();
+    cache.sync(&mix, 48000.0);
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let before = crate::dsp::MAKES.with(|m| m.get());
+    let mut t0 = 0.0;
+    for _ in 0..40 {
+        render_mix(&mix, &mut cache, 48000.0, t0, 512, &mut out, &mut tmp, &mut peaks);
+        t0 += 512.0 / 48000.0;
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(crate::dsp::MAKES.with(|m| m.get()), before, "no processor was built on the render thread");
+    // the automation reached the chain's settings
+    let v = serde_json::to_value(&cache.chains[0].0[0].effect).unwrap();
+    let ms = v["Delay"]["time_ms"].as_f64().unwrap();
+    assert!(ms > 100.0, "the automated time is in place: {ms}");
+}
+
+/// REVIEW item 46: a loop over a track with a latent effect: after each wrap, the click at the
+/// loop's start is heard at the start again (the read-ahead wraps with the loop).
+#[test]
+fn a_loop_with_latency_plays_its_start_after_each_wrap() {
+    use crate::session::{ChainCache, render_mix};
+    let rate = 48000u32;
+    let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
+    d.ch[0][0] = 1.0;
+    let data = std::sync::Arc::new(d);
+    let mut s = Session::new("loop", rate, 1);
+    let mut c = clip(1.0);
+    c.file_id = 1;
+    s.tracks[0].clips.push(c);
+    // Automatic Pitch Correction at rest: a pure delay of 1024 samples
+    let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
+    s.tracks[0].rack.push(EffectSlot::new(latent));
+    let mix = s.snapshot(&|_| Some(data.clone()));
+    let mut cache = ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let (ls, le) = (0.0, 0.25);
+    cache.loop_range = Some((ls, le));
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    cache.preroll(&mix, rate as f32, ls, &mut tmp, &mut peaks);
+    // play the loop three times, as the engine does: up to its end, then from its start
+    let block = 512usize;
+    let len = ((le - ls) * rate as f64) as usize;
+    for pass in 0..3 {
+        let mut heard = vec![];
+        let mut done = 0;
+        while done < len {
+            let n = block.min(len - done);
+            render_mix(&mix, &mut cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
+            heard.extend_from_slice(&out[0][..n]);
+            done += n;
+        }
+        let peak = heard.iter().take(64).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.3, "pass {pass}: the click at the loop's start is heard ({peak})");
+    }
 }

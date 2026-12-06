@@ -3,7 +3,7 @@
 //! newer preferences file never stops the app from starting.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The categories of the Preferences window, in the order the list shows them.
 pub const CATEGORIES: [&str; 17] = [
@@ -515,6 +515,7 @@ pub fn follow_view(view: (f64, f64), cursor: f64, max_start: Option<f64>, mode: 
 
 pub fn set_live(p: &Prefs) {
     use std::sync::atomic::Ordering::Relaxed;
+    crate::ffmpeg::set_chosen_folders(crate::video::chosen_folders(p));
     UNDO_LIMIT.store(p.undo_steps.clamp(1, 100_000) as usize, Relaxed);
     TRACK_HEIGHT.store(p.default_track_height.clamp(40.0, 400.0) as u32, Relaxed);
     let io = if p.track_io_button_height.is_finite() {
@@ -632,16 +633,41 @@ pub fn path() -> Option<PathBuf> {
     Some(config_dir()?.join("preferences.json"))
 }
 
+/// A settings file's text for loading (REVIEW item 220). Missing: None (a first start). Not
+/// UTF-8 (an ANSI hand edit): read lossily, with the file kept beside it as `.json.bad` first.
+/// Not readable at all (a virus scanner's lock): None, and `unread` is set so no save writes
+/// defaults over a file that was never read.
+pub fn read_settings_file(p: &Path, unread: &std::sync::atomic::AtomicBool) -> Option<String> {
+    match std::fs::read(p) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                let bytes = e.into_bytes();
+                let _ = crate::audio::write_private(&p.with_extension("json.bad"), &bytes);
+                Some(String::from_utf8_lossy(&bytes).into_owned())
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => {
+            unread.store(true, std::sync::atomic::Ordering::Relaxed);
+            None
+        }
+    }
+}
+
+/// The preferences file could not be read this run: it is never written over.
+pub static PREFS_UNREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn load() -> Prefs {
     if cfg!(test) {
         return Prefs::default();
     }
     let Some(p) = path() else { return Prefs::default() };
-    let Ok(text) = std::fs::read_to_string(&p) else { return Prefs::default() };
+    let Some(text) = read_settings_file(&p, &PREFS_UNREAD) else { return Prefs::default() };
     let (prefs, bad) = parse_lenient(&text);
     if !bad.is_empty() {
         // the file as it was is kept beside it before any save writes over the bad fields
-        let _ = crate::audio::write_atomic(&p.with_extension("json.bad"), text.as_bytes());
+        let _ = crate::audio::write_private(&p.with_extension("json.bad"), text.as_bytes());
     }
     prefs
 }
@@ -661,11 +687,49 @@ pub fn parse_lenient(text: &str) -> (Prefs, Vec<String>) {
     };
     let base = merged.clone();
     let mut bad = vec![];
-    for (k, v) in file {
+    let fits = |k: &str, v: &serde_json::Value| {
         let mut one = base.clone();
-        one.insert(k.clone(), v.clone());
-        if serde_json::from_value::<Prefs>(serde_json::Value::Object(one)).is_ok() {
+        one.insert(k.to_string(), v.clone());
+        serde_json::from_value::<Prefs>(serde_json::Value::Object(one)).is_ok()
+    };
+    for (k, v) in file {
+        if fits(&k, &v) {
             merged.insert(k, v);
+        } else if let serde_json::Value::Object(entries) = &v {
+            // a map (the shortcuts, say) with one bad entry keeps every other entry, never the
+            // whole map reset (REVIEW item 220)
+            let mut kept = serde_json::Map::new();
+            for (ek, ev) in entries {
+                let mut trial = kept.clone();
+                trial.insert(ek.clone(), ev.clone());
+                if fits(&k, &serde_json::Value::Object(trial.clone())) {
+                    kept = trial;
+                } else {
+                    bad.push(format!("{k}.{ek}"));
+                }
+            }
+            if fits(&k, &serde_json::Value::Object(kept.clone())) {
+                merged.insert(k, serde_json::Value::Object(kept));
+            } else {
+                bad.push(k);
+            }
+        } else if let serde_json::Value::Array(items) = &v {
+            // a list (the shortcut overrides, say): the same, item by item
+            let mut kept: Vec<serde_json::Value> = vec![];
+            for (i, it) in items.iter().enumerate() {
+                let mut trial = kept.clone();
+                trial.push(it.clone());
+                if fits(&k, &serde_json::Value::Array(trial.clone())) {
+                    kept = trial;
+                } else {
+                    bad.push(format!("{k}[{i}]"));
+                }
+            }
+            if fits(&k, &serde_json::Value::Array(kept.clone())) {
+                merged.insert(k, serde_json::Value::Array(kept));
+            } else {
+                bad.push(k);
+            }
         } else {
             bad.push(k);
         }
@@ -675,14 +739,14 @@ pub fn parse_lenient(text: &str) -> (Prefs, Vec<String>) {
 }
 
 pub fn save(p: &Prefs) {
-    if cfg!(test) {
+    if cfg!(test) || PREFS_UNREAD.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
     if let (Some(path), Ok(s)) = (path(), serde_json::to_string_pretty(p)) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = crate::audio::write_atomic(&path, s.as_bytes());
+        let _ = crate::audio::write_private(&path, s.as_bytes());
     }
 }
 

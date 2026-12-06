@@ -177,15 +177,17 @@ impl FreqAxis {
             let (la, lb) = (a.ln(), b.ln());
             let c = la + pf * (lb - la);
             let full = top.ln() - self.floor().ln();
-            let span = ((lb - la) * k).clamp(1.06f32.ln(), full);
+            // `fit`: below a 32 Hz Nyquist the floor is above the top and `clamp`'s bounds
+            // cross (REVIEW item 40)
+            let span = crate::audio::fit((lb - la) * k, 1.06f32.ln(), full);
             let mut na = c - pf * span;
-            na = na.clamp(self.floor().ln(), top.ln() - span);
+            na = crate::audio::fit(na, self.floor().ln(), top.ln() - span);
             (na.exp(), (na + span).exp().min(top))
         } else {
             let c = a + pf * (b - a);
             let span = ((b - a) * k).clamp(60.0f32.min(top), top);
             let mut na = c - pf * span;
-            na = na.clamp(0.0, top - span);
+            na = crate::audio::fit(na, 0.0, top - span);
             (na, (na + span).min(top))
         }
     }
@@ -1454,8 +1456,9 @@ impl App {
                     .request_repaint_after(std::time::Duration::from_millis(200));
             }
             let (dlo, dhi) = (
-                self.prefs.pitch_min_hz.clamp(16.0, nyq * 0.5),
-                self.prefs.pitch_max_hz.clamp(40.0, nyq),
+                // `fit`: a file below 80 Hz crossed `clamp`'s bounds (REVIEW item 40)
+                crate::audio::fit(self.prefs.pitch_min_hz, 16.0, nyq * 0.5),
+                crate::audio::fit(self.prefs.pitch_max_hz, 40.0, nyq),
             );
             if self.drag_state.pitch_hi <= 0.0
                 || self.drag_state.pitch_hi <= self.drag_state.pitch_lo * 1.2

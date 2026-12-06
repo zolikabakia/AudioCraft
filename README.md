@@ -85,7 +85,8 @@ documented command, MIT licensed. It was built clean-room from public knowledge 
   the last scan is shown and each plug-in loads when first used, so opening and closing stay
   fast; the input device's channel count is asked on a background thread. A file opened from
   outside (double-click, "Open with") while AudioCraft runs goes to the open window, which
-  comes to the front, instead of starting a second AudioCraft.
+  comes to the front, instead of starting a second AudioCraft (Windows and Linux; on macOS,
+  Finder does not offer AudioCraft for files yet).
 - **Inputs and outputs:** each track records from any input of the interface, a stereo pair
   ("Stereo In 3/4") or one input ("Mono In 5"), and each armed track gets a take of its own
   input; monitoring uses the same input. Tracks play through the Master, or straight to an
@@ -426,9 +427,14 @@ A Mac `.dmg` needs a Mac with Apple's tools and is not made here.
 
 ## Licence and third-party material
 
-AudioCraft is MIT licensed (see `LICENSE`). The AppImage is made with the **AppImage** project's
-`appimagetool` and type-2 runtime (MIT licence, © Simon Peter and the AppImage contributors),
-kept unchanged in `tools/appimage/`; the runtime becomes the start of every AudioCraft AppImage. All icons are drawn in code; no image assets are bundled.
+AudioCraft is MIT licensed (see `LICENSE`). Every package carries `THIRD-PARTY-LICENSES.txt`:
+each Rust crate AudioCraft is built from, with its licence and notice texts, and the vendored
+notices (`scripts/third-party-licenses.py` writes it). The AppImage is made with the **AppImage**
+project's `appimagetool` and type-2 runtime, kept unchanged in `tools/appimage/` with their
+source and SHA-256 in `tools/appimage/SOURCE.md` (checked before every build). The runtime
+becomes the start of every AudioCraft AppImage and carries its parts: the AppImage runtime (MIT),
+libfuse (LGPL 2.1), squashfuse (BSD-2-Clause), zstd (BSD), zlib (zlib licence) and musl (MIT);
+the AppImage holds that list as `APPIMAGE-RUNTIME.md`. All icons are drawn in code; no image assets are bundled.
 The extra colour themes take their colour values from **PhotoCraft** (© 2026 ArtCraft Team and the
 PhotoCraft contributors) and **VectorCraft** 0.24.1 (© 2026 ArtCraft Team and the VectorCraft
 contributors), both licensed MIT OR Apache-2.0; PhotoCraft's Solarized Dark uses Ethan Schoonover's

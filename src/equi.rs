@@ -537,7 +537,8 @@ pub fn parametric(
                 } else {
                     q0
                 };
-                b.freq = ax.f(q.x).clamp(10.0, rate * 0.49).round();
+                // `fit`: at a very low rate the two ends cross, where `clamp` panics (128)
+                b.freq = crate::audio::fit(ax.f(q.x), 10.0, rate * 0.49).round();
                 if b.kind.uses_gain() {
                     b.gain_db = (ax.d(q.y) * 10.0).round() / 10.0;
                 }

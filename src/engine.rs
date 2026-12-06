@@ -27,6 +27,8 @@ pub struct Shared {
     pub rack_in: f32,
     pub rack_out: f32,
     pub rack_mix: f32,
+    /// The rack Mix's dry copy, kept between blocks.
+    dry_buf: Vec<Vec<f32>>,
     pub rack_power: bool,
     pub rack_in_meter: [f32; 2],
     pub rack_out_meter: [f32; 2],
@@ -74,6 +76,11 @@ pub struct Shared {
     pub monitors: Vec<Monitor>,
     /// Monitored input, every input channel of each frame in a row (`mon_stride` a frame).
     mon_ring: std::collections::VecDeque<f32>,
+    /// Monitoring at another input rate than the output's: the two input frames the output
+    /// is between, and how far between (REVIEW item 45).
+    mon_cur: [f32; 64],
+    mon_next: [f32; 64],
+    mon_frac: f64,
     mon_stride: usize,
     pub master_gain: f32,
     pub error: Option<String>,
@@ -88,6 +95,9 @@ pub struct Shared {
     cache: ChainCache,
     pub(crate) scratch: Vec<Vec<f32>>,
     tmp: Vec<Vec<f32>>,
+    /// One part of a Multitrack block (`render_mix`'s output), kept between callbacks so the
+    /// audio thread does not allocate it every block (REVIEW item 57).
+    pub(crate) part: Vec<Vec<f32>>,
 }
 
 impl Shared {
@@ -104,6 +114,7 @@ impl Shared {
             rack_in: 1.0,
             rack_out: 1.0,
             rack_mix: 1.0,
+            dry_buf: vec![],
             rack_power: true,
             rack_in_meter: [0.0; 2],
             rack_out_meter: [0.0; 2],
@@ -132,16 +143,20 @@ impl Shared {
             in_channels: 0,
             monitors: vec![],
             mon_ring: std::collections::VecDeque::with_capacity(16384),
+            mon_cur: [0.0; 64],
+            mon_next: [0.0; 64],
+            mon_frac: 0.0,
             mon_stride: 2,
             master_gain: 1.0,
             error: None,
             scrub: None,
             scrub_fresh: true,
-            scope: std::collections::VecDeque::with_capacity(2048),
+            scope: std::collections::VecDeque::with_capacity(SCOPE_LEN),
             dsp_load: 0.0,
             cache: ChainCache::live(),
             scratch: vec![],
             tmp: vec![],
+            part: vec![],
         }
     }
 
@@ -339,13 +354,7 @@ impl Shared {
                         *s *= self.master_gain;
                     }
                 }
-                for i in 0..n.min(self.scratch[0].len()) {
-                    self.scope
-                        .push_back([self.scratch[0][i], self.scratch[1][i]]);
-                }
-                while self.scope.len() > 2048 {
-                    self.scope.pop_front();
-                }
+                self.push_scope(n);
                 // input monitoring goes on under a preview
                 self.mix_monitors(n);
                 return;
@@ -367,6 +376,9 @@ impl Shared {
                         target
                     };
                     self.scrub_fresh = true;
+                    // a jump: the delayed effects are fed the audio before the new place again
+                    // (REVIEW item 46)
+                    self.cache.primed = false;
                 }
                 let lim = (target + SCRUB_GRAIN).min(len);
                 if self.pos < lim {
@@ -432,22 +444,31 @@ impl Shared {
                         || (self.rack_out - 1.0).abs() > 1e-6)
                 {
                     let mix = self.rack_mix.clamp(0.0, 1.0);
-                    let dry: Option<Vec<Vec<f32>>> = if mix < 0.999 {
-                        Some(self.tmp.clone())
-                    } else {
-                        None
-                    };
+                    // the dry copy in a kept buffer (no copy made in the callback), held back by
+                    // the rack's latency so the blend is in step (REVIEW item 47)
+                    let blend = mix < 0.999;
+                    if blend {
+                        self.dry_buf.resize(self.tmp.len(), vec![]);
+                        for (d, b) in self.dry_buf.iter_mut().zip(self.tmp.iter()) {
+                            d.clear();
+                            d.extend_from_slice(b);
+                        }
+                    }
                     for c in self.tmp.iter_mut() {
                         for s in c.iter_mut() {
                             *s *= self.rack_in;
                         }
                     }
                     self.rack.process(&mut self.tmp);
+                    if blend {
+                        self.rack.delay_dry(&mut self.dry_buf);
+                    }
                     for (ci, c) in self.tmp.iter_mut().enumerate() {
                         for (i, s) in c.iter_mut().enumerate() {
                             *s *= self.rack_out;
-                            if let Some(d) = &dry {
-                                *s = d[ci][i] * (1.0 - mix) + *s * mix;
+                            if blend {
+                                let d = self.dry_buf.get(ci).and_then(|d| d.get(i)).copied().unwrap_or(0.0);
+                                *s = d * (1.0 - mix) + *s * mix;
                             }
                         }
                     }
@@ -467,21 +488,39 @@ impl Shared {
                     self.scratch[1][i] = self.tmp[1.min(chs - 1)][i];
                 }
             }
-            Source::Mix(m) => {
+            Source::Mix(m) => 'mix: {
                 let m = m.clone();
                 // tracks sent to an output pair the device lacks play through the Master
                 self.cache.out_channels = self.out_channels;
+                self.cache.loop_range = (looping && self.end > self.loop_start).then_some((self.loop_start, self.end));
                 // from a new play position, the delayed effects first take the audio before it
-                self.cache.preroll(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters);
+                // a block's worth per callback (REVIEW item 25): until it is all fed the block
+                // is silent and the position waits
+                if !self.cache.preroll_step(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters, n.max(256)) {
+                    for c in self.scratch.iter_mut().chain(self.direct_out.iter_mut()) {
+                        c.fill(0.0);
+                    }
+                    break 'mix;
+                }
                 // Render in two parts when looping wraps inside the block.
                 let mut done = 0;
                 let mut out = std::mem::take(&mut self.scratch);
-                let mut part = vec![];
+                let mut part = std::mem::take(&mut self.part);
                 while done < frames {
                     let mut len = frames - done;
                     if looping {
                         let to_end = ((self.end - self.pos) / dt).max(0.0) as usize;
                         if to_end == 0 {
+                            // a loop shorter than a sample (or the wrong way round) would never
+                            // move on: the rest of this block is silence (REVIEW item 20)
+                            if (self.end - self.loop_start) / dt < 1.0 {
+                                for c in out.iter_mut() {
+                                    for v in c.iter_mut().take(frames).skip(done) {
+                                        *v = 0.0;
+                                    }
+                                }
+                                break;
+                            }
                             self.pos = self.loop_start;
                             continue;
                         }
@@ -517,6 +556,7 @@ impl Shared {
                     done += len;
                 }
                 self.scratch = out;
+                self.part = part;
             }
         }
         if scrubbing {
@@ -573,15 +613,67 @@ impl Shared {
                 self.quiet = 0;
             }
         }
-        for i in 0..n.min(self.scratch[0].len()) {
-            self.scope
-                .push_back([self.scratch[0][i], self.scratch[1][i]]);
-        }
-        while self.scope.len() > 2048 {
+        self.push_scope(n);
+    }
+
+    /// The block's last frames onto the scope: old ones leave first, so it never grows past
+    /// the room it was made with (REVIEW item 188).
+    fn push_scope(&mut self, n: usize) {
+        let (Some(l), Some(r)) = (self.scratch.first(), self.scratch.get(1)) else {
+            return;
+        };
+        let n = n.min(l.len()).min(r.len());
+        let from = n.saturating_sub(SCOPE_LEN);
+        while !self.scope.is_empty() && self.scope.len() + (n - from) > SCOPE_LEN {
             self.scope.pop_front();
+        }
+        for i in from..n {
+            self.scope.push_back([l[i], r[i]]);
+        }
+    }
+
+    /// Input values waiting on the monitor ring, and its room (for tests).
+    #[cfg(test)]
+    pub fn monitor_waiting(&self) -> usize {
+        self.mon_ring.len()
+    }
+    #[cfg(test)]
+    pub fn monitor_room(&self) -> usize {
+        self.mon_ring.capacity()
+    }
+
+    /// Set the monitored tracks (interface thread). The monitor ring gets its full room here,
+    /// so the input callback never grows it (REVIEW item 188).
+    pub fn set_monitors(&mut self, monitors: Vec<Monitor>) {
+        if !monitors.is_empty() {
+            let room = MON_FRAMES * self.in_channels.clamp(1, 64) + 64;
+            self.mon_ring.reserve(room.saturating_sub(self.mon_ring.len()));
+        }
+        self.monitors = monitors;
+    }
+
+    /// One input frame onto the monitor ring (input callback): the oldest frames leave first
+    /// once it holds `MON_FRAMES`, so it stays bounded when no output takes from it (REVIEW 18).
+    pub(crate) fn push_monitor(&mut self, frame: &[f32]) {
+        let stride = frame.len().clamp(1, 64);
+        self.mon_stride = stride;
+        let cap = MON_FRAMES * stride;
+        while self.mon_ring.len() + stride > cap && !self.mon_ring.is_empty() {
+            for _ in 0..stride {
+                self.mon_ring.pop_front();
+            }
+        }
+        for c in 0..stride {
+            self.mon_ring.push_back(frame.get(c).copied().unwrap_or(0.0));
         }
     }
 }
+
+/// Frames of stereo the level scope keeps.
+pub const SCOPE_LEN: usize = 2048;
+
+/// Most input frames the monitor ring holds (about 170 ms at 48 kHz).
+pub const MON_FRAMES: usize = 8192;
 
 /// The frames left from `pos` to `end` at `dt` seconds a frame, a part frame counted whole (a
 /// hair of rounding error is not a frame). Rounded down, under one sample left gave 0 frames
@@ -633,18 +725,39 @@ impl Shared {
             return;
         }
         let stride = self.mon_stride.clamp(1, 64);
-        while self.mon_ring.len() > (n * 3 + 256) * stride {
+        // the input runs at its own rate: its frames are read at that pace (linear between two),
+        // so a 44.1 kHz microphone heard through a 48 kHz output is neither pitched up nor
+        // broken up (REVIEW item 45)
+        let step = if self.rec_rate > 0 && self.out_rate > 0 { self.rec_rate as f64 / self.out_rate as f64 } else { 1.0 };
+        let keep = ((n as f64 * step) as usize * 3 + 256) * stride;
+        while self.mon_ring.len() > keep {
             for _ in 0..stride {
                 self.mon_ring.pop_front();
             }
         }
         for i in 0..n {
-            if self.mon_ring.len() < stride {
+            // move on by the rate's step, taking the next input frames as they are passed
+            self.mon_frac += step;
+            let mut dry = false;
+            while self.mon_frac >= 1.0 {
+                if self.mon_ring.len() < stride {
+                    dry = true;
+                    break;
+                }
+                self.mon_frac -= 1.0;
+                self.mon_cur = self.mon_next;
+                for v in self.mon_next.iter_mut().take(stride) {
+                    *v = self.mon_ring.pop_front().unwrap_or(0.0);
+                }
+            }
+            if dry {
+                self.mon_frac = self.mon_frac.min(1.0);
                 break;
             }
+            let t = self.mon_frac as f32;
             let mut f = [0.0f32; 64];
-            for v in f.iter_mut().take(stride) {
-                *v = self.mon_ring.pop_front().unwrap_or(0.0);
+            for (c, v) in f.iter_mut().enumerate().take(stride) {
+                *v = self.mon_cur[c] * (1.0 - t) + self.mon_next[c] * t;
             }
             let (mut l, mut r) = (0.0f32, 0.0f32);
             for m in &self.monitors {
@@ -675,6 +788,16 @@ pub struct Engine {
     pub out_choice: Option<String>,
     pub in_choice: Option<String>,
     pub ctx: Option<egui::Context>,
+    /// Set by the audio callbacks when the window should redraw: they never take egui's lock
+    /// themselves (it is held for a whole frame's drawing; REVIEW item 49). `start_waker`'s
+    /// thread passes it on.
+    wake: Arc<std::sync::atomic::AtomicBool>,
+    /// Set by a stream's error callback when its device is gone (unplugged, the system's audio
+    /// restarted): the interface reopens it and says so (REVIEW item 42).
+    lost: Arc<std::sync::atomic::AtomicBool>,
+    /// The output opened at another sample rate than before: every effect chain was rebuilt for
+    /// it and the mix must follow (REVIEW item 43). Taken by the interface.
+    pub rate_changed: bool,
     in_failed: bool,
     /// Channels of the input device, learned once (0: not yet).
     pub in_known: usize,
@@ -687,12 +810,41 @@ pub struct Engine {
     pub extra_ins: Vec<String>,
     extra_out_streams: Vec<cpal::Stream>,
     extra_in_streams: Vec<cpal::Stream>,
-    /// Extra devices that could not be opened, and why (shown in Preferences).
-    pub extra_note: Vec<String>,
+    /// Extra output devices that could not be opened, and why; cleared when the outputs reopen.
+    pub extra_out_note: Vec<String>,
+    /// Extra input devices that could not be opened, and why; cleared when the inputs reopen
+    /// (one list for both repeated the input notes and lost them on an output restart; REVIEW
+    /// item 59).
+    pub extra_in_note: Vec<String>,
 }
 
 /// The most channels AudioCraft plays or records at once.
 pub const MAX_CHANNELS: usize = 64;
+
+/// Whether a stream error means its device is gone and the stream must be opened again.
+fn device_gone(e: &cpal::Error) -> bool {
+    matches!(
+        e.kind(),
+        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::HostUnavailable
+    )
+}
+
+/// A sample as it may reach a sound card: silence for a NaN or an infinity, and never past
+/// +-4 (a hard safety limit far above full scale; REVIEW item 48).
+/// The channel count a device stream is split by: never 0, since a driver reporting no
+/// channels made `chunks_exact(0)` panic the audio thread (REVIEW item 60).
+pub(crate) fn device_channels(n: u16) -> usize {
+    usize::from(n).max(1)
+}
+
+/// Most frames waiting for an extra output device: a quarter second, at least 1024.
+pub fn extra_cap(rate: u32) -> usize {
+    (rate as usize / 4).max(1024)
+}
+
+pub fn safe_out(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(-4.0, 4.0) } else { 0.0 }
+}
 
 /// The ring between the main output's callback and an extra output device's: the main device
 /// writes each frame's numbered outputs `first..first + chans`, the extra device plays them.
@@ -705,17 +857,22 @@ pub struct ExtraOut {
 }
 
 impl ExtraOut {
-    pub fn new(first: usize, chans: usize) -> ExtraOut {
-        ExtraOut { first, chans: chans.max(1), ring: std::collections::VecDeque::new(), primed: false }
+    /// `rate`: the main output's; the ring is made at once with room for the most frames that
+    /// may wait (`extra_cap`), so the output callback never grows it (REVIEW item 188).
+    pub fn new(first: usize, chans: usize, rate: u32) -> ExtraOut {
+        let chans = chans.max(1);
+        let ring = std::collections::VecDeque::with_capacity(extra_cap(rate) * chans + chans);
+        ExtraOut { first, chans, ring, primed: false }
     }
 
-    /// One frame from the main device (missing channels silent); at most `cap` frames wait.
+    /// One frame from the main device (missing channels silent); at most `cap` frames wait,
+    /// the oldest leaving before the new one comes in.
     pub fn push(&mut self, frame: &[f32], cap: usize) {
+        while !self.ring.is_empty() && self.ring.len() + self.chans > cap.max(1) * self.chans {
+            self.ring.drain(..self.chans.min(self.ring.len()));
+        }
         for c in 0..self.chans {
             self.ring.push_back(frame.get(c).copied().unwrap_or(0.0));
-        }
-        while self.ring.len() > cap * self.chans {
-            self.ring.drain(..self.chans);
         }
     }
 
@@ -738,6 +895,12 @@ impl ExtraOut {
             self.primed = false;
             out.iter_mut().for_each(|v| *v = T::from_sample(0.0f32));
         }
+    }
+
+    /// Room in the ring (for tests: it never grows).
+    #[cfg(test)]
+    pub fn room(&self) -> usize {
+        self.ring.capacity()
     }
 
     /// Frames waiting (for tests).
@@ -789,7 +952,6 @@ pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange
         .map(|r| r.with_sample_rate(rate))
 }
 
-/// Gives every channel of a take the first channel's length: cut, or padded with silence.
 /// Samples per chunk of a take (about 1.4 s of one channel at 48 kHz).
 pub const REC_CHUNK: usize = 1 << 16;
 
@@ -979,6 +1141,7 @@ impl RecBuf {
     }
 }
 
+/// Gives every channel of a take the first channel's length: cut, or padded with silence.
 pub fn even_out(rec: &mut [Vec<f32>]) {
     let Some(n) = rec.first().map(|c| c.len()) else {
         return;
@@ -1016,6 +1179,9 @@ impl Engine {
             out_choice: None,
             in_choice: None,
             ctx: None,
+            wake: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            rate_changed: false,
             in_failed: false,
             in_known: 0,
             in_probe: None,
@@ -1023,8 +1189,21 @@ impl Engine {
             extra_ins: vec![],
             extra_out_streams: vec![],
             extra_in_streams: vec![],
-            extra_note: vec![],
+            extra_out_note: vec![],
+            extra_in_note: vec![],
         }
+    }
+
+    /// For tests: the extra inputs opened again with none listed (no device is touched).
+    #[cfg(test)]
+    pub fn reopen_extra_inputs_for_test(&mut self) {
+        self.extra_ins.clear();
+        self.open_extra_inputs(&cpal::default_host(), 2, 48000);
+    }
+
+    /// Extra devices that could not be opened, and why (shown in Preferences).
+    pub fn extra_note(&self) -> Vec<String> {
+        self.extra_out_note.iter().chain(&self.extra_in_note).cloned().collect()
     }
 
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -1047,6 +1226,24 @@ impl Engine {
         if let Err(e) = self.start_output() {
             self.lock().error = Some(format!("Audio output unavailable: {e}"));
         }
+    }
+
+    /// Whether a device was lost since the last call (and forget it).
+    pub fn take_device_lost(&self) -> bool {
+        self.lost.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Mark a device lost, as its error callback does (tests use it).
+    #[cfg(test)]
+    pub fn mark_device_lost(&self) {
+        self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Close the input so the next `set_listening` opens it again.
+    pub fn drop_input(&mut self) {
+        self.in_stream = None;
+        self.extra_in_streams.clear();
+        self.in_failed = false;
     }
 
     pub fn restart_output(&mut self) {
@@ -1076,12 +1273,21 @@ impl Engine {
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
         let main = (config.channels as usize).clamp(1, MAX_CHANNELS);
-        {
+        let changed = {
             let mut s = self.lock();
+            let changed = s.out_rate != config.sample_rate;
             s.out_rate = config.sample_rate;
+            // effects built for the old rate (delay lengths, filter coefficients) are rebuilt
+            if changed {
+                s.reset_chains();
+            }
             s.main_out = main;
             s.out_channels = main;
             s.extra_out.clear();
+            changed
+        };
+        if changed {
+            self.rate_changed = true;
         }
         let stream = match fmt {
             cpal::SampleFormat::F32 => self.build_out::<f32>(&device, config)?,
@@ -1102,22 +1308,22 @@ impl Engine {
     /// in `extra_note`.
     fn open_extra_outputs(&mut self, host: &cpal::Host, main: usize, rate: u32) {
         self.extra_out_streams.clear();
-        self.extra_note.clear();
+        self.extra_out_note.clear();
         let mut first = main;
         for name in self.extra_outs.clone() {
             if Some(&name) == self.out_choice.as_ref() || name == self.out_device_name {
                 continue;
             }
             let Some(device) = host.output_devices().ok().and_then(|mut it| it.find(|d| dev_name(d) == name)) else {
-                self.extra_note.push(format!("{name}: not connected"));
+                self.extra_out_note.push(format!("{name}: not connected"));
                 continue;
             };
             let Some(sup) = device.supported_output_configs().ok().and_then(|l| at_rate(l, rate)) else {
-                self.extra_note.push(format!("{name}: can't run at {rate} Hz"));
+                self.extra_out_note.push(format!("{name}: can't run at {rate} Hz"));
                 continue;
             };
             if first + sup.channels() as usize > MAX_CHANNELS {
-                self.extra_note.push(format!("{name}: more than {MAX_CHANNELS} outputs"));
+                self.extra_out_note.push(format!("{name}: more than {MAX_CHANNELS} outputs"));
                 continue;
             }
             let k = self.lock().extra_out.len();
@@ -1132,15 +1338,15 @@ impl Engine {
             };
             match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
                 Ok(st) => {
-                    let chans = config.channels as usize;
+                    let chans = device_channels(config.channels);
                     let mut s = self.lock();
-                    s.extra_out.push(ExtraOut::new(first, chans));
+                    s.extra_out.push(ExtraOut::new(first, chans, rate));
                     first += chans;
                     s.out_channels = first;
                     drop(s);
                     self.extra_out_streams.push(st);
                 }
-                Err(e) => self.extra_note.push(format!("{name}: {e}")),
+                Err(e) => self.extra_out_note.push(format!("{name}: {e}")),
             }
         }
     }
@@ -1152,7 +1358,8 @@ impl Engine {
         T: cpal::SizedSample + cpal::FromSample<f32>,
     {
         let shared = self.shared.clone();
-        let chans = (config.channels as usize).max(1);
+        let lost = self.lost.clone();
+        let chans = device_channels(config.channels);
         device
             .build_output_stream(
                 config,
@@ -1170,10 +1377,28 @@ impl Engine {
                         None => data.iter_mut().for_each(|v| *v = T::from_sample(0.0f32)),
                     }
                 },
-                |e| eprintln!("audio output error (extra device): {e}"),
+                move |e| {
+                    eprintln!("audio output error (extra device): {e}");
+                    if device_gone(&e) {
+                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                },
                 None,
             )
             .map_err(|e| e.to_string())
+    }
+
+    /// Keep `ctx` as the window to wake, and start the thread that asks it to redraw when an
+    /// audio callback set the flag (at most every 15 ms).
+    pub fn start_waker(&mut self, ctx: egui::Context) {
+        self.ctx = Some(ctx.clone());
+        let wake = self.wake.clone();
+        let _ = std::thread::Builder::new().name("audiocraft-audio-waker".into()).spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            if wake.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                ctx.request_repaint();
+            }
+        });
     }
 
     fn build_out<T>(
@@ -1185,16 +1410,42 @@ impl Engine {
         T: cpal::SizedSample + cpal::FromSample<f32>,
     {
         let shared = self.shared.clone();
-        let chans = config.channels as usize;
-        let ctx = self.ctx.clone();
+        let lost = self.lost.clone();
+        // never 0: a driver reporting no channels would split the buffer into 0-sized frames
+        // and panic the audio thread (REVIEW item 60)
+        let chans = device_channels(config.channels);
+        let wake = self.wake.clone();
+        let rate = config.sample_rate.max(1) as f64;
+        // the last frame played, per channel: what a missed block fades out from
+        let mut tail = [0.0f32; MAX_CHANNELS];
         device
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
                     let frames = data.len() / chans.max(1);
-                    let mut s = match shared.lock() {
-                        Ok(g) => g,
-                        Err(p) => p.into_inner(),
+                    // the engine's lock, waited for a quarter of this buffer at most: a short
+                    // hold by the interface costs nothing, a long one (effect tails flushed
+                    // after Stop) never leaves the sound card without samples. Then this block
+                    // fades out from the last frame instead of clicking (REVIEW item 2)
+                    let limit = std::time::Duration::from_secs_f64(frames as f64 / rate / 4.0);
+                    let waited = std::time::Instant::now();
+                    let mut s = loop {
+                        match shared.try_lock() {
+                            Ok(g) => break g,
+                            Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
+                            Err(std::sync::TryLockError::WouldBlock) if waited.elapsed() < limit => std::thread::yield_now(),
+                            Err(std::sync::TryLockError::WouldBlock) => {
+                                const FADE: usize = 64;
+                                for (i, fr) in data.chunks_mut(chans.max(1)).enumerate() {
+                                    let g = if i < FADE { 1.0 - i as f32 / FADE as f32 } else { 0.0 };
+                                    for (c, smp) in fr.iter_mut().enumerate() {
+                                        *smp = T::from_sample(tail.get(c).copied().unwrap_or(0.0) * g);
+                                    }
+                                }
+                                tail = [0.0; MAX_CHANNELS];
+                                return;
+                            }
+                        }
                     };
                     // timed from here: waiting for the lock (the interface flushing effect
                     // tails after Stop, for example) is not audio work, and counting it showed
@@ -1219,7 +1470,7 @@ impl Engine {
                     let total = out_total(s.out_channels, chans);
                     let pick = |m: usize, fallback: usize| if m < total { m } else { fallback };
                     let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(total - 1)));
-                    let cap = (s.out_rate as usize / 4).max(1024);
+                    let cap = extra_cap(s.out_rate);
                     for (i, fr) in data.chunks_mut(chans).enumerate() {
                         let l = s.scratch[0].get(i).copied().unwrap_or(0.0);
                         let r = s.scratch[1].get(i).copied().unwrap_or(0.0);
@@ -1237,6 +1488,12 @@ impl Engine {
                                 }
                             }
                         }
+                        // never a NaN or an infinite blast at the sound card, whatever a file or
+                        // a gain held (REVIEW item 48)
+                        for v in frame.iter_mut() {
+                            *v = safe_out(*v);
+                        }
+                        tail = frame;
                         // a device with more channels than AudioCraft mixes (MADI, Dante): the
                         // ones past MAX_CHANNELS stay silent
                         for (c, smp) in fr.iter_mut().enumerate() {
@@ -1246,12 +1503,16 @@ impl Engine {
                             e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
                         }
                     }
-                    if was
-                        && let Some(c) = &ctx {
-                            c.request_repaint();
-                        }
+                    if was {
+                        wake.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                 },
-                |e| eprintln!("audio output error: {e}"),
+                move |e| {
+                    eprintln!("audio output error: {e}");
+                    if device_gone(&e) {
+                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                },
                 None,
             )
             .map_err(|e| e.to_string())
@@ -1472,6 +1733,8 @@ impl Engine {
             cpal::SampleFormat::I16 => self.build_in::<i16>(&device, config)?,
             cpal::SampleFormat::U16 => self.build_in::<u16>(&device, config)?,
             cpal::SampleFormat::I32 => self.build_in::<i32>(&device, config)?,
+            // `widest` picks F64 too: it opens (REVIEW item 53)
+            cpal::SampleFormat::F64 => self.build_in::<f64>(&device, config)?,
             other => return Err(format!("unsupported input format {other}")),
         };
         stream.play().map_err(|e| e.to_string())?;
@@ -1484,21 +1747,22 @@ impl Engine {
     /// at the main input's rate (others are named in `extra_note`).
     fn open_extra_inputs(&mut self, host: &cpal::Host, main: usize, rate: u32) {
         self.extra_in_streams.clear();
+        self.extra_in_note.clear();
         let mut first = main;
         for name in self.extra_ins.clone() {
             if Some(&name) == self.in_choice.as_ref() || name == self.in_device_name {
                 continue;
             }
             let Some(device) = host.input_devices().ok().and_then(|mut it| it.find(|d| dev_name(d) == name)) else {
-                self.extra_note.push(format!("{name}: not connected"));
+                self.extra_in_note.push(format!("{name}: not connected"));
                 continue;
             };
             let Some(sup) = device.supported_input_configs().ok().and_then(|l| at_rate(l, rate)) else {
-                self.extra_note.push(format!("{name}: can't record at {rate} Hz"));
+                self.extra_in_note.push(format!("{name}: can't record at {rate} Hz"));
                 continue;
             };
             if first + sup.channels() as usize > MAX_CHANNELS {
-                self.extra_note.push(format!("{name}: more than {MAX_CHANNELS} inputs"));
+                self.extra_in_note.push(format!("{name}: more than {MAX_CHANNELS} inputs"));
                 continue;
             }
             let config: cpal::StreamConfig = sup.config();
@@ -1507,11 +1771,12 @@ impl Engine {
                 cpal::SampleFormat::I16 => self.build_extra_in::<i16>(&device, config, first),
                 cpal::SampleFormat::U16 => self.build_extra_in::<u16>(&device, config, first),
                 cpal::SampleFormat::I32 => self.build_extra_in::<i32>(&device, config, first),
+                cpal::SampleFormat::F64 => self.build_extra_in::<f64>(&device, config, first),
                 other => Err(format!("unsupported input format {other}")),
             };
             match built.and_then(|st| st.play().map(|_| st).map_err(|e| e.to_string())) {
                 Ok(st) => {
-                    let chans = config.channels as usize;
+                    let chans = device_channels(config.channels);
                     let mut s = self.lock();
                     s.extra_in.push((first, chans));
                     first += chans;
@@ -1522,7 +1787,7 @@ impl Engine {
                     drop(s);
                     self.extra_in_streams.push(st);
                 }
-                Err(e) => self.extra_note.push(format!("{name}: {e}")),
+                Err(e) => self.extra_in_note.push(format!("{name}: {e}")),
             }
         }
         self.in_known = first;
@@ -1536,7 +1801,8 @@ impl Engine {
         f32: cpal::FromSample<T>,
     {
         let shared = self.shared.clone();
-        let chans = (config.channels as usize).max(1);
+        let lost = self.lost.clone();
+        let chans = device_channels(config.channels);
         device
             .build_input_stream(
                 config,
@@ -1564,7 +1830,12 @@ impl Engine {
                         }
                     }
                 },
-                |e| eprintln!("audio input error (extra device): {e}"),
+                move |e| {
+                    eprintln!("audio input error (extra device): {e}");
+                    if device_gone(&e) {
+                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                },
                 None,
             )
             .map_err(|e| e.to_string())
@@ -1580,8 +1851,9 @@ impl Engine {
         f32: cpal::FromSample<T>,
     {
         let shared = self.shared.clone();
+        let lost = self.lost.clone();
         let chans = config.channels.max(1) as usize;
-        let ctx = self.ctx.clone();
+        let wake = self.wake.clone();
         device
             .build_input_stream(
                 config,
@@ -1595,41 +1867,48 @@ impl Engine {
                     if s.in_peaks.len() < chans {
                         s.in_peaks.resize(chans, 0.0);
                     }
-                    let mut per = vec![0.0f32; chans];
+                    // on the stack, never allocated in the callback (REVIEW item 19)
+                    let mut per = [0.0f32; MAX_CHANNELS];
                     let monitoring = !s.monitors.is_empty();
                     for fr in data.chunks(chans) {
+                        let mut mon = [0.0f32; 64];
                         for (c, v) in fr.iter().enumerate() {
                             let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
                             pk[c.min(1)] = pk[c.min(1)].max(f.abs());
-                            per[c] = per[c].max(f.abs());
+                            let k = c.min(MAX_CHANNELS - 1);
+                            per[k] = per[k].max(f.abs());
+                            if let Some(m) = mon.get_mut(c) {
+                                *m = f;
+                            }
                             if s.recording {
                                 s.rec.push(c, f);
                             }
                         }
                         if monitoring {
                             // every input channel, so a track can monitor input 3, 4...
-                            s.mon_stride = chans.min(64);
-                            for v in fr.iter().take(64) {
-                                let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
-                                s.mon_ring.push_back(f);
-                            }
+                            s.push_monitor(&mon[..fr.len().min(64)]);
                         }
                     }
                     if chans == 1 {
                         pk[1] = pk[0];
                     }
-                    for (c, p) in per.into_iter().enumerate() {
-                        s.in_peaks[c] = p.max(s.in_peaks[c] * 0.8);
+                    for (c, p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
+                        if let Some(v) = s.in_peaks.get_mut(c) {
+                            *v = p.max(*v * 0.8);
+                        }
                     }
                     s.in_meter = [
                         pk[0].max(s.in_meter[0] * 0.8),
                         pk[1].max(s.in_meter[1] * 0.8),
                     ];
-                    if let Some(c) = &ctx {
-                        c.request_repaint();
+                    wake.store(true, std::sync::atomic::Ordering::Relaxed);
+                },
+                move |e| {
+                    eprintln!("audio input error: {e}");
+                    if device_gone(&e) {
+                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
                 },
-                |e| eprintln!("audio input error: {e}"),
                 None,
             )
             .map_err(|e| e.to_string())
@@ -1705,7 +1984,7 @@ mod multichannel_tests {
     /// never grows past its cap.
     #[test]
     fn an_extra_output_device_plays_its_channels_in_step() {
-        let mut e = ExtraOut::new(2, 2);
+        let mut e = ExtraOut::new(2, 2, 48000);
         let mut out = [9.0f32; 2];
         e.pop_into(&mut out);
         assert_eq!(out, [0.0, 0.0], "silent before anything waits");
@@ -1759,7 +2038,7 @@ mod multichannel_tests {
         let mut e = Engine::new();
         e.extra_outs = vec![name.clone()];
         e.start_output().expect("the main output opens");
-        println!("main {:?}, notes {:?}", e.out_device_name, e.extra_note);
+        println!("main {:?}, notes {:?}", e.out_device_name, e.extra_note());
         let total = e.lock().out_channels;
         let main = e.lock().main_out;
         println!("outputs: {total} ({main} on the main device)");
@@ -1786,7 +2065,7 @@ mod multichannel_tests {
         e.extra_ins = vec![name.clone()];
         e.open_input().expect("the main input opens");
         let n = e.lock().in_channels;
-        println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note);
+        println!("main input {:?}: {n} inputs in all, notes {:?}", e.in_device_name, e.extra_note());
         {
             let mut s = e.lock();
             s.rec = RecBuf::new(n, 48000).expect("memory for a take");
@@ -1893,6 +2172,36 @@ mod multichannel_tests {
         even_out(&mut rec);
         assert!(rec.iter().all(|c| c.len() == 100));
         assert_eq!(rec[2][99], 0.0, "a short channel is padded with silence");
+    }
+
+    /// REVIEW item 45: a 1 kHz input at 44.1 kHz heard through a 48 kHz output is still 1 kHz,
+    /// with no gaps.
+    #[test]
+    fn monitoring_follows_the_input_rate() {
+        let mut s = Shared::new();
+        s.rec_rate = 44100;
+        s.out_rate = 48000;
+        s.mon_stride = 1;
+        s.monitors = vec![Monitor { chans: [0, 0], gain: 1.0, pan: 0.0 }];
+        let mut fed = 0usize;
+        let mut heard: Vec<f32> = vec![];
+        for _ in 0..240 {
+            // the input callback's share of a 256-frame output block
+            let want = ((heard.len() + 256) as f64 * 44100.0 / 48000.0) as usize + 8;
+            while fed < want {
+                s.mon_ring.push_back((fed as f32 * std::f32::consts::TAU * 1000.0 / 44100.0).sin());
+                fed += 1;
+            }
+            s.scratch = vec![vec![0.0; 256], vec![0.0; 256]];
+            s.mix_monitors(256);
+            heard.extend_from_slice(&s.scratch[0]);
+        }
+        // skip the start, then count rising zero crossings over one second of output
+        let part = &heard[4800..4800 + 48000];
+        let ups = part.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((995..=1005).contains(&ups), "{ups} Hz");
+        let biggest = part.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(biggest < 0.2, "no gap or jump: {biggest}");
     }
 
     /// A monitored input channel the main input device doesn't have is silent, never another

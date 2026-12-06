@@ -58,14 +58,20 @@ network path, a link, a `subst` drive or an 8.3 name spell one file differently 
 them different:
 
 1. P2 says same: it is that open file.
-2. Otherwise the target's disk identity (`library::file_id`) is looked up **once** and compared
-   with the identity each open file keeps from when it was opened, saved or relinked. Equal:
-   it is that open file. The disk is never asked about every open file, so one file on a
-   share that went offline never holds up a save.
+2. Otherwise the target's disk identity (`library::file_id`) is looked up once and compared:
+   1. with the identity each open file keeps. An import's worker looks it up, never the
+      interface thread when a file opens; a save or relink takes it again. Equal: it is that
+      open file.
+   2. then the open files on the target's own volume are asked again. That volume has just
+      answered, so this is quick, and a file another program replaced since it was opened
+      (a new file id) is still found. A file never looked up is looked up once.
+   Files on other volumes are never asked, and neither is a file whose lookup failed before,
+   so one file on a share that went offline never holds up a save.
 3. The target can't be looked up (it doesn't exist yet): no open file is there.
 
-Saving a file to its own path is never refused, even when the same disk file is open a second
-time under another spelling.
+Saving a file to its own path is never refused. When the same disk file is open a second time
+under another spelling, that entry no longer matches the disk: it is marked changed and the
+person is told.
 
 ### P3. Media paths saved in a session
 

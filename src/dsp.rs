@@ -272,8 +272,30 @@ pub fn param_label(path: &str) -> String {
     words.join(" ")
 }
 
-/// A sensible automation range for a parameter, from its name (widened to hold `v`).
+/// A sensible automation range for a parameter, from its name, kept inside the setting's safe
+/// limits (`safe_value`) and widened to hold `v`.
 pub fn param_range(path: &str, v: f32) -> (f32, f32) {
+    let last = path.rsplit('.').next().unwrap_or(path);
+    let (lo, hi) = param_range_by_name(path, v);
+    let (slo, shi) = (safe_value(last, lo as f64) as f32, safe_value(last, hi as f64) as f32);
+    if slo < shi { (slo.min(v), shi.max(v)) } else { (lo, hi) }
+}
+
+fn param_range_by_name(path: &str, v: f32) -> (f32, f32) {
+    // a list's item (a numbered last part): its range comes from the list it is in (REVIEW
+    // item 124): Graphic EQ bands in dB, notch and curve-point frequencies in Hz, curve values
+    let parts: Vec<&str> = path.split('.').collect();
+    let n = parts.len();
+    if n >= 2 && parts[n - 1].parse::<usize>().is_ok() {
+        let (lo, hi): (f32, f32) = match (parts[n - 2], n.checked_sub(3).map(|i| parts[i])) {
+            ("gains", _) => (-20.0, 20.0),
+            ("freqs", _) => (20.0, 20000.0),
+            (_, Some("points")) if parts[n - 1] == "0" => (20.0, 20000.0),
+            (_, Some("points")) => (-180.0, 180.0),
+            _ => (0.0, 1.0),
+        };
+        return (lo.min(v), hi.max(v));
+    }
     let last = path.rsplit('.').next().unwrap_or(path);
     let (lo, hi): (f32, f32) = if last.ends_with("_ms") {
         (0.0, 2000.0)
@@ -322,8 +344,15 @@ pub fn safe_value(leaf: &str, v: f64) -> f64 {
     match leaf {
         "depth_ms" => fit(0.0, 20.0),
         l if l.ends_with("_ms") => fit(0.0, 5000.0),
-        "feedback" => fit(0.0, 0.95),
-        "room" | "decay" => fit(0.0, 1.0),
+        // any stable feedback, negative too: the Phaser runs -0.95..0.95 and the Analog Delay
+        // goes to 0.97 (a fixed 0..0.95 changed them on every load; REVIEW item 184)
+        "feedback" => fit(-0.97, 0.97),
+        // a damping outside 0..1 made the reverb's combs blow up; a mix or width past its knob is
+        // an unlimited gain (REVIEW item 243)
+        "room" | "decay" | "damping" | "mix" => fit(0.0, 1.0),
+        "width" => fit(0.0, 3.0),
+        // every Ratio knob starts at 1:1; below it a compressor became a +90 dB booster (185)
+        "ratio" => fit(1.0, 100.0),
         "harmonics" => fit(1.0, 10.0),
         "stages" => fit(1.0, 32.0),
         l if l == "freq" || l.ends_with("_hz") => fit(1.0, 100_000.0),
@@ -2407,7 +2436,7 @@ impl Effect {
                         if x < gate {
                             x
                         } else {
-                            x + (target - x).clamp(-*max_gain_db, *max_gain_db).min(0.0)
+                            leveler_curve(x, target, *max_gain_db)
                         }
                     },
                     &ticks,
@@ -3397,15 +3426,26 @@ impl Effect {
                 channel,
                 fft,
             } => {
-                if points.len() < 2 {
-                    // an older setting: start the curve from its single shift
+                // an older setting (left and right shifts, no curve) stays as it is until the
+                // curve is edited: opening the window never changes its sound (REVIEW item 252)
+                let old = points.len() < 2;
+                let mut shown = if old {
                     let d = (*right_deg - *left_deg).clamp(-180.0, 180.0);
-                    *points = vec![(20.0, d), (20000.0, d)];
                     let _ = freq;
-                    ch = true;
+                    vec![(20.0, d), (20000.0, d)]
+                } else {
+                    points.clone()
+                };
+                if old {
+                    crate::cw::text_as(ui, format!(
+                        "An older setting: left {left_deg:.0}\u{b0}, right {right_deg:.0}\u{b0}. Editing the curve replaces it."
+                    ), crate::cw::Look::new().caption().muted());
                 }
                 let range = if *range360 { 360.0 } else { 180.0 };
-                ch |= crate::equi::phase_curve_editor(ui, points, *log, range, rate * 0.5);
+                if crate::equi::phase_curve_editor(ui, &mut shown, *log, range, rate * 0.5) {
+                    *points = shown;
+                    ch = true;
+                }
                 ui.horizontal(|ui| {
                     ui.add_space((ui.available_width() - 190.0).max(0.0));
                     let mut spline = false;
@@ -3536,6 +3576,8 @@ impl Effect {
     }
 
     pub fn make(&self, rate: f32) -> Box<dyn Processor> {
+        #[cfg(test)]
+        MAKES.with(|m| m.set(m.get() + 1));
         match self.clone() {
             Effect::Amplify { gain_db } => Box::new(Gain { g: undb(gain_db) }),
             Effect::ParametricEq { bands, master_db } => {
@@ -4197,6 +4239,88 @@ pub fn same_instances(a: &[EffectSlot], b: &[EffectSlot]) -> bool {
 /// A playing plug-in's own editor, and the reader of its state (`Processor::live_editor`).
 pub type LiveEditor = (Box<dyn soundcraft_dsp::PluginEditor>, Option<Box<dyn soundcraft_dsp::PluginStateReader>>);
 
+/// Builds effect processors for automation off the audio thread (REVIEW item 22): when an
+/// automated setting changes and the running processor can't take it in place, the audio
+/// thread asks for a processor with the new settings; this thread makes it (allocating its
+/// buffers), the audio thread takes its settings over (`retune`) and hands the leftovers back to
+/// be dropped here. The audio thread never builds or frees a processor.
+pub struct EffectBuilder {
+    jobs: std::sync::mpsc::SyncSender<BuildJob>,
+    done: std::sync::Mutex<std::sync::mpsc::Receiver<Built>>,
+}
+
+/// A processor the builder made: the instance it is for, its settings, and the processor.
+type Built = (u64, Effect, Box<dyn Processor>);
+
+enum BuildJob {
+    Build(u64, Effect, f32),
+    Drop(Box<dyn Processor>),
+}
+
+static BUILDER: std::sync::OnceLock<Option<EffectBuilder>> = std::sync::OnceLock::new();
+
+/// Start the effect builder (once; from the interface thread, before playing).
+pub fn start_effect_builder() {
+    BUILDER.get_or_init(|| {
+        let (jobs, rx) = std::sync::mpsc::sync_channel::<BuildJob>(256);
+        let (done_tx, done) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("audiocraft-effect-builder".into())
+            .spawn(move || {
+                for job in rx {
+                    match job {
+                        BuildJob::Build(uid, e, rate) => {
+                            let p = e.make(rate);
+                            if done_tx.send((uid, e, p)).is_err() {
+                                return;
+                            }
+                        }
+                        BuildJob::Drop(p) => drop(p),
+                    }
+                }
+            })
+            .ok()
+            .map(|_| EffectBuilder { jobs, done: std::sync::Mutex::new(done) })
+    });
+}
+
+fn effect_builder() -> Option<&'static EffectBuilder> {
+    BUILDER.get().and_then(|b| b.as_ref())
+}
+
+/// Ask for a processor of `e` at `rate` for instance `uid`; false when the builder isn't
+/// running or is full (the next block asks again).
+pub fn request_build(uid: u64, e: &Effect, rate: f32) -> bool {
+    effect_builder().is_some_and(|b| b.jobs.try_send(BuildJob::Build(uid, e.clone(), rate)).is_ok())
+}
+
+/// Hand a processor over to be dropped off the audio thread (dropped here if the builder is
+/// not running or full).
+pub fn drop_later(p: Box<dyn Processor>) {
+    if let Some(b) = effect_builder()
+        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.jobs.try_send(BuildJob::Drop(p))
+    {
+        drop(j);
+    }
+}
+
+/// Every processor built since the last call, with its instance and settings.
+pub fn take_built(mut f: impl FnMut(u64, Effect, Box<dyn Processor>)) {
+    if let Some(b) = effect_builder()
+        && let Ok(rx) = b.done.try_lock()
+    {
+        while let Ok((uid, e, p)) = rx.try_recv() {
+            f(uid, e, p);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Processors built on this thread (the tests check the audio thread builds none).
+    pub static MAKES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A fresh `EffectSlot::uid`.
 pub fn next_slot_uid() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -4228,6 +4352,13 @@ pub struct Chain {
     dry_delay: Vec<Vec<std::collections::VecDeque<f32>>>,
     slots: Vec<EffectSlot>,
     rate: f32,
+    /// The last value each automation lane set on this chain (by lane), so a lane that holds
+    /// still costs nothing; cleared when the interface brings the chain in line.
+    pub auto_last: Vec<f32>,
+    /// The rack Mix's dry sound held back by the chain's latency (per channel), and the
+    /// latency it was made for (REVIEW item 47).
+    rack_dry: Vec<std::collections::VecDeque<f32>>,
+    rack_dry_lat: usize,
 }
 
 impl Default for Chain {
@@ -4238,6 +4369,9 @@ impl Default for Chain {
             dry_delay: vec![],
             slots: vec![],
             rate: 48000.0,
+            auto_last: vec![],
+            rack_dry: vec![],
+            rack_dry_lat: 0,
         }
     }
 }
@@ -4255,15 +4389,94 @@ impl Chain {
             dry_delay: vec![],
             slots: en,
             rate,
+            auto_last: vec![],
+            rack_dry: vec![],
+            rack_dry_lat: 0,
         }
     }
-    /// Bring the chain in line with slots, keeping unchanged processors (and their state).
+
+    /// The sample rate the chain was built for.
+    pub fn rate(&self) -> f32 {
+        self.rate
+    }
+
+    /// Apply an automated setting of instance `uid` in place, with the processor's own
+    /// `update` (never building a processor). Some(true) done, Some(false) the processor can't
+    /// (the effect builder makes one off the audio thread), None not in this chain.
+    pub fn automate(&mut self, uid: u64, e: &Effect) -> Option<bool> {
+        let i = self.slots.iter().position(|s| s.uid == uid)?;
+        if self.procs[i].0.update(e) {
+            self.slots[i].effect.clone_from(e);
+            Some(true)
+        } else {
+            Some(false)
+        }
+    }
+
+    /// Take a processor the effect builder made for instance `uid` with settings `e`: the
+    /// running one copies its settings (keeping its sound) or, if it can't, is replaced.
+    /// Returns what is left over, to be dropped off the audio thread.
+    pub fn take_built(&mut self, uid: u64, e: Effect, fresh: Box<dyn Processor>) -> Result<Box<dyn Processor>, (Effect, Box<dyn Processor>)> {
+        let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
+            return Err((e, fresh));
+        };
+        self.slots[i].effect = e;
+        if self.procs[i].0.retune(fresh.as_ref()) {
+            Ok(fresh)
+        } else {
+            Ok(std::mem::replace(&mut self.procs[i].0, fresh))
+        }
+    }
+
+    /// Hold `dry` back by the chain's latency, so a rack Mix below 100 % blends the dry sound
+    /// with the effects' output in step (blended undelayed, a 512-frame plug-in at 50 % made a
+    /// comb filter; REVIEW item 47).
+    pub fn delay_dry(&mut self, dry: &mut [Vec<f32>]) {
+        let lat = self.latency();
+        if lat == 0 {
+            return;
+        }
+        if self.rack_dry_lat != lat || self.rack_dry.len() < dry.len() {
+            self.rack_dry = (0..dry.len()).map(|_| std::iter::repeat_n(0.0, lat).collect()).collect();
+            self.rack_dry_lat = lat;
+        }
+        for (d, q) in dry.iter_mut().zip(self.rack_dry.iter_mut()) {
+            for x in d.iter_mut() {
+                q.push_back(*x);
+                *x = q.pop_front().unwrap_or(0.0);
+            }
+        }
+    }
+
     /// How many frames late the chain's output comes: the sum of its effects' latencies.
     pub fn latency(&self) -> usize {
         self.procs.iter().map(|(p, _)| p.latency()).sum()
     }
+    /// Bring the chain in line with slots, keeping unchanged processors (and their state).
     pub fn update(&mut self, slots: &[EffectSlot], rate: f32) {
-        self.dry_delay.clear();
+        // the lanes apply their values again on top of what the interface set
+        self.auto_last.clear();
+        // what each part-wet slot's dry line holds stays when the same instance with the same
+        // latency is still at that place: clearing it gapped the dry sound by the latency on
+        // every update (REVIEW item 23)
+        let before: Vec<(u64, usize)> = self.slots.iter().zip(&self.procs).map(|(s, p)| (s.uid, p.0.latency())).collect();
+        let held = std::mem::take(&mut self.dry_delay);
+        let rebuilt = (rate - self.rate).abs() > 0.5;
+        self.update_slots(slots, rate);
+        if rebuilt {
+            return;
+        }
+        self.dry_delay = held
+            .into_iter()
+            .enumerate()
+            .map(|(i, d)| match (before.get(i), self.slots.get(i), self.procs.get(i)) {
+                (Some(&(uid, lat)), Some(s), Some(p)) if s.uid == uid && p.0.latency() == lat => d,
+                _ => Vec::new(),
+            })
+            .collect();
+    }
+
+    fn update_slots(&mut self, slots: &[EffectSlot], rate: f32) {
         let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
         if (rate - self.rate).abs() > 0.5 {
             *self = Chain::new(slots, rate);
@@ -4425,6 +4638,17 @@ impl Chain {
                     let held = &mut self.dry_delay[i];
                     if held.len() < buf.len() {
                         held.resize_with(buf.len(), || std::iter::repeat_n(0.0, lat).collect());
+                    }
+                    // the latency changed in the plug-in's own window (`adopt_slot` keeps the
+                    // line): the line takes the new length, so dry and wet stay in step
+                    // (REVIEW item 52). Shorter drops the oldest; longer adds silence first.
+                    for q in held.iter_mut() {
+                        while q.len() > lat {
+                            q.pop_front();
+                        }
+                        while q.len() < lat {
+                            q.push_front(0.0);
+                        }
                     }
                     for (d, q) in self.dry.iter_mut().zip(held.iter_mut()) {
                         for x in d.iter_mut() {
@@ -4646,6 +4870,13 @@ impl Processor for Limiter {
     }
 }
 
+/// A value too small to hear, kept as zero: a decaying feedback tail never sinks into the
+/// subnormal range, where x86 maths runs 10-100 times slower (REVIEW item 50).
+#[inline]
+pub(crate) fn flush_denormal(x: f32) -> f32 {
+    if x.abs() < 1e-20 { 0.0 } else { x }
+}
+
 struct DelayFx {
     len: usize,
     fb: f32,
@@ -4680,7 +4911,7 @@ impl Processor for DelayFx {
             for (c, line) in buf.iter_mut().zip(self.lines.iter_mut()) {
                 let d = line[pos];
                 let x = c[i];
-                line[pos] = x + d * self.fb;
+                line[pos] = flush_denormal(x + d * self.fb);
                 c[i] = x + d * self.mix;
             }
             pos = (pos + 1) % self.len;
@@ -4697,8 +4928,8 @@ struct Comb {
 impl Comb {
     fn run(&mut self, x: f32, fb: f32, damp: f32) -> f32 {
         let y = self.buf[self.idx];
-        self.store = y * (1.0 - damp) + self.store * damp;
-        self.buf[self.idx] = x + self.store * fb;
+        self.store = flush_denormal(y * (1.0 - damp) + self.store * damp);
+        self.buf[self.idx] = flush_denormal(x + self.store * fb);
         self.idx = (self.idx + 1) % self.buf.len();
         y
     }
@@ -4711,7 +4942,7 @@ impl Allpass {
     fn run(&mut self, x: f32) -> f32 {
         let b = self.buf[self.idx];
         let y = -x + b;
-        self.buf[self.idx] = x + b * 0.5;
+        self.buf[self.idx] = flush_denormal(x + b * 0.5);
         self.idx = (self.idx + 1) % self.buf.len();
         y
     }
@@ -5780,6 +6011,9 @@ pub fn run_rack(chain: &mut Chain, o: &RackOpts, buf: &mut [Vec<f32>], dry: &mut
         }
     }
     chain.process(buf);
+    if blend {
+        chain.delay_dry(dry);
+    }
     for (ci, c) in buf.iter_mut().enumerate() {
         for (i, s) in c.iter_mut().enumerate() {
             let w = *s * go;
@@ -5792,6 +6026,15 @@ pub fn run_rack(chain: &mut Chain, o: &RackOpts, buf: &mut [Vec<f32>], dry: &mut
     }
 }
 
+/// The Leveler graph's output level for input `x` dB above the gate: towards `target`, by at
+/// most `max_gain` dB. `fit` on the bound's size: a negative or NaN one from a session file
+/// crossed `clamp`'s bounds and panicked the window (REVIEW item 39).
+pub(crate) fn leveler_curve(x: f32, target: f32, max_gain: f32) -> f32 {
+    let g = max_gain.abs();
+    let g = if g.is_finite() { g } else { 0.0 };
+    x + crate::audio::fit(target - x, -g, g).min(0.0)
+}
+
 /// Editable curve of points in data space (frequency or time on x). Drag a point to move it,
 /// double-click empty space to add one, double-click a point to remove it (two always stay).
 pub fn curve_editor(
@@ -5801,6 +6044,12 @@ pub fn curve_editor(
     yr: (f32, f32),
     log_x: bool,
 ) -> bool {
+    // fewer than two points (a damaged or hand-made setting) is the flat default: the editor
+    // indexes the first and last point (REVIEW item 121)
+    if points.len() < 2 {
+        let flat = crate::audio::fit(0.0, yr.0.min(yr.1), yr.0.max(yr.1));
+        *points = vec![(xr.0, flat), (xr.1, flat)];
+    }
     use egui::{Color32, Stroke, pos2};
     let w = ui.available_width().clamp(220.0, 620.0);
     let (resp, painter) = ui.allocate_painter(egui::vec2(w, 170.0), egui::Sense::click_and_drag());
@@ -5898,4 +6147,132 @@ pub fn curve_editor(
         );
     }
     changed
+}
+
+#[cfg(test)]
+mod denormal_tests {
+    use super::*;
+
+    /// REVIEW item 50: a reverb's tail decays to zero, never into subnormal values.
+    #[test]
+    fn a_reverb_tail_never_goes_subnormal() {
+        let mut r = Freeverb::new(48000.0, 0.9, 0.5, 1.0, 1.0);
+        let mut first = vec![vec![0.0f32; 1024]; 2];
+        first[0][0] = 1.0;
+        first[1][0] = 1.0;
+        r.process(&mut first);
+        for _ in 0..(30 * 48000 / 1024) {
+            let mut quiet = vec![vec![0.0f32; 1024]; 2];
+            r.process(&mut quiet);
+        }
+        let sub = |v: &f32| v.is_subnormal();
+        for side in r.combs.iter().chain(std::iter::empty()) {
+            for c in side {
+                assert!(!c.buf.iter().any(sub) && !c.store.is_subnormal());
+            }
+        }
+        for side in r.alls.iter() {
+            for a in side {
+                assert!(!a.buf.iter().any(sub));
+            }
+        }
+    }
+
+    /// A stand-in effect that delays by `lat` frames and takes any settings change in place.
+    struct Latent {
+        lat: usize,
+        line: std::collections::VecDeque<f32>,
+    }
+    impl Processor for Latent {
+        fn process(&mut self, buf: &mut [Vec<f32>]) {
+            for x in buf[0].iter_mut() {
+                self.line.push_back(*x);
+                *x = if self.line.len() > self.lat { self.line.pop_front().unwrap_or(0.0) } else { 0.0 };
+            }
+        }
+        fn latency(&self) -> usize {
+            self.lat
+        }
+        fn update(&mut self, _e: &Effect) -> bool {
+            true
+        }
+    }
+
+    /// REVIEW item 23: a settings change that keeps an effect's latency keeps what its part-wet
+    /// slot's dry line holds (no gap in the dry sound).
+    #[test]
+    fn a_chain_update_keeps_the_dry_line() {
+        let slot = EffectSlot { mix: 0.5, ..EffectSlot::new(Effect::Amplify { gain_db: 0.0 }) };
+        let mut c = Chain {
+            procs: vec![(Box::new(Latent { lat: 64, line: Default::default() }), 0.5)],
+            dry: vec![],
+            dry_delay: vec![],
+            slots: vec![slot.clone()],
+            rate: 48000.0,
+            auto_last: vec![],
+            rack_dry: vec![],
+            rack_dry_lat: 0,
+        };
+        let mut b = vec![(0..256).map(|i| (i as f32 * 0.1).sin()).collect::<Vec<f32>>()];
+        c.process(&mut b);
+        let held = c.dry_delay.clone();
+        assert!(held.first().is_some_and(|d| d.first().is_some_and(|q| q.len() == 64)), "{:?}", held.len());
+        let mut changed = slot.clone();
+        changed.effect = Effect::Amplify { gain_db: -3.0 };
+        c.update(&[changed], 48000.0);
+        assert_eq!(c.dry_delay, held, "the dry line keeps its frames");
+        // a rate change rebuilds everything
+        c.update(&[slot], 44100.0);
+        assert!(c.dry_delay.is_empty());
+    }
+
+    /// REVIEW item 52: a slot whose latency changes from 256 to 64 frames keeps its dry sound
+    /// in step with the wet one.
+    #[test]
+    fn a_latency_change_keeps_dry_and_wet_in_step() {
+        let slot = EffectSlot { mix: 0.5, ..EffectSlot::new(Effect::Amplify { gain_db: 0.0 }) };
+        let mut c = Chain {
+            procs: vec![(Box::new(Latent { lat: 256, line: Default::default() }), 0.5)],
+            slots: vec![slot],
+            ..Chain::default()
+        };
+        let mut b = vec![vec![0.0f32; 512]];
+        c.process(&mut b);
+        // the plug-in's window changes its latency: the same slot, a processor with 64
+        c.procs[0].0 = Box::new(Latent { lat: 64, line: Default::default() });
+        let mut b = vec![vec![0.0f32; 512]];
+        b[0][0] = 1.0;
+        c.process(&mut b);
+        assert!((b[0][64] - 1.0).abs() < 1e-6, "dry and wet meet at 64: {}", b[0][64]);
+        assert!(b[0][256].abs() < 1e-6, "no late dry copy: {}", b[0][256]);
+    }
+
+    /// REVIEW item 47: a rack Mix below 100 % over a latent effect gives one peak, not two.
+    #[test]
+    fn a_part_wet_rack_blends_in_step() {
+        let slot = EffectSlot::new(Effect::Amplify { gain_db: 0.0 });
+        let mut c = Chain {
+            procs: vec![(Box::new(Latent { lat: 64, line: Default::default() }), 1.0)],
+            slots: vec![slot],
+            ..Chain::default()
+        };
+        let o = RackOpts { mix: 0.5, ..RackOpts::default() };
+        let mut b = vec![vec![0.0f32; 256]];
+        b[0][0] = 1.0;
+        let mut dry = vec![];
+        run_rack(&mut c, &o, &mut b, &mut dry);
+        assert!(b[0][0].abs() < 1e-6, "no undelayed dry peak: {}", b[0][0]);
+        assert!((b[0][64] - 1.0).abs() < 1e-6, "dry and wet together at the latency: {}", b[0][64]);
+    }
+
+    /// REVIEW item 48: what reaches a sound card is always a finite, limited sample.
+    #[test]
+    fn output_samples_are_finite_and_limited() {
+        use crate::engine::safe_out;
+        assert_eq!(safe_out(f32::NAN), 0.0);
+        assert_eq!(safe_out(f32::INFINITY), 0.0);
+        assert_eq!(safe_out(f32::NEG_INFINITY), 0.0);
+        assert_eq!(safe_out(1e30), 4.0);
+        assert_eq!(safe_out(0.25), 0.25);
+    }
 }

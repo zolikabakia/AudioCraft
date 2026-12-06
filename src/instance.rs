@@ -113,7 +113,7 @@ pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
         let _ = std::fs::create_dir_all(d);
     }
     let info = serde_json::json!({ "port": port, "token": token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
-    crate::audio::write_atomic(&path, info.to_string().as_bytes()).ok()?;
+    crate::audio::write_private(&path, info.to_string().as_bytes()).ok()?;
     let (tx, rx): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = std::sync::mpsc::channel();
     let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || {
         for conn in listener.incoming() {

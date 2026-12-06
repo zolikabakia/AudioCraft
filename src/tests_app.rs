@@ -3334,6 +3334,8 @@ fn a_session_opens_after_its_library_folder_moves() {
         let moved = base.join("gugugaga/pleple/smt/stm/ggg").join(format!("s.{ext}"));
         let mut h = Harness::new(false, false);
         h.app.load_session(&moved);
+        // the media decode in the background (REVIEW item 105)
+        wait_for(&mut h, &|h| h.app.imports.is_empty());
         let s = h.app.session.as_ref().expect("opened");
         assert_eq!(s.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), 1, "{ext}: clip kept");
         assert!(h.app.offline.is_empty(), "{ext}: nothing offline");
@@ -4697,7 +4699,11 @@ fn an_assistant_works_beside_the_person_live() {
     assert!(err && text.contains("no clip 9"), "{text}");
     let (err, text) = mcp_call(&mut h, 8, "add_effect", json!({"track": 0, "effect": "No Such Effect"}));
     assert!(err && text.contains("list_effects"), "{text}");
+    // the marker is its own step (REVIEW item 85), then the effect
     let (err, _) = mcp_call(&mut h, 9, "run_command", json!({"id": "edit.undo"}));
+    assert!(!err);
+    assert!(!h.app.session.as_ref().unwrap().markers.iter().any(|m| m.name == "Chorus"), "the marker is undone");
+    let (err, _) = mcp_call(&mut h, 10, "run_command", json!({"id": "edit.undo"}));
     assert!(!err);
     assert!(h.app.session.as_ref().unwrap().tracks[tracks].rack.is_empty(), "the effect is undone");
 }
@@ -8860,7 +8866,7 @@ fn typing_a_new_duration_sets_the_stretch() {
 }
 
 /// Waits (frame by frame, as the app runs) until `until` holds.
-fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
+pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
     for _ in 0..1500 {
         h.frames(1);
         if until(h) {
@@ -9901,14 +9907,21 @@ fn a_new_or_opened_session_closes_the_last_sessions_media() {
     let sess_b = base.join("B.acsession");
     hb.app.session.as_mut().unwrap().path = Some(sess_b.clone());
     hb.app.save_session(false);
-    // session A (a.wav, shared.wav, edited.wav) is open, edited.wav has unsaved edits
-    let mut h = Harness::new(false, false);
+    // session A (a.wav, shared.wav, edited.wav), saved, then opened: its files come in with it
+    let mut ha = Harness::new(false, false);
     for p in [&a, &shared, &edited] {
-        let id = add(&mut h, p);
-        h.app.insert_into_multitrack(id);
+        let id = add(&mut ha, p);
+        ha.app.insert_into_multitrack(id);
     }
-    h.app.session.as_mut().unwrap().path = Some(base.join("A.acsession"));
-    h.app.save_session(false);
+    let sess_a = base.join("A.acsession");
+    ha.app.session.as_mut().unwrap().path = Some(sess_a.clone());
+    ha.app.save_session(false);
+    let mut h = Harness::new(false, false);
+    // a file the person opened themselves stays whatever session comes and goes (REVIEW 259)
+    let mine = add(&mut h, &c);
+    h.app.load_session(&sess_a);
+    wait_for(&mut h, &|h| h.app.imports.is_empty());
+    // edited.wav has unsaved edits
     if let Some(f) = h.app.files.iter_mut().find(|f| f.name == "edited.wav") {
         f.saved_pos = None;
     }
@@ -9918,15 +9931,196 @@ fn a_new_or_opened_session_closes_the_last_sessions_media() {
         v
     };
     h.app.load_session(&sess_b);
+    wait_for(&mut h, &|h| h.app.imports.is_empty());
     assert_eq!(
         names(&h),
-        vec!["b.wav", "edited.wav", "shared.wav"],
-        "A's a.wav closed; shared.wav kept once (B uses it); edited.wav kept (unsaved edits)"
+        vec!["b.wav", "c.wav", "edited.wav", "shared.wav"],
+        "A's a.wav closed; shared.wav kept once (B uses it); edited.wav kept (unsaved edits); c.wav (opened by the person) kept"
     );
+    h.app.close_file(mine);
     // a new session from a file: B's media closes, the file going in stays
     let cid = add(&mut h, &c);
     h.app.insert_into_session_now(cid, true);
     assert_eq!(names(&h), vec!["c.wav", "edited.wav"], "B's media closed, c.wav in the new session");
     assert!(h.app.session_media().contains(&cid));
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// REVIEW items 31, 204, 205: what each command needs is decided by the command, never by a
+/// word in its id; recording and workspace files are edits; launching programs is never allowed.
+#[test]
+fn mcp_command_levels_follow_what_commands_do() {
+    use crate::mcp::command_level;
+    assert_eq!(command_level("transport.record"), Some(2));
+    assert_eq!(command_level("window.workspace_save"), Some(2));
+    assert_eq!(command_level("clip.trim_selection"), Some(2));
+    assert_eq!(command_level("multitrack.bounce_selection"), Some(2));
+    assert_eq!(command_level("clip.edit_original"), None);
+    assert_eq!(command_level("edit.preferences"), None);
+    assert_eq!(command_level("edit.select_all"), Some(1));
+    assert_eq!(command_level("transport.play"), Some(1));
+    assert_eq!(command_level("marker.next"), Some(1));
+}
+
+/// REVIEW item 30: a batch's every change is shown in the Allow window.
+#[test]
+fn mcp_a_batch_shows_every_change() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = true;
+    let call = |id: u64, name: &str, args: serde_json::Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+    let batch = json!([call(1, "add_marker", json!({"time": 1.0})), call(2, "set_track", json!({"track": 1, "mute": true}))]);
+    let what = h.app.mcp_waits_for_person(&batch).expect("it asks");
+    assert!(what.starts_with("2 changes"), "{what}");
+}
+
+/// REVIEW item 81: an assistant edit that changes nothing leaves the person's last step alone.
+#[test]
+fn mcp_a_no_op_edit_keeps_the_persons_step() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 3;
+    h.app.session.as_mut().unwrap().tracks[0].mute = true;
+    h.app.session_push("Mute");
+    let (len, label) = (h.app.session_hist.len(), h.app.session_hist[h.app.session_hist_pos].0.clone());
+    let (err, text) = mcp_call(&mut h, 1, "set_track", json!({"track": 0, "mute": true}));
+    assert!(!err, "{text}");
+    assert_eq!(h.app.session_hist.len(), len);
+    assert_eq!(h.app.session_hist[h.app.session_hist_pos].0, label, "still the person's step");
+}
+
+/// REVIEW items 82, 84, 201: set_routing changes nothing when one argument is wrong; deleting a
+/// track above the person's selection keeps the selection on its track; set_effect answers the
+/// value it stored.
+#[test]
+fn mcp_tools_leave_no_half_changes_and_answer_what_they_stored() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 3;
+    let (err, _) = mcp_call(&mut h, 1, "add_bus", json!({"name": "Bus A"}));
+    assert!(!err);
+    let before = h.app.session.as_ref().unwrap().tracks[1].io.output.clone();
+    let (err, _) = mcp_call(&mut h, 2, "set_routing", json!({"track": 1, "output": "Bus A", "send_to": "NoSuchBus"}));
+    assert!(err, "refused");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[1].io.output, before, "the output is unchanged");
+    // the person's selected track keeps its identity
+    let s = h.app.session.as_mut().unwrap();
+    s.selected_track = 2;
+    let picked = s.tracks[2].id;
+    let (err, text) = mcp_call(&mut h, 3, "remove_track", json!({"track": 0}));
+    assert!(!err, "{text}");
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks[s.selected_track].id, picked);
+    // the answer is the stored value, after the effect's own limits
+    h.app.session.as_mut().unwrap().tracks[0].rack =
+        vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Chorus").expect("a chorus"))];
+    let (err, text) = mcp_call(&mut h, 4, "set_effect", json!({"track": 0, "slot": 0, "param": "depth_ms", "value": 50}));
+    assert!(!err, "{text}");
+    assert!(!text.contains("50"), "{text}");
+}
+
+/// REVIEW item 203: a curve handle never bends a played volume lane past the fader's range.
+#[test]
+fn played_automation_stays_in_its_range() {
+    use crate::curves::Handles;
+    let env = vec![(0.0, 15.0), (10.0, 15.0)];
+    let hs = vec![Handles { on: true, broken: true, out_dt: 3.0, out_dv: 444.0, ..Default::default() }, Handles::default()];
+    let baked = crate::session::bake_within(&env, &hs, false, 0.01, -96.0, crate::session::TRACK_DB_MAX);
+    assert!(baked.iter().all(|k| k.1 <= crate::session::TRACK_DB_MAX), "{:?}", baked.iter().map(|k| k.1).fold(f32::MIN, f32::max));
+}
+
+/// REVIEW items 206, 207, 208, 211, 212: an assistant never replaces a window the person is
+/// filling in, never leaves the rack window on a moved slot, loses "Allow all" when the level
+/// changes, keeps the person's selection, and may use only the arguments a tool declares.
+#[test]
+fn mcp_leaves_the_persons_windows_and_choices_alone() {
+    use crate::rack::RackTarget;
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 3;
+    // 206
+    h.app.dialog = Some(crate::app::Dialog::Message("Wait".into(), "the person reads this".into()));
+    let (err, _) = mcp_call(&mut h, 1, "run_command", json!({"id": "view.zoom_full"}));
+    assert!(err, "refused while a window waits");
+    assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(t, _)) if t == "Wait"));
+    h.app.dialog = None;
+    // 207
+    h.app.session.as_mut().unwrap().tracks[0].rack = vec![
+        crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 1.0 }),
+        crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 2.0 }),
+    ];
+    h.app.rack_window = Some((RackTarget::Track(0), 1));
+    let (err, text) = mcp_call(&mut h, 2, "remove_effect", json!({"track": 0, "slot": 0}));
+    assert!(!err, "{text}");
+    assert_eq!(h.app.rack_window, None, "the window no longer edits another slot");
+    // 211
+    let s = h.app.session.as_mut().unwrap();
+    s.selected_track = 1;
+    s.selected_clip = None;
+    let file = h.app.files[0].name.clone();
+    let (_err, _text) = mcp_call(&mut h, 3, "add_clip", json!({"file": file, "track": 0, "start": 30.0}));
+    assert_eq!(h.app.session.as_ref().unwrap().selected_track, 1, "the person's track stays selected");
+    // 212
+    let (err, text) = mcp_call(&mut h, 4, "set_track", json!({"track": 0, "mute": true, "aaa": "padding"}));
+    assert!(err && text.contains("aaa"), "{text}");
+    // 208
+    let ctx = h.ctx.clone();
+    h.app.mcp_service(&ctx);
+    h.app.mcp.allow_all = true;
+    h.app.prefs.mcp_level = 2;
+    h.app.mcp_service(&ctx);
+    assert!(!h.app.mcp.allow_all, "a new level ends Allow all");
+}
+
+/// REVIEW item 236: Bounce renders in the background (the command returns at once), and the new
+/// track with its clip appears when the render is done.
+#[test]
+fn bounce_runs_in_the_background_and_places_its_clip() {
+    let mut h = Harness::new(true, true);
+    let ctx = h.ctx.clone();
+    let tracks = h.app.session.as_ref().unwrap().tracks.len();
+    h.app.session.as_mut().unwrap().selected_track = 0;
+    h.app.exec("multitrack.bounce_track", &ctx).expect("it starts");
+    assert!(h.app.extra.export_job.is_some(), "a render job runs");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), tracks, "nothing placed yet");
+    wait_for(&mut h, &|h| h.app.extra.export_job.is_none());
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks.len(), tracks + 1, "a new track");
+    assert_eq!(s.tracks[tracks].clips.len(), 1, "with the bounce on it");
+}
+
+/// REVIEW item 32: a mix far longer than memory is refused before anything is allocated.
+#[test]
+fn a_mix_that_cannot_fit_is_refused() {
+    assert!(crate::session::mix_room(48000, 0.0, 1e9).is_err());
+    assert!(crate::session::mix_room(48000, 0.0, f64::INFINITY).is_err());
+    assert!(crate::session::mix_room(48000, 0.0, 10.0).is_ok());
+}
+
+/// REVIEW item 100: a track routed to a bus bounces with its sound, and the Master's gain is
+/// not baked in (the new track plays through the Master again).
+#[test]
+fn bounce_takes_the_track_alone_not_the_master() {
+    let peak_of_bounce = |master_db: f32| -> f32 {
+        let mut h = Harness::new(true, true);
+        let ctx = h.ctx.clone();
+        let s = h.app.session.as_mut().unwrap();
+        let b = s.add_bus();
+        let key = crate::session::Session::bus_name_for(s.tracks[b].id);
+        s.tracks[0].io.output = key;
+        s.master_db = master_db;
+        s.selected_track = 0;
+        let tracks = s.tracks.len();
+        h.app.exec("multitrack.bounce_track", &ctx).expect("it starts");
+        wait_for(&mut h, &|h| h.app.extra.export_job.is_none());
+        let s = h.app.session.as_ref().unwrap();
+        let fid = s.tracks[tracks].clips[0].file_id;
+        let d = &h.app.file(fid).unwrap().data;
+        d.ch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    let flat = peak_of_bounce(0.0);
+    assert!(flat > 0.01, "the bus-routed track is heard: {flat}");
+    let loud = peak_of_bounce(6.0);
+    assert!((loud - flat).abs() < 1e-4, "the Master's +6 dB is not in the bounce: {flat} vs {loud}");
 }

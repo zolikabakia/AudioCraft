@@ -94,16 +94,13 @@ pub fn own_folders(exe: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// The folders `bundled()` searches: the program's own folder (and a macOS bundle's
-/// `Resources`); with `dev` (a debug build) also the folders above it, the working folder and
-/// the source folder.
-pub fn bundled_roots(exe: Option<&Path>, cwd: Option<&Path>, manifest: Option<&Path>, dev: bool) -> Vec<PathBuf> {
+/// `Resources`); with `dev` (a debug build) also the source folder it was built from, where
+/// `vendor/ffmpeg` sits. Never the working folder or the folders above the program: a source
+/// build run from Downloads or another account's `F:endor` would run a planted copy (REVIEW
+/// items 26, 192). `cwd` is kept for the callers and never searched.
+pub fn bundled_roots(exe: Option<&Path>, _cwd: Option<&Path>, manifest: Option<&Path>, dev: bool) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = own_folders(exe);
-    if let Some(dir) = exe.and_then(|e| e.parent())
-        && dev {
-            roots.extend(dir.ancestors().skip(1).take(5).map(Path::to_path_buf));
-        }
     if dev {
-        roots.extend(cwd.map(Path::to_path_buf));
         roots.extend(manifest.map(Path::to_path_buf));
     }
     roots
@@ -147,9 +144,29 @@ pub fn trusted_by(p: &Path, me: u32) -> bool {
             .filter(|d| !d.as_os_str().is_empty())
             .all(|d| std::fs::metadata(d).map(|m| ok(&m)).unwrap_or(false))
     };
-    let Ok(m) = std::fs::symlink_metadata(p) else { return false };
-    // a link: its owner (a link's own permission bits mean nothing) and where it sits
-    if m.file_type().is_symlink() && !(owner_ok(&m) && folders_ok(p)) {
+    // every link of a chain, one hop at a time: its owner (a link's own permission bits mean
+    // nothing) and the folders it sits in; a middle link another account could repoint is
+    // refused (REVIEW item 287)
+    let mut cur = p.to_path_buf();
+    for _ in 0..40 {
+        let Ok(m) = std::fs::symlink_metadata(&cur) else { return false };
+        if !m.file_type().is_symlink() {
+            break;
+        }
+        if !(owner_ok(&m) && folders_ok(&cur)) {
+            return false;
+        }
+        let Ok(next) = std::fs::read_link(&cur) else { return false };
+        cur = if next.is_absolute() {
+            next
+        } else {
+            match cur.parent() {
+                Some(d) => d.join(next),
+                None => next,
+            }
+        };
+    }
+    if std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
         return false;
     }
     // the real file and every folder on its real path
@@ -170,26 +187,48 @@ fn trusted_own(p: &Path) -> bool {
 
 /// Confirm that an executable is a real FFmpeg we can run, not just a file with the right name.
 pub fn usable(path: &Path) -> bool {
-    command(path)
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    probe_version(path, PROBE_LIMIT).is_some()
 }
 
 /// The first line of `ffmpeg -version`, or a short note when it doesn't run.
 pub fn version(exe: &Path) -> String {
-    match command(exe).arg("-version").stderr(Stdio::null()).output() {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .next()
-            .unwrap_or("FFmpeg")
-            .trim()
-            .to_string(),
-        _ => "does not run".into(),
+    match probe_version(exe, PROBE_LIMIT) {
+        Some(out) => out.lines().next().unwrap_or("FFmpeg").trim().to_string(),
+        None => "does not run".into(),
     }
+}
+
+/// How long a decoder may take to answer `-version`.
+pub const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What `exe -version` prints when it succeeds within `limit`; a program that hangs (a GUI
+/// tool, a wrapper waiting for input) is stopped, never waited for (REVIEW item 70).
+pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
+    use std::io::Read as _;
+    let mut child = command(exe).arg("-version").stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    // read on a helper so a full pipe never blocks the program before it exits
+    let reader = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = out.read_to_end(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // the reader is left to finish on its own: a program the stopped one started
+                // may still hold the pipe open
+                return None;
+            }
+        }
+    };
+    let text = reader.join().unwrap_or_default();
+    status.filter(|s| s.success()).map(|_| String::from_utf8_lossy(&text).to_string())
 }
 
 fn on_path() -> Option<PathBuf> {
@@ -220,6 +259,41 @@ fn system_dirs(os: &str, path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     dirs
 }
 
+/// A program of the operating system by its full path, never a copy beside AudioCraft or in
+/// the working folder: Windows searches the program's own folder first, and an empty PATH entry
+/// is the working folder on Unix (REVIEW items 135, 193). On Windows `name` is relative to the
+/// system folder (`System32`); elsewhere the first absolute PATH entry holding it, else
+/// `/usr/bin`.
+pub fn system_program(name: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        system_folder().join(name)
+    }
+    #[cfg(not(windows))]
+    {
+        system_dirs(std::env::consts::OS, std::env::var_os("PATH").as_deref())
+            .into_iter()
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("/usr/bin").join(name))
+    }
+}
+
+/// Windows' system folder (`C:\Windows\System32`), from Windows itself.
+#[cfg(windows)]
+pub fn system_folder() -> PathBuf {
+    use std::os::windows::ffi::OsStringExt as _;
+    let mut buf = [0u16; 512];
+    // SAFETY: the buffer and its length are given together; the call writes at most that many
+    // characters and returns how many (0 on failure)
+    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n > 0 && n < buf.len() {
+        PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
+    } else {
+        PathBuf::from(r"C:\Windows\System32")
+    }
+}
+
 /// `system_dirs` for the tests, with PATH given as text.
 #[cfg(test)]
 pub fn system_dirs_for_test(os: &str, path: &str) -> Vec<PathBuf> {
@@ -229,9 +303,24 @@ pub fn system_dirs_for_test(os: &str, path: &str) -> Vec<PathBuf> {
 /// The decoder for export and import: the person's choice, then the bundled copy, then PATH.
 /// No probe process is started for the common case, so finding it costs nothing.
 pub fn find() -> Option<PathBuf> {
+    // the order video import uses ("bundled first, then downloaded, then the system's"), so
+    // a decoder that imports video also exports MP3 and AAC (REVIEW item 195): the chosen one,
+    // the folders chosen in Preferences > Video, the bundled and downloaded builds, then PATH
     selected()
-        .or_else(bundled)
+        .or_else(|| chosen_folders().iter().find_map(|f| exe_below(f, 2)))
+        .or_else(|| installed().into_iter().next().map(|i| i.path))
         .or_else(|| on_path().filter(|p| usable(p)))
+}
+
+static CHOSEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The folders chosen in Preferences > Video (kept when the preferences change).
+pub fn set_chosen_folders(f: Vec<PathBuf>) {
+    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+
+fn chosen_folders() -> Vec<PathBuf> {
+    CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Where downloaded decoders are installed (one sub-folder per build), in the person's own
@@ -372,7 +461,8 @@ pub fn installed() -> Vec<Installed> {
 
 /// Download and unpack a catalogue build into the decoders folder. Runs on a worker thread;
 /// uses the curl and tar programs that ship with Windows 10+ and every Linux desktop.
-pub fn download(id: &str) -> Result<PathBuf, String> {
+/// (Stopped when `cancel` is set: the Video page's Cancel.)
+pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<PathBuf, String> {
     let d = catalogue()
         .iter()
         .find(|d| d.id == id)
@@ -387,21 +477,41 @@ pub fn download(id: &str) -> Result<PathBuf, String> {
     } else {
         "download.tar.xz"
     });
-    let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
-    let got = command(curl)
-        .args(["-L", "--fail", "--silent", "--show-error", "-o"])
+    let curl = system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
+    // a dropped connection or a captive portal ends the download within a minute or so, and
+    // only https is followed (REVIEW item 69)
+    let mut child = command(&curl)
+        .args(["-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https"])
+        .args(["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60", "-o"])
         .arg(&archive)
         .arg(d.url)
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Could not start curl: {e}"))?;
-    if !got.status.success() {
-        return Err(format!(
-            "Download failed: {}",
-            String::from_utf8_lossy(&got.stderr).trim()
-        ));
+    let status = loop {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&archive);
+            return Err("Download cancelled.".into());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(e) => return Err(format!("curl: {e}")),
+        }
+    };
+    if !status.success() {
+        let mut err = String::new();
+        if let Some(mut e) = child.stderr.take() {
+            use std::io::Read as _;
+            let _ = e.read_to_string(&mut err);
+        }
+        return Err(format!("Download failed: {}", err.trim()));
     }
-    let tar = if cfg!(windows) { "tar.exe" } else { "tar" };
-    let unpacked = command(tar)
+    let tar = system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
+    let unpacked = command(&tar)
         .arg("-xf")
         .arg(&archive)
         .arg("-C")

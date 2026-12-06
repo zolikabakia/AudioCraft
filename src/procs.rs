@@ -3,10 +3,9 @@
 use crate::audio::{AudioData, undb};
 use std::f32::consts::PI;
 
-/// Gain at relative position x (0..1) from a curve of (x 0..1, value) points.
-pub fn curve_at(points: &[(f32, f32)], x: f32) -> f32 {
-    let mut p = points.to_vec();
-    p.sort_by(|a, b| a.0.total_cmp(&b.0));
+/// Gain at relative position x (0..1) from a curve of (x 0..1, value) points already sorted
+/// by x (sorted once by the caller, never per sample; REVIEW item 145).
+fn sorted_curve_at(p: &[(f32, f32)], x: f32) -> f32 {
     match p.len() {
         0 => 1.0,
         1 => p[0].1,
@@ -29,9 +28,12 @@ pub fn curve_at(points: &[(f32, f32)], x: f32) -> f32 {
 pub fn envelope(d: &mut AudioData, a: usize, b: usize, points: &[(f32, f32)], db: bool) {
     let (a, b) = d.span(a, b);
     let n = (b.saturating_sub(a)).max(1) as f32;
+    // sorted once, not once per sample (REVIEW item 145)
+    let mut p = points.to_vec();
+    p.sort_by(|a, b| a.0.total_cmp(&b.0));
     for c in d.ch.iter_mut() {
         for (i, s) in c[a..b].iter_mut().enumerate() {
-            let v = curve_at(points, i as f32 / n);
+            let v = sorted_curve_at(&p, i as f32 / n);
             *s *= if db { undb(v) } else { v.clamp(0.0, 4.0) };
         }
     }
@@ -91,18 +93,19 @@ pub fn delete_silence(
 ) -> (AudioData, usize) {
     let spans = quiet_spans(d, a, b, thr_db, min_s);
     let keep = (keep_s * d.rate as f32) as usize;
-    let mut out = d.clone();
+    let mut cuts = vec![];
     let mut removed = 0;
-    for (s, e) in spans.iter().rev() {
+    for (s, e) in spans.iter() {
         let half = keep / 2;
         let cs = (s + half).min(*e);
         let ce = e.saturating_sub(half).max(cs);
         if ce > cs {
-            out = out.without(cs, ce);
+            cuts.push((cs, ce));
             removed += ce - cs;
         }
     }
-    (out, removed)
+    // one copy, whatever the number of pauses (REVIEW item 144)
+    (d.without_ranges(&cuts), removed)
 }
 
 /// Mark Audio: start times (seconds) of sound after quiet spans.
@@ -229,11 +232,19 @@ pub fn dtmf(
 
 /// Auto Heal: rebuild a short selection from the audio around it (crossfading a copy of what
 /// precedes it into a copy of what follows), removing clicks, pops and short noises.
+/// Whether `auto_heal` can heal `a..b` of a file `n` frames long: as much audio as the
+/// selection on each side of it.
+pub fn can_auto_heal(n: usize, a: usize, b: usize) -> bool {
+    let b = b.min(n);
+    let len = b.saturating_sub(a);
+    !(len == 0 || a < len || b + len > n)
+}
+
 pub fn auto_heal(d: &mut AudioData, a: usize, b: usize) -> bool {
     let n = d.frames();
     let b = b.min(n);
     let len = b.saturating_sub(a);
-    if len == 0 || a < len || b + len > n {
+    if !can_auto_heal(n, a, b) {
         return false;
     }
     for c in d.ch.iter_mut() {

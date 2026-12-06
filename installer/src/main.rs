@@ -86,11 +86,35 @@ fn make_shortcut(link: &Path, target: &Path) -> Result<(), String> {
         ps_quote(&dir.display().to_string()),
         ps_quote(&format!("{},0", target.display())),
     );
-    let ok = hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]))
+    let ok = hidden(Command::new(system_program(r"WindowsPowerShell\v1.0\powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &script]))
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
     if ok { Ok(()) } else { Err(format!("could not make the shortcut {}", link.display())) }
+}
+
+/// A Windows program by its full path in the system folder: run by bare name, Windows would
+/// look beside the installer first, where a downloaded `powershell.exe`, `reg.exe` or
+/// `cmd.exe` could wait (REVIEW item 162).
+fn system_program(name: &str) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt as _;
+        let mut buf = [0u16; 512];
+        // SAFETY: the buffer and its length are given together; the call writes at most that
+        // many characters and returns how many (0 on failure)
+        let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        let dir = if n > 0 && n < buf.len() {
+            std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
+        } else {
+            std::path::PathBuf::from(r"C:\Windows\System32")
+        };
+        dir.join(name)
+    }
+    #[cfg(not(windows))]
+    {
+        std::path::PathBuf::from(name)
+    }
 }
 
 /// Run a helper program without a console window flashing up.
@@ -104,7 +128,7 @@ fn hidden(c: &mut Command) -> &mut Command {
 }
 
 fn reg_set(name: &str, kind: &str, value: &str) -> bool {
-    hidden(Command::new("reg").args(["add", UNINSTALL_KEY, "/v", name, "/t", kind, "/d", value, "/f"]))
+    hidden(Command::new(system_program("reg.exe")).args(["add", UNINSTALL_KEY, "/v", name, "/t", kind, "/d", value, "/f"]))
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
@@ -148,6 +172,13 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
             let _ = std::fs::copy(&me, &uninstaller);
         }
     }
+    // what was installed, so uninstalling removes exactly that and never a person's own files
+    // kept in the folder (REVIEW item 161)
+    let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    listed.push("uninstall.exe".into());
+    listed.push(MANIFEST.into());
+    std::fs::write(dir.join(MANIFEST), listed.join("\n"))
+        .map_err(|e| format!("could not write {}: {e}", dir.join(MANIFEST).display()))?;
     if let Some(l) = start_menu_link() {
         make_shortcut(&l, &exe)?;
     }
@@ -162,8 +193,9 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
         && reg_set("Publisher", "REG_SZ", "AudioCraft")
         && reg_set("DisplayIcon", "REG_SZ", &exe.display().to_string())
         && reg_set("InstallLocation", "REG_SZ", &dir.display().to_string())
-        && reg_set("UninstallString", "REG_SZ", &format!("\"{}\" --uninstall", uninstaller.display()))
-        && reg_set("QuietUninstallString", "REG_SZ", &format!("\"{}\" --uninstall --quiet", uninstaller.display()))
+        // the folder is named, so an install made with --dir is uninstalled from there (161)
+        && reg_set("UninstallString", "REG_SZ", &format!("\"{}\" --uninstall --dir \"{}\"", uninstaller.display(), dir.display()))
+        && reg_set("QuietUninstallString", "REG_SZ", &format!("\"{}\" --uninstall --quiet --dir \"{}\"", uninstaller.display(), dir.display()))
         && reg_set("EstimatedSize", "REG_DWORD", &kb)
         && reg_set("NoModify", "REG_DWORD", "1")
         && reg_set("NoRepair", "REG_DWORD", "1");
@@ -179,20 +211,65 @@ fn uninstall(dir: &Path) -> Result<(), String> {
     for l in [start_menu_link(), desktop_link()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
-    let _ = hidden(Command::new("reg").args(["delete", UNINSTALL_KEY, "/f"])).status();
+    let _ = hidden(Command::new(system_program("reg.exe")).args(["delete", UNINSTALL_KEY, "/f"])).status();
     if !dir.join("audiocraft.exe").exists() {
         return Ok(());
     }
-    // a program cannot delete its own folder while it runs: a hidden shell waits a moment
-    // after it closes, then removes the folder
-    let target = dir.display().to_string();
-    if target.len() < 10 || !target.to_lowercase().contains("audiocraft") {
-        return Err(format!("{target} does not look like AudioCraft's folder; remove it by hand"));
+    remove_installed(dir)?;
+    // a program cannot delete itself while it runs: a hidden shell waits a moment after it
+    // closes, then removes the uninstaller and the folder, only if nothing else is left in it
+    // (`rmdir` without /S). The line is handed over exactly: cmd reads its own quoting (160)
+    let line = finish_line(dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        hidden(Command::new(system_program("cmd.exe")).raw_arg(&line))
+            .spawn()
+            .map_err(|e| format!("could not remove {}: {e}", dir.display()))?;
     }
-    hidden(Command::new("cmd").args(["/C", &format!("ping -n 3 127.0.0.1 >nul & rmdir /S /Q \"{target}\"")]))
-        .spawn()
-        .map_err(|e| format!("could not remove {target}: {e}"))?;
+    #[cfg(not(windows))]
+    let _ = line;
     Ok(())
+}
+
+/// The list of installed files (one relative path a line) the installer writes.
+const MANIFEST: &str = "installed-files.txt";
+
+/// Remove the files the manifest lists (all but the running uninstaller) and the folders they
+/// leave empty. Without a manifest (an install from before it), only `audiocraft.exe`'s own
+/// known files go. A person's files in the folder are never touched (REVIEW item 161).
+fn remove_installed(dir: &Path) -> Result<(), String> {
+    let listed: Vec<String> = match std::fs::read_to_string(dir.join(MANIFEST)) {
+        Ok(t) => t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
+        Err(_) => unpack(PAYLOAD)?.into_iter().map(|e| e.path).collect(),
+    };
+    let mut folders: Vec<PathBuf> = vec![];
+    for rel in &listed {
+        // only paths inside the folder (a damaged list never reaches outside it)
+        if rel.contains("..") || Path::new(rel).is_absolute() || rel == "uninstall.exe" {
+            continue;
+        }
+        let p = dir.join(rel.replace('/', "\\"));
+        let _ = std::fs::remove_file(&p);
+        let mut up = p.parent();
+        while let Some(f) = up.filter(|f| f.starts_with(dir) && *f != dir) {
+            folders.push(f.to_path_buf());
+            up = f.parent();
+        }
+    }
+    folders.sort_by_key(|f| std::cmp::Reverse(f.components().count()));
+    folders.dedup();
+    for f in folders {
+        let _ = std::fs::remove_dir(f);
+    }
+    Ok(())
+}
+
+/// The command line the finishing shell runs: wait for the uninstaller to close, delete it,
+/// then remove the folder if it is empty.
+fn finish_line(dir: &Path) -> String {
+    let d = dir.display();
+    format!("/C ping -n 3 127.0.0.1 >nul & del /F /Q \"{d}\\uninstall.exe\" & rmdir \"{d}\"")
 }
 
 #[cfg(windows)]
@@ -246,7 +323,14 @@ mod ui {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let quiet = args.iter().any(|a| a == "--quiet");
-    let custom = args.iter().position(|a| a == "--dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let mut custom = args.iter().position(|a| a == "--dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    // an uninstall started without --dir removes the copy it belongs to: its own folder (161)
+    if custom.is_none() && args.iter().any(|a| a == "--uninstall") {
+        custom = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf))
+            .filter(|d| d.join("audiocraft.exe").exists());
+    }
     let Some(dir) = custom.or_else(default_dir) else {
         ui::error("Your user folder (LOCALAPPDATA) is not set, so there is nowhere to install AudioCraft.");
         std::process::exit(1);
@@ -361,6 +445,23 @@ mod tests {
         assert!(unpack(&p[..p.len() - 1]).is_err(), "cut short");
         assert!(unpack(&pack(&[("../evil.exe", b"x")])).is_err(), "outside the folder");
         assert!(unpack(&pack(&[("C:/evil.exe", b"x")])).is_err(), "another drive");
+    }
+
+    #[test]
+    fn uninstalling_removes_only_what_was_installed() {
+        // REVIEW items 160, 161: a person's own session in the folder stays, and so does the folder
+        let dir = std::env::temp_dir().join(format!("ac_uninstall_test_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).expect("folder");
+        std::fs::write(dir.join("audiocraft.exe"), b"exe").expect("write");
+        std::fs::write(dir.join("docs").join("README.md"), b"read me").expect("write");
+        std::fs::write(dir.join("my.sesx"), b"mine").expect("write");
+        std::fs::write(dir.join(MANIFEST), "audiocraft.exe\ndocs/README.md\nuninstall.exe\n../outside.txt").expect("write");
+        remove_installed(&dir).expect("removed");
+        assert!(!dir.join("audiocraft.exe").exists() && !dir.join("docs").exists());
+        assert!(dir.join("my.sesx").exists(), "the person's file stays");
+        let line = finish_line(&dir);
+        assert!(line.contains(&format!("rmdir \"{}\"", dir.display())) && !line.contains("/S"), "{line}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 12. Clippy findings (Low)
+### - [x] 12. Clippy findings (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the clippy fix list is worked through: `cargo clippy --all-targets` reports no warnings on Windows or Linux. Test: clippy in CI
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present
 
@@ -28,9 +29,10 @@ The Review workflow's clippy run finds about 430 lints in the project's own code
 The full list with locations is in the issue "Automated review: fix list (main)".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
 
-### - [ ] 190. `even_out`'s doc comment moved onto `REC_CHUNK` (Low)
+### - [x] 190. `even_out`'s doc comment moved onto `REC_CHUNK` (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the doc comment is back above `even_out`. Test: none needed
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:791`: item 1's fix inserted `REC_CHUNK` and `RecBuf` between `even_out` and its doc

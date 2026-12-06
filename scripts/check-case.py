@@ -67,6 +67,25 @@ for f in (ROOT / "src").rglob("*.rs"):
             if not prev:
                 problems.append(f"{f.relative_to(ROOT)}: mod {name} has no {name}.rs in this case")
 
+# every .rs file is named by some `mod` (or `#[path]`), so none sits unbuilt (REVIEW item 158)
+named = set()
+for f in (ROOT / "src").rglob("*.rs"):
+    text = f.read_text(encoding="utf-8", errors="replace")
+    here = f.parent if f.name in ("main.rs", "lib.rs", "mod.rs") else f.parent / f.stem
+    for m in re.finditer(r'^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;', text, re.M):
+        named.add((here / f"{m.group(1)}.rs").resolve())
+        named.add((here / m.group(1) / "mod.rs").resolve())
+    for m in re.finditer(r'#\[path\s*=\s*"([^"]+)"\]', text):
+        named.add((f.parent / m.group(1)).resolve())
+for f in (ROOT / "src").rglob("*.rs"):
+    if f.name in ("main.rs", "lib.rs") and f.parent == ROOT / "src":
+        continue
+    # a build folder left inside src (CACHEDIR.TAG marks one) holds generated code, not ours
+    if any((d / "CACHEDIR.TAG").exists() for d in f.parents if ROOT / "src" in d.parents):
+        continue
+    if f.resolve() not in named:
+        problems.append(f"{f.relative_to(ROOT)}: no `mod` names it, so it is never built")
+
 if problems:
     print("Paths Linux would not find:")
     for p in problems:

@@ -9,6 +9,11 @@ concurrency:
   group: build
   cancel-in-progress: true
 
+# read-only by default: only the FFmpeg mirror and the release jobs may write, and they build
+# nothing (REVIEW item 165)
+permissions:
+  contents: read
+
 jobs:
   macos:
     strategy:
@@ -21,9 +26,13 @@ jobs:
             arch: x86_64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build and package
         run: |
           set -o pipefail
@@ -33,7 +42,7 @@ jobs:
         run: |
           echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|ld: |Undefined symbols|clang: error|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-macos-${{ matrix.arch }}
           path: dist/macos/*.dmg
@@ -42,15 +51,19 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.99.1"
       - name: Install Linux system libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
             libx11-dev libxcb1-dev libxkbcommon-dev libxrandr-dev libxi-dev \
             libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build and package AppImage
         run: |
           set -o pipefail
@@ -60,26 +73,25 @@ jobs:
         run: |
           echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|ld: |clang: error|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-linux-x86_64
           path: dist/*.AppImage
           if-no-files-found: error
 
-  windows:
-    runs-on: windows-latest
+  ffmpeg:
+    # fetches the pinned FFmpeg archive and keeps a copy in a release of this repo. The only job
+    # that may write to the repo, and it builds nothing: no build script ever runs next to a
+    # write token (REVIEW item 165)
+    runs-on: ubuntu-latest
     permissions:
       contents: write # keeps the pinned FFmpeg archive in a release of this repo
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Fetch the bundled FFmpeg
-        shell: bash
+      - name: Fetch and check the bundled FFmpeg
         # vendor/ffmpeg/bin is not in git (the exe is 138 MB). The build is the pinned BtbN one that
         # vendor/ffmpeg/NOTICE.md describes. BtbN prunes old daily releases, so the first run copies
         # the checked archive to this repo's pre-release "ffmpeg-N-129166-gae9f4540cb" and later
-        # runs download it from there. Both hashes are checked whichever source is used.
+        # runs download it from there. Its hash is checked whichever source is used.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -87,15 +99,14 @@ jobs:
           zip=ffmpeg-N-129166-gae9f4540cb-win64-lgpl.zip
           mirror=ffmpeg-N-129166-gae9f4540cb
           upstream=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-21-12-37/$zip
-          ws=$(pwd)
-          dl=$(mktemp -d)
-          cd "$dl"
+          mkdir -p ffmpeg-in
+          cd ffmpeg-in
           fresh=0
           if gh release download "$mirror" -R "$GITHUB_REPOSITORY" -p "$zip" 2>/dev/null; then
             echo "FFmpeg from this repo's release $mirror"
           else
             echo "FFmpeg from BtbN (not mirrored yet)"
-            curl -sSfL --retry 3 -o "$zip" "$upstream"
+            curl -sSfL --proto =https --retry 3 -o "$zip" "$upstream"
             fresh=1
           fi
           echo "4a365a84e0be66214a65bd2d4406bd9ffa9c9260e20a993f385d14ed9a0a8c66  $zip" | sha256sum -c -
@@ -106,9 +117,38 @@ jobs:
               || gh release upload "$mirror" "$zip" -R "$GITHUB_REPOSITORY" --clobber \
               || echo "::warning::could not keep a copy of FFmpeg in release $mirror"
           fi
-          mkdir -p "$ws/vendor/ffmpeg/bin"
-          unzip -o -q -j "$zip" '*/bin/ffmpeg.exe' -d "$ws/vendor/ffmpeg/bin"
-          cd "$ws"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ffmpeg-archive
+          path: ffmpeg-in/*.zip
+          if-no-files-found: error
+
+  windows:
+    needs: [ffmpeg]
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ffmpeg-archive
+          path: ffmpeg-in
+      - name: Unpack the bundled FFmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip=ffmpeg-in/ffmpeg-N-129166-gae9f4540cb-win64-lgpl.zip
+          echo "4a365a84e0be66214a65bd2d4406bd9ffa9c9260e20a993f385d14ed9a0a8c66  $zip" | sha256sum -c -
+          mkdir -p vendor/ffmpeg/bin
+          unzip -o -q -j "$zip" '*/bin/ffmpeg.exe' -d vendor/ffmpeg/bin
+          rm -rf ffmpeg-in
           echo "674099b77826e5619ad4d953d910e4ad0cc693eae4c881c1a5a7fe97917c0bb2  vendor/ffmpeg/bin/ffmpeg.exe" | sha256sum -c -
       - name: Build installer
         shell: bash
@@ -121,29 +161,52 @@ jobs:
         run: |
           echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|LNK|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-windows-x86_64
           path: dist/windows/*.exe
           if-no-files-found: error
 
+  tests:
+    # the tests, as AGENTS.md runs them: a release is published only when they pass (REVIEW 159)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.99.1"
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
+            libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Run the tests
+        run: cargo test --offline --locked -- --test-threads=1
+
   release:
     # puts the builds on the Releases page as v<version> (from Cargo.toml), once, and only when
-    # every build succeeded. A version already released is never touched again: a later push
+    # every build and the tests succeeded. A version already released is never touched again: a later push
     # without a version bump would otherwise replace its downloads with builds of later code
     # while the tag stays on the first commit (REVIEW item 159)
-    needs: [macos, linux, windows]
+    needs: [macos, linux, windows, tests]
     if: ${{ success() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           sparse-checkout: Cargo.toml
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          # the builds only (the FFmpeg archive is a build input, not a download)
+          pattern: audiocraft-*
           path: out
           merge-multiple: true
       - name: Publish release

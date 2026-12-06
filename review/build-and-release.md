@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 160. Uninstall probably leaves the AudioCraft folder (Medium, to confirm)
+### - [x] 160. Uninstall probably leaves the AudioCraft folder (Medium, to confirm)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the finishing shell gets its exact command line (`raw_arg`). Test: `installer` test `uninstalling_removes_only_what_was_installed`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:192`: `Command::new("cmd").args(["/C", ... rmdir /S /Q \"{target}\"])` goes
@@ -19,9 +20,10 @@ final `rmdir` of the empty folder to the shell) and check the result. **Test:** 
 handed to cmd from a factored-out function; or, on Windows, uninstall a `--files-only` install in a temp
 folder and check the folder is gone.
 
-### - [ ] 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
+### - [x] 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the installer writes a list of what it installed; uninstall removes only that and the folder only when empty; the uninstall entry names the folder, and without --dir the uninstaller's own folder is used. Test: `installer` test `uninstalling_removes_only_what_was_installed`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:165`: UninstallString is `"uninstall.exe" --uninstall` without `--dir`, so an
@@ -34,9 +36,10 @@ and sessions stay: `uninstall.exe --uninstall --dir D:\AudioCraft` deletes the s
 installed files (a manifest) and remove the folder only if empty. **Test:** a manifest-based remover in
 a temp folder leaves an extra `my.sesx`; the registered UninstallString contains the `--dir` path.
 
-### - [ ] 166. The Windows installer script can pack an old AudioCraft (Medium)
+### - [x] 166. The Windows installer script can pack an old AudioCraft (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the script takes the release from CARGO_TARGET_DIR when set and checks the FFmpeg hash before packing. Test: none (script)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-windows-installer.py:20`: `REL` is fixed at `target/release`, but `cargo build --release`
@@ -60,9 +63,10 @@ permissions) into an empty file with a recorded size of 0, so the installer inst
 **Fix:** fail the build with the path; refuse a payload without `audiocraft.exe`. **Test:** packing,
 moved into a function returning Result, gives Err for a folder with an unreadable entry.
 
-### - [ ] 168. Packages ship without third-party licence notices (Medium)
+### - [x] 168. Packages ship without third-party licence notices (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `scripts/third-party-licenses.py` writes THIRD-PARTY-LICENSES.txt (every crate in Cargo.lock with its licence and texts, the vendored notices, the standard MIT and Apache texts); every package script copies it. Test: `tests_review::item168_packages_carry_every_crates_licence`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-linux.sh:203`, `scripts/build-appimage.sh:52`, `scripts/build-macos.sh:48` and
@@ -91,9 +95,10 @@ folder, against build-files.txt.
 **Fix:** glob `vendor/crates/alsa-sys*/src/generated.rs`; add `--offline` to the zigbuild call.
 **Test:** `alsa_functions()` with `CARGO_HOME` at an empty temp folder returns a non-empty list.
 
-### - [ ] 179. The AppImage tools have no recorded source, hash or full licence (Medium)
+### - [x] 179. The AppImage tools have no recorded source, hash or full licence (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `tools/appimage/SOURCE.md` records where the tools come from, their SHA-256 and the runtime's parts and licences (libfuse LGPL 2.1 and others); `build-appimage.sh` checks `SHA256SUMS` first and puts the list in the AppImage; README corrected. Test: `tests_review::item179_the_appimage_tools_are_checked`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `tools/appimage/runtime-x86_64` and `appimagetool-x86_64.AppImage` are committed without a version,
@@ -118,9 +123,10 @@ replaces the old one in the build folder, and dev runs and tests keep the old FF
 **Fix:** rerun-if-changed for the name actually used; compare modification time or a hash as well.
 **Test:** `copy_if_changed` with two equal-size files of different content updates the target.
 
-### - [ ] 200. The fix batch did not raise the version or add a CHANGELOG entry (Low)
+### - [x] 200. The fix batch did not raise the version or add a CHANGELOG entry (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): every fix round since raises PATCH with a CHANGELOG entry (0.23.2 to 0.23.11). Test: none (process)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present: the second fix batch (`ff4c6c64`) also left 0.23.1 and no CHANGELOG entry
 

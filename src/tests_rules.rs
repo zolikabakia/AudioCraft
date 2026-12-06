@@ -104,7 +104,11 @@ fn p2_dot_dot_resolves_on_disk() {
 fn p2_canonicalize_failing_falls_back_to_the_files_identity() {
     // the file's own copy on a RAM disk: one file identity, the same file (no "Song (2).wav")
     let same = |_: &Path| -> Option<FileId> { Some((7, 42)) };
-    assert!(same_file_with(Path::new("r:/Song.WAV"), Path::new("r:/Song.wav"), &no_canon, &same));
+    // case folds only where the file system does (Windows, macOS); on Linux the two names are
+    // two files and the text decides (REVIEW item 4)
+    if cfg!(any(windows, target_os = "macos")) {
+        assert!(same_file_with(Path::new("r:/Song.WAV"), Path::new("r:/Song.wav"), &no_canon, &same));
+    }
     // two files with their own identities (copies made with `cp -p` match on size and times:
     // those never decide)
     let differ = |p: &Path| -> Option<FileId> { Some((7, p.to_string_lossy().len() as u128)) };
@@ -131,6 +135,8 @@ fn p2_copies_with_the_same_size_and_times_are_two_files() {
     let b = d.join("b").join("take.wav");
     std::fs::create_dir_all(b.parent().unwrap()).unwrap();
     std::fs::copy(&a, &b).unwrap();
+    // `x/..` is walked on the disk outside Windows: the folder exists (REVIEW item 4)
+    std::fs::create_dir_all(d.join("a").join("x")).unwrap();
     let ia = crate::library::file_id(&a);
     let ib = crate::library::file_id(&b);
     if cfg!(any(windows, unix)) {
@@ -151,6 +157,7 @@ fn p2_finds_the_open_file_by_identity() {
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.add_file("take.wav".into(), Some(p.clone()), data, 16, false, "test");
     let id = h.app.files.last().unwrap().id;
+    std::fs::create_dir_all(d.join("x")).unwrap();
     assert_eq!(h.app.file_at(&d.join("x").join("..").join("take.wav")), Some(id));
     if cfg!(windows) {
         assert_eq!(h.app.file_at(&d.join("TAKE.WAV")), Some(id));
@@ -181,6 +188,54 @@ fn p2_write_guards_find_another_spelling_by_the_kept_identity() {
     };
     assert_eq!(h.app.open_file_at_write_with(&other, None, &id_of), Some(id));
     assert_eq!(calls.get(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn p2_write_guards_never_ask_other_volumes_or_the_interface_at_open() {
+    // opening asks the disk nothing (REVIEW item 283): no identity is kept yet
+    let data = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let (pa, pb, pc) = (PathBuf::from("V1/a.wav"), PathBuf::from("V2/b.wav"), PathBuf::from("V2/c.wav"));
+    let a = h.app.add_file("a.wav".into(), Some(pa.clone()), data.clone(), 16, false, "test");
+    let b = h.app.add_file("b.wav".into(), Some(pb.clone()), data.clone(), 16, false, "test");
+    let c = h.app.add_file("c.wav".into(), Some(pc.clone()), data, 16, false, "test");
+    assert_eq!(h.app.file(a).unwrap().kept_identity(), None, "nothing looked up on open");
+    h.app.file(a).unwrap().keep_identity(Some((1, 10)));
+    h.app.file(b).unwrap().keep_identity(Some((2, 20)));
+    h.app.file(c).unwrap().keep_identity(None);
+    // a write on volume 1: the target and a (same volume) are asked; b (volume 2, maybe a
+    // share that went offline) and c (not found before) never are
+    let asked = std::cell::RefCell::new(Vec::<PathBuf>::new());
+    let id_of = |q: &Path| -> Option<FileId> {
+        asked.borrow_mut().push(q.to_path_buf());
+        if q == pa { Some((1, 10)) } else { Some((1, 99)) }
+    };
+    assert_eq!(h.app.open_file_at_write_with(Path::new("V1/new.wav"), None, &id_of), None);
+    let asked = asked.into_inner();
+    assert!(asked.contains(&pa), "{asked:?}");
+    assert!(!asked.contains(&pb) && !asked.contains(&pc), "{asked:?}");
+}
+
+#[test]
+fn p2_write_guards_find_a_file_another_program_replaced() {
+    // REVIEW item 289: a.wav replaced by a rename (a new file id) after it was opened; a write
+    // to it under another spelling is still refused
+    let d = temp("replaced");
+    let p = d.join("a.wav");
+    let data = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&p, &data, 16, false, false).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.app.add_file("a.wav".into(), Some(p.clone()), data.clone(), 16, false, "test");
+    h.app.file(id).unwrap().refresh_disk_identity();
+    let kept = h.app.file(id).unwrap().kept_identity().flatten();
+    let tmp = d.join("a-new.wav");
+    crate::audio::save_any(&tmp, &data, 16, false, false).unwrap();
+    std::fs::rename(&tmp, &p).unwrap();
+    assert_ne!(crate::library::file_id(&p), kept, "the rename gave it a new identity");
+    let other = d.join("a-link.wav");
+    std::fs::hard_link(&p, &other).unwrap();
+    assert_eq!(h.app.open_file_at_write(&other), Some(id));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -565,6 +620,17 @@ fn p3_new_saves_write_media_beside_the_session_as_dot_slash() {
 }
 
 #[test]
+fn p3_native_sessions_write_media_beside_the_session_as_dot_slash() {
+    // REVIEW item 95: the .acsession writer follows P3 too
+    let d = temp("dotslash-native");
+    let rain = d.join("rain.wav");
+    let s = crate::session::Session::new("Song", 48000, 1);
+    let v = crate::app::session_json(&s, &s.tracks, &[rain.to_string_lossy().to_string()], &d);
+    assert_eq!(v["relative_files"][0].as_str(), Some("./rain.wav"), "{}", v["relative_files"]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn relink_never_starts_at_a_bare_root() {
     use crate::library::relink_start;
     if cfg!(windows) {
@@ -838,6 +904,8 @@ fn a_source_there_but_unreadable_says_why() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let shot = h.app.screenshot.take();
     h.app.load_session(&sess);
+    // the media decode in the background (REVIEW item 105): the reason comes when it fails
+    crate::tests_app::wait_for(&mut h, &|h| h.app.imports.is_empty());
     h.app.screenshot = shot;
     let msg = h.app.relink.as_ref().map(|st| st.message.clone()).unwrap_or_default();
     assert!(msg.contains("could not be read"), "{msg}");

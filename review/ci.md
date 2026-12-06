@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 159. Published release downloads are replaced by builds of later code (High)
+### - [x] 159. Published release downloads are replaced by builds of later code (High)
 
-- **Status:** Fixed in part, see #4
+- **Status:** Fixed
+- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the build workflow runs the tests and the release needs them as well as every build. Test: none (workflow)
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: the release job runs only when every build succeeded and never touches a version already released; tests do not run in CI yet (item 4). Test: none (workflow)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 

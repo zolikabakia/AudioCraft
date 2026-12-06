@@ -285,6 +285,32 @@ impl App {
         }
     }
 
+    /// What each open plug-in editor holds now, by instance (`EffectSlot::uid`). No rack changes.
+    pub fn editor_states(&mut self) -> Vec<(u64, Vec<u8>)> {
+        let mut out = Vec::new();
+        for w in self.plug_dock.wins.iter_mut() {
+            if let Some(st) = w.ed.read_state() {
+                out.push((w.slot_uid, st));
+            }
+        }
+        out
+    }
+
+    /// The open session as it plays with what the open editors hold, for a render: a copy, so
+    /// the session, its racks and its changed mark are left as they are (REVIEW item 286).
+    pub fn session_for_render(&mut self) -> Option<crate::session::Session> {
+        let states = self.editor_states();
+        let mut s = self.session.clone()?;
+        with_states(&mut s.master.rack, &states);
+        for t in s.tracks.iter_mut() {
+            with_states(&mut t.rack, &states);
+            for c in t.clips.iter_mut() {
+                with_states(&mut c.rack, &states);
+            }
+        }
+        Some(s)
+    }
+
     /// The full state of the plug-in instance `uid` in rack `t`, read from its open editor (the
     /// window stays open); None when no editor is open on it.
     pub fn editor_state(&mut self, t: RackTarget, uid: u64) -> Option<Vec<u8>> {
@@ -1506,6 +1532,18 @@ pub mod native {
         pub fn park(&mut self) {}
         pub fn release(self, _main: isize) -> isize {
             0
+        }
+    }
+}
+
+
+/// Put the editors' `states` (by instance) into the plug-in slots of `slots` that hold them.
+pub fn with_states(slots: &mut [EffectSlot], states: &[(u64, Vec<u8>)]) {
+    for sl in slots.iter_mut() {
+        if let Some((_, st)) = states.iter().find(|(u, _)| *u == sl.uid)
+            && let Effect::Plugin { state, .. } = &mut sl.effect
+        {
+            *state = Some(st.clone());
         }
     }
 }

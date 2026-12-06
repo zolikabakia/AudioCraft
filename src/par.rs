@@ -63,9 +63,17 @@ where
                 })
             })
             .collect();
+        // every worker is waited for; a worker that panicked hands its panic to the caller, as
+        // with one thread, rather than a shorter result that fails far from the cause (REVIEW 58)
+        let mut failed = None;
         for h in handles {
-            // a worker that panicked leaves its part empty; the caller sees fewer results
-            parts.push(h.join().unwrap_or_default());
+            match h.join() {
+                Ok(p) => parts.push(p),
+                Err(e) => failed = failed.or(Some(e)),
+            }
+        }
+        if let Some(e) = failed {
+            std::panic::resume_unwind(e);
         }
     });
     parts.into_iter().flatten().collect()

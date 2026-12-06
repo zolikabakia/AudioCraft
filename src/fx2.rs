@@ -910,7 +910,9 @@ impl Fir {
 
 impl Processor for Fir {
     fn latency(&self) -> usize {
-        self.conv.latency()
+        // the convolver's block and the linear-phase taps' own delay, centred at half their
+        // length (REVIEW item 241)
+        self.conv.latency() + self.taps.len() / 2
     }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         // a redrawn curve swaps the filter and keeps what is playing through it

@@ -255,11 +255,12 @@ mod reg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
+    // Windows names and registry keys (REVIEW item 4): the module only acts there
+    #[cfg(windows)]
     #[test]
     fn the_open_commands_name_the_running_program() {
-        let exe = PathBuf::from(r"C:\Users\x\AppData\Local\Programs\AudioCraft\audiocraft.exe");
+        let exe = std::path::PathBuf::from(r"C:\Users\x\AppData\Local\Programs\AudioCraft\audiocraft.exe");
         let e = entries(&exe);
         let cmd = r#""C:\Users\x\AppData\Local\Programs\AudioCraft\audiocraft.exe" "%1""#;
         assert!(e.contains(&(r"Applications\audiocraft.exe\shell\open\command".into(), "".into(), cmd.into())));
