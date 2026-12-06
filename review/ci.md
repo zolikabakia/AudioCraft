@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 159. Published release downloads are replaced by builds of later code (High)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the build workflow runs the tests and the release needs them as well as every build. Test: none (workflow)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the build workflow runs the tests and the release needs them as well as every build. Test: none (workflow)
 - **Fixed:** 2026-12-04, commit `ff4c6c64`: the release job runs only when every build succeeded and never touches a version already released; tests do not run in CI yet (item 4). Test: none (workflow)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
@@ -34,3 +34,16 @@ lints still there.
 **Fix:** keep cargo's exit status; with a failure and no compiler messages write "clippy did not run" (as
 the audit part does) and fail the step. **Test:** `review-report.py` on an empty `clippy.json` says "did
 not run".
+
+### - [ ] 305. The fix-list issue no longer updates (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`.github/workflows/review.yml:60`: the issue step moved to `publish-report`, which has no checkout and
+no `GH_REPO`; `gh issue list/edit/create` then fails with "not a git repository" and `set -euo
+pipefail` stops it (`close-deleted-branch` sets `GH_REPO` for this reason). Every push leaves
+"Automated review: fix list (<branch>)" with its old content.
+
+**Fix:** `GH_REPO: ${{ github.repository }}` in that step's env, or `-R "$GITHUB_REPOSITORY"`.
+**Test:** a push updates its branch's issue (the run log shows the edit).

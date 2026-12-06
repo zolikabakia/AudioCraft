@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 13. Dependencies: one advisory to fix, some to watch (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `url` is 2.5.9 and `pin-project-lite` 0.2.19 (no longer yanked); the unmaintained ones stay on watch. Test: cargo audit in CI
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `url` is 2.5.9 and `pin-project-lite` 0.2.19 (no longer yanked); the unmaintained ones stay on watch. Test: cargo audit in CI
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 
 From cargo audit (the issue "Automated review: fix list (main)" keeps this current):

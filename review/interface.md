@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 39. The Leveler graph panics for a negative maximum gain (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the Leveler graph's curve (`dsp::leveler_curve`) limits by the bound's size with `audio::fit`. Test: `tests_review::item39_leveler_graph_with_a_negative_maximum`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Leveler graph's curve (`dsp::leveler_curve`) limits by the bound's size with `audio::fit`. Test: `tests_review::item39_leveler_graph_with_a_negative_maximum`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -20,7 +20,7 @@ program panics when the effect's window draws. AGENTS.md: no `clamp` with bounds
 ### - [x] 40. A very low sample rate panics the spectral and pitch displays (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the pitch display's range and the frequency zoom use `audio::fit`. Test: `tests_review::item40_a_very_low_rate_frequency_axis_zooms`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the pitch display's range and the frequency zoom use `audio::fit`. Test: `tests_review::item40_a_very_low_rate_frequency_axis_zooms`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
@@ -35,7 +35,7 @@ zoom the frequency axis.
 ### - [x] 70. Decoder probes can hang the window (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `-version` probes stop the program after 5 s (`ffmpeg::probe_version`). Test: `tests_review::item70_a_hanging_decoder_probe_is_stopped`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `-version` probes stop the program after 5 s (`ffmpeg::probe_version`). Test: `tests_review::item70_a_hanging_decoder_probe_is_stopped`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -50,7 +50,7 @@ a worker. **Test:** `version()` of a helper that sleeps 60 s returns "does not r
 ### - [x] 136. Diagnostics repairs or deletes in the wrong file (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Diagnostics' results are kept with the file and audio they were found in and let go when either changes; Mark All sorts the markers. Test: none (panel)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Diagnostics' results are kept with the file and audio they were found in and let go when either changes; Mark All sorts the markers. Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/dock.rs:2096`: the Diagnostics panel keeps its scan results (`diag_found`, frame ranges) in egui
@@ -66,7 +66,7 @@ another file current, run the repair path: B is unchanged and the results list i
 ### - [x] 137. Markers panel edits in Multitrack are never saved (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a marker renamed, moved or removed in the Markers panel marks the session changed (and the undo safety net records it). Test: none (panel)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a marker renamed, moved or removed in the Markers panel marks the session changed (and the undo safety net records it). Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:852`: removing (`markers.remove(i)`), renaming or retiming a marker writes into
@@ -79,8 +79,8 @@ removed. **Test:** open a session, remove a marker through `markers_panel`'s pat
 ### - [x] 138. Marker and metronome edits are outside Undo (Medium)
 
 - **Status:** Fixed in part, see #290
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -97,7 +97,7 @@ clip jumps back and the tempo stays.
 ### - [x] 139. Showing the Properties panel changes the selected track and clip (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Height and Clip Gain are written back only when changed, in the ranges the other controls allow. Test: none (panel)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Height and Clip Gain are written back only when changed, in the ranges the other controls allow. Test: none (panel)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:967`: Track Height is written back every frame as `h.clamp(50, 220)`, while drag-resize
@@ -126,7 +126,7 @@ exactly one.
 ### - [x] 141. The Rack Effect window follows a track index, not a track (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the Rack Effect window follows its track by id each frame and closes when it goes (`App::follow_rack_window`); a session switch closes it. Test: `tests_review::item141_the_rack_window_follows_its_track`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Rack Effect window follows its track by id each frame and closes when it goes (`App::follow_rack_window`); a session switch closes it. Test: `tests_review::item141_the_rack_window_follows_its_track`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
 
@@ -143,7 +143,7 @@ remove track 1, run `rack_windows`: the window is closed or still edits the orig
 ### - [x] 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): undo, redo and history restores clear the keyframe selection. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: undo, redo and history restores clear the keyframe selection. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -174,7 +174,7 @@ envelope point to that clip does not panic (or the clip is refused at load).
 ### - [x] 144. Delete Silence copies the whole file once per pause (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Delete Silence and Diagnostics' Delete All cut every range in one pass (`AudioData::without_ranges`). Test: `tests_review::item144_cutting_many_ranges_at_once_matches_one_by_one`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Delete Silence and Diagnostics' Delete All cut every range in one pass (`AudioData::without_ranges`). Test: `tests_review::item144_cutting_many_ranges_at_once_matches_one_by_one`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -188,7 +188,7 @@ loops the same way. A 1-hour stereo podcast with 2000 pauses copies terabytes; t
 ### - [x] 145. Fade and Gain Envelope sort the curve for every sample (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the envelope's points are sorted once, not per sample. Test: existing envelope tests
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the envelope's points are sorted once, not per sample. Test: existing envelope tests
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -340,7 +340,7 @@ AGENTS.md: every feature is a command runnable through `App::exec`.
 ### - [x] 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Auto Heal runs only in the Waveform editor and checks it can heal before recording a step (`procs::can_auto_heal`). Test: `tests_review::item260_auto_heal_that_heals_nothing_changes_nothing`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Auto Heal runs only in the Waveform editor and checks it can heal before recording a step (`procs::can_auto_heal`). Test: `tests_review::item260_auto_heal_that_heals_nothing_changes_nothing`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/menus.rs:287`: `auto_heal` always pushes a file step through `process` and, if nothing was healed,
@@ -358,7 +358,7 @@ unchanged.
 ### - [x] 261. A keyframe selection survives opening another session (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `forget_session_work` clears the keyframe selection, rack drag, picked effects and track rack window. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `forget_session_work` clears the keyframe selection, rack drag, picked effects and track rack window. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/app.rs:4839`: `forget_session_work` does not clear `multi_drag.key_sel` or `rack_drag`
@@ -375,7 +375,7 @@ whose master has 3 keys, then `delete_selected_keys()` returns false and the env
 ### - [x] 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Explorer gets `/select,"path"` as its exact command line; explorer, open and xdg-open run by full path. Test: `tests_review::item264_reveal_keeps_the_whole_path`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Explorer gets `/select,"path"` as its exact command line; explorer, open and xdg-open run by full path. Test: `tests_review::item264_reveal_keeps_the_whole_path`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/sysui.rs:67`: the argument `/select,C:\My Music\a.wav` contains a space, so Rust's argument
@@ -392,7 +392,7 @@ space and a comma the raw command line is `/select,"<path>"`.
 ### - [x] 266. A stepped number field can store a value above its maximum (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `number` snaps to its step first and limits after (`fx_ui::snap_number`). Test: `tests_review::item266_a_stepped_number_stays_below_its_maximum`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `number` snaps to its step first and limits after (`fx_ui::snap_number`). Test: `tests_review::item266_a_stepped_number_stays_below_its_maximum`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/fx_ui.rs:301`: `number` clamps to `lo..=hi`, then snaps to `lo + round((x - lo) / step) * step`,

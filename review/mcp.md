@@ -31,7 +31,7 @@ limit) and `fetch_sub` in `Drop`, like AbleCraft's connection slot (`mcp_live.rs
 ### - [x] 30. A confirmed batch runs more than the person saw (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the Allow window lists every change of a batch. Test: `tests_app::mcp_a_batch_shows_every_change`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Allow window lists every change of a batch. Test: `tests_app::mcp_a_batch_shows_every_change`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -53,7 +53,7 @@ track.
 ### - [x] 31. "Navigate & play" may start recording, unasked (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): recording and workspace saving are level 2 (asked when confirmation is on); Preferences and the plug-in manager are never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: recording and workspace saving are level 2 (asked when confirmation is on); Preferences and the plug-in manager are never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -87,7 +87,7 @@ in both places. Test: `set_playhead` with 1e300 is refused.
 ### - [x] 78. MCP does not restart after a settings change (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a server start that fails is tried again on the next frames. Test: none (needs a busy port)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a server start that fails is tried again on the next frames. Test: none (needs a busy port)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -106,7 +106,7 @@ token gets 200.
 ### - [x] 79. Edits held while dragging are held again and again (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): edits held past their time run at once; only new ones are held. Test: none (timing)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: edits held past their time run at once; only new ones are held. Test: none (timing)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -122,7 +122,7 @@ pending) after `HOLD_WHILE_DRAGGING` and `held` is empty.
 ### - [x] 80. Requests run after their client gave up (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): requests carry their arrival time and are never run once the client was told 504 (`REPLY_WAIT`). Test: none (timing)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: requests carry their arrival time and are never run once the client was told 504 (`REPLY_WAIT`). Test: none (timing)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -138,7 +138,7 @@ the session is unchanged.
 ### - [x] 81. No-op assistant edits take over the person's undo step (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): an assistant edit that changes nothing records no step and renames none. Test: `tests_app::mcp_a_no_op_edit_keeps_the_persons_step`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant edit that changes nothing records no step and renames none. Test: `tests_app::mcp_a_no_op_edit_keeps_the_persons_step`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -156,7 +156,7 @@ History label and length unchanged.
 ### - [x] 82. `set_routing` changes things and then refuses (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `set_routing` checks every argument before changing anything. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_routing` checks every argument before changing anything. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -171,8 +171,8 @@ error; the change is later recorded as "Edit" by "you".
 
 ### - [x] 83. `add_clip` skips the sample-rate question (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `add_clip` refuses a file at another sample rate and says why. Test: none
+- **Status:** Fixed in part, see #308
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` refuses a file at another sample rate and says why. Test: none
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -187,7 +187,7 @@ session through `mcp_call` gives a 48 kHz clip file (or a refusal).
 ### - [x] 84. `remove_track` leaves the selection on the wrong track (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `remove_track` keeps the person's selected track. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_track` keeps the person's selected track. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -202,7 +202,7 @@ over MCP: `selected_track == 2` and the same track id.
 ### - [x] 85. Assistant edits without Undo (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): an assistant's session marker is an undo step; the Allow window says when a change can't be undone (saving, the open file's effects or markers). Test: none (window text)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant's session marker is an undo step; the Allow window says when a change can't be undone (saving, the open file's effects or markers). Test: none (window text)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -302,7 +302,7 @@ and is answered 202.
 ### - [x] 201. `set_effect` and `get_effects` disagree with the new safe limits (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `set_effect` answers the value stored after the safe limits; automation ranges are narrowed by `safe_value` (item 158's fix). Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_effect` answers the value stored after the safe limits; automation ranges are narrowed by `safe_value` (item 158's fix). Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1480` (after `e1bd92e8`): the tool limits the value to the knob range from `param_range`
@@ -336,7 +336,7 @@ track 2's plug-in state is unchanged.
 ### - [x] 203. Automation curve handles overshoot the range unlimited (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): every played curve is kept in its lane's range (`session::bake_within`). Test: `tests_app::played_automation_stays_in_its_range`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every played curve is kept in its lane's range (`session::bake_within`). Test: `tests_app::played_automation_stays_in_its_range`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:2315`: `handles_for` lets each Bezier handle reach 4× the envelope's range (`reach`), and
@@ -353,7 +353,7 @@ dips below 1: item 185's case.
 ### - [x] 204. Level 1 lets `clip.trim_selection` and `multitrack.bounce_selection` through (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): navigation outside the view, transport, tool and window groups is a fixed list, not a word in the id. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: navigation outside the view, transport, tool and window groups is a fixed list, not a word in the id. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:625`: `command_level` gives level 1 to any id containing "select", so `clip.trim_selection`
@@ -369,7 +369,7 @@ refuses them.
 ### - [x] 205. `clip.edit_original` launches another program at the Edit level (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `clip.edit_original` is never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `clip.edit_original` is never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:630`: `clip.edit_original` runs `sysui::open_external` (`src/filecmds.rs:1347`), handing the
@@ -384,7 +384,7 @@ starts a process. **Test:** `command_level("clip.edit_original")` is None, and s
 ### - [x] 206. Assistant commands replace an open dialog (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `run_command` is refused while a window waits for the person. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `run_command` is refused while a window waits for the person. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1185`: `run_command` refuses only during the Save Changes question; commands that set
@@ -400,7 +400,7 @@ effect.echo` returns Err and the dialog is unchanged.
 ### - [x] 207. `remove_effect`/`move_effect` leave the rack window and picks on the wrong slots (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `remove_effect` and `move_effect` let go of the rack window, picks and selection in that rack. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_effect` and `move_effect` let go of the rack window, picks and selection in that rack. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1510`: `remove_effect` and `move_effect` change slot indices but leave `rack_window`,
@@ -414,7 +414,7 @@ slot 0: the window edits what was slot 2, and the person's Delete removes the wr
 ### - [x] 208. "Allow all" survives later permission changes (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): changing the level or the confirmation setting ends Allow all and answers what waits. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: changing the level or the confirmation setting ends Allow all and answers what waits. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:846`: `allow_all` is reset only when the (port, token) pair changes (`running_with`), though
@@ -428,7 +428,7 @@ re-ticking "Ask me before each change", `run_command file.save` overwrites the f
 ### - [x] 209. Held edits run after MCP is disabled (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): edits held during a drag are answered when the MCP settings change. Test: none (timing)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: edits held during a drag are answered when the MCP settings change. Test: none (timing)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:875`: when the settings change, `mcp_service` answers `pending` but not `held`; held requests
@@ -457,7 +457,7 @@ clearly. **Test:** with a stale `AutoParam`, `set_automation` refreshes it or re
 ### - [x] 211. `add_clip` and `move_clip` change the person's selection (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `add_clip` keeps the person's selection; `move_clip` moves the selected track with the person's selected clip. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` keeps the person's selection; `move_clip` moves the selected track with the person's selected clip. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1297`: `add_clip` goes through `add_clip_at`, which selects the new clip and its track
@@ -473,7 +473,7 @@ assistant's clip.
 ### - [x] 212. The Allow window's description can be padded or go stale (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): unknown argument names are refused; the Allow window names tracks; a change is refused at Allow if its description changed meanwhile. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: unknown argument names are refused; the Allow window names tracks; a change is refused at Allow if its description changed meanwhile. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:2500`: `describe_call` shows `args.to_string()` cut at 80 characters, and unknown argument
@@ -501,7 +501,7 @@ none runs and the 65th is refused.
 ### - [x] 214. `set_effect` `clamp` panics on NaN plug-in ranges (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): set_param refuses a plug-in range that is not finite and limits with `audio::fit`. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: set_param refuses a plug-in range that is not finite and limits with `audio::fit`. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5); the same panic is in Generic Controls (`params_ui`, #246)
 
@@ -545,3 +545,15 @@ case-insensitive: `Authorization: bearer <correct token>` gets "missing or wrong
 
 **Fix:** split off the scheme and compare with `eq_ignore_ascii_case("bearer")`. **Test:** a post with
 a lower-case scheme gets 200.
+
+### - [ ] 308. `add_clip` rate check reads the placeholder's rate (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/mcp.rs:1453`: the new check reads `f.data.rate` from the placeholder (48000 for imports, the
+session rate for session media). Session at 48 kHz, a 44.1 kHz WAV just opened: `add_clip` passes,
+places a 0 s clip, and when the decode arrives the file is 44.1 kHz in a 48 kHz session.
+
+**Fix:** refuse `add_clip` while `self.imports.is_pending(id)`, or queue it and check the rate when the
+import ends. **Test:** `add_clip` of a pending import is refused (or waits) and never makes a 0 s clip.

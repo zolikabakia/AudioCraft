@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 12. Clippy findings (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the clippy fix list is worked through: `cargo clippy --all-targets` reports no warnings on Windows or Linux. Test: clippy in CI
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the clippy fix list is worked through: `cargo clippy --all-targets` reports no warnings on Windows or Linux. Test: clippy in CI
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present
 
@@ -32,7 +32,7 @@ The full list with locations is in the issue "Automated review: fix list (main)"
 ### - [x] 190. `even_out`'s doc comment moved onto `REC_CHUNK` (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the doc comment is back above `even_out`. Test: none needed
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the doc comment is back above `even_out`. Test: none needed
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 
 `src/engine.rs:791`: item 1's fix inserted `REC_CHUNK` and `RecBuf` between `even_out` and its doc

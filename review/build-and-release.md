@@ -5,8 +5,8 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 ### - [x] 160. Uninstall probably leaves the AudioCraft folder (Medium, to confirm)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the finishing shell gets its exact command line (`raw_arg`). Test: `installer` test `uninstalling_removes_only_what_was_installed`
+- **Status:** Fixed in part, see #314
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the finishing shell gets its exact command line (`raw_arg`). Test: `installer` test `uninstalling_removes_only_what_was_installed`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:192`: `Command::new("cmd").args(["/C", ... rmdir /S /Q \"{target}\"])` goes
@@ -22,8 +22,8 @@ folder and check the folder is gone.
 
 ### - [x] 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the installer writes a list of what it installed; uninstall removes only that and the folder only when empty; the uninstall entry names the folder, and without --dir the uninstaller's own folder is used. Test: `installer` test `uninstalling_removes_only_what_was_installed`
+- **Status:** Fixed in part, see #313
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the installer writes a list of what it installed; uninstall removes only that and the folder only when empty; the uninstall entry names the folder, and without --dir the uninstaller's own folder is used. Test: `installer` test `uninstalling_removes_only_what_was_installed`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:165`: UninstallString is `"uninstall.exe" --uninstall` without `--dir`, so an
@@ -39,7 +39,7 @@ a temp folder leaves an extra `my.sesx`; the registered UninstallString contains
 ### - [x] 166. The Windows installer script can pack an old AudioCraft (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the script takes the release from CARGO_TARGET_DIR when set and checks the FFmpeg hash before packing. Test: none (script)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the script takes the release from CARGO_TARGET_DIR when set and checks the FFmpeg hash before packing. Test: none (script)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-windows-installer.py:20`: `REL` is fixed at `target/release`, but `cargo build --release`
@@ -66,7 +66,7 @@ moved into a function returning Result, gives Err for a folder with an unreadabl
 ### - [x] 168. Packages ship without third-party licence notices (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `scripts/third-party-licenses.py` writes THIRD-PARTY-LICENSES.txt (every crate in Cargo.lock with its licence and texts, the vendored notices, the standard MIT and Apache texts); every package script copies it. Test: `tests_review::item168_packages_carry_every_crates_licence`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `scripts/third-party-licenses.py` writes THIRD-PARTY-LICENSES.txt (every crate in Cargo.lock with its licence and texts, the vendored notices, the standard MIT and Apache texts); every package script copies it. Test: `tests_review::item168_packages_carry_every_crates_licence`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-linux.sh:203`, `scripts/build-appimage.sh:52`, `scripts/build-macos.sh:48` and
@@ -98,7 +98,7 @@ folder, against build-files.txt.
 ### - [x] 179. The AppImage tools have no recorded source, hash or full licence (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `tools/appimage/SOURCE.md` records where the tools come from, their SHA-256 and the runtime's parts and licences (libfuse LGPL 2.1 and others); `build-appimage.sh` checks `SHA256SUMS` first and puts the list in the AppImage; README corrected. Test: `tests_review::item179_the_appimage_tools_are_checked`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `tools/appimage/SOURCE.md` records where the tools come from, their SHA-256 and the runtime's parts and licences (libfuse LGPL 2.1 and others); `build-appimage.sh` checks `SHA256SUMS` first and puts the list in the AppImage; README corrected. Test: `tests_review::item179_the_appimage_tools_are_checked`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `tools/appimage/runtime-x86_64` and `appimagetool-x86_64.AppImage` are committed without a version,
@@ -126,7 +126,7 @@ replaces the old one in the build folder, and dev runs and tests keep the old FF
 ### - [x] 200. The fix batch did not raise the version or add a CHANGELOG entry (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): every fix round since raises PATCH with a CHANGELOG entry (0.23.2 to 0.23.11). Test: none (process)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every fix round since raises PATCH with a CHANGELOG entry (0.23.2 to 0.23.11). Test: none (process)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present: the second fix batch (`ff4c6c64`) also left 0.23.1 and no CHANGELOG entry
 
@@ -137,3 +137,27 @@ them apart (and CI does not publish the fixes, item 159).
 
 **Fix:** raise to 0.23.2 with an entry listing the fixed items. **Test:** none (a check that the version
 differs from the last release tag when `src/` changed would catch it).
+
+### - [ ] 313. Uninstall list can reach outside the install folder (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`installer/src/main.rs:241`: `remove_installed` rejects `..` and absolute paths, but on Windows
+`/Users/me/Documents/song.sesx` and `D:x` are not absolute; `dir.join` gives `C:\Users\...` or `D:x`,
+and that file is removed.
+
+**Fix:** accept only lines whose components are all `Component::Normal`, and check
+`p.starts_with(dir)` before `remove_file`. **Test:** a list with a root-relative line removes nothing outside.
+
+### - [ ] 314. A `--dir` with a trailing backslash cannot be uninstalled (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`installer/src/main.rs:197`: the registry stores `--dir "{dir}"`; with a trailing backslash `\"` reads
+as an escaped quote, so the argument becomes `C:\Apps\AudioCraft"`. That folder has no `audiocraft.exe`:
+uninstall removes the key and shortcuts, returns Ok and leaves all files.
+
+**Fix:** strip trailing separators from `dir` before writing it, or double the trailing backslash.
+**Test:** the stored command for `C:\Apps\AudioCraft\` parses back to that folder.

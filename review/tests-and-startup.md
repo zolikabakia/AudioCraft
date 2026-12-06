@@ -6,7 +6,7 @@ of every finding are in [`REVIEW.md`](../REVIEW.md).
 ### - [x] 4. CI never ran the tests, and 4 fail on Linux (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the four tests follow each system's path rules (the Windows-only one is `cfg(windows)`, case only where the file system folds it, `x/..` folders created); the CI skips are gone. Test: the four tests themselves, in CI
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the four tests follow each system's path rules (the Windows-only one is `cfg(windows)`, case only where the file system folds it, `x/..` folders created); the CI skips are gone. Test: the four tests themselves, in CI
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present
 
@@ -47,7 +47,7 @@ right one gets "ok" and the paths.
 ### - [x] 158. `tests_auto.rs` is never compiled (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `tests_auto` is built; its three tests found real bugs, fixed: Mute and rack power lanes honour Hold keyframes, an envelope reads the new value at a step's own time, automation ranges stay inside each setting's safe limits; `scripts/check-case.py` reports `.rs` files no `mod` names. Test: `tests_auto::*`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `tests_auto` is built; its three tests found real bugs, fixed: Mute and rack power lanes honour Hold keyframes, an envelope reads the new value at a step's own time, automation ranges stay inside each setting's safe limits; `scripts/check-case.py` reports `.rs` files no `mod` names. Test: `tests_auto::*`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `src/main.rs:67` declares `tests`, `tests_app`, `tests_codec`, `tests_dsp_golden`, `tests_rules` and
@@ -63,7 +63,7 @@ fail: a regression such as `set_auto_param` no longer setting a value passes `ca
 ### - [x] 163. Command-line options print nothing in a Windows console (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): with an option that prints (help, version, list, inspect, batch), the program writes to the console it was started from (`AttachConsole`); `--help` tells about `start /wait` for exit codes. Test: none (needs a console)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: with an option that prints (help, version, list, inspect, batch), the program writes to the console it was started from (`AttachConsole`); `--help` tells about `start /wait` for exit codes. Test: none (needs a console)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `src/main.rs:1`: release builds use `windows_subsystem = "windows"` and never call `AttachConsole`, so
@@ -78,7 +78,7 @@ the built exe with `--version` through a console host and expects "AudioCraft 0.
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
 - **Status:** Fixed in part
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-macos.sh:66`: Info.plist declares `CFBundleDocumentTypes`, so Finder offers AudioCraft for
@@ -269,7 +269,7 @@ fake open editor stores its state. **Test:** each test fails with its fix revert
 ### - [x] 288. The item 191/271 test can skip itself and pass (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the test picks a folder safe from other accounts (beside the test program, home or source folder) and fails when there is none, never skipping itself. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the test picks a folder safe from other accounts (beside the test program, home or source folder) and fails when there is none, never skipping itself. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix)
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 
 `src/tests_review.rs:460`: when `safe(&d)` is false the test prints "skipped" and returns, so it
@@ -278,3 +278,25 @@ unnoticed: the "tests that cannot fail" class of item 173.
 
 **Fix:** make a private 0700 temporary folder whose ancestors pass, or skip in a way CI reports.
 **Test:** the test fails with `trusted_by`'s link handling reverted, in CI's folder.
+
+### - [ ] 311. The item 55 test cannot fail (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/tests_review.rs:1132`: without the `can_hold` cap, `load` asks `ensure_room` for ~8.6 GB and gets
+`Err` on almost any machine; the test's `Err(e) => assert!(!e.is_empty())` accepts that.
+
+**Fix:** require `Ok` with the real frame count and a small capacity, or claim a size `ensure_room`
+allows (e.g. 200 MB). **Test:** the test fails with the cap reverted.
+
+### - [ ] 312. The item 36 test never runs in CI (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+
+`src/tests_review.rs:1078`: it returns unless `ffmpeg::bundled()` finds a bundled FFmpeg, and the Linux
+`tests` job never fetches one. Reverting item 36's fix leaves CI green (the class of item 173).
+
+**Fix:** use a stand-in program that fails as FFmpeg would, or `#[ignore]` it with a reason.
+**Test:** the test fails in CI with item 36's fix reverted.

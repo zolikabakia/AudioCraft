@@ -51,7 +51,7 @@ search (make the search roots a parameter so the test can pass them).
 ### - [x] 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the preferences, their .bad copy and the hand-over file are written with `audio::write_private`: 0600 files in a 0700 folder on Unix, an older readable copy tightened first. Test: `tests_review::item27_token_files_are_private` (Unix; type-checked here)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the preferences, their .bad copy and the hand-over file are written with `audio::write_private`: 0600 files in a 0700 folder on Unix, an older readable copy tightened first. Test: `tests_review::item27_token_files_are_private` (Unix; type-checked here)
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -106,7 +106,7 @@ a wrong hash installs nothing and leaves the previous build in place.
 ### - [x] 35. Opening a session contacts any server it names (Windows) (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): on Windows a media path on a network share the session did not come from is never touched while opening (`library::foreign_share`): it shows as missing, for Relink Media. Test: `tests_review::item35_a_session_never_contacts_another_server`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: on Windows a media path on a network share the session did not come from is never touched while opening (`library::foreign_share`): it shows as missing, for Relink Media. Test: `tests_review::item35_a_session_never_contacts_another_server`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -145,7 +145,7 @@ copy present, `detect_decoder` returns it first.
 ### - [x] 64. A finished download keeps overriding the decoder choice (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a finished download is taken as the choice once (`download_fresh`), so another choice sticks and the folders are not rescanned every frame. Test: none (preferences page)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a finished download is taken as the choice once (`download_fresh`), so another choice sticks and the folders are not rescanned every frame. Test: none (preferences page)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -162,7 +162,7 @@ the downloaded one; a PATH with a network folder stalls each repaint.
 ### - [x] 65. Relative PATH entries search the working folder (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest (item 193) is fixed. Test: see #193
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 193) is fixed. Test: see #193
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-03, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. `system_dirs` keeps only absolute PATH entries, but the download runs `curl` and `tar` by bare name (#193) and a relative selected decoder path is still accepted (#197). Round 2, part 2.
@@ -206,7 +206,7 @@ without a newline: `hand_over` returns false having read at most 16 bytes.
 ### - [x] 69. The decoder download has no time limit and no cancel (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): curl gets a connect timeout, a stall limit and https-only redirects, and the Video page has a Cancel that stops it. Test: none (needs a network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: curl gets a connect timeout, a stall limit and https-only redirects, and the Video page has a Cancel that stops it. Test: none (needs a network)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -293,7 +293,7 @@ folder (or a private one), never under `temp_dir`.
 ### - [x] 135. Speech runs a `powershell.exe` from AudioCraft's folder (Windows) (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): PowerShell runs from the system folder (`ffmpeg::system_program`, `GetSystemDirectoryW`). Test: `tests_review::item135_system_tools_run_by_full_path`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: PowerShell runs from the system folder (`ffmpeg::system_program`, `GetSystemDirectoryW`). Test: `tests_review::item135_system_tools_run_by_full_path`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5), `src/speech.rs:81`, `:202`; `ffmpeg::command` also runs a bare `powershell.exe`
 
@@ -310,7 +310,7 @@ path under the system root.
 ### - [x] 162. The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the installer runs PowerShell, reg and cmd from the system folder. Test: none (installer)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the installer runs PowerShell, reg and cmd from the system folder. Test: none (installer)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:89` (and `:107`, `:182`, `:192`) start `powershell`, `reg` and `cmd` by bare name;
@@ -324,8 +324,8 @@ absolute paths under the system folder.
 
 ### - [x] 165. CI runs unpinned code while holding write tokens (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): actions pinned by commit SHA, the toolchain pinned (1.99.1), checkouts keep no credentials, workflows read-only by default; the FFmpeg mirror and the issue report run in small jobs of their own that build nothing (no actionlint check yet). Test: none (workflow)
+- **Status:** Fixed in part, see #305
+- **Fixed:** 2026-12-05, commit `8617e7b0`: actions pinned by commit SHA, the toolchain pinned (1.99.1), checkouts keep no credentials, workflows read-only by default; the FFmpeg mirror and the issue report run in small jobs of their own that build nothing (no actionlint check yet). Test: none (workflow)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `.github/workflows/build.yml:74`: actions are referenced by moving tags (`actions/checkout@v4`,
@@ -365,7 +365,7 @@ symlink fails, and HOME is not consulted.
 ### - [x] 192. The dev build keeps the unsafe FFmpeg search (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a development build searches its own folder and the source folder it was built from, never the working folder or the folders above. Test: `tests_review::item192_dev_build_never_searches_the_working_folder`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a development build searches its own folder and the source folder it was built from, never the working folder or the folders above. Test: `tests_review::item192_dev_build_never_searches_the_working_folder`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:79`: item 26 is fixed only for release builds. With `debug_assertions` on (the dev
@@ -383,7 +383,7 @@ dev build's roots are exactly the program's own folder.
 ### - [x] 193. The decoder download runs `curl` and `tar` by bare name (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): curl and tar run by full path: the system folder on Windows, an absolute PATH entry elsewhere. Test: `tests_review::item135_system_tools_run_by_full_path`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: curl and tar run by full path: the system folder on Windows, an absolute PATH entry elsewhere. Test: `tests_review::item135_system_tools_run_by_full_path`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:346` (and `tar` at `:359`): on Windows Rust's `Command` looks in the program's own folder
@@ -458,7 +458,7 @@ started in.
 ### - [x] 229. Backups are named from the session's inner name (path traversal) (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): backups are named from the session file's own name, cleaned by `library::safe_file_stem`. Test: `tests_review::item229_backup_names_stay_in_their_folder`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: backups are named from the session file's own name, cleaned by `library::safe_file_stem`. Test: `tests_review::item229_backup_names_stay_in_their_folder`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/app.rs:5932`: `stem = bare_name(&s.name)` keeps separators, `..` and a drive letter, and
@@ -488,7 +488,7 @@ user-owned binary in a safe folder is trusted; a link into a world-writable fold
 ### - [x] 287. FFmpeg trust check skips the middle links of a chain (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `trusted_by` walks a link chain one hop at a time and checks each link's owner and folders. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `trusted_by` walks a link chain one hop at a time and checks each link's owner and folders. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 
 `src/ffmpeg.rs:152`: item 271's fix checks the first link (owner and folders) and the fully resolved

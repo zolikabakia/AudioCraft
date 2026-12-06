@@ -91,7 +91,7 @@ slot's plug-in id matches the editor's. **Test:** two `Effect::Plugin` slots wit
 ### - [x] 119. Rack edits in the panel leave automation on the wrong slot (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `rack_set` moves every effect's automation with its instance (and drops a removed effect's lanes), for the panel, presets and assistants alike. Test: `tests_review::item119_automation_follows_its_effect`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `rack_set` moves every effect's automation with its instance (and drops a removed effect's lanes), for the panel, presets and assistants alike. Test: `tests_review::item119_automation_follows_its_effect`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -109,7 +109,7 @@ do. **Test:** two Delays, an envelope on `fx.0.time_ms`, the panel's move path (
 ### - [x] 120. `set_auto_param` does not clamp (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest (item 185) is fixed. Test: see #185
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 185) is fixed. Test: see #185
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. `set_auto_param` limits the names `safe_value` knows (`_ms`, feedback, room, decay, frequencies); every other automated setting is still unlimited: #185 (round 2, part 1).
 
@@ -127,7 +127,7 @@ a Delay leaves `time_ms <= 2000`, and a render of a session with that keyframe f
 ### - [x] 121. An FFT Filter with an empty curve panics its editor (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `curve_editor` turns a curve with fewer than two points into the flat default. Test: `tests_review::item121_curve_editor_survives_an_empty_curve`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `curve_editor` turns a curve with fewer than two points into the flat default. Test: `tests_review::item121_curve_editor_survives_an_empty_curve`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -176,7 +176,7 @@ level after 10 s is below -40 dB.
 ### - [x] 124. List settings get a 0..1 range (Medium)
 
 - **Status:** Fixed in part, see #292
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a list item's range comes from its list: Graphic EQ bands -20..20 dB, notch and curve-point frequencies 20..20000 Hz, curve values -180..180. Test: `tests_review::item124_list_settings_get_their_lists_range`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a list item's range comes from its list: Graphic EQ bands -20..20 dB, notch and curve-point frequencies 20..20000 Hz, curve values -180..180. Test: `tests_review::item124_list_settings_get_their_lists_range`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -194,7 +194,7 @@ Graphic EQ's `auto_params()` gives `gains.5` a min of -20 or less; `param_range(
 ### - [x] 125. Apply bakes in a powered-off rack (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the rest (item 238) is fixed. Test: see #238
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 238) is fixed. Test: see #238
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. `apply_rack` returns early with the rack off, but the panel then clears the rack with no undo (#238), and Apply now drops bypassed slots it never applied (#239). Round 2, part 5.
 
@@ -208,7 +208,7 @@ no effects, presses Apply, and the file gets them anyway; the rack is then clear
 ### - [x] 126. Spectral edits hold the whole spectrum in memory (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): a spectral edit checks the memory it needs first (`spectral::memory_needed`) and says to select a shorter stretch instead of ending the program. Test: none (needs a long file)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a spectral edit checks the memory it needs first (`spectral::memory_needed`) and says to select a shorter stretch instead of ending the program. Test: none (needs a long file)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -241,7 +241,7 @@ returns Err and leaves `d` unchanged.
 ### - [x] 128. Parametric EQ drag panics at a very low sample rate (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the EQ handle's frequency uses `audio::fit`, whose bounds may cross. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the EQ handle's frequency uses `audio::fit`, whose bounds may cross. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -346,7 +346,7 @@ leaves an `audiocraft-speech-<pid>-<n>.wav` in the temp folder.
 ### - [x] 184. `safe_value` changes Phaser and Analog Delay feedback on load and in automation (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `safe_value` keeps any stable feedback (-0.97..0.97), so a Phaser's negative feedback and an Analog Delay at 0.97 survive. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `safe_value` keeps any stable feedback (-0.97..0.97), so a Phaser's negative feedback and an Analog Delay at 0.97 survive. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -364,7 +364,7 @@ an Analog Delay at 0.97 survive `Effect::sanitized()` and `set_auto_param` uncha
 ### - [x] 185. Automation lanes are still unlimited outside `safe_value`'s names (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): every automation lane is kept in its own range where it plays (on/off lanes in 0..1), and a ratio never goes below 1:1. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every automation lane is kept in its own range where it plays (on/off lanes in 0..1), and a ratio never goes below 1:1. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -400,7 +400,7 @@ false`, click Apply: `f.rack` keeps its 2 slots.
 ### - [x] 239. Apply drops bypassed slots it never applied (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Apply removes only the slots it applied; bypassed ones stay. Test: `tests_review::item239_apply_keeps_bypassed_effects`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Apply removes only the slots it applied; bypassed ones stay. Test: `tests_review::item239_apply_keeps_bypassed_effects`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/rack.rs:727`: item 125's fix applies only enabled slots (`:697`), but `f.rack.clear()` removes every
@@ -433,7 +433,7 @@ reopen B has A's settings and A has lost its edits.
 ### - [x] 241. FFT Filter latency leaves out the linear-phase delay (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): the FFT Filter reports its taps' centre delay as well as the convolver block. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the FFT Filter reports its taps' centre delay as well as the convolver block. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/fx2.rs:913`: `Fir::latency` returns only the convolver block (512), while the linear-phase taps are
@@ -448,7 +448,7 @@ applied to an impulse at frame 1000 leaves it at frame 1000.
 ### - [x] 242. Auto Pitch has 1024 samples of unreported latency (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Automatic Pitch Correction reports half its delay line. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Automatic Pitch Correction reports half its delay line. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/fx3.rs:338`: at rest `phase` stays 0 when `ratio` is 1, head 1 has gain sin²(0) = 0, and head 2
@@ -462,7 +462,7 @@ at 2000 through `AutoPitch::new(48000, 2, …)` peaks at 2000 + `latency()`.
 ### - [x] 243. Reverb damping and effect mix/width are unlimited on load (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `safe_value` keeps damping and mix in 0..1 and width in 0..3. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `safe_value` keeps damping and mix in 0..1 and width in 0..3. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/dsp.rs:4722`: item 34's `safe_value` (`:320-331`) doesn't cover `damping`. Freeverb uses
@@ -512,7 +512,7 @@ the text.
 ### - [x] 246. Generic Controls `clamp` panics on bad CLAP ranges (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `ParamInfo::clamp` uses max/min on ordered ends (no `clamp`), and the CLAP registry swaps reversed ranges and makes a non-finite one 0..1. Test: `tests_review::item246_crossed_parameter_ranges_do_not_panic`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `ParamInfo::clamp` uses max/min on ordered ends (no `clamp`), and the CLAP registry swaps reversed ranges and makes a non-finite one 0..1. Test: `tests_review::item246_crossed_parameter_ranges_do_not_panic`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/plugins.rs:578`: `param_widget` calls `pi.to_normalized(*v)` and `params_ui` calls `pi.format(v)`
@@ -528,7 +528,7 @@ returns without panicking.
 ### - [x] 247. Phase Correction jumps its delay without a crossfade (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): Phase Correction reads a fixed ring and crossfades over 256 samples to a new delay. Test: `fx3::tests::phase_correction_fades_between_delays`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Phase Correction reads a fixed ring and crossfades over 256 samples to a new delay. Test: `fx3::tests::phase_correction_fades_between_delays`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/fx3.rs:722`: the delay line is trimmed to `delay + 1` and outputs 0 until it refills (`:726-731`);
@@ -593,7 +593,7 @@ several MB of spectra each, per rate.
 ### - [x] 252. Opening an old Phase Shifter converts it lossily (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): an older Phase Shifter setting is shown as a curve but kept until the curve is edited. Test: none (window)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an older Phase Shifter setting is shown as a curve but kept until the curve is edited. Test: none (window)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/dsp.rs:3402`: a setting with no curve (left/right degrees) becomes a curve shifting both channels by
@@ -607,7 +607,7 @@ result. **Test:** `ui()` on such an effect with no interaction leaves it unchang
 ### - [x] 253. `apply_rack` slices `c[a..b]` without `span` (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): `apply_rack` limits the range with `span` first. Test: `tests_review::item253_rack_apply_past_the_end_does_not_panic`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `apply_rack` limits the range with `span` first. Test: `tests_review::item253_rack_apply_past_the_end_does_not_panic`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
 
 `src/rack.rs:711`: `f.range()` (`src/app.rs:505`) limits only `b` to the frame count, and the gain and
@@ -757,7 +757,7 @@ without the sample, though playback had it.
 ### - [x] 286. Export and Apply mark the session changed (editor states flushed into the racks) (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, branch `fix/review-items-4` (not committed yet): renders read the editors' states into a copy (`session_for_render`, `with_states`); Apply into the applied slots only; no rack or changed mark is touched. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: renders read the editors' states into a copy (`session_for_render`, `with_states`); Apply into the applied slots only; no rack or changed mark is touched. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 
 `src/export.rs:480` (also `extras.rs:1017`, `filecmds.rs:1253`, `rack.rs:702`): these now run
