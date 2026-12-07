@@ -515,6 +515,52 @@ fn bundled_ffmpeg_writes_mp3_and_aac_exports() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// REVIEW item 98: the bit rate chosen in Export reaches the encoder: a 64 kbit/s MP3 is about a
+/// quarter of a 256 kbit/s one.
+#[test]
+#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
+fn item98_the_chosen_bit_rate_reaches_the_mp3() {
+    let dir = std::env::temp_dir().join(format!("audiocraft-item98-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let d = dsp::gen_noise(44100, 2, 4.0, NoiseColor::White, -12.0);
+    let size = |kbps: u32| {
+        let p = dir.join(format!("{kbps}.mp3"));
+        audio::save_with_meta_kbps(&p, &d, 16, false, false, &Default::default(), kbps).expect("export");
+        std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) as f64
+    };
+    let (low, high) = (size(64), size(256));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ratio = high / low.max(1.0);
+    assert!((3.0..5.0).contains(&ratio), "256 kbit/s is {high} bytes, 64 kbit/s {low}: ratio {ratio}");
+}
+
+/// REVIEW item 15: MP3 exports running at the same time each encode their own audio (they
+/// shared one temporary WAV, so one could encode or delete the other's).
+#[test]
+#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
+fn item15_exports_at_once_keep_their_own_audio() {
+    let dir = std::env::temp_dir().join(format!("audiocraft-item15-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    for round in 0..3 {
+        let jobs: Vec<_> = (1..=4)
+            .map(|k| {
+                let p = dir.join(format!("{round}-{k}.mp3"));
+                std::thread::spawn(move || {
+                    let d = dsp::gen_tone(44100, 1, k as f32, 440.0, Wave::Sine, -12.0);
+                    audio::save_with_meta(&p, &d, 16, false, false, &Default::default()).map(|()| (k, p))
+                })
+            })
+            .collect();
+        for j in jobs {
+            let (k, p) = j.join().expect("thread").expect("export");
+            let back = audio::load(&p).expect("read back").data;
+            let secs = back.frames() as f64 / back.rate as f64;
+            assert!((secs - k as f64).abs() < 0.2, "round {round}: the {k} s export holds {secs} s");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn pitch_analysis_follows_a_tone() {
     let d = dsp::gen_tone(48000, 1, 0.6, 220.0, Wave::Sine, -12.0);

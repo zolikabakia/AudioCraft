@@ -151,75 +151,30 @@ hardware to prove stay listed as Fixed.
 Every finding, by category and then priority. Work from the top of a category, or take all the
 **High** ones first; open the finding's section in its category's file (listed at the end) for
 where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
-its section and tick its box; once it is verified, its row and section are taken out (see "Working the list later"). On 2026-12-07 the list holds 2 High, 28 Medium and 24 Low findings: 47 fixed, 7 fixed in part, 0 open.
+its section and tick its box; once it is verified, its row and section are taken out (see "Working the list later"). On 2026-12-07 the list holds 0 High, 3 Medium and 6 Low findings: 0 fixed, 8 fixed in part, 1 open.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Fixed in part, see #303 | 2026-12-03 | 2026-12-05 |  |
-| 49 | Audio engine | Medium | The audio callbacks take egui's context lock to ask for a repaint | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 183 | Audio engine | Medium | Stopping a long recording copies the whole take while holding the engine lock: a dropout at every Stop | Fixed | 2026-12-04 | 2026-12-04 |  |
-| 186 | Audio engine | Medium | After a device rate change, automated tracks build and drop hosted plug-ins on the audio thread | Fixed | 2026-12-04 | 2026-12-06 |  |
-| 187 | Audio engine | Medium | A plug-in's reported latency has no upper limit and sizes buffers on the audio thread | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 24 | Audio engine | Low | The multitrack render allocates on every block | Fixed | 2026-12-03 | 2026-12-07 |  |
-| 53 | Audio engine | Low | An input device whose widest layout is 64-bit float cannot be opened | Fixed | 2026-12-03 | 2026-12-06 |  |
-| 189 | Audio engine | Low | New recording chunks are first touched in the input callback: 64 page faults per chunk | Fixed | 2026-12-04 | 2026-12-04 |  |
-| 270 | Audio engine | Low | The recording helper thread is spawned unchecked, and old helpers survive a quick Stop/Record | Fixed | 2026-12-04 | 2026-12-04 |  |
-| 315 | Audio engine | Low | The output callback's comment still says the lock is waited for a quarter of the buffer (item 303's fix waits most of it) | Fixed | 2026-12-07 | 2026-12-07 |  |
-| 64 | Security and network | Medium | After Download a free decoder, Preferences > Video snaps back to it and rescans the disk every frame | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 69 | Security and network | Medium | A stalled decoder download stays "Downloading..." forever; curl may follow redirects to http | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 162 | Security and network | Medium | The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Windows) | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 165 | Security and network | Medium | CI runs unpinned actions and toolchain while holding write tokens | Fixed | 2026-12-04 | 2026-12-06 |  |
-| 29 | Security and network | Low | Download a free decoder runs what it downloaded without checking it | Fixed | 2026-12-03 | 2026-12-07 |  |
 | 72 | Security and network | Low | Opening and closing a second AudioCraft leaves the first one deaf to double-clicked files | Fixed in part | 2026-12-03 | 2026-12-06 |  |
-| 75 | Security and network | Low | The open-files thread spins at full CPU when `accept` keeps failing | Fixed | 2026-12-03 | 2026-12-06 |  |
-| 78 | MCP | Medium | After "New token" (or any MCP setting change) on a fixed port, the server does not start again and never retries | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 79 | MCP | Medium | While the mouse stays down, an assistant's edit is held for ever, then may run twice | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 80 | MCP | Medium | A request whose HTTP connection gave up (504) still runs later | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 85 | MCP | Medium | Some assistant edits cannot be undone although the Allow window promises Ctrl+Z | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 209 | MCP | Medium | Edits held during a drag still run after MCP is turned off | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 15 | Files: open, import, export | Medium | Every MP3/AAC export uses the same temporary WAV | Fixed | 2026-12-03 | 2026-12-04 |  |
-| 97 | Files: open, import, export | Medium | A video's sound is imported with no memory check, holding two full copies | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 98 | Files: open, import, export | Medium | The MP3/AAC bit rate chosen in Export is ignored: every file is 256 kbit/s | Fixed | 2026-12-03 | 2026-12-04 |  |
-| 117 | Files: open, import, export | Medium | Opening a new or recent session keeps the previous session's files open in Files (reported by the user) | Fixed | 2026-12-03 | 2026-12-05 |  |
-| 228 | Files: open, import, export | Medium | Multitrack > Insert Files places zero-length clips for files that aren't open yet | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 219 | Files: open, import, export | Low | New Session whose folder cannot be created still leaves the old session's media open (item 117's fix) | Fixed | 2026-12-04 | 2026-12-05 |  |
+| 97 | Files: open, import, export | Medium | A video's sound is imported with no memory check, holding two full copies | Fixed in part, see #317 | 2026-12-03 | 2026-12-05 |  |
+| 317 | Files: open, import, export | Low | A video longer than two minutes still holds its sound twice while the decoded parts are joined (item 97's fix) | Open | 2026-12-07 |  |  |
 | 231 | Files: open, import, export | Low | Open Append decodes on the UI thread and copies the growing result for each file, with no memory check for the total | Fixed in part | 2026-12-04 | 2026-12-06 |  |
-| 244 | Effects and plug-ins | High | Saving, Copy or Cut while a plug-in editor is open keeps the plug-in's old state (a loaded sample is lost) | Fixed | 2026-12-04 | 2026-12-04 |  |
-| 126 | Effects and plug-ins | Medium | A spectral edit holds the whole selection's spectrum in memory, with no memory check | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 252 | Effects and plug-ins | Medium | Opening an older Graphic Phase Shifter setting's editor changes its sound and marks the session changed | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 275 | Effects and plug-ins | Medium | A saved rack preset brings back the old slots' instance ids: an open editor survives and overwrites the preset | Fixed | 2026-12-04 | 2026-12-04 |  |
 | 38 | Effects and plug-ins | Low | Some effects allocate on every block or FFT frame on the audio thread | Fixed in part | 2026-12-03 | 2026-12-07 |  |
-| 129 | Effects and plug-ins | Low | The first touch of a hosted plug-in scans and loads every VST3 when a user folder is set | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 130 | Effects and plug-ins | Low | Loudness Meter and Auto Pitch windows show whichever instance ran last | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 131 | Effects and plug-ins | Low | Space cannot be typed into a plug-in editor's text fields (Windows) | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 132 | Effects and plug-ins | Low | Reattaching a background plug-in editor brings it to the front | Fixed | 2026-12-04 | 2026-12-07 |  |
 | 133 | Effects and plug-ins | Low | With editors open, every frame clones each rack and takes the engine lock | Fixed in part | 2026-12-04 | 2026-12-06 |  |
-| 136 | Interface | Medium | Diagnostics keeps scan results across files and edits: Delete All cuts another file's ranges | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 137 | Interface | Medium | Markers panel edits in Multitrack never mark the session changed: closing loses them | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 139 | Interface | Medium | Showing the Properties panel changes the selected track's height and clip's gain | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 163 | Tests and startup | Medium | Command-line options print nothing in a Windows console; `--batch` errors are lost | Fixed | 2026-12-04 | 2026-12-05 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |  |
-| 170 | Tests and startup | Low | Tests that time things or wait fixed budgets fail at random on a busy machine | Fixed | 2026-12-04 | 2026-12-07 |  |
 | 173 | Tests and startup | Low | Some tests cannot fail on the systems CI runs (return early, or check nothing) | Fixed in part | 2026-12-04 | 2026-12-07 |  |
-| 178 | Tests and startup | Low | Most High items have no test; the FFmpeg search test depends on the unsafe search | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 166 | Build and release | Medium | The Windows installer script can pack an old AudioCraft (ignores `CARGO_TARGET_DIR`) | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 167 | Build and release | Low | An unreadable payload file is packed as an empty file | Fixed | 2026-12-04 | 2026-12-06 |  |
-| 169 | Build and release | Low | The Linux cross build fails on a clean machine (reads alsa-sys from the cargo registry) | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 159 | CI | High | Every push to main replaces a published release's downloads with builds of later code | Fixed | 2026-12-04 | 2026-12-05 |  |
-| 175 | CI | Low | A clippy run that cannot build reports "0 lint findings" | Fixed | 2026-12-04 | 2026-12-06 |  |
-| 190 | Code quality | Low | `even_out`'s doc comment now sits on `REC_CHUNK` | Fixed | 2026-12-04 | 2026-12-07 |  |
-| 316 | Code quality | Low | `even_out`'s doc comment is on `cut_lead` again (item 302's fix brought back item 190) | Fixed | 2026-12-07 | 2026-12-07 |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (10)
-- [Security and network](review/security-and-network.md) (7)
-- [MCP](review/mcp.md) (5)
-- [Files: open, import, export](review/files.md) (7)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (10)
-- [Interface](review/interface.md) (3)
-- [Tests and startup](review/tests-and-startup.md) (5)
-- [Build and release](review/build-and-release.md) (3)
-- [CI](review/ci.md) (2)
-- [Code quality](review/code-quality.md) (2)
+- [Audio engine](review/audio-engine.md) (1)
+- [Security and network](review/security-and-network.md) (1)
+- [MCP](review/mcp.md) (0)
+- [Files: open, import, export](review/files.md) (3)
+- [Effects and plug-ins](review/effects-and-plug-ins.md) (2)
+- [Interface](review/interface.md) (0)
+- [Tests and startup](review/tests-and-startup.md) (2)
+- [Build and release](review/build-and-release.md) (0)
+- [CI](review/ci.md) (0)
+- [Code quality](review/code-quality.md) (0)
 - [Dependencies](review/dependencies.md) (0)

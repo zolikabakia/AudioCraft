@@ -756,6 +756,31 @@ impl OpenEditor {
 mod tests {
     use super::*;
 
+    /// A built-in plug-in that reports whatever latency it is given.
+    struct Late(Box<dyn Plugin>, usize);
+    impl Plugin for Late {
+        fn info(&self) -> &'static PluginInfo { self.0.info() }
+        fn prepare(&mut self, r: f32, b: usize, c: usize) { self.0.prepare(r, b, c) }
+        fn reset(&mut self) { self.0.reset() }
+        fn set_param(&mut self, id: &str, v: f32) -> bool { self.0.set_param(id, v) }
+        fn param(&self, id: &str) -> Option<f32> { self.0.param(id) }
+        fn process(&mut self, io: &mut [Vec<f32>], n: usize) { self.0.process(io, n) }
+        fn latency(&self) -> usize { self.1 }
+    }
+
+    /// REVIEW item 187: a latency past `MAX_PLUGIN_LATENCY` (some plug-ins report u32::MAX)
+    /// is taken as none, so it never sizes the chain's buffers; a real one is kept.
+    #[test]
+    fn item187_absurd_plugin_latency_is_taken_as_none() {
+        let id = &builtin_list()[0].id;
+        for (said, kept) in [(480, 480), (MAX_PLUGIN_LATENCY, MAX_PLUGIN_LATENCY), (MAX_PLUGIN_LATENCY + 1, 0), (u32::MAX as usize, 0)] {
+            let mut p = PluginProc::new(id, &[], None, 48000.0);
+            let inner = p.plugin.take().expect("built-in");
+            p.plugin = Some(Box::new(Late(inner, said)));
+            assert_eq!(p.latency(), kept, "reported {said}");
+        }
+    }
+
     #[test]
     fn builtins_process_without_nan() {
         let list = builtin_list();

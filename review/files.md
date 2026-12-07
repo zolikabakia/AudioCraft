@@ -3,29 +3,11 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
-
-- **Status:** Fixed
-- **Note:** 2026-12-07 01:46 UTC: read: each export's temporary WAV is named with the process id and a counter (`src/audio.rs`); not tested, it needs FFmpeg to encode.
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-03, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Each MP3/AAC export gets its own temporary WAV; confirmed complete by round 2, part 1.
-
-`src/audio.rs:968`: the FFmpeg input is `temp_dir()/audiocraft-export-<pid>.wav`, the same name
-for every export of the process. A background export to MP3 (`src/export.rs:521`/`:535`) and a
-foreground Save As MP3 (`src/app.rs:2514`, used while `export_job` is busy) overlap: the second
-overwrites the file the first FFmpeg is reading, then deletes it. The first export fails or
-encodes the wrong audio.
-
-**Fix:** a unique name per call (pid plus an `AtomicU64` counter, or a file created with
-`create_new`), removed on every path. The `.partial.<ext>` output next to the target should also
-not take over an existing file of that name. Test: two saves on two threads at once, each output
-decodes to its own audio.
-
 ### - [x] 97. Video audio import doubles memory unchecked (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #317
 - **Fixed:** 2026-12-05, commit `8617e7b0`: the memory is checked before a video's sound is read, and samples are deinterleaved as they arrive (no second full copy). Test: none (needs a long video)
+- **Note:** 2026-12-07 19:52 UTC: code review: one part (up to two minutes) is read straight into the channels, but longer videos are decoded in parts that are all kept while the joined channels are reserved at full length: two copies again at the join (#317).
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -36,72 +18,6 @@ aborts instead of reporting it.
 **Fix:** deinterleave each read straight into the channels, `ensure_room(duration * rate * channels * 4)`
 first, and stop with an error past it. **Test:** an over-budget fake reader returns an error; peak
 memory stays near 1x.
-
-### - [x] 98. Export bit rate ignored (Medium)
-
-- **Status:** Fixed
-- **Note:** 2026-12-07 01:46 UTC: read: the chosen kbps reaches FFmpeg's `-b:a` (`save_with_meta_kbps`); not tested, it needs FFmpeg to encode.
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. The chosen bit rate is used; confirmed complete by round 2, part 1.
-
-`src/export.rs:458`: `ExportOpts.kbps` (96-320, `src/dialogs.rs:901`) is only used for the size
-estimate; `JobTarget::File` has no bit rate and `save_with_meta` hard-codes `-b:a 256k`
-(`src/audio.rs:975-979`). A 96 kbps podcast export comes out 2.7x larger than shown.
-
-**Fix:** carry `kbps` in `JobTarget::File` to `save_with_meta`. **Test:** a 128 kbps export reads back at
-128 kb/s.
-
-### - [x] 117. A replaced session's files stay open (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 219) is fixed; files a session brought in close with it (item 259). Test: see #219
-- **Found:** 2026-12-03, commit `60a7cea5` (reported by the user; cause found by reading the code)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. A replaced session's media close, except on New Session's failed-folder branch (#219). Round 2, part 4.
-- **Re-checked:** 2026-12-04, round 2, part 6: the fix also closes files the user opened and is editing, see #259
-
-Reported by the user on 2026-12-03; the cause was found by reading the code (the part 4 review did not
-report it). When a session replaces another, `try_load_session` (`src/app.rs:4914`), `load_sesx`
-(`:4718`), New Session (`src/dialogs.rs:2476`, `:2487`) and Insert into New Multitrack Session
-(`src/app.rs:5078`) set `self.session` and never close the old session's media; only Close Session and
-Its Media (`CloseAfter::SessionAndMedia`, `src/filecmds.rs:850`) does. The Files panel collects the
-files of every session opened in a run.
-
-**Fix:** after the new session is in place, close the old session's media as Close Session and Its
-Media does, keeping files the new session uses (the loader reuses open files), files with unsaved edits,
-and a file being inserted into the new session. A change doing this (with its test, a 0.23.2 version and
-changelog entry) is kept in `git stash` ("session media fix"), not applied: it was written before it was
-asked for. **Test:** open session A (a.wav, shared.wav, an edited file), then B (b.wav, shared.wav):
-Files holds b.wav, shared.wav once, and the edited file; a new session from c.wav then holds c.wav and
-the edited file.
-
-### - [x] 219. New Session's failed-folder branch keeps the old media (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: New Session's failed-folder branch releases the old session's media too. Test: none (needs a folder that can't be made)
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/dialogs.rs:2486`: when the folder cannot be created (read-only drive, forbidden characters), the
-branch swaps in the new session without `release_session_media`, so the old session's files stay in
-Files.
-
-**Fix:** take `old_media` before the swap and call `release_session_media(old_media, &[])` after it, as
-the Ok branch does (`:2473`, `:2478`). **Test:** with `create_dir_all` failing, Files holds none of the
-old session's clean media.
-
-### - [x] 228. Insert Files places clips before their import finishes (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: Insert Files queues a still-decoding file in `pending_placements`. Test: none (needs a decoding import)
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/filecmds.rs:1235`: `open_path` adds an empty placeholder (48000 Hz, 32-bit, 0 frames) and starts
-the import, and `place_file` runs at once: `add_clip_at` makes a clip of length 0 that never plays, or
-asks a Rate Mismatch question about the placeholder; the clip is dropped silently the next time the
-session opens (`sanitize_loaded`).
-
-**Fix:** as `add_into_session` does, push to `pending_placements` while `imports.is_pending(fid)`.
-**Test:** `insert_files` with a pending import leaves no clip until it ends, then one clip of the file's
-length.
 
 ### - [ ] 231. Open Append freezes and can run out of memory (Low)
 
@@ -118,3 +34,20 @@ as f32) on a 32 GB machine each pass their own check, then the joining aborts.
 **Fix:** decode on the import worker, `ensure_room` for the summed length, build the result once with
 `reserve_exact` and `extend_from_slice`. **Test:** an append whose total exceeds the memory budget
 returns an error.
+
+### - [ ] 317. Long videos still hold their sound twice while the parts are joined (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-07, branch `review/verify-chunks` (code review while verifying item 97)
+
+`src/video.rs:741-771`: a video longer than 120 s is decoded in up to six parts at once; every
+part's channels are kept in `pieces` until all have finished, then `ch` is reserved at the whole
+length (`Vec::with_capacity`) and each part is copied in. At the first copy the parts and the
+joined channels are both in memory: about twice the sound, while `stream_audio` checked room for
+1.1 times it (`ensure_room`). A two-hour 48 kHz 6-channel film (about 8 GB as f32) needs about
+16 GB at the join.
+
+**Fix:** have each part write into its own range of the final channels (allocate `ch` once, split
+it with `split_at_mut` per part, and have `stream_audio_part` fill a slice), or join part by part,
+dropping each as it is copied, without reserving the whole length first. **Test:** the join of
+parts never holds more than one copy (count the bytes allocated while joining stand-in parts).

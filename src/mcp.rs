@@ -2826,6 +2826,24 @@ fn chrono_like_now() -> String {
 mod tests {
     use super::*;
 
+    /// REVIEW item 85: the Allow window says "cannot be undone" for what has no undo step (a
+    /// file command such as saving, the open file's effects, a marker on the open file), and
+    /// "can be undone" for session edits and the session's markers.
+    #[test]
+    fn item85_the_allow_window_knows_what_cannot_be_undone() {
+        let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let mut h = crate::tests_app::Harness::new(false, true);
+        assert_eq!(h.app.mode, crate::app::Mode::Multitrack);
+        assert!(h.app.mcp_undoable(&call("set_track", json!({"track": 0, "volume_db": -3.0}))));
+        assert!(h.app.mcp_undoable(&call("add_marker", json!({"time": 1.0}))), "a session marker has an undo step");
+        assert!(!h.app.mcp_undoable(&call("run_command", json!({"id": "file.save"}))), "saving");
+        assert!(!h.app.mcp_undoable(&call("add_effect", json!({"track": "file", "effect": "Gain"}))), "the open file's rack");
+        let batch = json!([call("set_track", json!({"track": 0})), call("run_command", json!({"id": "file.save"}))]);
+        assert!(!h.app.mcp_undoable(&batch), "one change without undo in a batch");
+        h.app.mode = crate::app::Mode::Waveform;
+        assert!(!h.app.mcp_undoable(&call("add_marker", json!({"time": 1.0}))), "a marker on the open file");
+    }
+
     #[test]
     fn commands_that_need_the_person_are_never_available() {
         assert_eq!(command_level("file.exit"), None);

@@ -446,6 +446,19 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// REVIEW item 162: PowerShell, reg and cmd are run from the system folder, never found
+    /// by name (a planted copy beside the installer would win).
+    #[cfg(windows)]
+    #[test]
+    fn item162_system_tools_come_from_the_system_folder() {
+        for name in ["reg.exe", "cmd.exe", r"WindowsPowerShell\v1.0\powershell.exe"] {
+            let p = system_program(name);
+            assert!(p.is_absolute(), "{}", p.display());
+            assert!(p.is_file(), "{}", p.display());
+            assert!(p.parent().unwrap().to_string_lossy().to_ascii_lowercase().contains("system32"), "{}", p.display());
+        }
+    }
+
     fn pack(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut p = Vec::new();
         for (name, data) in files {
