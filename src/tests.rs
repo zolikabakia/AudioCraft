@@ -164,6 +164,43 @@ fn noise_reduction_reduces_noise() {
     );
 }
 
+/// The 2026-11-22 review's fix (now in FIXED.md): a noise print taken at one sample rate is read
+/// by frequency at another (it was used bin for bin, so a 1 kHz print at 48 kHz cut 2 kHz at
+/// 96 kHz), and an empty print changes nothing.
+#[test]
+fn a_noise_print_from_another_rate_is_read_by_frequency() {
+    // the level of `hz` in the middle second of channel 0 (Goertzel)
+    fn level(d: &AudioData, hz: f64) -> f64 {
+        let r = d.rate as usize;
+        let x = &d.ch[0][r / 2..r / 2 + r];
+        let w = 2.0 * std::f64::consts::PI * hz / d.rate as f64;
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        for &v in x {
+            let s = v as f64 + 2.0 * w.cos() * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        (s1 * s1 + s2 * s2 - 2.0 * w.cos() * s1 * s2).sqrt()
+    }
+    let hum = dsp::gen_tone(48000, 1, 2.0, 1000.0, Wave::Sine, -12.0);
+    let prof = dsp::capture_noise(&hum, 0, hum.frames());
+    let mut d = dsp::gen_tone(96000, 1, 2.0, 1000.0, Wave::Sine, -12.0);
+    let voice = dsp::gen_tone(96000, 1, 2.0, 2000.0, Wave::Sine, -12.0);
+    for (a, b) in d.ch[0].iter_mut().zip(voice.ch[0].iter()) {
+        *a += *b;
+    }
+    let before = (level(&d, 1000.0), level(&d, 2000.0));
+    let n = d.frames();
+    dsp::noise_reduce(&mut d, 0, n, &prof, 1.0, 30.0);
+    let after = (level(&d, 1000.0), level(&d, 2000.0));
+    assert!(after.0 < before.0 * 0.3, "the 1 kHz hum is reduced: {before:?} -> {after:?}");
+    assert!(after.1 > before.1 * 0.7, "the 2 kHz sound stays: {before:?} -> {after:?}");
+    let empty = dsp::NoiseProfile { n: 2048, mags: vec![], rate: 48000 };
+    let mut e = voice.clone();
+    dsp::noise_reduce(&mut e, 0, n, &empty, 1.0, 30.0);
+    assert_eq!(e.ch, voice.ch, "an empty print does nothing");
+}
+
 #[test]
 fn session_mixdown() {
     let rate = 48000;

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-07: 26 open issues** (0 High, 4 Medium, 22 Low; 18 open, 8 fixed in part).
+**On 2026-12-07: 28 open issues** (0 High, 4 Medium, 24 Low; 20 open, 8 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -20,8 +20,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 318 | Interface | Low | Coloured fixed colours don't follow the theme's accent | Open | 2026-11-22 |  |
 | 319 | Interface | Low | Meters stay dark in light themes | Open | 2026-11-22 |  |
 | 320 | Interface | Low | Grouped clips show no group mark, and trimming one doesn't trim the others | Open | 2026-11-22 |  |
+| 336 | Interface | Low | Preferences > Video: choosing "Other:" snaps back and does nothing (came back after the 2026-11-22 fix) | Open | 2026-12-07 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 173 | Tests and startup | Low | Some tests cannot fail on the systems CI runs (return early, or check nothing) | Fixed in part | 2026-12-04 | 2026-12-07 |
+| 335 | Tests and startup | Low | Relink Media's Browse and Locate open the system dialog directly: a test that reaches them would hang | Open | 2026-12-07 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
 | 321 | Missing features | Medium | Running a newer installer installs again instead of updating | Open | 2026-11-26 |  |
@@ -172,7 +174,7 @@ rack again, at least every 50 ms per open editor. Three editors with 500 KB of s
 rebuilt (a generation counter in the engine). **Test:** count `rack_get` clones in one `plug_service`
 with two open editors and nothing changed: none.
 
-## Interface (3: 3 Low)
+## Interface (4: 4 Low)
 
 ### - [ ] 318. Coloured fixed colours don't follow the theme's accent (Low)
 
@@ -201,7 +203,23 @@ Clips select, move and delete together, but a group has no mark on screen and a 
 
 **Fix:** draw a group mark; trim every clip of the group by the same amount. **Test:** trimming one grouped clip trims the others, with undo.
 
-## Tests and startup (2: 1 Medium, 1 Low)
+### - [ ] 336. Preferences > Video: choosing "Other:" snaps back and does nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-07, commit `54a3b8fa` (re-checking the fixes of the 2026-11-22 review)
+- **Note:** the 2026-11-22 review fixed this ("It now puts the cursor in the path box"); the fix is no longer in the code, probably lost when Preferences moved onto craft-ui (2026-11-26). It was taken out of FIXED.md.
+
+`src/prefs_ui.rs:1190-1225`: the radio group's choice is worked out from the path each frame
+(`auto` when the path is empty, `other` only when the path is not one of the found decoders).
+Choosing **Other:** does nothing to the path (`"other" => {}`) and nothing puts the cursor in the
+path box, so with an empty path (or a found decoder's path) the next frame shows the old choice
+again: the click is lost, with no feedback.
+
+**Fix:** keep the choice made (a `video_other` flag in the page's state, set by the radio and
+cleared by Automatic or a found decoder), and focus the path box when Other is chosen.
+**Test:** choosing Other with an empty path keeps Other selected and the path box focused.
+
+## Tests and startup (3: 1 Medium, 2 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -237,6 +255,21 @@ installer's `installing_writes_the_files_into_the_folder` writes files itself an
 a reason or fail when the expected FFmpeg is missing; make the installer's file loop a function that
 `install()` calls and the test tests. **Test:** `cargo test -- --list --ignored` shows the FFmpeg tests;
 the recent test fails on macOS without the de-duplication.
+
+### - [ ] 335. Relink Media's Browse and Locate open the system dialog directly (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-07, commit `54a3b8fa` (re-checking the fixes of the 2026-11-22 review)
+
+`src/relink.rs:610` (Browse) and `:633` (Locate) call `rfd`'s `pick_folder` and `pick_file`
+themselves instead of `sysui::Ask` (`ask_folder`, `ask_file`), which answers "cancel" in tests.
+Every other file picker goes through it (the 2026-11-22 review moved the three it found); these
+two came with the craft-ui move (2026-11-26). Today no test clicks them; one that did would
+open a real dialog and hang the run.
+
+**Fix:** use `ask_folder` and `ask_file`. **Test:** a test clicks Browse and Locate in Relink
+Media and the window stays as it was; a check that no code outside `sysui.rs` calls `pick_*` or
+`save_file`.
 
 ## Code quality (2: 2 Low)
 
