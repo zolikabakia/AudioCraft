@@ -401,7 +401,10 @@ impl Effect {
         }
         let Ok(mut top) = serde_json::to_value(self) else { return self.clone() };
         walk("", &mut top);
-        serde_json::from_value(top).unwrap_or_else(|_| self.clone())
+        let mut e: Effect = serde_json::from_value(top).unwrap_or_else(|_| self.clone());
+        // a curve point's value in its effect's range (REVIEW item 292)
+        e.limit_points();
+        e
     }
 }
 
@@ -816,6 +819,12 @@ impl Effect {
             }
         }
         walk(&body, "", &mut out);
+        for row in out.iter_mut() {
+            if let Some((lo, hi)) = self.point_value_range(&row.0) {
+                row.3 = lo.min(row.2);
+                row.4 = hi.max(row.2);
+            }
+        }
         out
     }
 
@@ -840,42 +849,219 @@ impl Effect {
                 None => false,
             };
         }
-        let Ok(mut top) = serde_json::to_value(&*self) else {
-            return false;
-        };
-        let Some(body) = top.as_object_mut().and_then(|m| m.values_mut().next()) else {
-            return false;
-        };
-        let mut cur = body;
-        for part in path.split('.') {
-            let next = match cur {
-                serde_json::Value::Object(m) => m.get_mut(part),
-                serde_json::Value::Array(a) => {
-                    part.parse::<usize>().ok().and_then(|i| a.get_mut(i))
-                }
-                _ => None,
-            };
-            match next {
-                Some(n) => cur = n,
-                None => return false,
-            }
-        }
-        if !cur.is_f64() {
-            return false;
-        }
-        // the safe value for that setting (REVIEW item 120: `param_range` widens its range to
-        // take `v` in, so it never limited anything here)
+        // straight to the number, nothing copied or allocated: automation runs this on the
+        // audio thread every block a lane moves (it went through a JSON copy of the whole
+        // effect; REVIEW item 295). The safe value for that setting (REVIEW item 120), and a
+        // curve point's value in its effect's own range (item 292).
         let leaf = path.rsplit('.').next().unwrap_or(path);
-        let Some(num) = serde_json::Number::from_f64(safe_value(leaf, v as f64)) else {
-            return false;
-        };
-        *cur = serde_json::Value::Number(num);
-        match serde_json::from_value::<Effect>(top) {
-            Ok(e) => {
-                *self = e;
+        let mut val = safe_value(leaf, v as f64) as f32;
+        if let Some((lo, hi)) = self.point_value_range(path) {
+            val = val.max(lo).min(hi);
+        }
+        match self.num_mut(path) {
+            Some(x) => {
+                *x = val;
                 true
             }
-            Err(_) => false,
+            None => false,
+        }
+    }
+
+    /// The range of a curve point's value (`points.N.1`): an FFT Filter's gain in dB as its
+    /// editor shows it, a Phase Shifter's degrees (REVIEW item 292). None for anything else.
+    pub fn point_value_range(&self, path: &str) -> Option<(f32, f32)> {
+        let rest = path.strip_prefix("points.")?;
+        if !rest.ends_with(".1") {
+            return None;
+        }
+        match self {
+            Effect::FftFilter { .. } => Some((-60.0, 20.0)),
+            Effect::PhaseShifter { range360: true, .. } => Some((-360.0, 360.0)),
+            Effect::PhaseShifter { .. } => Some((-180.0, 180.0)),
+            _ => None,
+        }
+    }
+
+    /// Every curve point's value kept in its effect's range (`point_value_range`).
+    pub fn limit_points(&mut self) {
+        let Some((lo, hi)) = self.point_value_range("points.0.1") else {
+            return;
+        };
+        if let Effect::FftFilter { points } | Effect::PhaseShifter { points, .. } = self {
+            for p in points.iter_mut() {
+                p.1 = if p.1.is_finite() { p.1.max(lo).min(hi) } else { 0.0 };
+            }
+        }
+    }
+
+    /// Whether the settings hold lists (EQ bands, curve points, plug-in parameters): copying
+    /// or freeing them allocates.
+    pub fn holds_lists(&self) -> bool {
+        matches!(
+            self,
+            Effect::ParametricEq { .. }
+                | Effect::GraphicEq { .. }
+                | Effect::NotchFilter { .. }
+                | Effect::FftFilter { .. }
+                | Effect::PhaseShifter { .. }
+                | Effect::Plugin { .. }
+                | Effect::Imported { .. }
+        )
+    }
+
+    /// The same effect with lists of the same lengths (`copy_numbers_from` can copy into it).
+    pub fn same_shape(&self, o: &Effect) -> bool {
+        match (self, o) {
+            (Effect::ParametricEq { bands: a, .. }, Effect::ParametricEq { bands: b, .. }) => a.len() == b.len(),
+            (Effect::GraphicEq { gains: a, .. }, Effect::GraphicEq { gains: b, .. }) => a.len() == b.len(),
+            (Effect::NotchFilter { freqs: a, .. }, Effect::NotchFilter { freqs: b, .. }) => a.len() == b.len(),
+            (Effect::FftFilter { points: a }, Effect::FftFilter { points: b }) => a.len() == b.len(),
+            (Effect::PhaseShifter { points: a, .. }, Effect::PhaseShifter { points: b, .. }) => a.len() == b.len(),
+            (a, b) => !a.holds_lists() && std::mem::discriminant(a) == std::mem::discriminant(b),
+        }
+    }
+
+    /// Take every setting of `src` without allocating: true when done (the same effect with
+    /// lists of the same lengths, or one without lists), false when it would need memory.
+    pub fn copy_numbers_from(&mut self, src: &Effect) -> bool {
+        if !self.same_shape(src) {
+            return false;
+        }
+        match (self, src) {
+            (Effect::ParametricEq { bands, master_db }, Effect::ParametricEq { bands: b, master_db: m }) => {
+                bands.copy_from_slice(b);
+                *master_db = *m;
+            }
+            (Effect::GraphicEq { gains, master_db }, Effect::GraphicEq { gains: g, master_db: m }) => {
+                gains.copy_from_slice(g);
+                *master_db = *m;
+            }
+            (Effect::NotchFilter { freqs, depth_db, q }, Effect::NotchFilter { freqs: f, depth_db: d, q: qq }) => {
+                freqs.copy_from_slice(f);
+                *depth_db = *d;
+                *q = *qq;
+            }
+            (Effect::FftFilter { points }, Effect::FftFilter { points: p }) => points.copy_from_slice(p),
+            (
+                Effect::PhaseShifter { left_deg, right_deg, freq, points, log, range360, channel, fft },
+                Effect::PhaseShifter { left_deg: a, right_deg: b, freq: f, points: p, log: l, range360: r, channel: c, fft: n },
+            ) => {
+                points.copy_from_slice(p);
+                (*left_deg, *right_deg, *freq, *log, *range360, *channel, *fft) = (*a, *b, *f, *l, *r, *c, *n);
+            }
+            // no lists: a copy allocates nothing
+            (me, src) => *me = src.clone(),
+        }
+        true
+    }
+
+    /// The number at an automation path (`auto_params`), to set in place.
+    pub fn num_mut(&mut self, path: &str) -> Option<&mut f32> {
+        macro_rules! pick {
+            ($($f:ident),*) => {
+                match path {
+                    $(stringify!($f) => Some($f),)*
+                    _ => None,
+                }
+            };
+        }
+        let list = |path: &str, name: &str| -> Option<usize> {
+            path.strip_prefix(name)?.strip_prefix('.')?.parse().ok()
+        };
+        let point = |path: &str| -> Option<(usize, bool)> {
+            let (i, k) = path.strip_prefix("points.")?.split_once('.')?;
+            Some((i.parse().ok()?, match k {
+                "0" => false,
+                "1" => true,
+                _ => return None,
+            }))
+        };
+        match self {
+            Effect::Amplify { gain_db } => pick!(gain_db),
+            Effect::ParametricEq { bands, master_db } => {
+                if let Some(rest) = path.strip_prefix("bands.") {
+                    let (i, f) = rest.split_once('.')?;
+                    let b = bands.get_mut(i.parse::<usize>().ok()?)?;
+                    match f {
+                        "freq" => Some(&mut b.freq),
+                        "gain_db" => Some(&mut b.gain_db),
+                        "q" => Some(&mut b.q),
+                        _ => None,
+                    }
+                } else {
+                    pick!(master_db)
+                }
+            }
+            Effect::Filter { freq, q, gain_db, .. } => pick!(freq, q, gain_db),
+            Effect::Compressor { threshold, ratio, attack_ms, release_ms, makeup } => {
+                pick!(threshold, ratio, attack_ms, release_ms, makeup)
+            }
+            Effect::HardLimiter { ceiling_db, input_boost, release_ms } => pick!(ceiling_db, input_boost, release_ms),
+            Effect::NoiseGate { threshold, attack_ms, release_ms, floor_db } => {
+                pick!(threshold, attack_ms, release_ms, floor_db)
+            }
+            Effect::Delay { time_ms, feedback, mix } => pick!(time_ms, feedback, mix),
+            Effect::Reverb { room, damping, width, mix } => pick!(room, damping, width, mix),
+            Effect::Chorus { rate, depth_ms, mix } => pick!(rate, depth_ms, mix),
+            Effect::Flanger { rate, depth_ms, feedback, mix } => pick!(rate, depth_ms, feedback, mix),
+            Effect::Distortion { drive_db, mix } => pick!(drive_db, mix),
+            Effect::DeHum { freq, q, .. } => pick!(freq, q),
+            Effect::StereoExpander { width } => pick!(width),
+            Effect::Plugin { .. } | Effect::Imported { .. } => None,
+            Effect::Phaser { rate, depth, feedback, mix, .. } => pick!(rate, depth, feedback, mix),
+            Effect::ChorusFlanger { rate, depth_ms, feedback, mix, .. } => pick!(rate, depth_ms, feedback, mix),
+            Effect::AnalogDelay { time_ms, feedback, drive, spread_ms, tone_hz, mix } => {
+                pick!(time_ms, feedback, drive, spread_ms, tone_hz, mix)
+            }
+            Effect::Echo { left_ms, right_ms, feedback, tone_hz, mix } => pick!(left_ms, right_ms, feedback, tone_hz, mix),
+            Effect::DeEsser { freq, threshold, reduction } => pick!(freq, threshold, reduction),
+            Effect::Multiband { x1, x2, thr_low, thr_mid, thr_high, ratio, makeup } => {
+                pick!(x1, x2, thr_low, thr_mid, thr_high, ratio, makeup)
+            }
+            Effect::DynamicsProcessing { gate_db, comp_db, ratio, ceiling_db, makeup } => {
+                pick!(gate_db, comp_db, ratio, ceiling_db, makeup)
+            }
+            Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, drive, makeup } => {
+                pick!(threshold, ratio, attack_ms, release_ms, drive, makeup)
+            }
+            Effect::SpeechLeveler { target_db, max_gain_db, gate_db, speed } => pick!(target_db, max_gain_db, gate_db, speed),
+            Effect::ChannelMixer { ll, lr, rl, rr } => pick!(ll, lr, rl, rr),
+            Effect::GraphicEq { gains, master_db } => match list(path, "gains") {
+                Some(i) => gains.get_mut(i),
+                None => pick!(master_db),
+            },
+            Effect::NotchFilter { freqs, depth_db, q } => match list(path, "freqs") {
+                Some(i) => freqs.get_mut(i),
+                None => pick!(depth_db, q),
+            },
+            Effect::ScientificFilter { f1, f2, gain_db, .. } => pick!(f1, f2, gain_db),
+            Effect::FftFilter { points } => {
+                let (i, second) = point(path)?;
+                points.get_mut(i).map(|p| if second { &mut p.1 } else { &mut p.0 })
+            }
+            Effect::StudioReverb { decay, predelay_ms, damping, width, early, dry, wet, .. } => {
+                pick!(decay, predelay_ms, damping, width, early, dry, wet)
+            }
+            Effect::ConvolutionReverb { mix, .. } => pick!(mix),
+            Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix } => pick!(comp, drive, tone_hz, cab_hz, mix),
+            Effect::Mastering { low_db, mid_db, high_db, exciter, width, maximize_db } => {
+                pick!(low_db, mid_db, high_db, exciter, width, maximize_db)
+            }
+            Effect::VocalEnhancer { .. } => None,
+            Effect::CenterChannel { level_db, lo_hz, hi_hz, .. } => pick!(level_db, lo_hz, hi_hz),
+            Effect::PhaseShifter { left_deg, right_deg, freq, points, .. } => match point(path) {
+                Some((i, second)) => points.get_mut(i).map(|p| if second { &mut p.1 } else { &mut p.0 }),
+                None => pick!(left_deg, right_deg, freq),
+            },
+            Effect::SpectralRepair { amount, reduce_db, cutoff_hz, .. } => pick!(amount, reduce_db, cutoff_hz),
+            Effect::ClickRemover { sensitivity } => pick!(sensitivity),
+            Effect::Dynamics { gate_db, comp_db, ratio, limit_db, makeup } => pick!(gate_db, comp_db, ratio, limit_db, makeup),
+            Effect::LoudnessMeter { target, .. } => pick!(target),
+            Effect::SurroundReverb { decay, predelay_ms, damping, center, dry, wet } => {
+                pick!(decay, predelay_ms, damping, center, dry, wet)
+            }
+            Effect::AutoPitch { attack, sensitivity, a4, .. } => pick!(attack, sensitivity, a4),
+            Effect::PhaseCorrection { max_ms } => pick!(max_ms),
         }
     }
 
@@ -2811,7 +2997,8 @@ impl Effect {
                         ("Momentary", m),
                         ("Short-term", s),
                         ("Integrated", i),
-                        ("True Peak", pk),
+                        // the sample peak (not oversampled): named for what it is (REVIEW item 255)
+                        ("Sample Peak", pk),
                     ] {
                         ui.horizontal(|ui| {
                             ui.allocate_ui_with_layout(
@@ -3555,7 +3742,8 @@ impl Effect {
                         b
                     })
                 });
-                crate::fx_ui::note(ui, "Learns the noise as it plays (no noise print needed). Adds about 40 ms of delay while playing live.");
+                // the delay the processor reports, at this rate (it said 40 ms; REVIEW item 256)
+                crate::fx_ui::note(ui, format!("Learns the noise as it plays (no noise print needed). Adds about {} ms of delay while playing live.", denoise_delay_ms(rate)));
             }
             Effect::ClickRemover { sensitivity } => {
                 ch |= crate::fx_ui::bank(ui, "Detection", |ui| {
@@ -4250,11 +4438,28 @@ pub struct EffectBuilder {
 }
 
 /// A processor the builder made: the instance it is for, its settings, and the processor.
-type Built = (u64, Effect, Box<dyn Processor>);
+type Built = (BuildTag, Effect, Box<dyn Processor>);
+
+/// Which request a built processor answers: the slot instance, the rate it was built for and
+/// the request's number. A chain takes only the answer to its latest request at its own rate
+/// (REVIEW item 310).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuildTag {
+    pub uid: u64,
+    pub rate: f32,
+    pub seq: u64,
+}
+
+/// A fresh request number (never 0: 0 is "nothing asked").
+fn next_build_seq() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 enum BuildJob {
-    Build(u64, Effect, f32),
+    Build(BuildTag, Effect),
     Drop(Box<dyn Processor>),
+    DropEffect(Effect),
 }
 
 static BUILDER: std::sync::OnceLock<Option<EffectBuilder>> = std::sync::OnceLock::new();
@@ -4263,19 +4468,22 @@ static BUILDER: std::sync::OnceLock<Option<EffectBuilder>> = std::sync::OnceLock
 pub fn start_effect_builder() {
     BUILDER.get_or_init(|| {
         let (jobs, rx) = std::sync::mpsc::sync_channel::<BuildJob>(256);
-        let (done_tx, done) = std::sync::mpsc::channel();
+        // bounded: its slots are made here, so taking a built processor on the audio thread
+        // never frees a block of the channel (REVIEW item 295); the builder waits when full
+        let (done_tx, done) = std::sync::mpsc::sync_channel(256);
         std::thread::Builder::new()
             .name("audiocraft-effect-builder".into())
             .spawn(move || {
                 for job in rx {
                     match job {
-                        BuildJob::Build(uid, e, rate) => {
-                            let p = e.make(rate);
-                            if done_tx.send((uid, e, p)).is_err() {
+                        BuildJob::Build(tag, e) => {
+                            let p = e.make(tag.rate);
+                            if done_tx.send((tag, e, p)).is_err() {
                                 return;
                             }
                         }
                         BuildJob::Drop(p) => drop(p),
+                        BuildJob::DropEffect(e) => drop(e),
                     }
                 }
             })
@@ -4288,10 +4496,27 @@ fn effect_builder() -> Option<&'static EffectBuilder> {
     BUILDER.get().and_then(|b| b.as_ref())
 }
 
-/// Ask for a processor of `e` at `rate` for instance `uid`; false when the builder isn't
-/// running or is full (the next block asks again).
-pub fn request_build(uid: u64, e: &Effect, rate: f32) -> bool {
-    effect_builder().is_some_and(|b| b.jobs.try_send(BuildJob::Build(uid, e.clone(), rate)).is_ok())
+/// Ask for a processor of `e` (sent as it is, not copied); the effect comes back when the
+/// builder isn't running or is full.
+fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
+    let Some(b) = effect_builder() else { return Err(e) };
+    match b.jobs.try_send(BuildJob::Build(tag, e)) {
+        Ok(()) => Ok(()),
+        Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) => match j {
+            BuildJob::Build(_, e) => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Hand an effect's settings over to be freed off the audio thread (freed here if the builder
+/// is not running or full).
+pub fn drop_effect_later(e: Effect) {
+    if let Some(b) = effect_builder()
+        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.jobs.try_send(BuildJob::DropEffect(e))
+    {
+        drop(j);
+    }
 }
 
 /// Hand a processor over to be dropped off the audio thread (dropped here if the builder is
@@ -4305,12 +4530,12 @@ pub fn drop_later(p: Box<dyn Processor>) {
 }
 
 /// Every processor built since the last call, with its instance and settings.
-pub fn take_built(mut f: impl FnMut(u64, Effect, Box<dyn Processor>)) {
+pub fn take_built(mut f: impl FnMut(BuildTag, Effect, Box<dyn Processor>)) {
     if let Some(b) = effect_builder()
         && let Ok(rx) = b.done.try_lock()
     {
-        while let Ok((uid, e, p)) = rx.try_recv() {
-            f(uid, e, p);
+        while let Ok((tag, e, p)) = rx.try_recv() {
+            f(tag, e, p);
         }
     }
 }
@@ -4355,10 +4580,25 @@ pub struct Chain {
     /// The last value each automation lane set on this chain (by lane), so a lane that holds
     /// still costs nothing; cleared when the interface brings the chain in line.
     pub auto_last: Vec<f32>,
+    /// Which lanes `auto_last` belongs to (a hash of their slots, effects and paths): another
+    /// list of lanes starts afresh, or a lane put in another's place at the same value was
+    /// never applied (REVIEW item 298).
+    pub auto_key: u64,
     /// The rack Mix's dry sound held back by the chain's latency (per channel), and the
     /// latency it was made for (REVIEW item 47).
     rack_dry: Vec<std::collections::VecDeque<f32>>,
     rack_dry_lat: usize,
+    /// The rack's dry line was not fed (Mix at 100 %): what it holds is old sound, silenced
+    /// before it is used again (REVIEW item 304).
+    rack_dry_stale: bool,
+    /// Per slot: a spare copy of an effect that holds lists (EQ bands, curve points), made on
+    /// the interface thread. When automation needs that effect's processor built again, the
+    /// spare takes the new numbers and goes to the effect builder, and the copy it replaces
+    /// becomes the next spare: no effect is copied or freed on the audio thread (REVIEW 295).
+    spares: Vec<Option<Effect>>,
+    /// Per slot: the number of the build last asked for (0: none). An answer to another
+    /// request (older, or from before a change made on the interface) is not taken.
+    asked: Vec<u64>,
 }
 
 impl Default for Chain {
@@ -4370,8 +4610,12 @@ impl Default for Chain {
             slots: vec![],
             rate: 48000.0,
             auto_last: vec![],
+            auto_key: 0,
             rack_dry: vec![],
             rack_dry_lat: 0,
+            rack_dry_stale: false,
+            spares: vec![],
+            asked: vec![],
         }
     }
 }
@@ -4379,6 +4623,13 @@ impl Default for Chain {
 impl Chain {
     /// Build a chain. Call on the UI thread: hosted plug-ins must be created there.
     pub fn new(slots: &[EffectSlot], rate: f32) -> Self {
+        let mut c = Self::build(slots, rate);
+        c.fill_spares();
+        c.prepare_dry();
+        c
+    }
+
+    fn build(slots: &[EffectSlot], rate: f32) -> Self {
         let en: Vec<EffectSlot> = slots.iter().filter(|s| s.enabled).cloned().collect();
         Chain {
             procs: en
@@ -4390,8 +4641,12 @@ impl Chain {
             slots: en,
             rate,
             auto_last: vec![],
+            auto_key: 0,
             rack_dry: vec![],
             rack_dry_lat: 0,
+            rack_dry_stale: false,
+            spares: vec![],
+            asked: vec![],
         }
     }
 
@@ -4403,10 +4658,14 @@ impl Chain {
     /// Apply an automated setting of instance `uid` in place, with the processor's own
     /// `update` (never building a processor). Some(true) done, Some(false) the processor can't
     /// (the effect builder makes one off the audio thread), None not in this chain.
-    pub fn automate(&mut self, uid: u64, e: &Effect) -> Option<bool> {
+    /// `path` and `v`: the setting that moved, set on the chain's own copy of the effect the
+    /// same way (a clone of the effect every block allocated on the audio thread; REVIEW 295).
+    pub fn automate(&mut self, uid: u64, e: &Effect, path: &str, v: f32) -> Option<bool> {
         let i = self.slots.iter().position(|s| s.uid == uid)?;
         if self.procs[i].0.update(e) {
-            self.slots[i].effect.clone_from(e);
+            if !self.slots[i].effect.set_auto_param(path, v) {
+                self.slots[i].effect.clone_from(e);
+            }
             Some(true)
         } else {
             Some(false)
@@ -4416,11 +4675,21 @@ impl Chain {
     /// Take a processor the effect builder made for instance `uid` with settings `e`: the
     /// running one copies its settings (keeping its sound) or, if it can't, is replaced.
     /// Returns what is left over, to be dropped off the audio thread.
-    pub fn take_built(&mut self, uid: u64, e: Effect, fresh: Box<dyn Processor>) -> Result<Box<dyn Processor>, (Effect, Box<dyn Processor>)> {
-        let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
+    pub fn take_built(&mut self, tag: BuildTag, e: Effect, fresh: Box<dyn Processor>) -> Result<Box<dyn Processor>, (Effect, Box<dyn Processor>)> {
+        let Some(i) = self.slots.iter().position(|s| s.uid == tag.uid) else {
             return Err((e, fresh));
         };
-        self.slots[i].effect = e;
+        // only the answer to the latest request, at this chain's rate (REVIEW item 310)
+        if (tag.rate - self.rate).abs() > 0.5 || self.asked.get(i) != Some(&tag.seq) {
+            return Err((e, fresh));
+        }
+        self.asked[i] = 0;
+        let old = std::mem::replace(&mut self.slots[i].effect, e);
+        // the copy replaced is the next spare (never freed here, REVIEW item 295)
+        match self.spares.get_mut(i) {
+            Some(x) if x.is_none() && old.holds_lists() => *x = Some(old),
+            _ => drop_effect_later(old),
+        }
         if self.procs[i].0.retune(fresh.as_ref()) {
             Ok(fresh)
         } else {
@@ -4436,14 +4705,35 @@ impl Chain {
         if lat == 0 {
             return;
         }
-        if self.rack_dry_lat != lat || self.rack_dry.len() < dry.len() {
-            self.rack_dry = (0..dry.len()).map(|_| std::iter::repeat_n(0.0, lat).collect()).collect();
+        // more channels than prepared (a many-channel file): made here, once
+        if self.rack_dry.len() < dry.len() {
+            self.rack_dry.resize_with(dry.len(), || std::iter::repeat_n(0.0, lat).collect());
+        }
+        // old sound from before a Stop or a stretch at 100 % never comes back (REVIEW 304)
+        if std::mem::take(&mut self.rack_dry_stale) {
+            for q in self.rack_dry.iter_mut() {
+                q.iter_mut().for_each(|v| *v = 0.0);
+            }
+        }
+        // a latency changed in a plug-in's own window: the line takes the new length (shorter
+        // drops the oldest; longer adds silence first)
+        if self.rack_dry_lat != lat {
+            for q in self.rack_dry.iter_mut() {
+                while q.len() > lat {
+                    q.pop_front();
+                }
+                while q.len() < lat {
+                    q.push_front(0.0);
+                }
+            }
             self.rack_dry_lat = lat;
         }
+        // out first, then in: the line never holds more than its length (REVIEW item 294)
         for (d, q) in dry.iter_mut().zip(self.rack_dry.iter_mut()) {
             for x in d.iter_mut() {
+                let out = q.pop_front().unwrap_or(0.0);
                 q.push_back(*x);
-                *x = q.pop_front().unwrap_or(0.0);
+                *x = out;
             }
         }
     }
@@ -4454,6 +4744,113 @@ impl Chain {
     }
     /// Bring the chain in line with slots, keeping unchanged processors (and their state).
     pub fn update(&mut self, slots: &[EffectSlot], rate: f32) {
+        self.update_keeping(slots, rate);
+        self.fill_spares();
+        self.prepare_dry();
+    }
+
+    /// The dry lines sized here, on the interface thread, with room for one more frame than
+    /// the latency: the audio callback only rotates them (REVIEW item 294). The rack's line for
+    /// two channels, each part-wet latent slot's too; what a line holds stays when its length
+    /// is unchanged (REVIEW item 23).
+    fn prepare_dry(&mut self) {
+        let fit = |q: &mut std::collections::VecDeque<f32>, lat: usize| {
+            if q.len() != lat {
+                q.clear();
+                q.resize(lat, 0.0);
+            }
+            q.reserve(1);
+        };
+        let lat = self.latency();
+        if lat > 0 {
+            let n = self.rack_dry.len().max(2);
+            self.rack_dry.resize_with(n, std::collections::VecDeque::new);
+            for q in self.rack_dry.iter_mut() {
+                fit(q, lat);
+            }
+            self.rack_dry_lat = lat;
+        }
+        for (i, (p, mix)) in self.procs.iter().enumerate() {
+            let l = p.latency();
+            if *mix >= 0.999 || l == 0 {
+                continue;
+            }
+            if self.dry_delay.len() <= i {
+                self.dry_delay.resize_with(i + 1, Vec::new);
+            }
+            let held = &mut self.dry_delay[i];
+            if held.is_empty() {
+                held.resize_with(2, std::collections::VecDeque::new);
+            }
+            for q in held.iter_mut() {
+                fit(q, l);
+            }
+        }
+    }
+
+    /// The rack's dry line was not fed this block (see `rack_dry_stale`).
+    pub fn dry_unfed(&mut self) {
+        self.rack_dry_stale = true;
+    }
+
+    /// A spare copy for each slot whose effect holds lists (see `spares`; interface thread).
+    fn fill_spares(&mut self) {
+        // a change made here outdates every build asked for before it (REVIEW item 310)
+        self.asked.clear();
+        self.asked.resize(self.slots.len(), 0);
+        self.spares.resize_with(self.slots.len(), || None);
+        for (sp, s) in self.spares.iter_mut().zip(&self.slots) {
+            let fits = sp.as_ref().is_some_and(|x| x.same_shape(&s.effect));
+            if s.effect.holds_lists() && !fits {
+                *sp = Some(s.effect.clone());
+            } else if !s.effect.holds_lists() {
+                *sp = None;
+            }
+        }
+    }
+
+    /// Ask the effect builder for a processor of slot `uid` with settings `e` (its processor
+    /// can't take them in place). The slot's spare carries the settings when it can, so
+    /// nothing is copied on the audio thread. False when the builder is not running or full.
+    pub fn request_rebuild(&mut self, uid: u64, e: &Effect, rate: f32) -> bool {
+        let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
+            return false;
+        };
+        let spare = self.spares.get_mut(i).and_then(|x| x.take());
+        let msg = match spare {
+            Some(mut sp) => {
+                if sp.copy_numbers_from(e) {
+                    sp
+                } else {
+                    self.spares[i] = Some(sp);
+                    e.clone()
+                }
+            }
+            None => e.clone(),
+        };
+        let Some(asked) = self.asked.get_mut(i) else {
+            drop_effect_later(msg);
+            return false;
+        };
+        let tag = BuildTag { uid, rate, seq: next_build_seq() };
+        match send_build(tag, msg) {
+            Ok(()) => {
+                *asked = tag.seq;
+                true
+            }
+            Err(back) => {
+                if let Some(x) = self.spares.get_mut(i)
+                    && x.is_none()
+                    && back.holds_lists()
+                {
+                    *x = Some(back);
+                }
+                false
+            }
+        }
+    }
+
+    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32) {
         // the lanes apply their values again on top of what the interface set
         self.auto_last.clear();
         // what each part-wet slot's dry line holds stays when the same instance with the same
@@ -4479,7 +4876,7 @@ impl Chain {
     fn update_slots(&mut self, slots: &[EffectSlot], rate: f32) {
         let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
         if (rate - self.rate).abs() > 0.5 {
-            *self = Chain::new(slots, rate);
+            *self = Chain::build(slots, rate);
             return;
         }
         let moved = en.iter().zip(&self.slots).any(|(a, b)| a.uid != b.uid);
@@ -4542,7 +4939,11 @@ impl Chain {
     /// start over fresh; plug-ins (whose inner state is their own) are run on silence until
     /// their tail has died away, and that output is thrown away. UI thread.
     pub fn flush(&mut self) {
-        self.dry_delay.clear();
+        // the dry lines hold silence again, keeping their room (REVIEW items 294, 304)
+        for q in self.dry_delay.iter_mut().flatten().chain(self.rack_dry.iter_mut()) {
+            q.iter_mut().for_each(|v| *v = 0.0);
+        }
+        self.rack_dry_stale = false;
         let rate = self.rate;
         let mut quiet: Vec<usize> = vec![];
         for (i, s) in self.slots.iter().enumerate() {
@@ -4650,10 +5051,12 @@ impl Chain {
                             q.push_front(0.0);
                         }
                     }
+                    // out first, then in: never past the room made for it (REVIEW item 294)
                     for (d, q) in self.dry.iter_mut().zip(held.iter_mut()) {
                         for x in d.iter_mut() {
+                            let out = q.pop_front().unwrap_or(0.0);
                             q.push_back(*x);
-                            *x = q.pop_front().unwrap_or(0.0);
+                            *x = out;
                         }
                     }
                 }
@@ -5927,15 +6330,32 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
     AudioData { rate, ch }
 }
 
+/// The delay the DeNoise family adds live, in ms at `rate` (its processor's latency).
+pub fn denoise_delay_ms(rate: f32) -> u32 {
+    let e = Effect::SpectralRepair { mode: 1, amount: 0.5, reduce_db: 12.0, cutoff_hz: 6000.0 };
+    let lat = e.make(rate.max(1.0)).latency();
+    (lat as f32 / rate.max(1.0) * 1000.0).round() as u32
+}
+
+/// The stretch ratios and pitch shifts the processes take (REVIEW item 127).
+pub const STRETCH_MIN: f64 = 0.1;
+pub const STRETCH_MAX: f64 = 10.0;
+pub const PITCH_MAX_SEMIS: f64 = 48.0;
+
 /// Replace [a,b) with a time-stretched version (`alpha` = new length / old length): the phase
 /// vocoder ([`pv_stretch`]), which keeps music steady where WSOLA went in and out.
 pub fn stretch_range(d: &AudioData, a: usize, b: usize, alpha: f64) -> AudioData {
+    // within 0.1..10 whoever asks: a huge ratio sized the output without a limit (REVIEW 127)
+    let alpha = if alpha.is_finite() { alpha.clamp(STRETCH_MIN, STRETCH_MAX) } else { 1.0 };
     let seg = pv_stretch(&d.slice(a, b), alpha);
     d.without(a, b).inserted(a, &seg)
 }
 
 /// Shift the pitch of [a,b) by `semis` semitones while keeping its length.
 pub fn pitch_range(d: &AudioData, a: usize, b: usize, semis: f64) -> AudioData {
+    // within four octaves: -500 semitones resampled 1 Hz to 48 kHz and asked for enormous memory
+    // (REVIEW item 127)
+    let semis = if semis.is_finite() { semis.clamp(-PITCH_MAX_SEMIS, PITCH_MAX_SEMIS) } else { 0.0 };
     let f = 2f64.powf(semis / 12.0);
     let seg = d.slice(a, b);
     let len = seg.frames();
@@ -6013,6 +6433,8 @@ pub fn run_rack(chain: &mut Chain, o: &RackOpts, buf: &mut [Vec<f32>], dry: &mut
     chain.process(buf);
     if blend {
         chain.delay_dry(dry);
+    } else {
+        chain.dry_unfed();
     }
     for (ci, c) in buf.iter_mut().enumerate() {
         for (i, s) in c.iter_mut().enumerate() {
@@ -6210,8 +6632,12 @@ mod denormal_tests {
             slots: vec![slot.clone()],
             rate: 48000.0,
             auto_last: vec![],
+            auto_key: 0,
             rack_dry: vec![],
             rack_dry_lat: 0,
+            rack_dry_stale: false,
+            spares: vec![],
+            asked: vec![],
         };
         let mut b = vec![(0..256).map(|i| (i as f32 * 0.1).sin()).collect::<Vec<f32>>()];
         c.process(&mut b);

@@ -393,6 +393,17 @@ impl ExportJob {
         let name = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         (f, stage, name, self.started.elapsed().as_secs_f64())
     }
+
+    /// Whether Cancel can stop the job now (rendering or converting); writing the file or
+    /// handing it to the editor can't be stopped part-way.
+    pub fn can_cancel(&self) -> bool {
+        cancellable(self.stage.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+/// The stages Cancel stops (REVIEW item 116).
+pub(crate) fn cancellable(stage: u8) -> bool {
+    stage == STAGE_RENDER || stage == STAGE_CONVERT
 }
 
 impl App {
@@ -501,8 +512,28 @@ impl App {
                 }
             }
         };
+        // "Include markers and other metadata": a file's markers, or the session's within the
+        // range a mixdown takes, go in as cue points (REVIEW item 114)
         let meta = match o.src {
-            ExportSource::File(id) if o.meta => self.file(id).map(|f| f.meta.clone()).unwrap_or_default(),
+            ExportSource::File(id) if o.meta => self
+                .file(id)
+                .map(|f| {
+                    let mut m = f.meta.clone();
+                    audio::markers_to_meta(&mut m, &f.markers, 0.0, f64::INFINITY);
+                    m
+                })
+                .unwrap_or_default(),
+            ExportSource::Mixdown { selection } if o.meta => {
+                let mut m = std::collections::BTreeMap::new();
+                if let Some(s) = &self.session {
+                    let (a, b) = match (selection, s.selection) {
+                        (true, Some((a, b))) if b > a => (a, b),
+                        _ => (0.0, s.length()),
+                    };
+                    audio::markers_to_meta(&mut m, &s.markers, a, b);
+                }
+                m
+            }
             _ => Default::default(),
         };
         let (bits, float) = o.bits_float();
@@ -513,6 +544,11 @@ impl App {
     /// The render made for a session mixdown of `a..b` (its effects made here, on the interface
     /// thread), to run on a worker.
     pub(crate) fn mix_job_source(&mut self, a: f64, b: f64) -> Option<JobSource> {
+        // never silence for clips whose media are still loading (REVIEW item 291)
+        if let Some(why) = self.media_loading() {
+            self.message("Media still loading", &why);
+            return None;
+        }
         // what open plug-in windows hold is in the render (REVIEW item 279), from a copy: the
         // session's racks and changed mark stay as they are (item 286)
         let s = &self.session_for_render()?;
@@ -547,7 +583,7 @@ impl App {
             _ => None,
         };
         let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let stage = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(STAGE_RENDER));
+        let stage = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(if matches!(source, JobSource::Audio(_)) { STAGE_WRITE } else { STAGE_RENDER }));
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
         let (p, st, c) = (progress.clone(), stage.clone(), cancel.clone());
@@ -555,7 +591,12 @@ impl App {
             use std::sync::atomic::Ordering::Relaxed;
             let set = |f: f64| p.store((f.clamp(0.0, 1.0) * PROGRESS_FULL as f64) as u32, Relaxed);
             let (data, back) = match source {
-                JobSource::Audio(d) => (d.as_ref().clone(), None),
+                // nothing to render: the job goes straight on to its target (a Save can't be
+                // stopped part-way, so it never shows Cancel; REVIEW item 116)
+                JobSource::Audio(d) => {
+                    st.store(STAGE_WRITE, Relaxed);
+                    (d.as_ref().clone(), None)
+                }
                 JobSource::Mix(mut job) => {
                     let (render, mix) = &mut *job;
                     loop {
@@ -705,11 +746,14 @@ impl App {
                     crate::cw::Look::new().caption().muted(),
                 );
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if crate::cw::button(ui, "Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
+                // Cancel only where it works (REVIEW item 116)
+                if job.can_cancel() {
+                    ui.horizontal(|ui| {
+                        if crate::cw::button(ui, "Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
+                }
             });
         if cancel {
             job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);

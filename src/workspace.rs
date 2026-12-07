@@ -105,6 +105,34 @@ pub struct Group {
     pub weight: f32,
 }
 
+/// Remove, anywhere in `v`, the tabs that are no panel of this build, then the groups left with
+/// none; a group's active tab stays within its tabs.
+fn drop_unknown_tabs(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(m) => {
+            if let Some(serde_json::Value::Array(tabs)) = m.get_mut("tabs") {
+                tabs.retain(|t| serde_json::from_value::<PanelId>(t.clone()).is_ok());
+                let n = tabs.len();
+                if let Some(a) = m.get_mut("active")
+                    && let Some(i) = a.as_u64()
+                {
+                    *a = serde_json::json!((i as usize).min(n.saturating_sub(1)));
+                }
+            }
+            for x in m.values_mut() {
+                drop_unknown_tabs(x);
+            }
+        }
+        serde_json::Value::Array(a) => {
+            for x in a.iter_mut() {
+                drop_unknown_tabs(x);
+            }
+            a.retain(|x| x.get("tabs").and_then(|t| t.as_array()).is_none_or(|t| !t.is_empty()));
+        }
+        _ => {}
+    }
+}
+
 fn g(tabs: &[PanelId], weight: f32) -> Group {
     Group {
         tabs: tabs.to_vec(),
@@ -664,8 +692,12 @@ impl Workspaces {
         let Some(text) = crate::prefs::read_settings_file(&p, &WORKSPACES_UNREAD) else { return Workspaces::default() };
         let (w, dropped) = Workspaces::parse_lenient(&text);
         if dropped {
-            // the file as it was is kept beside it before a save writes over what was left out
-            let _ = crate::audio::write_atomic(&p.with_extension("json.bad"), text.as_bytes());
+            // the file as it was is kept beside it before a save writes over what was left out,
+            // once: a later lenient load never writes over the first copy (REVIEW item 223)
+            let bad = p.with_extension("json.bad");
+            if !bad.exists() {
+                let _ = crate::audio::write_atomic(&bad, text.as_bytes());
+            }
         }
         w
     }
@@ -680,6 +712,9 @@ impl Workspaces {
         let Ok(mut v) = serde_json::from_str::<serde_json::Value>(text) else {
             return (Workspaces::default(), true);
         };
+        // a panel this build doesn't know (from a newer AudioCraft) leaves just its tab; the
+        // layout keeps every other panel where it was (REVIEW item 223)
+        drop_unknown_tabs(&mut v);
         for key in ["saved", "edited"] {
             if let Some(a) = v.get_mut(key).and_then(|x| x.as_array_mut()) {
                 a.retain(|e| serde_json::from_value::<(String, Layout)>(e.clone()).is_ok());

@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 6. MCP: request line and headers read without a size bound (Low)
+### - [x] 6. MCP: request line and headers read without a size bound (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-07, branch `fix/review-items-5` (not committed yet): each line of the request head is read through what is left of `MAX_HEAD` (`mcp::head_line`); a longer one is answered 431 without growing. Test: `tests_review::item6_an_endless_request_line_is_refused`
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -16,9 +17,10 @@ and the app's memory grows until it runs out. (AbleCraft's copy of this code alr
 **Fix:** read through `reader.by_ref().take((MAX_HEAD - head) as u64 + 1)`, as
 `ablecraft/src/mcp_live.rs:321` does, and answer 431 when the bound is reached.
 
-### - [ ] 7. MCP: connection limit checked, then counted (Low)
+### - [x] 7. MCP: connection limit checked, then counted (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-07, branch `fix/review-items-5` (not committed yet): a connection place is taken by one compare-and-swap that never passes the limit (`mcp::ConnSlot`) and given back in `Drop`, a panicking connection thread or a thread that can't start included. Test: `tests_review::item7_connection_places_never_drift`
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -28,51 +30,10 @@ and a connection thread that panics never runs `fetch_sub`, so the count can dri
 **Fix:** a guard type that does `fetch_add` with a compare-and-swap loop (refusing above the
 limit) and `fetch_sub` in `Drop`, like AbleCraft's connection slot (`mcp_live.rs:199`).
 
-### - [x] 30. A confirmed batch runs more than the person saw (Medium)
+### - [x] 33. Times from assistants have no upper limit (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the Allow window lists every change of a batch. Test: `tests_app::mcp_a_batch_shows_every_change`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:935-955` and `:1031-1041`: with "Ask me before each change" on,
-`mcp_waits_for_person` stops at the **first** edit in a JSON-RPC batch and describes only that
-one; Allow then hands the whole batch to `mcp_handle`, which runs every message in it. Batches
-are accepted whenever the client says its protocol is 2025-03-26 or older, and the client picks
-that. One harmless-looking change ("Add marker") can carry `remove_track` calls and, at Full,
-`run_command file.save`, all approved by one click. (Each tool still checks the permission level;
-what is bypassed is the person's per-change approval.)
-
-**Fix:** ask about each edit of a batch on its own (queue one pending entry per message and answer
-the batch when all are decided), or list every change of the batch in the window. Simplest: run
-a batch's read-only messages at once and refuse a batch that holds an edit while confirmation is
-on ("send edits one at a time"). Test: with confirmation on, a batch of one marker and one
-`remove_track` shows two changes (or is refused), and Allow on the first does not remove the
-track.
-
-### - [x] 31. "Navigate & play" may start recording, unasked (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: recording and workspace saving are level 2 (asked when confirmation is on); Preferences and the plug-in manager are never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:624-630`: `command_level` gives every command in the `transport` group level 1
-(Navigate & play), so `run_command transport.record` is allowed at the lowest level that does
-anything, and `mcp_waits_for_person` (`:951`) only asks about level 2 and up: the microphone
-starts with no question, even with "Ask me before each change" on. The level's own description
-says "play or stop". In the same way `window.workspace_save` (group `window`) writes a file at level
-1, and `edit.preferences` (title "Preferences", no "...") opens a window although commands that
-open one are never offered.
-
-**Fix:** a short list of exceptions checked before the group rules: `transport.record` (and any
-other command that starts the input) at level 2 and always confirmed when confirmation is on;
-`window.workspace_*` at level 2; `edit.preferences` never. Test: `command_level` for these ids, and
-a `run_command transport.record` at level 1 is refused.
-
-### - [ ] 33. Times from assistants have no upper limit (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `seconds()` and `key_spec` accept 0..`panels::TIME_MAX` (the time fields' limit, one constant); `set_playhead` and `set_selection` use `seconds()`. Test: `tests_review::item33_assistant_times_have_a_limit`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -135,74 +96,11 @@ two 504s gets tracks 2 and 3 deleted when the window comes back.
 than the server's wait, held ones included. **Test:** an `McpRequest` stamped 80 s ago is not run and
 the session is unchanged.
 
-### - [x] 81. No-op assistant edits take over the person's undo step (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant edit that changes nothing records no step and renames none. Test: `tests_app::mcp_a_no_op_edit_keeps_the_persons_step`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:1253`: `session_push` (`src/app.rs:2733-2744`) names the current step when the session is
-unchanged instead of adding one, and every MCP tool calls it even for a no-op: `set_track` (here),
-`set_clip` (`:1383`), `set_routing` (`:1641`), `set_automation` (`:1712`), `set_curve` (`:1743`), and
-`set_effect`/`remove_effect`/`move_effect` via `rack_set` (`:1500`, `:1516`, `:1546`). The person
-moves a clip; the assistant mutes an already-muted track; History now says "Assistant: Track",
-`get_changes` credits the assistant, and Ctrl+Z on it undoes the person's move.
-
-**Fix:** compare `hist_state()` before and after in the tools; on no change add no step and answer
-"nothing changed". **Test:** after a person's step, `set_track` with the current values leaves the
-History label and length unchanged.
-
-### - [x] 82. `set_routing` changes things and then refuses (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_routing` checks every argument before changing anything. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:1609`: `io.output` (`:1609`) and `send.target`/`send.on` (`:1616-1617`) are written
-before checks that can fail (`route_named` for `send_to`, `:1613`; `send_on` without a target, `:1623`);
-those errors return without `touch()` or an undo step and the change stays.
-`set_routing {track:1, output:"Bus A", send_to:"NoSuchBus"}` routes track 1 to Bus A and answers an
-error; the change is later recorded as "Edit" by "you".
-
-**Fix:** check every argument first, then apply them all (or restore a copy of the track on error).
-**Test:** that call returns Err and track 1's output is still "Master".
-
-### - [x] 83. `add_clip` skips the sample-rate question (Medium)
-
-- **Status:** Fixed in part, see #308
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` refuses a file at another sample rate and says why. Test: none
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:1297`: the tool calls `add_clip_at` directly; the UI goes through `place_file`
-(`src/app.rs:5119-5145`), which shows the Sample Rate Mismatch dialog. A 44.1 kHz file in a 48 kHz
-session plays about 8.8 % fast and sharp, the "keep it as it is" choice nobody made.
-
-**Fix:** convert to the session's rate as the dialog's default does (as an undoable "Convert Sample
-Rate" step), or refuse; say in the answer what was done. **Test:** adding a 44.1 kHz file to a 48 kHz
-session through `mcp_call` gives a 48 kHz clip file (or a refusal).
-
-### - [x] 84. `remove_track` leaves the selection on the wrong track (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_track` keeps the person's selected track. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:1570`: `remove_track` only clamps `selected_track` to the new length. The person selects
-track 3, the assistant removes track 0, and `selected_track` 3 is now the old track 4: Delete Track or
-a rack change then acts on the wrong track.
-
-**Fix:** `if i < s.selected_track { s.selected_track -= 1 }` before the clamp; check other index-keyed
-views (an open Track EQ or rack on `RackTarget::Track(i)`). **Test:** select track 3, remove track 0
-over MCP: `selected_track == 2` and the same track id.
-
 ### - [x] 85. Assistant edits without Undo (Medium)
 
 - **Status:** Fixed
 - **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant's session marker is an undo step; the Allow window says when a change can't be undone (saving, the open file's effects or markers). Test: none (window text)
+- **Note:** 2026-12-07 01:46 UTC: the marker part is proven (`tests_review::item85_an_assistant_marker_is_an_undo_step` fails without `session_push`); the Allow window's "cannot be undone" text (`mcp_undoable`, private to `mcp.rs`) is only read, not tested.
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -216,9 +114,10 @@ on disk.
 per call ("This saves over the file on disk and cannot be undone"). **Test:** these edits each leave a
 History step Ctrl+Z restores exactly; the window text for `file.save` promises no Undo.
 
-### - [ ] 86. More level-1 commands that open windows or write preferences (Low)
+### - [x] 86. More level-1 commands that open windows or write preferences (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `window.command_palette` is never available; `view.theme_toggle` and `view.spectral_log` (they rewrite the preferences) are level 2. Test: `tests_review::item86_more_command_levels`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -231,9 +130,10 @@ opens the palette, and `view.theme_toggle` / `view.spectral_log` rewrite `prefer
 writers at level 2 or never). **Test:** `command_level` of the first two is `None`, of
 `view.theme_toggle` not `Some(1)`.
 
-### - [ ] 87. Slow connections fill every MCP slot (Low)
+### - [x] 87. Slow connections fill every MCP slot (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a request has 10 s to arrive, head and body, checked between reads (`time_left`, `read_body`), and a connection over the limit is answered 503 at once. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -245,9 +145,10 @@ keep every real request out. Separate from items 6 (size) and 7 (counting).
 connection over the limit instead of a silent drop. **Test:** with 8 trickling connections, a 9th
 `post` is answered within the deadline after they are cut off.
 
-### - [ ] 88. `clip` with a named track edits the wrong target (Low)
+### - [x] 88. `clip` with a named track edits the wrong target (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `mcp_rack` and `env_target` refuse `clip` with a named track. Test: `tests_review::item88_a_clip_with_a_named_track_is_refused`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -258,9 +159,10 @@ connection over the limit instead of a silent drop. **Test:** with 8 trickling c
 **Fix:** refuse `clip` with a string `track` ("clips belong to tracks: give a track index"). **Test:**
 both calls return Err and leave the Master unchanged.
 
-### - [ ] 89. The stdio bridge drops failed batches (Low)
+### - [x] 89. The stdio bridge drops failed batches (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the bridge answers a failed batch with one error for each element with an id (`bridge_error`), MCP off too. Test: `tests_review::item89_the_bridge_answers_a_failed_batch`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3); also when MCP is off: `stdio_bridge` reads `id` as `None` for an array, so nothing is written back
 
@@ -271,9 +173,10 @@ ever (for example a batch from a 2025-03-26 client after the token changed).
 **Fix:** for an array, write one error per element with an id (as `refuse` does). **Test:** the bridge's
 answer logic for a batch against a 401 gives an array with an error per id.
 
-### - [ ] 90. 401 and 413 sent before reading the body (Low)
+### - [x] 90. 401 and 413 sent before reading the body (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): every refusal after the head (403, 404, 405, 401, 413) reads the declared body first, up to `MAX_BODY`, within the deadline. Test: `tests_review::item87_90_217_mcp_http_answers` (a 3 KB POST with a bad token reads back 401)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3); the 403, 404, 405 and 411 answers are also sent before the body is read
 
@@ -285,9 +188,10 @@ and the bridge reports "is AudioCraft running with MCP on?" instead of the token
 side and drain briefly). **Test (Windows):** a large POST with a bad token reads back the 401 status
 line.
 
-### - [ ] 91. Notifications reach the Allow window (Low)
+### - [x] 91. Notifications reach the Allow window (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a message without an id is no edit, never put before the person, and `refuse` gives it no answer. Test: `tests_review::item91_notifications_never_wait_for_the_person`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -298,132 +202,6 @@ answers it through `refuse` with `id: null`, which a notification must never get
 **Fix:** skip messages without an `id` in `mcp_waits_for_person` and `is_edit`; `refuse` returns `None`
 for a single message without an id. **Test:** that message with confirmation on adds no pending entry
 and is answered 202.
-
-### - [x] 201. `set_effect` and `get_effects` disagree with the new safe limits (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_effect` answers the value stored after the safe limits; automation ranges are narrowed by `safe_value` (item 158's fix). Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:1480` (after `e1bd92e8`): the tool limits the value to the knob range from `param_range`
-(feedback 0..1, every `_ms` 0..2000), then `set_auto_param` silently applies `safe_value` (feedback
-0.95, `depth_ms` 20); the answer (`:1484`) repeats the pre-limit value. `set_effect` Chorus `depth_ms`
-50 answers 50 while 20 is stored, and `get_effects` reports max 2000; an Echo `delay_ms` of 3000 (the UI
-allows 5000) is cut to 2000.
-
-**Fix:** read the stored value back with `auto_params()` and report it; one shared table for knob
-min/max narrowed by `safe_value`, used by `get_effects` and `automatable()` too. **Test:** `depth_ms` 50
-answers 20, `get_effects` reports max 20, Echo `delay_ms` 3000 is stored as 3000.
-
-### - [x] 202. `remove_track` retargets open plug-in editors to the next track (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `ff4c6c64`: editors on a track rack remember the track id and follow it; its track gone, the editor closes without writing. Test: `tests_review::item240_editors_follow_their_instance_and_track`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:1555`: item 118's fix (`follow_plugin`, `src/plugdock.rs:265`, `:524`) follows a plug-in
-across slots, but `PlugWin.target` stays `RackTarget::Track(i)` by index. When a track above is removed
-the editor points at the next track, and if that track has the same plug-in in the same slot the check
-passes: tracks 1 and 2 hold the same VST3 compressor, track 1's editor is open, the assistant runs
-`remove_track {track:0}`, and the editor's knob edits and its state on close (`src/plugdock.rs:408-420`)
-overwrite the other track's plug-in. The UI's Delete Track has the same gap (item 141).
-
-**Fix:** in `remove_track` and the UI's Delete Track, remap or close `plug_dock.wins`, `rack_window` and
-`rack_generic` with `RackTarget::Track(j)`, j >= i, or key editors by track id. **Test:** two tracks with
-the same plug-in id, an editor on Track(1), MCP removes track 0: the editor is closed or retargeted and
-track 2's plug-in state is unchanged.
-
-### - [x] 203. Automation curve handles overshoot the range unlimited (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: every played curve is kept in its lane's range (`session::bake_within`). Test: `tests_app::played_automation_stays_in_its_range`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:2315`: `handles_for` lets each Bezier handle reach 4× the envelope's range (`reach`), and
-nothing limits the curve: `curves::bake` and `automation_gain` → `undb(env_db)` (`src/session.rs:244`)
-play the overshoot. The tool description promises "Values are kept in the parameter's range".
-`set_automation {param:"volume", keyframes:[{seconds:0, value:15, curve:"broken", out:[10, 444]}, [10,
-15]]}` peaks near 207 dB: full-scale clipping at the speakers. On an effect lane (ratio 1..30) the curve
-dips below 1: item 185's case.
-
-**Fix:** clamp the baked or evaluated envelope to [lo, hi] where it is played (`curves::bake` callers,
-`src/session.rs:1333`, `:1335`, `:1368`, `:1390`; clip `baked_env`), or keep handles inside the range.
-**Test:** after that call every value of the baked volume lane is at most `TRACK_DB_MAX`.
-
-### - [x] 204. Level 1 lets `clip.trim_selection` and `multitrack.bounce_selection` through (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: navigation outside the view, transport, tool and window groups is a fixed list, not a word in the id. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:625`: `command_level` gives level 1 to any id containing "select", so `clip.trim_selection`
-(cuts the selected clips) and `multitrack.bounce_selection` (a full mixdown on the UI thread, a new file
-and track) count as navigation: never confirmed (`mcp_waits_for_person` asks at level 2+), not held
-during a drag (`is_edit`), and credited to "you" by `get_changes`. `set_selection {start:0, end:1e9}`
-(item 33) then `bounce_selection` ends the program (item 32).
-
-**Fix:** match whole id parts (`edit.select_*`, `*.deselect`, `marker.next/previous`) or an explicit
-level-1 allow-list; give these two level 2. **Test:** `command_level` is Some(2) for both, and level 1
-refuses them.
-
-### - [x] 205. `clip.edit_original` launches another program at the Edit level (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `clip.edit_original` is never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:630`: `clip.edit_original` runs `sysui::open_external` (`src/filecmds.rs:1347`), handing the
-source path to explorer, open or xdg-open (the default application), but its title has no "..." and its
-group isn't excluded, so `command_level` returns Some(2). The module's guardrail says commands that
-"launch other programs ... are never available". With confirmation off, `run_command clip.edit_original`
-opens the file in whatever program the system associates, unasked.
-
-**Fix:** an exclusion list in `command_level` for every command that calls `open_external`, `reveal` or
-starts a process. **Test:** `command_level("clip.edit_original")` is None, and so for every such id.
-
-### - [x] 206. Assistant commands replace an open dialog (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `run_command` is refused while a window waits for the person. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:1185`: `run_command` refuses only during the Save Changes question; commands that set
-`self.dialog` unconditionally (every `effect.*`, `edit.convert`, `generate.*`, `edit.insert_silence`,
-`edit.interpret_sample_rate`) overwrite it, and the answer just says "ran X". With the Sample Rate
-Mismatch dialog up after a drop, `run_command effect.echo` replaces it and the placement is lost; a
-half-filled New File or Generate dialog goes the same way.
-
-**Fix:** refuse level ≥ 1 calls (at least those opening a dialog) while `self.screen_busy()` or
-`self.dialog.is_some()`, saying why. **Test:** with `Dialog::RateMismatch` open, `run_command
-effect.echo` returns Err and the dialog is unchanged.
-
-### - [x] 207. `remove_effect`/`move_effect` leave the rack window and picks on the wrong slots (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_effect` and `move_effect` let go of the rack window, picks and selection in that rack. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:1510`: `remove_effect` and `move_effect` change slot indices but leave `rack_window`,
-`rack_selected` and `extra.rack_picked` as they were; the UI's remove path (`src/rack.rs:382-384`)
-clears them. With slots 1 and 2 picked (or the Rack Effect window on slot 1), the assistant removes
-slot 0: the window edits what was slot 2, and the person's Delete removes the wrong effects.
-
-**Fix:** clear or remap them when the target matches, as `mcp_remap_automation` does for automation.
-**Test:** with `rack_window = (Track(0), 1)`, `remove_effect` slot 0 leaves it None or `(Track(0), 0)`.
-
-### - [x] 208. "Allow all" survives later permission changes (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: changing the level or the confirmation setting ends Allow all and answers what waits. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:846`: `allow_all` is reset only when the (port, token) pair changes (`running_with`), though
-its doc says "or MCP settings change". After Allow all at Edit level, raising the level to Full and
-re-ticking "Ask me before each change", `run_command file.save` overwrites the file on disk unasked.
-
-**Fix:** reset `allow_all` (and answer `pending`) when `mcp_level` or `mcp_confirm` change. **Test:** set
-`allow_all`, change the level 2→3, run `mcp_service`: `allow_all` is false and `file.save` goes to
-`pending`.
 
 ### - [x] 209. Held edits run after MCP is disabled (Medium)
 
@@ -440,9 +218,10 @@ checkbox runs after the release unticks MCP.
 `mcp_call` refuse when MCP is off. **Test:** a held request, `mcp_enabled = false`, `mcp_service`: it is
 answered with an error and the session is unchanged.
 
-### - [ ] 210. `set_automation` reuses a lane naming another effect (Low)
+### - [x] 210. `set_automation` reuses a lane naming another effect (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): an effect lane whose slot holds another effect is made afresh by `set_automation` (label, effect, range; old keyframes dropped) and refused by `set_curve`; a lane whose effect is gone is refused. Test: `tests_review::item210_a_stale_effect_lane_is_refreshed`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:2274`: an existing `AutoParam` is reused by key without checking its `fx_name` still names
@@ -454,41 +233,10 @@ keyframes" and nothing changes when playing.
 **Fix:** if `a.fx_name` differs from the slot's effect, replace the param from `automatable` or refuse
 clearly. **Test:** with a stale `AutoParam`, `set_automation` refreshes it or returns Err.
 
-### - [x] 211. `add_clip` and `move_clip` change the person's selection (Medium)
+### - [x] 213. A full held queue runs the next edit immediately (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` keeps the person's selection; `move_clip` moves the selected track with the person's selected clip. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:1297`: `add_clip` goes through `add_clip_at`, which selects the new clip and its track
-(`src/app.rs:5286-5287`); `move_clip` moves the selected clip to another track without updating
-`selected_track` (the UI drag does, `src/ui_multi.rs:4426`). With track 3 selected, an assistant's
-`add_clip` on track 0 switches the rack panel to track 0, and the person's next Delete Clip deletes the
-assistant's clip.
-
-**Fix:** save and restore `selected_track`/`selected_clip` around `add_clip_at` in the tool; set
-`selected_track = to` when the moved clip is the selected one. **Test:** select track 3 / clip X,
-`add_clip` on track 0 over MCP: the selection is unchanged.
-
-### - [x] 212. The Allow window's description can be padded or go stale (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: unknown argument names are refused; the Allow window names tracks; a change is refused at Allow if its description changed meanwhile. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
-
-`src/mcp.rs:2500`: `describe_call` shows `args.to_string()` cut at 80 characters, and unknown argument
-keys are accepted though the schemas say `additionalProperties: false`; a key such as "aaa" sorts first
-and fills the 80 characters: `remove_track {"aaa":"tidying, nothing important ....","track":0}` hides
-which track goes. Tracks are named by index, and the call runs on whatever holds that index when Allow
-is pressed: delete track 1 while `remove_track {track:2}` waits, and Allow deletes what was track 3.
-
-**Fix:** refuse unknown argument keys in `mcp_call`; describe calls from their known arguments with
-track and clip names resolved at queue time, and refuse at Allow time if the name changed. **Test:** an
-unknown key gives Err; the description of `set_routing` names the track.
-
-### - [ ] 213. A full held queue runs the next edit immediately (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): with 64 edits held during a drag, the next is answered "busy, try again" (`while_dragging`), never run ahead of them. Test: `tests_review::item213_a_full_held_queue_refuses`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:882`: `self.mcp.held.len() < 64` sends the 65th edit straight to `ready`: it runs during the
@@ -513,9 +261,10 @@ whose bounds can cross (NaN bounds panic too).
 `crate::audio::fit`. **Test:** a `Knob {min: NaN, max: NaN}` through the `set_effect` path returns Err
 instead of panicking.
 
-### - [ ] 215. `add_marker`/`set_selection` report times they didn't use (Low)
+### - [x] 215. `add_marker`/`set_selection` report times they didn't use (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `add_marker` and `set_selection` answer with the stored times; a Waveform selection starting at or past the end is refused. Test: `tests_review::item215_answers_name_the_stored_times`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1422`: `add_marker` limits `t` to the file's length in an inner scope (`:1417`) but answers
@@ -526,18 +275,20 @@ a start past the end. On a 10 s file `add_marker {seconds:500}` answers 500 s (s
 **Fix:** answer with the stored values; refuse a start at or past the end. **Test:** both answers name
 the stored times and the second call returns Err.
 
-### - [ ] 216. `add_effect` uses 16 instead of `rack::MAX_SLOTS` (Low)
+### - [x] 216. `add_effect` uses 16 instead of `rack::MAX_SLOTS` (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `add_effect` uses `rack::MAX_SLOTS` for the check and the message. Test: `tests_review::item216_add_effect_up_to_the_rack_limit`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1436`: "that rack is full (16 effects)", while a rack holds `rack::MAX_SLOTS` = 64 in the UI.
 
 **Fix:** use `crate::rack::MAX_SLOTS`. **Test:** `add_effect` succeeds up to `MAX_SLOTS`.
 
-### - [ ] 217. The Bearer scheme is matched case-sensitively (Low)
+### - [x] 217. The Bearer scheme is matched case-sensitively (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
 
 `src/mcp.rs:309`: `strip_prefix("Bearer ")` matches only that case, though RFC 7235 makes the scheme
@@ -545,15 +296,3 @@ case-insensitive: `Authorization: bearer <correct token>` gets "missing or wrong
 
 **Fix:** split off the scheme and compare with `eq_ignore_ascii_case("bearer")`. **Test:** a post with
 a lower-case scheme gets 200.
-
-### - [ ] 308. `add_clip` rate check reads the placeholder's rate (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`src/mcp.rs:1453`: the new check reads `f.data.rate` from the placeholder (48000 for imports, the
-session rate for session media). Session at 48 kHz, a 44.1 kHz WAV just opened: `add_clip` passes,
-places a 0 s clip, and when the decode arrives the file is 44.1 kHz in a 48 kHz session.
-
-**Fix:** refuse `add_clip` while `self.imports.is_pending(id)`, or queue it and check the rate when the
-import ends. **Test:** `add_clip` of a pending import is refused (or waits) and never makes a 0 s clip.

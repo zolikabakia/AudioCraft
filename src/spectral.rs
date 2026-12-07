@@ -384,8 +384,6 @@ pub enum SpecOp {
 const N: usize = 2048;
 const HOP: usize = 512;
 
-/// Apply `op` to the cells of `shape` in the channels marked in `chans` (all when empty).
-/// Cells outside the shape come back unchanged.
 /// The memory a spectral edit of `shape` needs on `d` (its spectrum, about 32 bytes an audio
 /// sample a channel, the cells' weights and mask, and the copy of the file it works on).
 pub fn memory_needed(d: &AudioData, shape: &SpecShape) -> u64 {
@@ -399,6 +397,8 @@ pub fn memory_needed(d: &AudioData, shape: &SpecShape) -> u64 {
         .saturating_add((d.frames() as u64).saturating_mul(4).saturating_mul(chans))
 }
 
+/// Apply `op` to the cells of `shape` in the channels marked in `chans` (all when empty).
+/// Cells outside the shape come back unchanged.
 pub fn apply(d: &mut AudioData, shape: &SpecShape, chans: &[bool], op: SpecOp) {
     if shape.is_empty() || d.frames() == 0 {
         return;

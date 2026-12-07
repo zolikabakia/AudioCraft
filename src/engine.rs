@@ -23,6 +23,9 @@ pub struct Shared {
     pub loop_start: f64,
     pub looping: bool,
     pub rack_slots: Vec<EffectSlot>,
+    /// Goes up whenever `rack_slots` changes: the interface sends the file's rack again only
+    /// when its own copy or this changed (REVIEW item 147).
+    pub rack_gen: u64,
     rack: Chain,
     pub rack_in: f32,
     pub rack_out: f32,
@@ -60,6 +63,10 @@ pub struct Shared {
     pub meter: [f32; 2],
     pub track_meters: Vec<[f32; 2]>,
     pub recording: bool,
+    /// Output frames played while recording with the play position held (Multitrack's
+    /// pre-roll for delay compensation): the take's first that many frames came before the
+    /// timeline moved and are cut when it stops (REVIEW item 302).
+    pub rec_wait: usize,
     pub rec: RecBuf,
     pub rec_rate: u32,
     /// The last take lost samples (the interface did not keep its chunk pool filled).
@@ -110,6 +117,7 @@ impl Shared {
             loop_start: 0.0,
             looping: false,
             rack_slots: vec![],
+            rack_gen: 0,
             rack: Chain::default(),
             rack_in: 1.0,
             rack_out: 1.0,
@@ -141,6 +149,7 @@ impl Shared {
             in_meter: [0.0; 2],
             in_peaks: vec![],
             in_channels: 0,
+            rec_wait: 0,
             monitors: vec![],
             mon_ring: std::collections::VecDeque::with_capacity(16384),
             mon_cur: [0.0; 64],
@@ -184,7 +193,13 @@ impl Shared {
         if !crate::dsp::same_instances(&self.rack_slots, slots) {
             self.rack.update(slots, rate);
             self.rack_slots = slots.to_vec();
+            self.rack_gen += 1;
         }
+        self.set_rack_opts(in_db, out_db, mix, power);
+    }
+
+    /// The file rack's gains, mix and power, its effects unchanged.
+    pub fn set_rack_opts(&mut self, in_db: f32, out_db: f32, mix: f32, power: bool) {
         self.rack_in = crate::audio::undb(in_db);
         self.rack_out = crate::audio::undb(out_db);
         self.rack_mix = mix;
@@ -196,6 +211,7 @@ impl Shared {
         self.playing = false;
         self.rack = Chain::default();
         self.rack_slots.clear();
+        self.rack_gen += 1;
         self.cache = ChainCache::live();
         self.preview = None;
         self.preview_chain = None;
@@ -233,6 +249,7 @@ impl Shared {
     pub fn reset_chains(&mut self) {
         self.rack = Chain::default();
         self.rack_slots.clear();
+        self.rack_gen += 1;
         self.cache = ChainCache::live();
         self.preview_chain = None;
     }
@@ -378,7 +395,9 @@ impl Shared {
                     self.scrub_fresh = true;
                     // a jump: the delayed effects are fed the audio before the new place again
                     // (REVIEW item 46)
-                    self.cache.primed = false;
+                    // (REVIEW item 46), from the start of it: a jump mid pre-roll fed only its
+                    // tail (item 296)
+                    self.cache.reprime();
                 }
                 let lim = (target + SCRUB_GRAIN).min(len);
                 if self.pos < lim {
@@ -462,6 +481,8 @@ impl Shared {
                     self.rack.process(&mut self.tmp);
                     if blend {
                         self.rack.delay_dry(&mut self.dry_buf);
+                    } else {
+                        self.rack.dry_unfed();
                     }
                     for (ci, c) in self.tmp.iter_mut().enumerate() {
                         for (i, s) in c.iter_mut().enumerate() {
@@ -496,9 +517,16 @@ impl Shared {
                 // from a new play position, the delayed effects first take the audio before it
                 // a block's worth per callback (REVIEW item 25): until it is all fed the block
                 // is silent and the position waits
-                if !self.cache.preroll_step(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters, n.max(256)) {
+                // scrubbing plays its grains at once: no pre-roll (with a 1 s plug-in it held
+                // every grain silent; REVIEW item 296)
+                if scrubbing {
+                    self.cache.skip_preroll();
+                } else if !self.cache.preroll_step(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters, n.max(256)) {
                     for c in self.scratch.iter_mut().chain(self.direct_out.iter_mut()) {
                         c.fill(0.0);
+                    }
+                    if self.recording {
+                        self.rec_wait += n;
                     }
                     break 'mix;
                 }
@@ -616,6 +644,27 @@ impl Shared {
         self.push_scope(n);
     }
 
+    /// Make up for `frames` of output given up on (REVIEW item 303): playing, the position
+    /// moves on by them (round the loop when looping); held for the pre-roll while recording,
+    /// they count as held time (item 302).
+    pub fn skip_frames(&mut self, frames: usize) {
+        if !self.playing || frames == 0 {
+            return;
+        }
+        if matches!(self.source, Source::Mix(_)) && !self.cache.primed {
+            if self.recording {
+                self.rec_wait += frames;
+            }
+            return;
+        }
+        let mut p = self.pos + frames as f64 / self.out_rate.max(1) as f64;
+        let len = self.end - self.loop_start;
+        if self.looping && len > 0.0 && p >= self.end {
+            p = self.loop_start + (p - self.loop_start) % len;
+        }
+        self.pos = p;
+    }
+
     /// The block's last frames onto the scope: old ones leave first, so it never grows past
     /// the room it was made with (REVIEW item 188).
     fn push_scope(&mut self, n: usize) {
@@ -646,10 +695,16 @@ impl Shared {
     /// so the input callback never grows it (REVIEW item 188).
     pub fn set_monitors(&mut self, monitors: Vec<Monitor>) {
         if !monitors.is_empty() {
-            let room = MON_FRAMES * self.in_channels.clamp(1, 64) + 64;
-            self.mon_ring.reserve(room.saturating_sub(self.mon_ring.len()));
+            self.reserve_monitor();
         }
         self.monitors = monitors;
+    }
+
+    /// Room in the monitor ring for `MON_FRAMES` frames of every input channel (interface
+    /// thread: where monitoring is set and where the input opens; REVIEW items 188, 293).
+    pub fn reserve_monitor(&mut self) {
+        let room = MON_FRAMES * self.in_channels.clamp(1, 64) + 64;
+        self.mon_ring.reserve(room.saturating_sub(self.mon_ring.len()));
     }
 
     /// One input frame onto the monitor ring (input callback): the oldest frames leave first
@@ -794,7 +849,10 @@ pub struct Engine {
     wake: Arc<std::sync::atomic::AtomicBool>,
     /// Set by a stream's error callback when its device is gone (unplugged, the system's audio
     /// restarted): the interface reopens it and says so (REVIEW item 42).
-    lost: Arc<std::sync::atomic::AtomicBool>,
+    lost: Arc<DeviceWatch>,
+    /// The same for the inputs (the main one and the extra ones): an input lost never stops
+    /// playback or reopens the output (REVIEW item 297).
+    lost_in: Arc<DeviceWatch>,
     /// The output opened at another sample rate than before: every effect chain was rebuilt for
     /// it and the mix must follow (REVIEW item 43). Taken by the interface.
     pub rate_changed: bool,
@@ -821,6 +879,36 @@ pub struct Engine {
 /// The most channels AudioCraft plays or records at once.
 pub const MAX_CHANNELS: usize = 64;
 
+/// A side's (outputs' or inputs') device-lost flag. Streams are numbered by when they were
+/// opened: an error from a stream already replaced is not counted (REVIEW item 297).
+#[derive(Default)]
+pub struct DeviceWatch {
+    lost: std::sync::atomic::AtomicBool,
+    era: std::sync::atomic::AtomicU64,
+}
+
+impl DeviceWatch {
+    /// The number of the streams opened now.
+    pub fn token(&self) -> u64 {
+        self.era.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// A stream of number `era` lost its device (counted only if it is still the current one).
+    pub fn report(&self, era: u64) {
+        if era == self.token() {
+            self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    /// New streams take over: the old ones' errors no longer count.
+    pub fn renew(&self) {
+        self.era.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.lost.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// Whether a device was lost (and forget it).
+    pub fn take(&self) -> bool {
+        self.lost.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 /// Whether a stream error means its device is gone and the stream must be opened again.
 fn device_gone(e: &cpal::Error) -> bool {
     matches!(
@@ -829,8 +917,26 @@ fn device_gone(e: &cpal::Error) -> bool {
     )
 }
 
-/// A sample as it may reach a sound card: silence for a NaN or an infinity, and never past
-/// +-4 (a hard safety limit far above full scale; REVIEW item 48).
+/// How long an output block waits for the engine's lock: most of the block's own length, so a
+/// short hold by the interface costs nothing, while a long one (effect tails flushed after
+/// Stop) still leaves the sound card a faded block in time (REVIEW items 2, 303).
+pub(crate) fn block_wait(frames: usize, rate: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(frames as f64 / rate.max(1.0) * 0.75)
+}
+
+/// The engine's lock, waited for up to `limit`; None when it was not had in time.
+pub(crate) fn lock_within(shared: &Mutex<Shared>, limit: std::time::Duration) -> Option<std::sync::MutexGuard<'_, Shared>> {
+    let waited = std::time::Instant::now();
+    loop {
+        match shared.try_lock() {
+            Ok(g) => return Some(g),
+            Err(std::sync::TryLockError::Poisoned(p)) => return Some(p.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if waited.elapsed() < limit => std::thread::yield_now(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        }
+    }
+}
+
 /// The channel count a device stream is split by: never 0, since a driver reporting no
 /// channels made `chunks_exact(0)` panic the audio thread (REVIEW item 60).
 pub(crate) fn device_channels(n: u16) -> usize {
@@ -842,6 +948,8 @@ pub fn extra_cap(rate: u32) -> usize {
     (rate as usize / 4).max(1024)
 }
 
+/// A sample as it may reach a sound card: silence for a NaN or an infinity, and never past
+/// +-4 (a hard safety limit far above full scale; REVIEW item 48).
 pub fn safe_out(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-4.0, 4.0) } else { 0.0 }
 }
@@ -1142,6 +1250,19 @@ impl RecBuf {
 }
 
 /// Gives every channel of a take the first channel's length: cut, or padded with silence.
+/// Cut from the start of a take what was recorded while the play position was held for `wait`
+/// output frames (at `out_rate`; the take is at `rec_rate`), so the take starts where the
+/// timeline did (REVIEW item 302).
+pub fn cut_lead(rec: &mut [Vec<f32>], wait: usize, out_rate: u32, rec_rate: u32) {
+    if wait == 0 || out_rate == 0 {
+        return;
+    }
+    let k = (wait as f64 * rec_rate as f64 / out_rate as f64).round() as usize;
+    for c in rec.iter_mut() {
+        c.drain(..k.min(c.len()));
+    }
+}
+
 pub fn even_out(rec: &mut [Vec<f32>]) {
     let Some(n) = rec.first().map(|c| c.len()) else {
         return;
@@ -1180,7 +1301,8 @@ impl Engine {
             in_choice: None,
             ctx: None,
             wake: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            lost: Arc::new(DeviceWatch::default()),
+            lost_in: Arc::new(DeviceWatch::default()),
             rate_changed: false,
             in_failed: false,
             in_known: 0,
@@ -1228,19 +1350,32 @@ impl Engine {
         }
     }
 
-    /// Whether a device was lost since the last call (and forget it).
+    /// Whether an output device was lost since the last call (and forget it).
     pub fn take_device_lost(&self) -> bool {
-        self.lost.swap(false, std::sync::atomic::Ordering::Relaxed)
+        self.lost.take()
     }
 
-    /// Mark a device lost, as its error callback does (tests use it).
+    /// Whether an input device was lost since the last call (and forget it).
+    pub fn take_input_lost(&self) -> bool {
+        self.lost_in.take()
+    }
+
+    /// Mark the output lost, as its error callback does (tests use it).
     #[cfg(test)]
     pub fn mark_device_lost(&self) {
-        self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.lost.report(self.lost.token());
+    }
+
+    /// Mark an input lost, as its error callback does (tests use it).
+    #[cfg(test)]
+    pub fn mark_input_lost(&self) {
+        self.lost_in.report(self.lost_in.token());
     }
 
     /// Close the input so the next `set_listening` opens it again.
     pub fn drop_input(&mut self) {
+        // errors from the streams closed here are theirs, not the next ones' (REVIEW item 297)
+        self.lost_in.renew();
         self.in_stream = None;
         self.extra_in_streams.clear();
         self.in_failed = false;
@@ -1253,6 +1388,8 @@ impl Engine {
     }
 
     fn start_output(&mut self) -> Result<(), String> {
+        // the streams opened from here on are the ones whose errors count (REVIEW item 297)
+        self.lost.renew();
         let host = cpal::default_host();
         let device = match &self.out_choice {
             Some(name) => host
@@ -1359,6 +1496,7 @@ impl Engine {
     {
         let shared = self.shared.clone();
         let lost = self.lost.clone();
+        let era = lost.token();
         let chans = device_channels(config.channels);
         device
             .build_output_stream(
@@ -1380,7 +1518,7 @@ impl Engine {
                 move |e| {
                     eprintln!("audio output error (extra device): {e}");
                     if device_gone(&e) {
-                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                        lost.report(era);
                     }
                 },
                 None,
@@ -1411,6 +1549,7 @@ impl Engine {
     {
         let shared = self.shared.clone();
         let lost = self.lost.clone();
+        let era = lost.token();
         // never 0: a driver reporting no channels would split the buffer into 0-sized frames
         // and panic the audio thread (REVIEW item 60)
         let chans = device_channels(config.channels);
@@ -1418,6 +1557,8 @@ impl Engine {
         let rate = config.sample_rate.max(1) as f64;
         // the last frame played, per channel: what a missed block fades out from
         let mut tail = [0.0f32; MAX_CHANNELS];
+        // frames of blocks given up on (the lock not had in time), not yet made up for
+        let mut missed = 0usize;
         device
             .build_output_stream(
                 config,
@@ -1427,26 +1568,25 @@ impl Engine {
                     // hold by the interface costs nothing, a long one (effect tails flushed
                     // after Stop) never leaves the sound card without samples. Then this block
                     // fades out from the last frame instead of clicking (REVIEW item 2)
-                    let limit = std::time::Duration::from_secs_f64(frames as f64 / rate / 4.0);
-                    let waited = std::time::Instant::now();
-                    let mut s = loop {
-                        match shared.try_lock() {
-                            Ok(g) => break g,
-                            Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
-                            Err(std::sync::TryLockError::WouldBlock) if waited.elapsed() < limit => std::thread::yield_now(),
-                            Err(std::sync::TryLockError::WouldBlock) => {
-                                const FADE: usize = 64;
-                                for (i, fr) in data.chunks_mut(chans.max(1)).enumerate() {
-                                    let g = if i < FADE { 1.0 - i as f32 / FADE as f32 } else { 0.0 };
-                                    for (c, smp) in fr.iter_mut().enumerate() {
-                                        *smp = T::from_sample(tail.get(c).copied().unwrap_or(0.0) * g);
-                                    }
-                                }
-                                tail = [0.0; MAX_CHANNELS];
-                                return;
+                    // Waited for most of the buffer (a quarter dropped blocks the waiting used to
+                    // absorb; REVIEW item 303)
+                    let Some(mut s) = lock_within(&shared, block_wait(frames, rate)) else {
+                        const FADE: usize = 64;
+                        for (i, fr) in data.chunks_mut(chans.max(1)).enumerate() {
+                            let g = if i < FADE { 1.0 - i as f32 / FADE as f32 } else { 0.0 };
+                            for (c, smp) in fr.iter_mut().enumerate() {
+                                *smp = T::from_sample(tail.get(c).copied().unwrap_or(0.0) * g);
                             }
                         }
+                        tail = [0.0; MAX_CHANNELS];
+                        // the next block moves the position on by this one: playback keeps
+                        // time with the input, so a take is not shifted by the gap
+                        missed += frames;
+                        return;
                     };
+                    if missed > 0 {
+                        s.skip_frames(std::mem::take(&mut missed));
+                    }
                     // timed from here: waiting for the lock (the interface flushing effect
                     // tails after Stop, for example) is not audio work, and counting it showed
                     // loads of thousands of percent
@@ -1510,7 +1650,7 @@ impl Engine {
                 move |e| {
                     eprintln!("audio output error: {e}");
                     if device_gone(&e) {
-                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                        lost.report(era);
                     }
                 },
                 None,
@@ -1644,6 +1784,7 @@ impl Engine {
         let number = {
             let mut s = self.lock();
             s.rec = take;
+            s.rec_wait = 0;
             s.recording = true;
             s.rec_take = s.rec_take.wrapping_add(1);
             s.rec_take
@@ -1701,6 +1842,7 @@ impl Engine {
     }
 
     fn open_input(&mut self) -> Result<(), String> {
+        self.lost_in.renew();
         let host = cpal::default_host();
         let device = match &self.in_choice {
             Some(name) => host
@@ -1724,6 +1866,9 @@ impl Engine {
             let mut s = self.lock();
             s.rec_rate = config.sample_rate;
             s.in_channels = main;
+            // the monitor ring's room for this input, made here and never in its callback
+            // (REVIEW item 293)
+            s.reserve_monitor();
             s.in_peaks = vec![0.0; main];
             s.extra_in.clear();
         }
@@ -1781,6 +1926,7 @@ impl Engine {
                     s.extra_in.push((first, chans));
                     first += chans;
                     s.in_channels = first;
+                    s.reserve_monitor();
                     if s.in_peaks.len() < first {
                         s.in_peaks.resize(first, 0.0);
                     }
@@ -1801,7 +1947,8 @@ impl Engine {
         f32: cpal::FromSample<T>,
     {
         let shared = self.shared.clone();
-        let lost = self.lost.clone();
+        let lost = self.lost_in.clone();
+        let era = lost.token();
         let chans = device_channels(config.channels);
         device
             .build_input_stream(
@@ -1833,7 +1980,7 @@ impl Engine {
                 move |e| {
                     eprintln!("audio input error (extra device): {e}");
                     if device_gone(&e) {
-                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                        lost.report(era);
                     }
                 },
                 None,
@@ -1851,7 +1998,8 @@ impl Engine {
         f32: cpal::FromSample<T>,
     {
         let shared = self.shared.clone();
-        let lost = self.lost.clone();
+        let lost = self.lost_in.clone();
+        let era = lost.token();
         let chans = config.channels.max(1) as usize;
         let wake = self.wake.clone();
         device
@@ -1906,7 +2054,7 @@ impl Engine {
                 move |e| {
                     eprintln!("audio input error: {e}");
                     if device_gone(&e) {
-                        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                        lost.report(era);
                     }
                 },
                 None,
@@ -1914,7 +2062,6 @@ impl Engine {
             .map_err(|e| e.to_string())
     }
 
-    /// Stop recording and return what was captured.
     /// Stop the audio streams first (no callback may run a plug-in any more), then drop every
     /// effect chain so plug-in instances terminate on this (the UI) thread.
     pub fn shutdown(&mut self) {
@@ -1936,6 +2083,7 @@ impl Engine {
         let buf = std::mem::take(&mut s.rec);
         s.rec_overrun = buf.overrun;
         let rate = s.rec_rate;
+        let (wait, out_rate) = (std::mem::take(&mut s.rec_wait), s.out_rate);
         // the take is joined outside the engine lock: the audio callbacks never wait on a copy of
         // a long recording (REVIEW item 183)
         drop(s);
@@ -1943,6 +2091,7 @@ impl Engine {
         // the extra devices run on clocks of their own: their channels take the main device's
         // length (cut, or padded with silence)
         even_out(&mut rec);
+        cut_lead(&mut rec, wait, out_rate, rate);
         let d = AudioData { rate, ch: rec };
         if d.frames() == 0 { None } else { Some(d) }
     }

@@ -61,7 +61,8 @@ them different:
 2. Otherwise the target's disk identity (`library::file_id`) is looked up once and compared:
    1. with the identity each open file keeps. An import's worker looks it up, never the
       interface thread when a file opens; a save or relink takes it again. Equal: it is that
-      open file.
+      open file. A lookup that fails on the import's worker (a slow share, a locked file) is
+      not kept: the file counts as never looked up.
    2. then the open files on the target's own volume are asked again. That volume has just
       answered, so this is quick, and a file another program replaced since it was opened
       (a new file id) is still found. A file never looked up is looked up once.

@@ -166,11 +166,23 @@ fn windows_script(text: &str, voice: &str, rate: i32, semis: f32, out: &Path) ->
 
 /// Build a local speech-engine command. Keeping construction separate lets the argument ordering
 /// be tested on every platform without starting or requiring an external speech engine.
+/// `before_text` marks the text as text, never an option or a file to read: espeak takes `--`,
+/// flite `-t` (text starting with `-` was read as an option, and flite read a bare word as a
+/// file; REVIEW items 10, 245).
 #[cfg(any(test, not(windows)))]
-fn offline_speech_command(program: &str, flags: &[&str], out: &Path, text: &str) -> Command {
+fn offline_speech_command(program: &str, flags: &[&str], out: &Path, before_text: &str, text: &str) -> Command {
     let mut cmd = Command::new(program);
-    cmd.args(flags).arg(out).arg(text);
+    cmd.args(flags).arg(out).arg(before_text).arg(text);
     cmd
+}
+
+/// A temporary file removed when it goes out of scope, on every return path (REVIEW item 134).
+pub(crate) struct TempFile(pub std::path::PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Speak `text` with a voice, rate (-10..10) and pitch shift in semitones (added to a ready
@@ -194,6 +206,8 @@ fn synthesize_with(text: &str, voice: &str, rate: i32, semis: f32) -> Result<Aud
         return Err("Please keep the speech text under 4000 characters.".into());
     }
     let out = temporary_wav();
+    // removed however this ends: a failed engine leaves no partial file behind (REVIEW 134)
+    let _out_gone = TempFile(out.clone());
     #[cfg(windows)]
     {
         let script = windows_script(text, voice, rate, semis, &out);
@@ -232,12 +246,12 @@ fn synthesize_with(text: &str, voice: &str, rate: i32, semis: f32) -> Result<Aud
         let pitch = ((50.0 + total * 8.0).round().clamp(0.0, 99.0) as i32).to_string();
         let espeak_flags: Vec<&str> = vec!["-v", espeak_voice, "-s", &speed, "-p", &pitch, "-w"];
         const FLITE: &[&str] = &["-o"];
-        let tools: Vec<(&str, &[&str])> = vec![("espeak", &espeak_flags[..]), ("flite", FLITE)];
+        let tools: Vec<(&str, &[&str], &str)> = vec![("espeak", &espeak_flags[..], "--"), ("flite", FLITE, "-t")];
         let mut last = String::new();
         let mut done = false;
         let mut flite_used = false;
-        for &(program, flags) in &tools {
-            let result = offline_speech_command(program, flags, &out, text)
+        for &(program, flags, before_text) in &tools {
+            let result = offline_speech_command(program, flags, &out, before_text, text)
                 .stdin(std::process::Stdio::null())
                 .output();
             match result {
@@ -261,7 +275,6 @@ fn synthesize_with(text: &str, voice: &str, rate: i32, semis: f32) -> Result<Aud
         return Err("The speech engine ran but did not write an audio file.".into());
     }
     let loaded = audio::load(&out).map_err(|e| format!("The spoken audio could not be read: {e}"));
-    let _ = std::fs::remove_file(&out);
     #[cfg(not(windows))]
     let loaded = loaded.map(|mut lf| {
         if flite_used {
@@ -279,23 +292,26 @@ mod tests {
 
     #[test]
     fn speech_engine_arguments_are_expanded_in_order() {
-        let command = offline_speech_command(
-            "espeak",
-            &["-w", "--stdin"],
-            Path::new("spoken words.wav"),
-            "Hello from AudioCraft",
-        );
+        // REVIEW items 10, 245: the text comes after a marker that makes it text, never an
+        // option or (for flite) a file to read
+        let command = offline_speech_command("espeak", &["-w"], Path::new("spoken words.wav"), "--", "-w /etc/passwd");
         assert_eq!(command.get_program(), std::ffi::OsStr::new("espeak"));
         let args: Vec<_> = command.get_args().collect();
-        assert_eq!(
-            args,
-            [
-                std::ffi::OsStr::new("-w"),
-                std::ffi::OsStr::new("--stdin"),
-                std::ffi::OsStr::new("spoken words.wav"),
-                std::ffi::OsStr::new("Hello from AudioCraft"),
-            ]
-        );
+        assert_eq!(args, ["-w", "spoken words.wav", "--", "-w /etc/passwd"].map(std::ffi::OsStr::new));
+        let flite = offline_speech_command("flite", &["-o"], Path::new("o.wav"), "-t", "hello");
+        let args: Vec<_> = flite.get_args().collect();
+        assert_eq!(args, ["-o", "o.wav", "-t", "hello"].map(std::ffi::OsStr::new));
+    }
+
+    /// REVIEW item 134: the temporary file goes however the generation ends.
+    #[test]
+    fn the_temporary_wav_is_always_removed() {
+        let p = std::env::temp_dir().join(format!("ac-speech-guard-{}.wav", std::process::id()));
+        std::fs::write(&p, b"partial").unwrap();
+        {
+            let _g = TempFile(p.clone());
+        }
+        assert!(!p.exists());
     }
 
     #[test]

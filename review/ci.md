@@ -21,9 +21,10 @@ published when a platform failed, and no tests run before publishing.
 build job and the tests job to succeed, never `--clobber` a published release. **Test:** dry-run the
 workflow (act, or a fork) with an existing release `v$V`: the job skips the upload.
 
-### - [ ] 175. A clippy that cannot build reports an all-clear (Low)
+### - [x] 175. A clippy that cannot build reports an all-clear (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the clippy step keeps its exit status; `review-report.py` says "clippy did not run" when cargo ended without `build-finished` (or failed with no compiler message), the job fails after uploading the report, and the issue is still updated. Test: checked by hand: an empty clippy.json gives "clippy did not run", a clean one "0 lint findings"
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `.github/workflows/review.yml:44`: `cargo clippy ... > clippy.json || true` drops the exit status; when
@@ -35,9 +36,10 @@ lints still there.
 the audit part does) and fail the step. **Test:** `review-report.py` on an empty `clippy.json` says "did
 not run".
 
-### - [ ] 305. The fix-list issue no longer updates (Medium)
+### - [x] 305. The fix-list issue no longer updates (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the issue step sets `GH_REPO: ${{ github.repository }}`. Test: the next push's run log
 - **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
 
 `.github/workflows/review.yml:60`: the issue step moved to `publish-report`, which has no checkout and

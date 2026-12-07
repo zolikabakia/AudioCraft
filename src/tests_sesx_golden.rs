@@ -5,7 +5,7 @@
 //! hand to add what other writers do: a byte-order mark, comments, a character reference, CDATA,
 //! tags in other letter case and spaces around a number. `tests/golden/rich-sesx.json` is what
 //! the reader made of it with the XML library used before craft-xml (roxmltree).
-//! `AUDIOCRAFT_WRITE_GOLDEN=1` rewrites it.
+//! `AUDIOCRAFT_WRITE_GOLDEN=sesx` rewrites it.
 
 use std::path::{Path, PathBuf};
 
@@ -29,8 +29,9 @@ fn imported(p: &Path) -> serde_json::Value {
 fn a_session_file_reads_as_recorded() {
     let now = imported(&here("tests/fixtures/rich.sesx"));
     let golden = here("tests/golden/rich-sesx.json");
-    if std::env::var_os("AUDIOCRAFT_WRITE_GOLDEN").is_some() {
+    if crate::tests_dsp_golden::writes_golden("sesx") {
         std::fs::write(&golden, serde_json::to_string_pretty(&now).unwrap_or_default()).expect("write golden");
+        eprintln!("wrote the golden file {}", golden.display());
         return;
     }
     let want: serde_json::Value =

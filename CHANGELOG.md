@@ -9,6 +9,179 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.25.3 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **Assistants (MCP):** an endless request line is refused at the size limit instead of filling
+  memory (6); the connection limit is never passed, and a failed connection always gives its place
+  back (7).
+- **Tests:** the open-files listener's tests run its real code (77); tests use folders of their own
+  that are removed afterwards, and old ones left by earlier runs are cleared (172).
+- Item 5 (the rack's dry copy) was already fixed with item 47.
+
+## 0.25.2 (2026-12-06)
+
+### Fixed (REVIEW items)
+- **Click Remover:** a click at the edge of a playback block is repaired before it is heard, the
+  same as Apply repairs it; the effect now holds back 256 samples, which playback and Apply
+  compensate (248).
+- **File names that are not valid Unicode** (Linux): opening or showing such a file passes its
+  name unchanged, Open Recent no longer saves it changed, and a double-click on one opens it in a
+  new AudioCraft instead of handing over a name that does not exist (11, 68).
+
+## 0.25.1 (2026-12-06)
+
+### Fixed (REVIEW items)
+- **Loudness Meter:** Integrated now gates as BS.1770 does (400 ms blocks with 75 % overlap, and
+  10 LU below), so quiet passages no longer pull it down; the peak is shown as Sample Peak, what it
+  measures, and its hold falls at the same speed whatever the buffer size (255).
+- **Plug-in editors:** open editors no longer copy their rack, plug-in states included, every
+  frame (133 in part, 254).
+- **Tests:** the Clear Missing test no longer reaches the network on Windows (174).
+
+## 0.25.0 (2026-12-06)
+
+### Added
+- **Commands:** `track.add_below`, `track.minimize`, `track.height_small`, `track.height_medium`,
+  `track.height_large` (the track header's menu) and `diagnostics.scan`,
+  `diagnostics.repair_all` (the Diagnostics panel): in the Command Palette, for shortcuts,
+  batches and assistants (157).
+
+### Fixed (REVIEW items)
+- **Open Append:** the memory for the whole result is checked first and the result is built once,
+  instead of running out of memory part-way (231, in part: the files are still read on the
+  window's thread).
+- **Export and Save:** Cancel is shown only while it can stop the job (116).
+- **Multitrack:** sessions with many clips on a track no longer slow down every edit (fades and
+  overlaps are worked out in start order) (109).
+
+## 0.24.2 (2026-12-06)
+
+### Fixed (REVIEW items)
+- **AIFF:** audio too long for an AIFF file (4 GB) is refused with a message instead of written
+  broken (16).
+- **Workspaces:** a panel from a newer AudioCraft no longer resets the whole layout: only its tab
+  is left out, and the saved copy of the original file is never overwritten (223).
+- **Video:** re-importing a video (Convert to Rec.709) no longer mixes the old import's frames in,
+  and the new import can still be cancelled (232).
+- **Waveform editor:** the file's Effects Rack is no longer copied and compared every frame while
+  the audio waits for it (147).
+- **Security (Linux, macOS):** decoders in a folder another account can write to are never listed
+  or run, and downloaded decoders are kept in a private folder (194, 76).
+
+## 0.24.1 (2026-12-06)
+
+### Fixed (REVIEW items, start-up, build and tests)
+- **Command line:** an unknown option, an option missing its value, or `--do`/`--out` without
+  `--batch` is reported with exit code 2 instead of being opened as a file or ignored (177);
+  `--probe-plugin` needs a plug-in name and shuts the plug-in hosts down properly (176).
+- **Builds:** a newer bundled FFmpeg of the same size now replaces the old copy in the build
+  folder, on Linux and macOS too (180); the Windows installer's build stops on an unreadable file
+  instead of packing it empty (167).
+- **CI:** when clippy cannot run, the review report says so and the job fails, instead of
+  reporting no findings (175).
+- **Tests:** environment changes are put back even when a test fails (171); the golden-file switch
+  names the file it rewrites (181); the decoder search order is tested on the real code (199).
+
+## 0.24.0 (2026-12-06)
+
+### Added
+- **Commands:** `rack.apply` (Effects > Apply Effects Rack), `rack.copy_effects`,
+  `rack.cut_effects`, `rack.paste_effects` and `rack.remove_effects`: the Effects Rack's own
+  actions can be run from the Command Palette, bound to keys and used in batches (257).
+
+### Fixed (REVIEW items, effects)
+- **Speech (Linux, macOS):** text starting with `-` is spoken, never read as an option, and flite
+  is given the text as text (10, 245); a failed generation leaves no temporary file (134).
+- **Pitch and stretch:** a huge shift or stretch (`--batch --do process.pitch=-500`) is refused
+  instead of ending the program (127).
+- **Reverb:** Studio and Surround Reverb keep their early reflections at 176.4 and 192 kHz (250);
+  the convolution reverb no longer keeps a copy of the same room per unknown room number (251).
+- **Graphic EQ:** a band automated through 0 dB no longer rebuilds the EQ with a click (249).
+- **Automatic Phase Correction:** a selection too short to measure is left as it is instead of
+  moving the right channel by 5 ms (263).
+- **DeNoise:** its note names the delay it really adds (75 ms at 48 kHz) (256).
+
+## 0.23.16 (2026-12-06)
+
+### Fixed (REVIEW items, files)
+- **Export:** "Include markers and other metadata" now writes markers into WAV files as cue
+  points with their names (regions with their lengths), the session's markers for a mixdown
+  (114); a WAV that metadata would take past 4 GB is refused instead of written damaged, and a
+  float WAV over 4 GB keeps its RF64 header (54, 17).
+- **Markers:** a marker CSV round trip keeps names with line breaks and a marker called "Name"
+  (267), and a length that is not a number becomes 0 (265).
+- **Sessions:** a session file over 256 MB is refused unread (110); closing asks about a session
+  with effects or a bus even without clips (115); relinking to a file that is already open uses
+  that file (112).
+- **Robustness:** a damaged waveform cache file can no longer make AudioCraft reserve gigabytes
+  (56); a very tall video's thumbnails stay small (37); a WAV is taken for Broadcast Wave only when
+  it has the chunk (62); Open Recent keeps its good entries when one is damaged, and a list that
+  could not be read is never overwritten (233); quitting never wipes another AudioCraft's
+  hand-over record (71).
+
+## 0.23.15 (2026-12-06)
+
+### Fixed (REVIEW items, interface)
+- **Multitrack:** dragging a clip below the last track makes one new track, removed again if the
+  clip leaves it (140); "Add Stereo Track Below" adds a fresh stereo track instead of a copy of
+  the clicked one (152); Delete Track from the track header works as Edit > Delete Track and
+  forgets what pointed at the removed track (153); session commands with no session open say so
+  instead of making an empty session (156).
+- **Speed:** the Properties panel no longer scans the whole file every frame (146); Statistics and
+  Frequency Analysis wait for a selection drag to end (148); the Diagnostics click scan stays quick
+  on loud noisy audio (149); free disk space is asked off the window's thread, so a dropped
+  network share no longer freezes it (151); long names are shortened with far fewer measures (154).
+- **Media Browser:** the current drive is listed once, and picking a drive opens it (155).
+
+## 0.23.14 (2026-12-06)
+
+### Fixed (REVIEW items: MCP and opening files from outside)
+- **Assistants (MCP):** times stop at the time fields' limit (33); the command palette is never
+  available and the commands that rewrite preferences count as changes (86); slow connections
+  can no longer fill every slot, and a connection over the limit is told so (87); a refusal is
+  read back by the client instead of a reset connection (90); the Bearer scheme is read in any
+  case (217); a clip given with the Master or the file is refused (88); the stdio bridge answers
+  a failed batch (89); notifications never wait for Allow (91); an automation lane whose effect
+  was replaced is made afresh (210); the 65th edit held during a drag is refused instead of run
+  first (213); answers name the times stored (215); racks take up to 64 effects (216).
+- **Opening files from outside:** a slow local program can no longer hold the hand-over, and a
+  start that gave up never has its files opened twice (28, 74); the running AudioCraft proves it
+  is itself (66) and its answer is read through a small window (67); a newer AudioCraft no longer
+  takes the files from an older window still open (72, in part); more than 256 files open in the
+  new start instead of vanishing (73); only full paths are taken (198); a failing listener no
+  longer spins a core (75).
+- **Security:** access tokens come from the system's random source (9); macOS searches a
+  bundle's Resources only inside an .app (196); a decoder path must be a full path (197).
+- **Tests:** the test of an FFmpeg on PATH that doesn't run uses a real program that fails
+  instead of a text file named ffmpeg.exe, which made Windows show an "Unsupported 16-bit
+  application" window during the tests.
+
+## 0.23.13 (2026-12-06)
+
+### Fixed (REVIEW items 290-314, the review of the fourth fix batch)
+- **Automation:** a moving lane no longer copies the effect or allocates memory on the audio
+  thread, also for effects that must be rebuilt (EQ bands, curve points) (295, 22); a build that
+  arrives after a rate change or a newer edit is not used (310); a lane put in another's place
+  is applied (298); on a loop, effect lanes follow the loop as its audio does (309).
+- **Playback:** a short hold of the engine by the interface no longer drops a block, and a block
+  that is dropped no longer shifts a recording (303); a lost microphone or extra input no longer
+  stops playback or reopens the output (297); a Multitrack recording with a latent effect lands
+  in time (302); scrubbing with a latent effect plays at once (296).
+- **Effects:** a part-wet rack no longer plays old dry sound after Stop (304); the dry lines and
+  the monitor queue are made ahead, never in the audio callbacks (294, 293); FFT Filter points
+  stay within -60..+20 dB (292).
+- **Sessions:** Export, Mixdown and Bounce wait until a session's media have loaded instead of
+  writing silence (291); a replaced session's failed media no longer opens Relink Media over the
+  new one (306); opening a session keeps the file on screen in the Waveform editor (307); M in
+  Multitrack is an undo step (290); the assistant can't place a file still loading (308).
+- **Files:** a write to another spelling of an open file is caught even when its first lookup
+  failed (299); an FFmpeg on PATH that doesn't run is never chosen (300).
+- **Installer:** a damaged uninstall list can't reach outside the install folder (313); an
+  install folder ending in a backslash uninstalls (314).
+- **CI and tests:** the fix-list issue updates again (305); two tests that could not fail now can
+  (311, 312); doc comments are back on their own items (301).
+
 ## 0.23.12 (2026-12-06)
 
 ### Fixed (REVIEW items, audio engine)

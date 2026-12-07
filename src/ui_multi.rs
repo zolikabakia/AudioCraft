@@ -254,6 +254,10 @@ pub struct MultiDrag {
     /// the whole selection when the grabbed clip is one of several picked, plus its
     /// group. Empty unless a Move drag is on.
     pub crew: Vec<(u64, f64, usize)>,
+    /// The track a Move drag made below the last one (by id): reused while the pointer stays
+    /// below the tracks, removed again when the clip leaves it empty (each frame below the last
+    /// row added another; REVIEW item 140).
+    pub new_track: Option<u64>,
 }
 
 impl App {
@@ -2043,6 +2047,9 @@ impl App {
         let mut hist: Option<&'static str> = None;
         // a track header was clicked: the tracks are what Delete takes (no keyframe stays picked)
         let mut header_picked = false;
+        let mut track_removed = false;
+        // a header menu action, run as its command once the rows are drawn (REVIEW item 157)
+        let mut header_cmd: Option<(usize, &'static str)> = None;
         let (track_meters, in_peaks) = {
             let e = self.engine.lock();
             (e.track_meters.clone(), e.in_peaks.clone())
@@ -2877,19 +2884,14 @@ impl App {
             }
             crate::cmenu::context(ui, "Track", &hresp, |ui| {
                 if crate::cmenu::item(ui, true, "Add Stereo Track Below", "", "").clicked() {
-                    let id = s.id();
-                    let mut t = s.tracks[ti].clone();
-                    t.id = id;
-                    t.clips.clear();
-                    t.rack.clear();
-                    t.name = format!("Track {}", s.tracks.len() + 1);
-                    s.tracks.insert(ti + 1, t);
-                    hist = Some("Add Track");
+                    header_cmd = Some((ti, "track.add_below"));
                     ui.close();
                 }
                 if crate::cmenu::item(ui, true, "Delete Track", "", "").clicked() {
-                    s.tracks.remove(ti);
-                    s.selected_track = 0;
+                    // as Edit > Delete Track does it (REVIEW item 153)
+                    if s.delete_track(ti).is_some() {
+                        track_removed = true;
+                    }
                     hist = Some("Delete Track");
                     ui.close();
                 }
@@ -2901,17 +2903,12 @@ impl App {
                     }, "", "")
                     .clicked()
                 {
-                    if let Some(t) = s.tracks.get_mut(ti) {
-                        t.minimized = !t.minimized;
-                    }
+                    header_cmd = Some((ti, "track.minimize"));
                     ui.close();
                 }
-                for (h, l) in [(64.0, "Small"), (96.0, "Medium"), (150.0, "Large")] {
+                for (id, l) in [("track.height_small", "Small"), ("track.height_medium", "Medium"), ("track.height_large", "Large")] {
                     if crate::cmenu::item(ui, true, &format!("Height: {l}"), "", "").clicked() {
-                        if let Some(t) = s.tracks.get_mut(ti) {
-                            t.height = h;
-                            t.minimized = false;
-                        }
+                        header_cmd = Some((ti, id));
                         ui.close();
                     }
                 }
@@ -2922,6 +2919,19 @@ impl App {
         }
         if header_picked {
             self.multi_drag.key_sel.clear();
+        }
+        if track_removed {
+            self.forget_track_windows();
+        }
+        if let Some((ti, id)) = header_cmd {
+            if let Some(s) = self.session.as_mut() {
+                s.selected_track = ti;
+                s.master_selected = false;
+            }
+            let ctx = ui.ctx().clone();
+            if let Err(e) = self.exec(id, &ctx) {
+                self.status = e;
+            }
         }
         if let Some((id, color)) = want_color {
             self.dialog = Some(crate::app::Dialog::TrackColor { track: id, color });
@@ -4374,11 +4384,28 @@ impl App {
                             // one row for the clip in hand: the row under the pointer, a
                             // new track below the last one, or its own when the pointer
                             // left the tracks
+                            let made = self.multi_drag.new_track.and_then(|tid| s.tracks.iter().position(|t| t.id == tid));
                             let target = if below_last {
-                                let stereo = s.tracks[ti].stereo;
-                                Some(s.add_track(stereo))
+                                match made {
+                                    Some(i) => Some(i),
+                                    None => {
+                                        let stereo = s.tracks[ti].stereo;
+                                        let i = s.add_track(stereo);
+                                        self.multi_drag.new_track = Some(s.tracks[i].id);
+                                        Some(i)
+                                    }
+                                }
                             } else {
-                                track_at
+                                // the track made for this drag, left and empty: gone again
+                                // (it is the last one, so no other row moves)
+                                if let Some(i) = made
+                                    && track_at != Some(i)
+                                    && s.tracks[i].clips.is_empty()
+                                {
+                                    s.delete_track(i);
+                                    self.multi_drag.new_track = None;
+                                }
+                                track_at.filter(|t| *t < s.tracks.len())
                             };
                             let dtrack = target.map(|nt| nt as i64 - otrk0 as i64).unwrap_or(0);
                             let rows = s.tracks.len() as i64;
@@ -4661,6 +4688,7 @@ impl App {
             }
             self.multi_drag.changed = false;
             self.multi_drag.crew.clear();
+            self.multi_drag.new_track = None;
             self.multi_drag.drag = MDrag::None;
         }
         if resp.clicked()

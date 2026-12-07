@@ -2039,18 +2039,74 @@ impl App {
     }
 
     /// Diagnostics: scan the file for clicks, clipping or silence and repair what is found.
+    /// The file and audio Diagnostics results belong to now.
+    fn diag_now(&self) -> Option<(u64, usize)> {
+        self.cur().map(|f| (f.id, std::sync::Arc::as_ptr(&f.data) as usize))
+    }
+
+    /// Scan the current file for the Diagnostics problem chosen; how many were found (None
+    /// without a file). The `diagnostics.scan` command and the panel's Scan.
+    pub fn diag_scan(&mut self) -> Option<usize> {
+        let found = self.cur().map(|f| diagnose(&f.data, self.extra.diag_kind))?;
+        let n = found.len();
+        self.extra.diag_found = found;
+        self.extra.diag_for = self.diag_now();
+        Some(n)
+    }
+
+    /// Repair, delete or mark what the last scan found (`diagnostics.repair_all` and the panel's
+    /// button); false when it found nothing in the file on screen as it is now.
+    pub fn diag_repair_all(&mut self) -> bool {
+        let found = std::mem::take(&mut self.extra.diag_found);
+        let fresh = self.extra.diag_for.is_some() && self.extra.diag_for == self.diag_now();
+        self.extra.diag_for = None;
+        if found.is_empty() || !fresh {
+            return false;
+        }
+        let kind = self.extra.diag_kind;
+        let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000).max(1) as f64;
+        match kind {
+            3 => {
+                if let Some(f) = self.cur_mut() {
+                    for (i, (a, b, _)) in found.iter().enumerate() {
+                        f.markers.push(crate::session::Marker {
+                            name: format!("Audio {:02}", i + 1),
+                            time: *a as f64 / rate,
+                            duration: (*b - *a) as f64 / rate,
+                        });
+                    }
+                    // in time order, so next and previous marker go the right way
+                    f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                }
+            }
+            2 => {
+                if let Some(f) = self.cur_mut() {
+                    let cuts: Vec<(usize, usize)> = found.iter().map(|(a, b, _)| (*a, *b)).collect();
+                    let d = f.data.without_ranges(&cuts);
+                    f.push("Delete Silence", d);
+                }
+            }
+            _ => {
+                if let Some(f) = self.cur_mut() {
+                    let mut d = (*f.data).clone();
+                    for (a, b, _) in &found {
+                        let pad = 8;
+                        crate::procs::auto_heal(&mut d, a.saturating_sub(pad), b + pad);
+                    }
+                    f.push(if kind == 0 { "DeClicker" } else { "DeClipper" }, d);
+                }
+            }
+        }
+        true
+    }
+
     fn diagnostics_panel(&mut self, ui: &mut egui::Ui) {
-        let kid = ui.make_persistent_id("diag_kind");
-        let rid = ui.make_persistent_id("diag_found");
-        let mut kind: usize = ui.data(|d| d.get_temp(kid)).unwrap_or(0);
-        let mut found: Vec<(usize, usize, usize)> =
-            ui.data(|d| d.get_temp(rid)).unwrap_or_default();
+        let mut kind = self.extra.diag_kind;
+        let mut found = std::mem::take(&mut self.extra.diag_found);
         // the results belong to the file and audio they were found in: another file, or an
         // edit since, lets them go (Delete All cut file A's ranges out of file B; REVIEW 136)
-        let wid = ui.make_persistent_id("diag_for");
-        let now: Option<(u64, usize)> = self.cur().map(|f| (f.id, std::sync::Arc::as_ptr(&f.data) as usize));
-        let found_for: Option<(u64, usize)> = ui.data(|d| d.get_temp(wid)).flatten();
-        if found_for != now {
+        let now = self.diag_now();
+        if self.extra.diag_for != now {
             found.clear();
         }
         let names = ["DeClicker", "DeClipper", "Delete Silence", "Mark Audio"];
@@ -2090,13 +2146,12 @@ impl App {
                 found.clear();
             }
         });
+        // the panel's buttons run the same as the commands (REVIEW item 157)
+        self.extra.diag_kind = kind;
         if scan {
-            found = self
-                .cur()
-                .map(|f| diagnose(&f.data, kind))
-                .unwrap_or_default();
+            self.diag_scan();
+            found = std::mem::take(&mut self.extra.diag_found);
         }
-        let mut found_for = now;
         ui.separator();
         let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000).max(1) as f64;
         egui::ScrollArea::vertical()
@@ -2133,47 +2188,11 @@ impl App {
                     });
             });
         muted(ui, &format!("{} problems detected.", found.len()));
-        if repair_all && !found.is_empty() {
-            match kind {
-                3 => {
-                    if let Some(f) = self.cur_mut() {
-                        for (i, (a, b, _)) in found.iter().enumerate() {
-                            f.markers.push(crate::session::Marker {
-                                name: format!("Audio {:02}", i + 1),
-                                time: *a as f64 / rate,
-                                duration: (*b - *a) as f64 / rate,
-                            });
-                        }
-                        // in time order, so next and previous marker go the right way
-                        f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
-                    }
-                }
-                2 => {
-                    if let Some(f) = self.cur_mut() {
-                        let cuts: Vec<(usize, usize)> = found.iter().map(|(a, b, _)| (*a, *b)).collect();
-                        let d = f.data.without_ranges(&cuts);
-                        f.push("Delete Silence", d);
-                    }
-                }
-                _ => {
-                    if let Some(f) = self.cur_mut() {
-                        let mut d = (*f.data).clone();
-                        for (a, b, _) in &found {
-                            let pad = 8;
-                            crate::procs::auto_heal(&mut d, a.saturating_sub(pad), b + pad);
-                        }
-                        f.push(if kind == 0 { "DeClicker" } else { "DeClipper" }, d);
-                    }
-                }
-            }
-            found.clear();
-            found_for = None;
+        self.extra.diag_found = found;
+        self.extra.diag_for = if self.extra.diag_found.is_empty() { None } else { now };
+        if repair_all {
+            self.diag_repair_all();
         }
-        ui.data_mut(|d| {
-            d.insert_temp(kid, kind);
-            d.insert_temp(rid, found);
-            d.insert_temp(wid, found_for);
-        });
     }
 
     fn transport_panel(&mut self, ui: &mut egui::Ui) {
@@ -2588,7 +2607,7 @@ impl App {
             .map(|f| CloseItem::File(f.id))
             .collect();
         if let Some(s) = &self.session
-            && s.unsaved() && s.tracks.iter().any(|t| !t.clips.is_empty()) {
+            && s.worth_asking() {
                 v.push(CloseItem::Session);
             }
         v
@@ -2603,7 +2622,7 @@ impl App {
             CloseItem::Session => self
                 .session
                 .as_ref()
-                .map(|s| s.unsaved() && s.tracks.iter().any(|t| !t.clips.is_empty()))
+                .map(|s| s.worth_asking())
                 .unwrap_or(false),
         }
     }
@@ -2995,6 +3014,10 @@ pub fn diagnose(d: &crate::audio::AudioData, kind: usize) -> Vec<(usize, usize, 
             for (ci, c) in d.ch.iter().enumerate() {
                 let n = c.len();
                 let win = 256usize;
+                // the local level's window slides along with a running sum: a sum over the
+                // whole window for every loud sample took n x 512 steps on noisy audio and froze
+                // the window (REVIEW item 149)
+                let (mut wa, mut wb, mut sum) = (0usize, 0usize, 0.0f64);
                 let mut i = 2;
                 while i + 2 < n {
                     let pred = 2.0 * c[i - 1] - c[i - 2];
@@ -3002,8 +3025,15 @@ pub fn diagnose(d: &crate::audio::AudioData, kind: usize) -> Vec<(usize, usize, 
                     let a = i.saturating_sub(win);
                     let b = (i + win).min(n);
                     if err > 0.2 {
-                        let lvl =
-                            (c[a..b].iter().map(|v| v * v).sum::<f32>() / (b - a) as f32).sqrt();
+                        while wb < b {
+                            sum += f64::from(c[wb]) * f64::from(c[wb]);
+                            wb += 1;
+                        }
+                        while wa < a {
+                            sum -= f64::from(c[wa]) * f64::from(c[wa]);
+                            wa += 1;
+                        }
+                        let lvl = (sum.max(0.0) / (b - a) as f64).sqrt() as f32;
                         if err > 8.0 * lvl.max(0.005) {
                             out.push((i.saturating_sub(4), (i + 4).min(n), ci));
                             i += 64;

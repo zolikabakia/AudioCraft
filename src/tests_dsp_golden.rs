@@ -2,11 +2,17 @@
 //! shipped before the craft-libs refactor, so that moving a DSP module to `craft-audio-dsp`
 //! can only keep a module whose effects still sound the same (within a float tolerance).
 //!
-//! `AUDIOCRAFT_WRITE_GOLDEN=1 cargo test ... builtin_effects_match_their_golden_output`
+//! `AUDIOCRAFT_WRITE_GOLDEN=dsp cargo test ... builtin_effects_match_their_golden_output`
 //! rewrites `tests/golden/builtin-effects.json`; do that only from code whose sound is the
 //! reference.
 
 use serde_json::{Value, json};
+
+/// Whether `AUDIOCRAFT_WRITE_GOLDEN` names this golden file (`dsp`, `sesx`, or both with a
+/// comma): one variable left in the shell never rewrites every reference (REVIEW item 181).
+pub(crate) fn writes_golden(name: &str) -> bool {
+    std::env::var("AUDIOCRAFT_WRITE_GOLDEN").is_ok_and(|v| v.split(',').any(|x| x.trim().eq_ignore_ascii_case(name)))
+}
 use std::path::PathBuf;
 
 const RATE: f32 = 48_000.0;
@@ -124,8 +130,9 @@ fn close(a: f64, b: f64) -> bool {
 #[test]
 fn builtin_effects_match_their_golden_output() {
     let now = all();
-    if std::env::var_os("AUDIOCRAFT_WRITE_GOLDEN").is_some() {
+    if writes_golden("dsp") {
         let p = golden_path();
+        eprintln!("wrote the golden file {}", p.display());
         let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
         std::fs::write(&p, serde_json::to_string_pretty(&now).unwrap_or_default()).expect("write golden");
         return;

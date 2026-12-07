@@ -218,6 +218,20 @@ fn p2_write_guards_never_ask_other_volumes_or_the_interface_at_open() {
 }
 
 #[test]
+fn p2_write_guards_ask_again_after_a_failed_lookup_at_import() {
+    // REVIEW item 299: the import's worker could not look a.wav up (a slow share): that is not
+    // kept, so a later write to another spelling of it still asks it, and finds it
+    let data = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let pa = PathBuf::from("V1/a.wav");
+    let a = h.app.add_file("a.wav".into(), Some(pa.clone()), data, 16, false, "test");
+    h.app.file(a).unwrap().keep_import_identity(None);
+    assert_eq!(h.app.file(a).unwrap().kept_identity(), None, "a failed import lookup is not kept");
+    let id_of = |q: &Path| -> Option<FileId> { if q == pa || q == Path::new("Z:/a.wav") { Some((1, 10)) } else { None } };
+    assert_eq!(h.app.open_file_at_write_with(Path::new("Z:/a.wav"), None, &id_of), Some(a));
+}
+
+#[test]
 fn p2_write_guards_find_a_file_another_program_replaced() {
     // REVIEW item 289: a.wav replaced by a rename (a new file id) after it was opened; a write
     // to it under another spelling is still refused
@@ -355,8 +369,21 @@ fn r2_clear_missing_lists_only_files_gone_from_their_folders() {
     assert!(!confirmed_missing(&d.join("Unplugged").join("Proj").join("Mix.sesx")));
     if cfg!(windows) {
         assert!(!confirmed_missing(Path::new(r"Q:\Proj\Mix.sesx")) || Path::new(r"Q:\Proj").is_dir());
-        assert!(!confirmed_missing(Path::new(r"\\offline-server-x9\share\Mix.sesx")));
     }
+    // an offline share: a stand-in that never answers, so the test never reaches the network
+    // (a real name lookup took tens of seconds and could send credentials; REVIEW item 174)
+    let asked = std::cell::Cell::new(0);
+    let silent = crate::library::Disk {
+        exists: &|_| {
+            asked.set(asked.get() + 1);
+            None
+        },
+        is_dir: &|_| false,
+        has_entries: &|_| false,
+    };
+    let share = if cfg!(windows) { r"\\offline-server-x9\share\Mix.sesx" } else { "/net/offline-server-x9/share/Mix.sesx" };
+    assert!(!crate::library::confirmed_missing_with(Path::new(share), &silent), "an offline share keeps its entry");
+    assert_eq!(asked.get(), 1, "only its folder is asked, through the stand-in");
     let _ = std::fs::remove_dir_all(&d);
 }
 

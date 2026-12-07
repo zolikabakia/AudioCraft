@@ -16,9 +16,10 @@ lost at the next start. Preferences already use `audio::write_atomic` (`src/pref
 
 **Fix:** use `crate::audio::write_atomic` in both places.
 
-### - [ ] 11. Paths with non-UTF-8 names change when saved (Low)
+### - [x] 11. Paths with non-UTF-8 names change when saved (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the system opener and Explorer get the path as it is (`OsString`, never `display()` text), and Open Recent leaves out a name that is no valid Unicode instead of saving it changed. Test: `tests_review::item11_68_odd_names_are_never_changed`
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -30,27 +31,10 @@ comes back with `�` and no longer opens.
 (`std::os::unix::ffi::OsStrExt::as_bytes`, base64) or skip them, and keep `to_string_lossy` only
 for display.
 
-### - [x] 14. Opening a WAV reads the whole file again on the UI thread (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the WAV metadata reader walks the chunk headers with seeks and reads only the LIST body; it runs on the import worker with the BWF check. Test: `tests_review::item14_wav_metadata_reads_only_the_headers`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/app.rs:2057`: when a decoded WAV arrives, `tick_imports` (UI thread) calls
-`audio::read_wav_meta` (`src/audio.rs:884`), which does `std::fs::read(path)`: the whole file,
-just to find the LIST/INFO chunk. A 2 GB WAV freezes the window for seconds and needs 2 GB more
-memory at once; that read bypasses `ensure_room`, so on a machine low on memory the program can
-be killed instead of reporting it (the never-crash rule).
-
-**Fix:** walk the chunk headers with `File` + `seek` (read 8 bytes, skip `len + pad`), reading only
-the LIST body, and do it on the import worker next to the decode, sending the map with the audio.
-`has_bext` (first 4 KB) can move there too. Test: a WAV with a large `data` chunk and INFO after
-it gives the fields, and the reader never reads more than the header bytes (count the reads).
-
 ### - [x] 15. Every MP3/AAC export uses the same temporary WAV (Medium)
 
 - **Status:** Fixed
+- **Note:** 2026-12-07 01:46 UTC: read: each export's temporary WAV is named with the process id and a counter (`src/audio.rs`); not tested, it needs FFmpeg to encode.
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-03, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. Each MP3/AAC export gets its own temporary WAV; confirmed complete by round 2, part 1.
@@ -66,9 +50,10 @@ encodes the wrong audio.
 not take over an existing file of that name. Test: two saves on two threads at once, each output
 decodes to its own audio.
 
-### - [ ] 16. AIFF files over 4 GB are written with wrong sizes (Low)
+### - [x] 16. AIFF files over 4 GB are written with wrong sizes (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `aiff_bytes` returns an error when the file would pass AIFF's 32-bit sizes (`audio::aiff_fits`). Test: `tests_review::item16_aiff_past_4_gb_is_refused`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-03, still present
 
@@ -80,9 +65,10 @@ the same limit (`:629`) and says to save as float or split.
 `AudioData` whose computed size passes `u32::MAX` (check the size arithmetic, not a real 4 GB
 write).
 
-### - [ ] 17. iXML metadata breaks a float WAV over 4 GB (Low)
+### - [x] 17. iXML metadata breaks a float WAV over 4 GB (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `add_ixml` adds to a plain RIFF file only, as `add_bext` and `add_info` do: an RF64 file keeps its size marker. Test: see #54 (same helpers)
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-03, still present
 
@@ -109,84 +95,10 @@ paths (the FFmpeg pipe).
 **Fix:** `if info.sample_rate == 0 { return Err(...) }` in `load`, and the same guard where audio
 arrives from FFmpeg. Test with a hand-made WAV header of rate 0.
 
-### - [x] 32. Mixdown and export grow with no memory check (Medium)
+### - [x] 37. A very tall video makes thumbnail frames gigabytes (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: every mix render checks the memory it needs first (`session::mix_room`) and says so instead of growing until the program ends; the result is reserved once. Test: `tests_app::a_mix_that_cannot_fit_is_refused`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4), in the export and bounce paths
-
-`src/session.rs:2620-2662`: `MixRender` renders `(b - a) * rate` frames and appends each block to
-its result with `extend_from_slice`; nothing checks the memory first (`audio::ensure_room` is
-only used when opening files). A session whose last clip or keyframe sits far out (the UI's time
-fields go to 1e7 s, about 115 days; MCP has no limit at all, item 33) makes Mixdown Session to New
-File (`clip.mixdown_new`, also reachable over MCP), Export Multitrack Mixdown (`src/export.rs:468`)
-or Bounce (`src/extras.rs:1072`, `src/filecmds.rs:1267`) grow until an allocation fails, and Rust
-then ends the program: unsaved work is lost (AGENTS.md "Never crash").
-
-**Fix:** `ensure_room(total * 2 * 4)` in `MixRender::new` (return `Result`), and `reserve_exact` the
-result once it fits, so the check covers what is really used; the callers show the message.
-Test: a mix with a clip at 1e7 s gives an error, not an allocation. (Area 4 checks the other
-render paths.)
-
-### - [x] 34. Effect settings from session files are not range-checked (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 184) is fixed. Test: see #184
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Size fields are limited on native and `.sesx` loads (`Effect::sanitized`, `dsp::safe_value`), but the new limits clamp Phaser and Analog Delay feedback wrongly: #184 (round 2, part 1).
-
-A session's effects are deserialized straight into `Effect` values: the native session's tracks
-(`src/app.rs:4894`, `serde_json::from_value`) and a `.sesx` slot's `audiocraft` attribute
-(`src/sesx.rs:252-254`). Nothing clamps their numbers to the ranges the UI allows. The values then
-size buffers: `Effect::Delay`'s `time_ms` becomes `DelayFx.len` (`src/dsp.rs:3553`), and
-`DelayFx::process` (`:4573-4574`), on the audio thread, does `vec![0.0; self.len]`. A damaged or
-crafted session with a delay time of `1e15` ms aborts the program on the first block played. Other
-effects with sizes (reverb, FFT-based effects, look-ahead) are worth checking the same way. A second way in: `.sesx`
-`map_effect` leaves `predelay_ms` (`v * 200`), Delay `time_ms` (`v * 2000`) and Chorus `depth_ms`
-unclamped (`src/sesx.rs:376-378`, `:418-419`, `:433-435`).
-
-The part 5 review (2026-12-04) found more of the same: AnalogDelay and Echo size their lines from
-`time_ms` and `spread_ms` (`src/fx2.rs:122-123`), allocated in `process` on the audio thread (`:160`);
-ModDelay (Chorus, Flanger) computes `(base + depth + 4.0) as usize + 1` (`src/dsp.rs:4747`, `:4755`),
-which overflows and panics in the dev build for a huge `depth_ms`; StudioReverb's `*d + self.taps[0].0`
-(`src/fx2.rs:1029`) overflows for a huge `decay` (the tap reaches `usize::MAX` at `:968`); a Freeverb
-`room` above about 1.07 makes `fb = 0.7 + room*0.28` (`src/dsp.rs:4654`) reach 1, so the reverb grows
-until it is non-finite and the track goes silent. Caps: time and spread at most 2000 ms, depth at most
-20 ms, room and decay 0..1. Automation is a third way in (item 120), DeHummer a fourth (item 122).
-
-**Fix:** an `Effect::sanitized()` that clamps every numeric field to its range (`param_range` in
-`src/dsp.rs` already knows them, `set_auto_param` uses it) and maps non-finite values to defaults;
-call it wherever effects come from outside: the session loader, `.sesx`, presets, the clipboard.
-Make `DelayFx` (and any processor that sizes a buffer from a setting) cap the size too. Test: a
-session with `time_ms: 1e15` opens, plays a block, and the delay is at its maximum; for each effect
-above with extreme values, `make(48000.0)` then `process` of a 512-frame block gives finite output and
-allocates at most a few MB.
-
-### - [x] 36. Video export writes over the target in place (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the video export writes to a `.partial` file beside the target and moves it over only on success; the source check uses disk identity. Test: `tests_review::item36_a_failed_video_export_keeps_the_old_file`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/video.rs:949-1041` (`mux_audio_with`): FFmpeg writes straight to `out` (`-y`), and on a failure
-or a cancel the code removes `out` (`:1041`). If the person chose to replace an existing file, a
-failed or cancelled export leaves them with nothing. (A failed export leaves a partial `out`.) The guard against writing over the source
-video (`src/extras.rs:1144`, `if out == src`) compares the path text, so the same file named with
-other letter case (Windows), through a link or an 8.3 name passes, and FFmpeg overwrites the
-video it is reading, then deletes it if that fails. `docs/PATHS-AND-RECENT.md` asks for disk
-identity for anything that writes.
-
-**Fix:** write to a `.partial.<ext>` beside `out` and rename over `out` only on success (as the
-MP3/AAC export does, `src/audio.rs:971`); compare `out` and `src` by disk identity (the helper the
-P-rules use). Test: a cancelled export over an existing file leaves the old file; an export to
-the source under another letter case is refused.
-
-### - [ ] 37. A very tall video makes thumbnail frames gigabytes (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `scaled_size` keeps a thumbnail at most four times as tall as wide and 4096 pixels. Test: `tests_review::item37_tall_video_thumbnails_are_capped`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -199,9 +111,10 @@ ends when the allocation fails.
 whose frame would pass a few hundred MB. Test: `scaled_size` of a 2 x 60000 video stays within the
 cap.
 
-### - [ ] 54. Metadata pushes a WAV over 4 GB unchecked (Low)
+### - [x] 54. Metadata pushes a WAV over 4 GB unchecked (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the metadata helpers use `audio::riff_size`, and a WAV whose metadata takes it past 4 GB is refused with a message before anything is written. Test: `tests_review::item54_a_wav_past_4_gb_is_refused`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 
 `src/audio.rs:629`: the 4 GB check leaves 64 bytes of slack, but `add_bext` (about 610 bytes,
@@ -212,26 +125,10 @@ cap.
 **Fix:** work out the metadata chunks first and check the total, or `u32::try_from` with an error in
 the helpers. **Test:** the size arithmetic for `data_len = u32::MAX - 100` plus bext gives an error.
 
-### - [x] 55. A huge length in a header reserves memory unchecked (macOS) (Medium)
+### - [x] 56. A damaged peak-cache file reserves memory before reading (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a header's length reserves no more than the file can hold (uncompressed), fallibly; an overstated capacity is trimmed. Test: `tests_review::item55_a_huge_claimed_length_reserves_only_what_the_file_holds`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
-
-`src/audio.rs:309`: `sysinfo::available_memory` returns `None` on macOS (`src/sysinfo.rs:245`), so
-`ensure_room` always passes and `reserve_exact(frames)` reserves whatever the header claims. A
-damaged AIFF with `numSampleFrames = 0xFFFFFFFF` and 64 channels asks for about 1 TB: capacity
-overflow or an allocation abort. Elsewhere, a header that overstates the length keeps the oversized
-capacity after `truncate`.
-
-**Fix:** cap the reservation by what the file can hold (file size / frame bytes), or skip it when
-memory is unknown; `shrink_to_fit` when the length is under half the capacity. Check whether
-craft-audio caps `info.frames` already. **Test:** that AIFF loads or errors without reserving more
-than the file can hold.
-
-### - [ ] 56. A damaged peak-cache file reserves memory before reading (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): each level's length must follow from the level before it and its bytes must be there before anything is reserved (`peakcache::decode`). Test: `tests_review::item56_a_damaged_peak_cache_is_refused`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 
 `src/peakcache.rs:57`: for levels 1 and 2, `n` only has to be `<= frames + 1`, and
@@ -242,9 +139,10 @@ asks for about 8 GB.
 `div_ceil(16)` before allocating. **Test:** a cache claiming `n = frames` for level 1 with no data is
 refused without a large allocation.
 
-### - [ ] 62. `has_bext` reports a chunk that isn't there (Low)
+### - [x] 62. `has_bext` reports a chunk that isn't there (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `has_bext` walks the RIFF chunk headers (`audio::wav_has_chunk`). Test: `tests_review::item62_bext_is_a_chunk_not_bytes`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
 
 `src/audio.rs:717`: it looks for the bytes `bext` anywhere in the first 4 KB (samples, INFO text)
@@ -253,9 +151,10 @@ instead of walking the chunk headers; a plain WAV is then saved back as BWF.
 **Fix:** walk the RIFF chunk IDs inside the 4 KB. **Test:** a WAV whose INFO comment contains "bext"
 and has no bext chunk gives false.
 
-### - [ ] 68. Hand-over changes non-UTF-8 names (Low)
+### - [x] 68. Hand-over changes non-UTF-8 names (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a start whose file names are not valid Unicode opens them itself instead of handing them over as changed text. Test: `instance::tests::an_odd_name_is_opened_here`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -267,9 +166,10 @@ place.
 of `OsStrExt::as_bytes`). **Test (unix):** a request for `a\xff.wav` round-trips the same bytes, or
 `hand_over` refuses it.
 
-### - [ ] 71. `forget()` is not atomic (Low)
+### - [x] 71. `forget()` is not atomic (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `forget` checks the pid just before and removes the record (`forget_at`); another AudioCraft's record is left as it is. Test: `instance::tests::forget_leaves_another_record`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -279,85 +179,6 @@ item 8.
 
 **Fix:** `write_atomic`, or `remove_file`, with the pid re-checked just before. **Test:** `forget()` on a
 file whose pid is not ours leaves it unchanged.
-
-### - [x] 92. A partly unreadable session opens empty and saved (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest is item 222. Test: see #222
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Unknown enum variants are refused (`check_session_parts`), but unknown struct fields are dropped and wrongly typed fields fall back to defaults (#222). Round 2, part 4.
-
-`src/app.rs:4893`: `serde_json::from_value(v["tracks"]).unwrap_or_default()` drops every track if any
-part of the list fails to parse (`Effect` has no fallback for an unknown variant, so a session from a
-newer AudioCraft is enough); `markers`, `files`, `master`, `metronome` and `groups` are dropped the same
-way, and `s.mark_saved()` (`:4910`) marks the empty session saved. Add a clip, Ctrl+S: the original
-tracks are gone from disk.
-
-**Fix:** if `tracks` or `files` fail to parse, return Err with serde's message (NotOpened, so Open Recent
-keeps it); better, parse each track on its own and list the ones left out; never `mark_saved` a partial
-load. **Test:** a session whose one track has an effect `{"FutureFx":{}}` gives Err and the file is
-unchanged.
-
-### - [x] 93. Huge ids in a session overflow `next_id` (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 227) is fixed. Test: see #227
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Huge ids no longer overflow, but group ids are left out of `next_id` (#227). Round 2, part 4.
-
-`src/app.rs:4907`: `s.next_id = maxid + 1` with the largest id from the file; the dev profile (the
-everyday build) keeps overflow checks, so `u64::MAX` panics on the UI thread (and `u64::MAX - 1` at the
-first `Session::id()`, `src/session.rs:860`).
-
-**Fix:** reject ids above about 2^53 or give every track and clip a fresh id on load; `checked_add` /
-`saturating_add` in `Session::id`. **Test:** a session with that id opens (or errors) without a panic,
-and adding a track works.
-
-### - [x] 94. Save As .sesx drops the Master rack and Track EQ (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 218 and 273. Test: see #273
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. .sesx keeps the Master rack and mute, Track EQ and the metronome, but the compatibility window now opens on every save (#218) and slot Mix is still lost (#226). Round 2, part 4.
-
-`src/sesx.rs:1128`: `<masterTrack>` gets only its fader; `write_rack` is never called for
-`s.master.rack`, and `eq_on`/`eq`/`eq_master` are never written. `compat::issues` (`src/compat.rs:32`)
-lists none of these, so no warning is shown. Reopened, the mix sounds different.
-
-**Fix:** write the master rack (an `<effectsRack>` under `<masterTrack>`, read back by `read_rack`) and
-the Track EQ (a slot carrying the `audiocraft` JSON); failing that, name them in `compat::issues`.
-**Test:** a round trip with a master reverb and a Track EQ keeps both, or `issues()` names both.
-
-### - [x] 95. Native sessions save bare relative names (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: native sessions write media beside the session as `./name` (`library::dot_slash`, shared with the .sesx writer). Test: `tests_rules::p3_native_sessions_write_media_beside_the_session_as_dot_slash`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/app.rs:5721`: `session_json` writes media beside the session as the bare name `rain.wav` (only
-the .sesx writer adds `./`, `src/sesx.rs:1159`). On load, `bare_name_is_stand_in` treats a bare name as
-an old stand-in whenever the saved absolute path is on another drive, so the copy on D: plays
-`C:\proj\rain.wav`, and its edits save beside the copy.
-
-**Fix:** the same `./` prefix in `session_json` (and `write_backup`), with the rule's test in
-`src/tests_rules.rs` as docs/PATHS-AND-RECENT.md asks. **Test:** a project saved in C:/p, copied with its
-media to D:/q, resolves D:/q/rain.wav.
-
-### - [x] 96. Video duration from the header sizes allocations (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a video duration that is infinite, negative or past two days is refused; timeline audio is padded at most 5 s past what was decoded; the silent track is allocated fallibly. Test: `tests_review::item96_absurd_video_headers_are_not_trusted`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/video.rs:769`: the probed `Duration:` is used unchecked: `prepare_timeline_audio` resizes to
-`duration * rate`, `stream_audio` reserves it (`:662`), `silent_track` makes `duration * 1000` samples
-(`:1065`). A damaged or crafted container claiming 27777 hours aborts on allocation; `inf` panics.
-
-**Fix:** pad only to `min(probe duration, decoded length + a few s)`, refuse non-finite or huge values,
-`ensure_room` before padding. **Test:** `prepare_timeline_audio` with 1e9 s and a probe of
-`99999999:00:00.00` return without allocating past the cap.
 
 ### - [x] 97. Video audio import doubles memory unchecked (Medium)
 
@@ -377,6 +198,7 @@ memory stays near 1x.
 ### - [x] 98. Export bit rate ignored (Medium)
 
 - **Status:** Fixed
+- **Note:** 2026-12-07 01:46 UTC: read: the chosen kbps reaches FFmpeg's `-b:a` (`save_with_meta_kbps`); not tested, it needs FFmpeg to encode.
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. The chosen bit rate is used; confirmed complete by round 2, part 1.
 
@@ -386,49 +208,6 @@ estimate; `JobTarget::File` has no bit rate and `save_with_meta` hard-codes `-b:
 
 **Fix:** carry `kbps` in `JobTarget::File` to `save_with_meta`. **Test:** a 128 kbps export reads back at
 128 kb/s.
-
-### - [x] 99. Export drops text after a dot (Medium)
-
-- **Status:** Fixed
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. "take.2" keeps its name; confirmed complete. Round 2, part 4.
-
-`src/export.rs:60`: `ExportOpts::path()` runs `file_stem()` on the typed name, after `open_export`
-already stripped the extension (`:365`): "Mix 1.5" becomes "Mix 1.wav", "take.2.wav" is exported as
-"take.wav", a mixdown of "Song v1.2" as "Song v1.wav", replacing an unrelated file (the warning line is
-easy to miss).
-
-**Fix:** strip only a known audio extension (`AUDIO_EXTS`). **Test:** `path()` for "take.2", "Mix 1.5" and
-"song.wav" gives "take.2.wav", "Mix 1.5.wav", "song.wav".
-
-### - [x] 100. Bounce renders through the Master and mutes the bus (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a bounce leaves out the Master's rack, fader and automation, and the bounced track goes straight out (output Master, send off), so a bus-routed track is heard. Test: `tests_app::bounce_takes_the_track_alone_not_the_master`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/filecmds.rs:1244`: the bounce renders a copy with only the selected track unmuted, keeping the
-Master rack, fader, automation and metronome (applied again when the new track plays), and muting the
-bus the track feeds (`render_mix` skips a muted bus, `src/session.rs:2111`): a guitar routed to Bus 1
-bounces as zeros.
-
-**Fix:** build the copy as `prerender_copy` does: clear the master rack and envelope, `master_db = 0`,
-metronome off, the track's output "Master" with sends off. **Test:** a bus-routed track bounces non-silent;
-with a +6 dB Master, the bounce peak equals the track's own.
-
-### - [x] 101. Metronome baked into exports (Medium)
-
-- **Status:** Fixed
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Export, mixdown and bounce clear the metronome and the pre-render turns it off; confirmed complete by round 2, part 1.
-
-`src/export.rs:467`: `mix_job_source` uses `snapshot()`, which adds `Click` when the metronome is on
-(`src/session.rs:1313`), and `render_mix` mixes it in (`:2195`); the pre-render path turns it off
-(`src/app.rs:3734`). A delivered mixdown has a click on every beat.
-
-**Fix:** `metronome = None` for exports, mixdowns and bounces (or say it in the dialog). **Test:** with the
-metronome on, an export of a silent session is all zeros.
 
 ### - [x] 102. Import worker panics are never reported (Low)
 
@@ -444,98 +223,10 @@ is sent, the file stays empty in Files and placements wait for ever. Relink hand
 **Fix:** `catch_unwind` around `work()` and send an error. **Test:** `start_with` a panicking closure gives
 an Err event and the queue empties.
 
-### - [x] 103. Parallel imports each pass `ensure_room` (Medium)
+### - [x] 109. Fades and hidden ranges are quadratic (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: at most two files decode at once (`imports::DecodeSlot`), so each one's memory check means something. Test: `imports::tests::only_a_few_files_decode_at_once`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/imports.rs:99`: every import starts its own thread (a dropped folder expands to up to 2000
-files, `src/app.rs:1868`), and each checks `ensure_room` against the same free memory, then all
-allocate: 300 one-hour WAVs abort AudioCraft.
-
-**Fix:** a bounded worker pool, or a shared reserved-bytes counter that `ensure_room` subtracts.
-**Test:** 50 imports with a loader that records concurrency: at most N at once.
-
-### - [x] 104. Native sessions: rate, bits and heights unchecked (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 225) is fixed. Test: see #225
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Rate, bits, heights and clip times are made safe on load, but gains are not (#225). Round 2, part 4.
-
-`src/app.rs:4828`: `rate` accepts 0 or 4e9 (truncated by `as u32`), `bits` is `as u16` unchecked
-(`:4849`), heights unclamped (sesx limits all three). Rate 0 writes a broken mixdown at 0 Hz; 4e9 sizes
-render and effect buffers 83 000x too big and aborts.
-
-**Fix:** the `.sesx` limits (`1000..=768_000`, bits 8/16/24/32, heights clamped), or refuse. **Test:** rate
-0 and rate 4000000000 open at 48 kHz or give an error.
-
-### - [x] 105. Session open decodes on the UI thread (Medium)
-
-- **Status:** Fixed in part, see #291
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a session's media open at once as placeholders and decode in the background; their clips sound when each arrives, and a file that can't be read becomes an offline placeholder with the reason in Relink Media. Test: `tests_rules::a_source_there_but_unreadable_says_why`, `tests_app::a_session_opens_after_its_library_folder_moves`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/app.rs:4873` (`try_load_session`) and `:4683` (`load_sesx`) call `audio::load` one file after
-another on the UI thread; single files go through the `ImportQueue`, and Relink must never decode on
-the main thread (rule P5). 20 one-hour takes, or media on a slow share: minutes of "Not responding".
-
-**Fix:** placeholders for every path and `imports.start` for each, placing clips as they arrive (the
-`file_id`s are already stable). **Test:** loading a session whose loader blocks returns at once with the
-file pending.
-
-### - [x] 106. Export overwrites the open source file (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 221: disk identity) is fixed; Export checks every open file's identity. Test: see #221
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Export refuses an open file's path, but only by text: another spelling of the same path gets past (#221). Round 2, part 4.
-
-`src/export.rs:425`: no disk-identity check, only `path.exists()` shows a line. The default name is the
-file's stem in its own folder, so exporting master.wav (24-bit 96 kHz) at 16-bit 44.1 kHz replaces
-master.wav on disk while the editor shows it saved. docs/PATHS-AND-RECENT.md P2 says identity decides
-what may be written over.
-
-**Fix:** in `export_commit`, check `self.files` with `library::same_file` against `o.path()`; refuse or ask
-(ConfirmReplace), and mark that file changed on disk. **Test:** exporting file 1 to its own path is
-refused; another existing path still asks.
-
-### - [x] 107. Save Selection As over the open file (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 221) is fixed; Save Selection As checks every open file's identity. Test: see #221
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Save Selection As refuses an open file's path, but only by text (#221); Save As has no guard at all (#234). Round 2, part 4.
-
-`src/filecmds.rs:1025`: the chosen path goes to `audio::save_wav` with no `same_file` check. Confirming
-the open file's own name writes only the selection to disk; the file keeps `saved_pos`, closes without
-a prompt, and the hour-long recording is gone.
-
-**Fix:** check `self.files` with `library::same_file` first; refuse, or mark that file changed on disk and
-dirty. **Test:** Save Selection As to the current file's path is refused, or leaves it dirty.
-
-### - [x] 108. Settings import is overwritten; settings export carries secrets (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the settings export leaves out the hand-over file and blanks every token; the import never writes a hand-over file and loads preferences, workspaces and recent files into the running app (the token stays this computer's). Test: `tests_review::item108_settings_bundles_carry_no_secrets`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/export.rs:248`: `import_settings` writes the files while AudioCraft runs, but any panel move calls
-`ws.persist()` (`src/dock.rs:852`, `:944`) and every open calls `save_recent`, so the old state is written
-back first; it also overwrites `instance.json`. `export_settings` copies every `.json`, including
-`preferences.json` (`mcp_token`) and `instance.json`, into a file meant for another computer.
-
-**Fix:** load the imported state into the running app (or restart); skip `instance.json` both ways; blank
-the tokens on export. **Test:** after `import_settings`, `persist()` keeps the imported layout; the bundle
-has no `mcp_token` and no `instance.json`.
-
-### - [ ] 109. Fades and hidden ranges are quadratic (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `effective_fades` and `hidden_ranges` compare each clip only with those starting inside it, found in start order (`by_start`), keeping the old results (the latest pair in list order wins). Test: `tests_review::item109_fades_and_hidden_ranges_in_start_order` (against the old pairwise code, and 20 000 clips)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -546,9 +237,10 @@ clips (or a crafted .sesx): seconds per nudge.
 **Fix:** sort by start and compare each clip only with those starting before its end. **Test:** 20 000
 clips snapshot in under 100 ms and match the current fades on a small case.
 
-### - [ ] 110. Session files have no size limit (Low)
+### - [x] 110. Session files have no size limit (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): session files are read through `library::read_session_bytes`, which refuses one over 256 MB by its size, unread (the Open Recent entry stays). Test: `tests_review::item110_huge_session_files_are_refused`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -559,24 +251,10 @@ a session, so a 6 GB XML is read in full.
 **Fix:** refuse session files above a limit (about 256 MB) by `metadata().len()` first. **Test:** a 300 MB
 `.sesx` is refused unread.
 
-### - [x] 111. A bad workspace entry wipes every workspace (Medium)
+### - [x] 112. Relink to an already-open file (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 220) is fixed. Test: see #220
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Workspaces are read entry by entry, but a failed read still loses everything (#220) and one unknown tab resets the whole live layout (#223). Round 2, part 4.
-
-`src/workspace.rs:662`: `from_str::<Workspaces>(...).ok().unwrap_or_default()` falls back to the
-defaults when any `PanelId` is unknown (a newer AudioCraft, an imported settings file), and the next
-`persist()` writes the defaults over the person's workspaces.
-
-**Fix:** on a parse failure keep a copy (`workspaces.json.bad`) and don't persist over it; or parse
-leniently (`#[serde(other)]` on `PanelId`) and drop unknown tabs. **Test:** a workspace with an unknown
-panel survives load and persist, minus that panel.
-
-### - [ ] 112. Relink to an already-open file (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): relinking to a path already open as another file (rule P2) points the clips at that file and closes the offline entry. Test: `tests_review::item112_relink_to_an_open_file_uses_it`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -600,9 +278,10 @@ relinking an offline file to a path open as file B leaves one entry, and the cli
 **Fix:** return `a.clone()` when `b.channels() == 0`. **Test:** `append(&stereo, &AudioData::new(48000, 0,
 0))` returns `stereo`.
 
-### - [ ] 114. Export never writes markers (Low)
+### - [x] 114. Export never writes markers (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): with "Include markers and other metadata", a WAV export writes the file's markers (a mixdown: the session's within its range) as `cue ` points with `labl` names and `ltxt` lengths for regions. Test: `tests_review::item114_exported_wavs_carry_their_markers` (read back with craft-audio's marker reader)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -613,9 +292,10 @@ mixdown passes no metadata at all. An audiobook's chapter markers are lost.
 "Include metadata". **Test:** a file with two markers exported with the box ticked reads back two cue
 points.
 
-### - [ ] 115. Close prompts skip sessions without clips (Low)
+### - [x] 115. Close prompts skip sessions without clips (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): every close asks by one rule, `Session::worth_asking`: unsaved and holding clips, effects, a bus, or saved before. Test: `tests_review::item115_a_mixing_template_is_asked_about`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -626,9 +306,10 @@ effects, a bus) closes without a prompt.
 **Fix:** `self.item_unsaved(CloseItem::Session)` here, and count track or effect changes as worth asking
 even with no clips. **Test:** a new session with a bus and an effect asks before Close All.
 
-### - [ ] 116. Cancel shown where it cannot work (Low)
+### - [x] 116. Cancel shown where it cannot work (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): Cancel shows only while the job renders or converts (`ExportJob::can_cancel`); a job with nothing to render starts in its writing stage. Test: `tests_review::item116_cancel_only_where_it_works`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
 - **Re-checked:** 2026-12-04, still present (round 2, part 4)
 
@@ -661,55 +342,6 @@ asked for. **Test:** open session A (a.wav, shared.wav, an edited file), then B 
 Files holds b.wav, shared.wav once, and the edited file; a new session from c.wav then holds c.wav and
 the edited file.
 
-### - [x] 150. One unreadable value in preferences.json resets every preference (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 220) is fixed. Test: see #220
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Preferences are read entry by entry, but a failed read (non-UTF-8 byte, a scanner's lock) still loses everything (#220). Round 2, part 4.
-
-`src/prefs.rs:648`: `serde_json::from_str(&s).ok().unwrap_or_default()` drops the whole file on any type
-error (a field whose type changed between versions, a hand edit), and the next save writes defaults over
-it: shortcuts, devices and the MCP token are lost. Same pattern as items 92 and 111.
-
-**Fix:** read into a `serde_json::Value` and deserialize field by field (defaults only for bad fields),
-or keep a `.bak` and warn before saving over it. **Test:** text with one wrongly typed field
-(`"undo_steps": "80"`) loads with every other field kept.
-
-### - [x] 195. Export and video import search for FFmpeg differently (Medium)
-
-- **Status:** Fixed in part, see #300
-- **Fixed:** 2026-12-05, commit `8617e7b0`: export finds FFmpeg in video import's order: the chosen one, the chosen folders, bundled and downloaded builds, then PATH. Test: `tests_review::item195_export_finds_the_decoder_video_import_finds`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/ffmpeg.rs:187`: `find()` (used by `audio::ffmpeg()` for export) tries only the selected decoder,
-the bundled copy and PATH; `video::ensure_decoder`/`detect_decoder` also try `chosen_folders` and the
-downloaded builds, as the Automatic label promises ("bundled first, then downloaded, then the system's").
-On Linux with no system ffmpeg, after downloading the BtbN build and picking Automatic, video import
-works but MP3 export fails.
-
-**Fix:** one shared search in the same order (chosen folders, bundled, downloaded, PATH, guessed) for
-both. **Test:** with only a downloaded build in a stand-in decoders folder, `find()` returns it.
-
-### - [x] 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 273. Test: see #273
-- **Fixed:** 2026-12-04, commit `ff4c6c64`: Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #273
-
-`src/compat.rs:35`: item 94's fix added Track EQ, the metronome and clip groups to `issues()`, and
-`save_session` (`src/app.rs:4663`) treats any entry as a reason to ask; Convert does not remove them, so
-Preview Conversion then Save brings the window back, every time, and Save All reports "the session waits
-for the compatibility question". It also says the file "cannot store" Track EQ and the metronome, which
-the same fix now writes.
-
-**Fix:** keep notes that need no conversion out of the list that opens the window (show them as
-information), and drop the "kept for AudioCraft" entries. **Test:** a session differing only by Track EQ
-saves a .sesx without setting `sesx_pending`, and `issues()` is empty after `convert()`.
-
 ### - [x] 219. New Session's failed-folder branch keeps the old media (Low)
 
 - **Status:** Fixed
@@ -724,57 +356,10 @@ Files.
 the Ok branch does (`:2473`, `:2478`). **Test:** with `create_dir_all` failing, Files holds none of the
 old session's clean media.
 
-### - [x] 220. Unreadable preferences or workspaces files are overwritten with defaults (Medium)
+### - [x] 223. An unknown panel tab resets the whole layout (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest: one bad entry in a list or map setting (a shortcut override) keeps every other entry. Test: `tests_review::item220_one_bad_shortcut_keeps_the_others`
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a settings file with non-UTF-8 bytes is read lossily and kept as `.json.bad`; one that can't be read is never written over this run; a nested setting with one bad entry is still reset whole. Test: `tests_review::item220_unreadable_settings_are_never_thrown_away`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/prefs.rs:640` (and `src/workspace.rs:661`): when `read_to_string` fails (a non-UTF-8 byte from an
-ANSI hand edit, a virus scanner's lock), `load` returns defaults without keeping a `.json.bad` copy, and
-the next `prefs::save` or `ws.persist()` writes them over the file: shortcuts, devices and the MCP token
-are gone. Items 111 and 150 were meant to stop this. A nested field (a shortcuts map) with one bad entry
-is also reset whole.
-
-**Fix:** on any read error other than NotFound keep a backup, or refuse to save over the file until it
-has been read once; read non-UTF-8 lossily as `session_text` does. **Test:** a file with an invalid
-UTF-8 byte keeps every other field, or leaves a `.bad` copy and the original unchanged after `save`.
-
-### - [x] 221. The open-file guards compare path text (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `ff4c6c64`: write guards use `library::may_be_same_file` (disk identity when the target exists). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/library.rs:443`: the guards for items 106 and 107 go through `file_at` → `same_file`, which answers
-"different" as soon as the normalized text differs. A mapped drive and its UNC path, a symlink or
-junction, a `subst` drive or an 8.3 name count as another file; for a write the safe answer when unsure
-is "same" (docs/PATHS-AND-RECENT.md: never use text alone to decide what to overwrite). With master.wav
-open as `Z:\proj\master.wav`, exporting "master" to `\\nas\share\proj` replaces it on disk while
-AudioCraft still shows it saved. Call sites: `src/export.rs:438`, `src/filecmds.rs:1030`.
-
-**Fix:** for write guards compare by disk identity (canonicalize, or `file_id` when the target exists)
-without the text short-cut. **Test:** export through a symlink to the open file's folder is refused.
-
-### - [x] 222. Unknown fields and wrong types in native sessions are dropped silently (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a wrongly typed rate, bits, mix, master gain or name refuses the session; settings this build doesn't know are listed in a message when it opens (an older removed field reads the same way, so they are not refused). Test: `tests_review::item222_wrong_types_refuse_and_unknown_settings_are_listed`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/app.rs:4170`: `check_session_parts` refuses unknown enum variants, but serde drops an unknown struct
-field (a newer Track or MasterTrack setting) and a field of the wrong JSON type (`"rate": 44100.0`,
-`"bits": "24"`) falls back to a default; the session is marked saved and Ctrl+S writes the loss: item
-92's pattern. `"rate": 44100.0` opens at 48000 Hz, plays at the wrong speed, and Ctrl+S writes 48000.
-
-**Fix:** compare the parsed parts with the original JSON (re-serialize and diff the keys) or warn about
-unknown keys; refuse a `rate` or `bits` present but not an integer. **Test:** such a file gives Err (or a
-warning) and is left unchanged.
-
-### - [ ] 223. An unknown panel tab resets the whole layout (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a tab this build doesn't know is dropped from its group (empty groups go too), the rest of the layout and that workspace stay; the `.json.bad` copy is written once and never overwritten. Test: `tests_review::item223_an_unknown_tab_leaves_the_rest_of_the_layout` (and item 111's test, updated)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/workspace.rs:685`: with one unknown panel in the live `layout` (from a newer AudioCraft),
@@ -785,63 +370,6 @@ switching versions back and forth loses the original.
 **Fix:** drop unknown entries from each group's `tabs` (`#[serde(other)]` on `PanelId`, then filter) and
 keep the rest; don't overwrite an existing `.bad`. **Test:** a layout with one unknown tab loads with
 every other panel where it was.
-
-### - [x] 224. Offline placeholders are made for every listed file, unlimited (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: missing media no clip uses gets no placeholder; placeholders hold 16 samples. Test: existing session tests
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/app.rs:4748`: every `<file>` (and native `files` entry) that cannot be found gets an offline
-placeholder of one second of silence at the session rate (`add_offline`, `src/relink.rs:92`), even when
-no clip uses it, with no limit or memory check. A 1 MB .sesx at 768000 Hz listing 4000 missing paths
-asks for 12 GB on the interface thread and the program aborts.
-
-**Fix:** make placeholders only for files a clip uses, with no (or few) samples; refuse absurd file
-counts. **Test:** opening such a file keeps placeholder memory near zero and skips unused entries.
-
-### - [x] 225. Native session gains are unlimited (item 104's fix) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `sanitize_loaded` limits master, track, send, Track EQ, clip and metronome gains and pans. Test: `tests_review::item225_loaded_gains_are_limited`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/session.rs:869`: `sanitize_loaded` limits rate, bits, heights and clip times, but not `master_db`,
-track `volume_db`, `send.level_db`, `eq_master`, Track EQ band `gain_db`, clip `gain_db` or the
-metronome's `volume_db`. JSON `1e39` becomes f32 infinity, `undb(inf)` makes the mix inf or NaN, which
-reaches the sound card (item 48), and every export fails with "invalid samples (NaN)". The .sesx reader
-clamps volumes; the native one does not.
-
-**Fix:** in `sanitize_loaded`, faders (Master too) to `TRACK_DB_MIN..TRACK_DB_MAX`, sends to -96..24, EQ
-gains to the UI ranges, non-finite values to 0. **Test:** loading `"master_db": 1e39` gives a finite
-value in range.
-
-### - [x] 226. .sesx loses effect slot Mix (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: each slot's Mix is written as `audiocraftMix` and read back within 0..1. Test: `tests_review::item226_sesx_keeps_slot_mix_and_group_ids_stay_unique`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/sesx.rs:283`: `write_rack` (`:924`) writes power, index and the effect JSON but not
-`EffectSlot.mix`, and `read_rack` sets `mix: 1.0`; `compat::issues` does not mention it (item 94's
-class).
-
-**Fix:** write the slot's mix (an attribute or inside the `audiocraft` JSON) and read it back limited to
-0..1. **Test:** an export/import round trip keeps `slots[0].mix == 0.3`.
-
-### - [x] 227. Group ids are left out of `next_id` on load (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: both loaders count clip-group ids in `next_id`. Test: `tests_review::item226_sesx_keeps_slot_mix_and_group_ids_stay_unique`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/app.rs:4986`: `next_id` comes from track and clip ids only, but clip groups take ids from the same
-counter (`s.id()`, `src/menus_more.rs:218`). Clips 8-11, groups (8,9) = 12 and (10,11) = 13; after
-reopening, `next_id` = 12, so grouping 8 and 9 again gives 13: all four clips now move and delete
-together.
-
-**Fix:** include group ids in `maxid`, or renumber groups on load. **Test:** after loading, a new
-group's id is not among the existing group ids.
 
 ### - [x] 228. Insert Files places clips before their import finishes (Medium)
 
@@ -858,23 +386,10 @@ session opens (`sanitize_loaded`).
 **Test:** `insert_files` with a pending import leaves no clip until it ends, then one clip of the file's
 length.
 
-### - [x] 230. Video audio rate from the stream line is unlimited (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a video's sound rate is kept within 1000..768000 Hz. Test: `tests_review::item96_absurd_video_headers_are_not_trusted`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/video.rs:482`: `parse_audio_line` limits the rate only from below (`rate.max(1000)`), and for clips
-over 120 s `stream_audio` reserves `duration * rate` samples per channel (`Vec::with_capacity`, `:703`)
-before anything decoded. A 200 s MKV reporting `2000000000 Hz` asks for about 4e11 floats per channel
-and the program aborts. Item 96 covers the duration, not the rate.
-
-**Fix:** refuse or limit rates outside 1000..=768000 in `parse_audio_line`; `ensure_room` before the
-reservation. **Test:** `parse_audio_line` on such a line gives None or 768000.
-
 ### - [ ] 231. Open Append freezes and can run out of memory (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): Open Append checks the memory for the whole result first (`append_bytes`, `ensure_room`) and builds it once (`append_all`, no growing copies); still open: the files are decoded on the interface thread. Test: `tests_review::item231_append_all_checks_and_builds_once`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/filecmds.rs:932`: every file is decoded on the interface thread, all are kept in memory, then
@@ -886,9 +401,10 @@ as f32) on a 32 GB machine each pass their own check, then the joining aborts.
 `reserve_exact` and `extend_from_slice`. **Test:** an append whose total exceeds the memory budget
 returns an error.
 
-### - [ ] 232. Video import events carry no job id (Low)
+### - [x] 232. Video import events carry no job id (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): every video import event carries its job number; `drain` drops events of a replaced import, so its Done never removes the new one's cancel flag and its late frames are never taken. Test: `tests_review::item232_a_replaced_video_import_is_ignored`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/video.rs:250`: `drain` removes `jobs[path]` on any Done for that path, including the stale Done of
@@ -900,9 +416,10 @@ longer be cancelled.
 **Fix:** a serial number per job on every event; ignore events of other jobs. **Test:** after
 `start(A)` twice, the first job's Done leaves the second job's flag, and its Frames are dropped.
 
-### - [ ] 233. Open Recent is lost on a bad read (Low)
+### - [x] 233. Open Recent is lost on a bad read (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): recent.json is read entry by entry (`recent_from_text`, strings kept), and a list that could not be read is never written over (`RECENT_UNREAD`). Test: `tests_review::item233_recent_keeps_good_entries`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
 
 `src/app.rs:5430`: `load_recent` gives an empty list on a read error (a moment of locking) or when any
@@ -911,22 +428,6 @@ file. The pattern of items 111 and 150, not covered by item 8's fix.
 
 **Fix:** read the array entry by entry keeping strings; on a read error, don't save over the file until
 it has been read. **Test:** `["a.sesx", 5, "b.sesx"]` loads a.sesx and b.sesx.
-
-### - [x] 234. Save As over another open file (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 277. Test: see #277
-- **Fixed:** 2026-12-04, commit `ff4c6c64`: `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #277
-
-`src/app.rs:2523`: `save_file` asks Replace only because the path exists; it does not check `file_at`,
-so A's audio replaces open file B on disk while B keeps `saved_pos`, and two Files entries point at one
-path. Save As take1 to take2.wav (open) and confirm Replace: take2's tab still shows it saved, closing it
-asks nothing, and its audio is gone from disk. Same class as items 106 and 107.
-
-**Fix:** before `ConfirmReplace`, refuse if `file_at(&path)` is another open file (by disk identity,
-#221). **Test:** Save As to another open file's path is refused.
 
 ### - [x] 235. Workspace ids overflow on `max + 1` (Low)
 
@@ -941,19 +442,6 @@ class.
 **Fix:** `saturating_add(1)` or the first unused id; renumber on load. **Test:** undocking with that
 layout returns an id without a panic.
 
-### - [x] 236. Bounce freezes the window (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: Bounce renders as a background job with progress and Cancel; the new track and its clip are placed when it is done, in the session it came from. Test: `tests_app::bounce_runs_in_the_background_and_places_its_clip`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/filecmds.rs:1278`: it calls `session::mixdown` on the interface thread, while Export and Mixdown
-run the same render on a worker. A one-hour track with a convolution reverb freezes the window for
-minutes.
-
-**Fix:** run it through `start_render_job` with an editor target and place the clip when it arrives.
-**Test:** the bounce command returns at once with a render job running.
-
 ### - [x] 237. Import threads are spawned with `thread::spawn` (Low)
 
 - **Status:** Fixed
@@ -967,44 +455,10 @@ the system refuses a thread; a dropped folder of up to 2000 files starts 2000 th
 **Fix:** `thread::Builder::spawn` with an error event on failure, ideally with item 103's bounded pool.
 **Test:** a failing spawner gives an Err event for that file and no panic.
 
-### - [x] 259. Opening a session closes files you are editing, with their undo history (Medium)
-
-- **Status:** Fixed in part, see #307
-- **Fixed:** 2026-12-05, commit `8617e7b0`: only files a session brought in when it opened close with it; never the file on screen in the Waveform editor or one with undo steps. Test: `tests_app::a_new_or_opened_session_closes_the_last_sessions_media`
-- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
-
-`src/app.rs:4823`: `release_session_media` (item 117's fix in `e1bd92e8`, called from `load_sesx`, the
-native loader, New Session and insert-into-new-session) closes every file the old session's clips
-used unless it is dirty or used by the new session. It cannot tell a file that came in with the
-session from one you opened yourself and then added to it. Open take.wav, edit and save it (undo
-history kept, not dirty), insert it into session A and keep editing it in the Waveform editor; open
-session B from Open Recent: take.wav leaves Files, the editor switches to another file and the undo
-history is gone.
-
-**Fix:** close only files the old session brought in (a set recorded at load time); never close
-`self.current` or a file with undo steps without asking. **Test:** open a file, push and save an edit,
-use it in session A, load session B: the file is still open with `history.len() > 1`.
-
-### - [x] 262. The Batch Processor overwrites inputs and its own outputs (Medium)
+### - [x] 265. An imported marker CSV can give a marker an infinite length (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the Batch Processor never writes over an existing file (an input, an open file, an earlier or same-run output): a free name instead. Test: `tests_review::item262_batch_outputs_never_overwrite`
-- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
-
-`src/commands.rs:2453`, `workflows::batch_output`: the output is `stem + suffix + ".wav"` in the output
-folder, with no check. Two inputs with the same file name (a/take.wav, b/take.wav) write the same
-output, and both rows say Done. With an empty suffix and the output folder set to the inputs'
-folder ("Add Open Files" adds open files), the originals are replaced on disk while the open copies
-still count as saved. Breaks docs/PATHS-AND-RECENT.md P2 (disk identity for anything that writes).
-
-**Fix:** refuse or rename ("take (2).wav") when the output exists, is the same file as an input
-(`library::same_file`), is open (`file_at`), or was written earlier in the run. **Test:** `run_files`
-with two inputs of the same stem writes two files; with an empty suffix into the input folder it
-returns an error for that file.
-
-### - [ ] 265. An imported marker CSV can give a marker an infinite length (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a marker length that is not a finite number is 0, and lengths stop at the time fields' limit. Test: `tests_review::item265_267_marker_csv_round_trip`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/workflows.rs:78`: `markers_from_csv` checks that `time` is finite and not negative but takes the
@@ -1015,9 +469,10 @@ then work with an infinite end (infinite or NaN pixel positions).
 **Fix:** keep a duration only when finite (otherwise 0) and cap it. **Test:**
 `markers_from_csv("A,1,inf\nB,2,1e999")` gives two markers with finite durations.
 
-### - [ ] 267. Marker CSV export and import lose some marker names (Low)
+### - [x] 267. Marker CSV export and import lose some marker names (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the CSV is split into records with quoted line breaks kept (`csv_records`), and only an exact header on the first line is skipped. Test: `tests_review::item265_267_marker_csv_round_trip`
 - **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
 
 `src/workflows.rs:63`: `csv_field` quotes names that contain newlines, but `markers_from_csv` splits
@@ -1027,36 +482,6 @@ any line starting with "Name," is skipped as the header, so a marker called "Nam
 
 **Fix:** parse quoted fields across lines and skip only an exact header on the first line. **Test:**
 `markers_from_csv(&markers_to_csv(&ms))` equals `ms` for those two names.
-
-### - [x] 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
-
-- **Status:** Fixed in part, see #284
-- **Fixed:** 2026-12-04, commit `c11a0041`: clip groups never open the compatibility window and the conversion keeps them (they are simply not written). Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
-- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
-
-`src/compat.rs:123`: Save with Convert runs `convert` only on `pend.copy`, so the open session keeps
-its groups and `issues()` asks again at every save. Preview Conversion and the
-`session.convert_for_audition` command run `convert` on the open session, and it now calls
-`s.groups.clear()`: every clip in AudioCraft is ungrouped, with only Undo to bring them back.
-
-**Fix:** list clip groups as a note that does not open the window, and leave them out only in the
-copy written; never clear them in the open session. **Test:** a session with a clip group saves as
-.sesx twice without the window, and Preview Conversion leaves `groups` unchanged.
-
-### - [x] 277. Ctrl+S refused when a file is open under two spellings (Medium)
-
-- **Status:** Fixed in part, see #285
-- **Fixed:** 2026-12-04, commit `c11a0041`: Save to the file's own path skips the open-file guard (`save_file_at`). Test: `tests_review::item277_save_to_its_own_path_is_never_refused`
-- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
-
-`src/app.rs:2538`: `open_file_at_write_except(&path, Some(id))` runs for Save as well as Save As, and
-`may_be_same_file` matches the other entry by disk identity. P2 allows two entries whose text differs
-(a mapped drive and its UNC path). Open `Z:\take.wav` and `\\srv\share\take.wav`, edit the first,
-Ctrl+S: "is open in AudioCraft" and nothing is saved; "Save changes?" on close fails the same way.
-Same kind of over-reach as item 259.
-
-**Fix:** refuse only when the target is not this file's own path, or offer to close or reload the
-other entry. **Test:** two entries for one disk file: Save on the first succeeds.
 
 ### - [x] 280. Write guards query the disk for every open file (Low)
 
@@ -1084,37 +509,6 @@ even as normalized text: no"; "when P2 can't tell, the answer is different"). Ne
 the rule and its test.
 
 **Fix:** add the write-guard rule to P2 and its test in `tests_rules.rs`. **Test:** the new rule test.
-
-### - [x] 283. Opening a file on a slow share freezes the window (Medium)
-
-- **Status:** Fixed in part, see #299
-- **Fixed:** 2026-12-05, commit `8617e7b0`: opening a file asks the disk nothing: an import's worker looks the identity up (`ImportEvent::disk_id`), other files when a write guard first needs it. Test: `tests_rules::p2_write_guards_never_ask_other_volumes_or_the_interface_at_open`
-- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
-
-`src/app.rs:1701`: `push_file` calls `refresh_disk_identity()` (`library::file_id`, which opens the file)
-on the UI thread for every file added, the "Importing..." placeholder included, whose decoding is
-meant to run in the background. Item 280 took the lookup out of Save and put it on every open. Open
-`\\server\share\take.wav` while the share hangs: the window stops for the SMB timeout (tens of
-seconds) before the import starts; a session on that share does it once per media file.
-
-**Fix:** look the identity up on the import worker, or only when a write guard first needs it.
-**Test:** `push_file` of a placeholder does not touch the disk (a path whose lookup would fail or
-block is added at once).
-
-### - [x] 284. Saving as .sesx drops clip groups without a word (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: clip groups are written in AudioCraft's own element (`<audiocraftClipGroup group=…/>` in each grouped clip) and read back. Test: `tests_review::item284_sesx_keeps_clip_groups`
-- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
-
-`src/compat.rs:34`: `issues()` no longer lists clip groups and `convert()` no longer clears them, so the
-compatibility window never mentions them; the .sesx writer leaves them out and the session counts as
-saved. Group three clips, save as `session.sesx`: no window, saved; reopen it and the clips are no
-longer grouped. This is the silent loss item 94 listed.
-
-**Fix:** a note that does not block the save (status line or a one-time notice), or write the groups
-in AudioCraft's own elements, as Track EQ and the metronome are. **Test:** a session with a clip group
-saved as .sesx either reports the loss or reopens with the group.
 
 ### - [x] 285. Save to its own path skips the guard for a second entry of the same file (Low)
 
@@ -1144,22 +538,10 @@ an unrelated path.
 into P2 of docs/PATHS-AND-RECENT.md. **Test:** replace an open file by rename; a write to it under
 another spelling is still refused.
 
-### - [ ] 291. Renders right after opening a session can be silent (Medium)
+### - [x] 299. A failed identity lookup is never retried by the write guard (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`src/app.rs:2250`: session media now decode in the background and start as 0-frame placeholders,
-and nothing waits for them. File > Export > Multitrack Mixdown (or Bounce, `mix_job_source`,
-`mixdown_range`, an MCP mixdown) before the imports finish writes silence for those clips and reports
-success.
-
-**Fix:** refuse or hold mix renders while `extra.session_media` is not empty, or wait for those
-imports first. **Test:** a mixdown asked for while session media are pending is refused or waits.
-
-### - [ ] 299. A failed identity lookup is never retried by the write guard (Low)
-
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): rule P2's write guard (docs/PATHS-AND-RECENT.md): a lookup that fails on the import's worker is not kept, so the file counts as never looked up and is asked once at the next write. Test: `tests_rules::p2_write_guards_ask_again_after_a_failed_lookup_at_import`
 - **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
 
 `src/app.rs:1786`: `Some(None) => false`. Identities now come from the import worker, so one failed
@@ -1170,9 +552,10 @@ matched: `\\nas\audio\take.wav` opened while the share is slow, then Save As to 
 **Fix:** ask again for same-volume files whose identity is `Some(None)`, or store failures only for
 offline placeholders. **Test:** a file whose first lookup failed is still matched by a later write.
 
-### - [ ] 300. FFmpeg on PATH is used without a probe (Low)
+### - [x] 300. FFmpeg on PATH is used without a probe (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `find()` takes the bundled and downloaded builds (`own_builds`), and the system's on PATH only when it runs. Test: `tests_review::item300_a_stub_ffmpeg_on_path_is_not_used`
 - **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
 
 `src/ffmpeg.rs:311`: `find()` takes `installed().into_iter().next()`, and `installed()` ends with
@@ -1182,31 +565,3 @@ confusing decoder error instead of "no decoder".
 
 **Fix:** probe the PATH entry inside `installed()`, or keep PATH out of that branch. **Test:** a stub
 `ffmpeg` on PATH is not returned by `find()`.
-
-### - [ ] 306. A replaced session's failed media opens Relink over the new one (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`src/app.rs:2338`: `release_session_media` closes the placeholders but leaves their ids in
-`extra.session_media`. Open session A (media on a slow share that fails), then session B: when A's
-error arrives, "1 media file(s) offline" appears and Relink Media opens over B for a file B never used;
-`offline` keeps a ghost id.
-
-**Fix:** run that branch only when `self.file(event.id)` still exists, and drop the ids from
-`session_media` in `release_session_media`/`forget_session_work`. **Test:** a failed import for a
-closed placeholder opens nothing.
-
-### - [ ] 307. Opening a session still closes the on-screen Waveform file (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`src/app.rs:5167`: `load_session_media` → `add_file` → `push_file` has already set `current` to the new
-session's last placeholder when `release_session_media` checks `self.current != Some(*id)`. Session A
-brought `take.wav`, open in Waveform, unedited; open session B with a media file not yet open:
-`take.wav` passes the filter and is closed.
-
-**Fix:** save `self.current` before loading the new media and compare with that (or keep new media
-from taking `current`, as `open_paths` does with `activate_audio`). **Test:** the file on screen stays
-open when another session is opened.

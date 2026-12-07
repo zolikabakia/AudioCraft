@@ -440,6 +440,45 @@ impl App {
         }
     }
 
+    /// A rack's slots, borrowed: what reads them every frame (open plug-in editors following
+    /// their slot) copies nothing, plug-in states included (REVIEW items 133, 254).
+    pub fn rack_slots(&self, t: RackTarget) -> Option<&[EffectSlot]> {
+        match t {
+            RackTarget::File(id) => self.file(id).map(|f| f.rack.as_slice()),
+            RackTarget::Track(i) => {
+                let s = self.session.as_ref()?;
+                if i == crate::session::MASTER_INDEX {
+                    return Some(s.master.rack.as_slice());
+                }
+                s.tracks.get(i).map(|tr| tr.rack.as_slice())
+            }
+            RackTarget::Clip(id) => {
+                let s = self.session.as_ref()?;
+                let (ti, ci) = s.find_clip(id)?;
+                Some(s.tracks[ti].clips[ci].rack.as_slice())
+            }
+        }
+    }
+
+    /// A rack's label ("Track: Vocals"), without copying its slots.
+    pub fn rack_label(&self, t: RackTarget) -> Option<String> {
+        match t {
+            RackTarget::File(id) => self.file(id).map(|f| format!("File: {}", f.name)),
+            RackTarget::Track(i) => {
+                let s = self.session.as_ref()?;
+                if i == crate::session::MASTER_INDEX {
+                    return Some("Track: Master".to_string());
+                }
+                s.tracks.get(i).map(|tr| format!("Track: {}", tr.name))
+            }
+            RackTarget::Clip(id) => {
+                let s = self.session.as_ref()?;
+                let (ti, ci) = s.find_clip(id)?;
+                Some(format!("Clip: {}", s.tracks[ti].clips[ci].name))
+            }
+        }
+    }
+
     /// (label, slots, sample rate) of a rack.
     pub fn rack_get(&self, t: RackTarget) -> Option<(String, Vec<EffectSlot>, u32)> {
         match t {

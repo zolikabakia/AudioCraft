@@ -602,6 +602,48 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Add a mono track to the session."
     ),
     (
+        "track.add_below",
+        "Add Stereo Track Below",
+        "",
+        "Add a new stereo track right below the selected track."
+    ),
+    (
+        "track.minimize",
+        "Minimize or Restore Track",
+        "",
+        "Fold the selected track to its header, or open it again."
+    ),
+    (
+        "track.height_small",
+        "Track Height: Small",
+        "",
+        "Make the selected track small."
+    ),
+    (
+        "track.height_medium",
+        "Track Height: Medium",
+        "",
+        "Make the selected track medium height."
+    ),
+    (
+        "track.height_large",
+        "Track Height: Large",
+        "",
+        "Make the selected track large."
+    ),
+    (
+        "diagnostics.scan",
+        "Diagnostics: Scan",
+        "",
+        "Scan the current file for the problem chosen in the Diagnostics panel (clicks, clipping, silence or audio)."
+    ),
+    (
+        "diagnostics.repair_all",
+        "Diagnostics: Repair All",
+        "",
+        "Repair, delete or mark everything the last Diagnostics scan found in the current file."
+    ),
+    (
         "track.duplicate",
         "Duplicate Track",
         "Ctrl+Shift+D",
@@ -684,6 +726,36 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Effects Rack",
         "",
         "Show the Effects Rack."
+    ),
+    (
+        "rack.apply",
+        "Apply Effects Rack",
+        "",
+        "Process the current file (its selection, or all of it with Process: Entire File) with its Effects Rack, then clear the rack."
+    ),
+    (
+        "rack.copy_effects",
+        "Copy Effects",
+        "",
+        "Copy the effects picked in the Effects Rack."
+    ),
+    (
+        "rack.cut_effects",
+        "Cut Effects",
+        "",
+        "Copy the effects picked in the Effects Rack and take them out."
+    ),
+    (
+        "rack.paste_effects",
+        "Paste Effects",
+        "",
+        "Add the copied effects to the Effects Rack shown."
+    ),
+    (
+        "rack.remove_effects",
+        "Remove Effects",
+        "",
+        "Take the effects picked in the Effects Rack out."
     ),
     ("window.markers", "Markers", "", "Show the Markers panel."),
     (
@@ -1318,7 +1390,7 @@ impl App {
                 }
             }
             "view.toggle_metronome" => {
-                self.ensure_session();
+                self.need_session()?;
                 if let Some(s) = self.session.as_mut() {
                     s.metronome.on = !s.metronome.on;
                     s.touch();
@@ -1444,6 +1516,38 @@ impl App {
                 }
                 self.session_push("Add Track");
                 self.switch_mode(Mode::Multitrack);
+            }
+            // the Effects Rack's own actions, as commands (REVIEW item 257)
+            "rack.apply" => {
+                let id = self.cur().map(|f| f.id).ok_or("Open a file in the Waveform editor first.")?;
+                if self.file(id).is_some_and(|f| f.rack.is_empty()) {
+                    return Err("The file's Effects Rack is empty.".into());
+                }
+                if !self.apply_rack(id) {
+                    return Err(self.status.clone());
+                }
+            }
+            "rack.copy_effects" => {
+                if !self.copy_effects() {
+                    return Err("Pick effects in the Effects Rack first.".into());
+                }
+            }
+            "rack.cut_effects" => {
+                if !self.cut_effects() {
+                    return Err("Pick effects in the Effects Rack first.".into());
+                }
+            }
+            "rack.paste_effects" => {
+                if !self.paste_effects() {
+                    return Err("Copy effects first, and show a rack to paste into.".into());
+                }
+            }
+            "rack.remove_effects" => {
+                let n = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
+                if n == 0 || !self.remove_picked_effects(if n > 1 { "Remove Effects" } else { "Remove Effect" }) {
+                    return Err("Pick effects in the Effects Rack first.".into());
+                }
+                self.rack_selected = None;
             }
             "window.effects_rack" | "window.markers" => {
                 self.show_panel(if id == "window.markers" {
@@ -1654,7 +1758,7 @@ impl App {
                     return Err("Open a file in the Waveform editor first.".into());
                 }
                 if self.mode == Mode::Multitrack {
-                    self.ensure_session();
+                    self.need_session()?;
                 }
                 let Some(path) = rfd::FileDialog::new()
                     .add_filter("Marker CSV", &["csv"])
@@ -1727,7 +1831,7 @@ impl App {
 
             // ---- multitrack: clips and tracks ------------------------------------------------
             "clip.split_markers" => {
-                self.ensure_session();
+                self.need_session()?;
                 let marks: Vec<f64> = self
                     .session
                     .as_ref()
@@ -1760,7 +1864,7 @@ impl App {
                 self.status = format!("Made {cuts} new clips at {} markers", marks.len());
             }
             "clip.duplicate" => {
-                self.ensure_session();
+                self.need_session()?;
                 let spec = self.session.as_ref().and_then(|s| {
                     let (ti, ci) = s.selected_clip.and_then(|id| s.find_clip(id))?;
                     Some((ti, ci, s.tracks[ti].clips[ci].clone()))
@@ -1785,7 +1889,7 @@ impl App {
                 self.status = "Clip duplicated".into();
             }
             "clip.fade_in" | "clip.fade_out" => {
-                self.ensure_session();
+                self.need_session()?;
                 let mut applied = false;
                 if let Some(s) = self.session.as_mut()
                     && let Some(c) = s.selected_clip.and_then(|id| s.clip_mut(id)) {
@@ -1803,7 +1907,7 @@ impl App {
                 });
             }
             "clip.crossfade" => {
-                self.ensure_session();
+                self.need_session()?;
                 let spec = self.session.as_ref().and_then(|s| {
                     let (ti, ci) = s.selected_clip.and_then(|id| s.find_clip(id))?;
                     // the next clip in time (the track's list is not kept in time order)
@@ -1837,7 +1941,7 @@ impl App {
                 self.status = format!("Crossfade created over {secs:.2} s");
             }
             "track.duplicate" => {
-                self.ensure_session();
+                self.need_session()?;
                 let spec = self
                     .session
                     .as_ref()
@@ -1905,25 +2009,56 @@ impl App {
                 crate::sysui::open_external(&dir)
                     .map_err(|e| format!("Could not open {}: {e}", dir.display()))?;
             }
-            "track.delete" => {
-                self.ensure_session();
-                let mut removed = false;
-                if let Some(s) = self.session.as_mut()
-                    && !s.tracks.is_empty() {
-                        let i = s.selected_track.min(s.tracks.len() - 1);
-                        s.tracks.remove(i);
-                        s.selected_track = i.min(s.tracks.len().saturating_sub(1));
-                        s.selected_clip = None;
-                        s.touch();
-                        removed = true;
+            // the track header's menu, as commands (REVIEW item 157)
+            "track.add_below" => {
+                self.need_session()?;
+                if let Some(s) = self.session.as_mut() {
+                    let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
+                    s.selected_track = s.add_track_below(i);
+                    s.touch();
+                }
+                self.session_push("Add Track");
+            }
+            "track.minimize" | "track.height_small" | "track.height_medium" | "track.height_large" => {
+                self.need_session()?;
+                let s = self.session.as_mut().ok_or("Open a multitrack session first.")?;
+                let i = s.selected_track;
+                let t = s.tracks.get_mut(i).ok_or("Select a track first.")?;
+                match id {
+                    "track.minimize" => t.minimized = !t.minimized,
+                    _ => {
+                        t.height = match id {
+                            "track.height_small" => 64.0,
+                            "track.height_medium" => 96.0,
+                            _ => 150.0,
+                        };
+                        t.minimized = false;
                     }
+                }
+            }
+            "diagnostics.scan" => {
+                let n = self.diag_scan().ok_or("Open a file in the Waveform editor first.")?;
+                self.status = format!("{n} problems detected");
+            }
+            "diagnostics.repair_all" => {
+                if !self.diag_repair_all() {
+                    return Err("Scan first: the last scan found nothing in this file.".into());
+                }
+            }
+            "track.delete" => {
+                self.need_session()?;
+                let removed = self.session.as_mut().is_some_and(|s| {
+                    let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
+                    s.delete_track(i).is_some()
+                });
                 if !removed {
                     return Err("The session has no tracks to delete.".into());
                 }
+                self.forget_track_windows();
                 self.session_push("Delete Track");
             }
             "track.rename" => {
-                self.ensure_session();
+                self.need_session()?;
                 let cur = self.session.as_ref().and_then(|s| {
                     s.tracks
                         .get(s.selected_track)
@@ -1935,7 +2070,7 @@ impl App {
                 self.dialog = Some(Dialog::RenameTrack { index, name });
             }
             "track.mute_all" => {
-                self.ensure_session();
+                self.need_session()?;
                 let any_on = self
                     .session
                     .as_ref()
@@ -1954,7 +2089,7 @@ impl App {
                 });
             }
             "track.solo_clear" => {
-                self.ensure_session();
+                self.need_session()?;
                 if let Some(s) = self.session.as_mut() {
                     for t in s.tracks.iter_mut() {
                         t.solo = false;
@@ -2304,12 +2439,19 @@ pub(crate) fn apply_step(d: &mut AudioData, step: &str) -> Result<(), String> {
         "process.match_loudness" => dsp::match_loudness(d, 0, n, num(-23.0)? as f32),
         "process.stretch" => {
             let pct = num(100.0)?;
-            if pct <= 0.0 {
-                return Err("stretch percent must be positive".into());
+            // a huge ratio asked for enormous memory and ended the program (REVIEW item 127)
+            if !(dsp::STRETCH_MIN * 100.0..=dsp::STRETCH_MAX * 100.0).contains(&pct) {
+                return Err(format!("stretch percent must be {}..{}", dsp::STRETCH_MIN * 100.0, dsp::STRETCH_MAX * 100.0));
             }
             *d = dsp::stretch_range(d, 0, n, pct / 100.0);
         }
-        "process.pitch" => *d = dsp::pitch_range(d, 0, n, num(0.0)?),
+        "process.pitch" => {
+            let semis = num(0.0)?;
+            if !(-dsp::PITCH_MAX_SEMIS..=dsp::PITCH_MAX_SEMIS).contains(&semis) {
+                return Err(format!("pitch must be -{0}..{0} semitones", dsp::PITCH_MAX_SEMIS));
+            }
+            *d = dsp::pitch_range(d, 0, n, semis);
+        }
         "process.convert_rate" => {
             let r = num(48000.0)?;
             if !(1000.0..=768000.0).contains(&r) {
@@ -2511,7 +2653,7 @@ mod tests {
 
     #[test]
     fn batch_runs_and_rejects_bad_input() {
-        let dir = std::env::temp_dir().join("audiocraft_batch");
+        let dir = crate::tests::TestDir::new("batch");
         std::fs::create_dir_all(&dir).unwrap();
         let inp = dir.join("in.wav");
         let out = dir.join("out.wav");
@@ -2538,7 +2680,7 @@ mod tests {
 
     #[test]
     fn batch_files_processes_good_files_and_reports_bad_ones() {
-        let dir = std::env::temp_dir().join("audiocraft_batch_files");
+        let dir = crate::tests::TestDir::new("batch_files");
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("one.wav");
         let b = dir.join("two.wav");

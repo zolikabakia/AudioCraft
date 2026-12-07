@@ -2767,12 +2767,11 @@ impl App {
                     return;
                 };
                 let key = (std::sync::Arc::as_ptr(&data) as usize, a, b);
-                if self
-                    .stats_cache
-                    .as_ref()
-                    .map(|c| c.0 != key)
-                    .unwrap_or(true)
-                {
+                // while a selection is dragged the last numbers stay; worked out again when the
+                // mouse is let go (a scan per frame froze the window; REVIEW item 148)
+                let dragging = ui.input(|i| i.pointer.primary_down());
+                let changed = self.stats_cache.as_ref().is_none_or(|c| c.0 != key);
+                if recompute_now(dragging, self.stats_cache.is_some(), changed) {
                     let rows = dsp::stats(&data, a, b);
                     self.stats_cache = Some((key, rows, data.channels()));
                 }
@@ -2821,7 +2820,8 @@ impl App {
                     return;
                 };
                 let key = (std::sync::Arc::as_ptr(&data) as usize, a, b + n);
-                if self.freq_cache.0 != key {
+                let dragging = ui.input(|i| i.pointer.primary_down());
+                if recompute_now(dragging, !self.freq_cache.1.is_empty(), self.freq_cache.0 != key) {
                     let spec: Vec<Vec<f32>> = data
                         .ch
                         .iter()
@@ -2917,4 +2917,10 @@ impl App {
             }
         }
     }
+}
+
+/// Whether an analysis of the selection is worked out again now: when it changed, but not while
+/// the selection is being dragged and earlier numbers are on show (REVIEW item 148).
+pub(crate) fn recompute_now(dragging: bool, have_result: bool, changed: bool) -> bool {
+    changed && (!dragging || !have_result)
 }

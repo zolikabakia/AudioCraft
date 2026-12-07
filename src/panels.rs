@@ -169,7 +169,8 @@ impl craft_behavior::Codec for TimeCodec {
 }
 
 /// The longest time a time field takes (about 115 days).
-const TIME_MAX: f64 = 1.0e7;
+/// The largest time a time field takes, and an assistant too (REVIEW item 33).
+pub(crate) const TIME_MAX: f64 = 1.0e7;
 
 /// Seconds a time field moves per point of horizontal drag (a tenth with Shift).
 const TIME_SCRUB: f64 = 0.01;
@@ -694,22 +695,16 @@ impl App {
                         .filter(|d| std::path::Path::new(d).exists())
                         .collect()
                 });
-                let drive = dir
-                    .components()
-                    .next()
-                    .map(|c| c.as_os_str().to_string_lossy().to_string())
-                    .unwrap_or_default();
-                let mut entries: Vec<Entry<String>> =
-                    drives.iter().map(|d| Entry::new(d.trim_end_matches('\\').to_string(), d.clone())).collect();
-                if !entries.iter().any(|e| e.value() == Some(&drive)) {
-                    entries.push(Entry::new(drive.clone(), drive.clone()));
-                }
+                // one entry per drive, the current one too (REVIEW item 155)
+                let (values, drive) = drive_values(drives, &dir);
+                let entries: Vec<Entry<String>> =
+                    values.iter().map(|d| Entry::new(d.trim_end_matches('\\').to_string(), d.clone())).collect();
                 let mut chosen = drive.clone();
                 craft_ui::pickers::Select::new("Drive", Bind::bound(&mut chosen), &entries)
                     .sizing(craft_ui::contract::Sizing::Content)
                     .show(ui);
                 if chosen != drive {
-                    go = Some(PathBuf::from(format!("{chosen}\\")));
+                    go = Some(PathBuf::from(&chosen));
                 }
             }
             craft_ui::text::TextField::search("Filter", Bind::bound(&mut self.media_filter)).show(ui);
@@ -1012,7 +1007,7 @@ impl App {
                                 f.bits = fmtsel as u16;
                             }
                             prop_text(ui, "Size (approx.)", format!("{:.2} MB", f.size_bytes() as f64 / 1_048_576.0));
-                            prop_text(ui, "Peak", format!("{:.2} dBFS", audio::db(f.data.peak())));
+                            prop_text(ui, "Peak", format!("{:.2} dBFS", audio::db(peak_of(&f.data))));
                             prop_text(ui, "Markers", format!("{}", f.markers.len()));
                         });
                     });
@@ -1530,20 +1525,68 @@ pub fn middle_ellipsis_by(text: &str, max_w: f32, width: impl Fn(&str) -> f32) -
         return text.to_string();
     }
     let chars: Vec<char> = text.chars().collect();
-    let mut keep = chars.len().saturating_sub(1);
-    while keep > 2 {
+    let cut = |keep: usize| -> String {
         let head = keep.div_ceil(2);
         let tail = keep - head;
-        let s: String = chars[..head]
+        chars[..head]
             .iter()
             .copied()
             .chain("...".chars())
             .chain(chars[chars.len() - tail..].iter().copied())
-            .collect();
+            .collect()
+    };
+    // the most characters kept that still fit, found by halving: one measure a step, not one a
+    // character (fifty long names cost thousands of layouts a frame; REVIEW item 154)
+    let (mut lo, mut hi) = (3usize, chars.len().saturating_sub(1));
+    let mut best = None;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let s = cut(mid);
         if width(&s) <= max_w {
-            return s;
+            best = Some(s);
+            lo = mid + 1;
+        } else if mid == 0 {
+            break;
+        } else {
+            hi = mid - 1;
         }
-        keep -= 1;
     }
-    "...".to_string()
+    best.unwrap_or_else(|| "...".to_string())
+}
+
+/// The Media Browser's drive list and the current drive, both as `C:\` (the folder's first
+/// part is `C:`: compared as it was, the current drive was listed twice and picking one went to
+/// `D:\\`; REVIEW item 155).
+#[cfg_attr(not(windows), allow(dead_code))] // the drive list is shown on Windows only
+pub(crate) fn drive_values(drives: &[String], dir: &std::path::Path) -> (Vec<String>, String) {
+    let first = dir
+        .components()
+        .next()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .unwrap_or_default();
+    let current = if first.ends_with(':') { format!("{first}\\") } else { first };
+    let mut values = drives.to_vec();
+    if !current.is_empty() && !values.iter().any(|v| v.eq_ignore_ascii_case(&current)) {
+        values.push(current.clone());
+    }
+    let current = values.iter().find(|v| v.eq_ignore_ascii_case(&current)).cloned().unwrap_or(current);
+    (values, current)
+}
+
+/// A file's peak for the Properties panel, worked out once per audio (it scanned every sample
+/// every frame; REVIEW item 146).
+pub(crate) fn peak_of(d: &std::sync::Arc<crate::audio::AudioData>) -> f32 {
+    thread_local! {
+        static LAST: std::cell::Cell<(usize, usize, f32)> = const { std::cell::Cell::new((0, 0, 0.0)) };
+    }
+    let key = (std::sync::Arc::as_ptr(d) as usize, d.frames());
+    LAST.with(|c| {
+        let (p, n, v) = c.get();
+        if (p, n) == key {
+            return v;
+        }
+        let v = d.peak();
+        c.set((key.0, key.1, v));
+        v
+    })
 }

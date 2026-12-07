@@ -9,23 +9,33 @@
 //! that fails (no AudioCraft running, an old one that does not listen, a stale file) simply
 //! starts AudioCraft as before.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// How long a new start waits to reach the running AudioCraft before starting on its own.
 const WAIT: Duration = Duration::from_millis(1500);
 
-/// How long the running AudioCraft waits for a request line. A new start waits for the answer
-/// longer than this (`ANSWER`), so a request is never taken by both: once sent, the running
-/// AudioCraft has answered (or given up on it) before the new start would open a window.
+/// How long the running AudioCraft gives a request to arrive, whole (a deadline, not a time per
+/// read: a program trickling a byte now and then never holds the listener; REVIEW item 28). A
+/// new start waits for the answer longer than this (`ANSWER`), so a request is never taken by
+/// both: once sent, the running AudioCraft has answered (or given up on it) before the new
+/// start would open a window.
 const READ: Duration = Duration::from_secs(2);
 const ANSWER: Duration = Duration::from_secs(6);
 
-/// The most paths one hand-over takes.
+/// The most paths one hand-over takes; more and the new start opens them itself (REVIEW 73).
 const MAX_PATHS: usize = 256;
+
+/// The most bytes of one request line.
+const MAX_LINE: u64 = 128 * 1024;
+
+/// The most hand-over connections served at once (each on its own short-lived thread).
+const MAX_CONNECTIONS: usize = 4;
 
 fn info_path() -> Option<PathBuf> {
     Some(crate::prefs::path()?.parent()?.join("instance.json"))
@@ -37,23 +47,81 @@ pub fn request_line(token: &str, files: &[PathBuf]) -> String {
     format!("{}\n", serde_json::json!({ "token": token, "open": open }))
 }
 
-/// The paths of a request line, if its token is the right one.
+/// A request that only asks whether this AudioCraft is there (REVIEW item 72).
+fn ping_line(token: &str) -> String {
+    format!("{}\n", serde_json::json!({ "token": token, "ping": true }))
+}
+
+/// What a request line asks, if its token is the right one.
+#[derive(Debug, PartialEq)]
+enum Request {
+    Open(Vec<PathBuf>),
+    Ping,
+}
+
+/// The paths of a request line, if its token is the right one. Only absolute paths (a real
+/// sender makes them so; a relative one would open from the running AudioCraft's own working
+/// folder, REVIEW item 198); none left, or more than `MAX_PATHS` (the rest would vanish, item
+/// 73): refused, and the new start opens them itself.
+#[cfg(test)]
 pub fn parse_request(line: &str, token: &str) -> Option<Vec<PathBuf>> {
+    match parse(line, token)? {
+        Request::Open(p) => Some(p),
+        Request::Ping => None,
+    }
+}
+
+fn parse(line: &str, token: &str) -> Option<Request> {
     let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
     let given = v.get("token")?.as_str()?;
     if !crate::mcp::same_secret(given, token) {
         return None;
     }
-    Some(
-        v.get("open")?
-            .as_array()?
-            .iter()
-            .filter_map(|p| p.as_str())
-            .filter(|p| !p.is_empty())
-            .take(MAX_PATHS)
-            .map(PathBuf::from)
-            .collect(),
-    )
+    if v.get("ping").and_then(|p| p.as_bool()) == Some(true) {
+        return Some(Request::Ping);
+    }
+    let list = v.get("open")?.as_array()?;
+    if list.len() > MAX_PATHS {
+        return None;
+    }
+    let paths: Vec<PathBuf> = list
+        .iter()
+        .filter_map(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .collect();
+    (!paths.is_empty()).then_some(Request::Open(paths))
+}
+
+/// The answer that proves the listener is the AudioCraft that wrote `instance.json`: "ok" and
+/// the proof written there, which only this account can read (REVIEW item 66).
+fn ok_line(proof: &str) -> String {
+    format!("ok {proof}\n")
+}
+
+/// Send `line` to the AudioCraft `info` names; true when it answered with its proof. The answer
+/// is read through a small window: a program on a stale port streaming bytes never grows this
+/// start's memory (REVIEW item 67).
+fn ask(info: &serde_json::Value, line: &str, wait: Duration) -> bool {
+    let (Some(port), Some(proof)) = (
+        info.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()),
+        info.get("proof").and_then(|t| t.as_str()),
+    ) else {
+        return false;
+    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, wait) else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(ANSWER));
+    let _ = s.set_write_timeout(Some(WAIT));
+    if s.write_all(line.as_bytes()).is_err() {
+        return false;
+    }
+    let mut answer = String::new();
+    let _ = BufReader::new(s.take(256)).read_line(&mut answer);
+    answer == ok_line(proof)
 }
 
 /// Hand `files` to the AudioCraft already running. True when it took them (this start can
@@ -68,93 +136,171 @@ pub fn hand_over(files: &[PathBuf]) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&info) else {
         return false;
     };
-    let (Some(port), Some(token)) = (v.get("port").and_then(|p| p.as_u64()), v.get("token").and_then(|t| t.as_str())) else {
+    hand_over_to(&v, files)
+}
+
+/// `hand_over` to the AudioCraft that `info` (an `instance.json`) names.
+fn hand_over_to(info: &serde_json::Value, files: &[PathBuf]) -> bool {
+    // more than one hand-over takes: this start opens them all itself (REVIEW item 73); so
+    // does a name that is no valid Unicode, which the request's text would change (item 68)
+    if files.len() > MAX_PATHS || files.iter().any(|p| p.to_str().is_none()) {
+        return false;
+    }
+    let Some(token) = info.get("token").and_then(|t| t.as_str()) else {
         return false;
     };
-    let Ok(port) = u16::try_from(port) else { return false };
     // absolute paths: the running AudioCraft has its own working folder
     let abs: Vec<PathBuf> = files
         .iter()
         .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
         .collect();
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, WAIT) else {
-        return false;
-    };
-    let _ = s.set_read_timeout(Some(ANSWER));
-    let _ = s.set_write_timeout(Some(WAIT));
     // let the running AudioCraft come to the front (Windows only lets the program the person
     // just started hand that on)
     #[cfg(windows)]
-    if let Some(pid) = v.get("pid").and_then(|p| p.as_u64()).and_then(|p| u32::try_from(p).ok()) {
+    if let Some(pid) = info.get("pid").and_then(|p| p.as_u64()).and_then(|p| u32::try_from(p).ok()) {
         // SAFETY: a plain call with a process id; it fails harmlessly for a wrong one
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
     }
-    if s.write_all(request_line(token, &abs).as_bytes()).is_err() {
+    ask(info, &request_line(token, &abs), WAIT)
+}
+
+/// Whether the AudioCraft `info` names is running and answers as itself.
+fn alive(info: &serde_json::Value) -> bool {
+    info.get("token").and_then(|t| t.as_str()).is_some_and(|t| ask(info, &ping_line(t), Duration::from_millis(500)))
+}
+
+/// Serve hand-overs on `listener`: each connection on a short-lived thread with a deadline for
+/// its request, at most `MAX_CONNECTIONS` at once (more are told "no", and their start opens on
+/// its own). Paths go to `tx` only once "ok" was written: a start that gave up never has its
+/// files opened here too (REVIEW item 74). `wake` is called for each.
+fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<PathBuf>>, wake: Arc<dyn Fn() + Send + Sync>) {
+    let active = Arc::new(AtomicUsize::new(0));
+    let (token, proof) = (Arc::new(token), Arc::new(proof));
+    let mut errors = 0u32;
+    for conn in listener.incoming() {
+        let Ok(mut s) = conn else {
+            // a lasting error (no file handles left) never spins a core (REVIEW item 75)
+            errors += 1;
+            std::thread::sleep(Duration::from_millis(100));
+            if errors > 600 {
+                break;
+            }
+            continue;
+        };
+        errors = 0;
+        if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
+            let _ = s.set_write_timeout(Some(Duration::from_millis(200)));
+            let _ = s.write_all(b"no\n");
+            continue;
+        }
+        active.fetch_add(1, Ordering::Relaxed);
+        let (tx, wake, mine, token, proof) = (tx.clone(), wake.clone(), active.clone(), token.clone(), proof.clone());
+        let spawned = std::thread::Builder::new().name("open-files-conn".into()).spawn(move || {
+            let line = read_line_by(&s, Instant::now() + READ);
+            let _ = s.set_write_timeout(Some(READ));
+            match line.as_deref().and_then(|l| parse(l, &token)) {
+                Some(Request::Open(paths)) => {
+                    if s.write_all(ok_line(&proof).as_bytes()).is_ok() && tx.send(paths).is_ok() {
+                        wake();
+                    }
+                }
+                Some(Request::Ping) => {
+                    let _ = s.write_all(ok_line(&proof).as_bytes());
+                }
+                None => {
+                    let _ = s.write_all(b"no\n");
+                }
+            }
+            mine.fetch_sub(1, Ordering::Relaxed);
+        });
+        if spawned.is_err() {
+            // (the closure and its count went with the failed spawn)
+            active.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// One request line from `s`, read in pieces before `deadline` (at most `MAX_LINE` bytes).
+fn read_line_by(s: &TcpStream, deadline: Instant) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut piece = [0u8; 4096];
+    let mut r = s;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || buf.len() as u64 >= MAX_LINE {
+            return None;
+        }
+        let _ = s.set_read_timeout(Some(left));
+        match r.read(&mut piece) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => {
+                buf.extend_from_slice(&piece[..n]);
+                if let Some(i) = buf.iter().position(|b| *b == b'\n') {
+                    buf.truncate(i);
+                    return String::from_utf8(buf).ok();
+                }
+            }
+        }
+    }
+}
+
+/// Record this AudioCraft in `path` (port, token, proof, pid) unless another AudioCraft that
+/// is running and answers is recorded there: the newest start never takes the files from an
+/// older window still open, and so never clears its record on quitting (REVIEW item 72). True
+/// when written.
+fn claim(path: &Path, info: &serde_json::Value) -> bool {
+    if let Some(old) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        && old.get("pid").and_then(|p| p.as_u64()) != Some(u64::from(std::process::id()))
+        && alive(&old)
+    {
         return false;
     }
-    let mut answer = String::new();
-    let _ = BufReader::new(s).read_line(&mut answer);
-    answer.trim() == "ok"
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    crate::audio::write_private(path, info.to_string().as_bytes()).is_ok()
 }
 
 /// The running AudioCraft's side: listen, write `instance.json`, and pass every path handed
-/// over to `tx` (then wake the window). Returns None when it cannot listen (it then simply
-/// runs on its own, as before).
+/// over to `tx` (then wake the window). Returns None when it cannot listen, or another
+/// AudioCraft already takes the files (it then simply runs on its own, as before).
 pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
     if cfg!(test) {
         return None;
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
     let port = listener.local_addr().ok()?.port();
-    let token = crate::mcp::new_token();
+    let (token, proof) = (crate::mcp::new_token(), crate::mcp::new_token());
     let path = info_path()?;
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
+    let info = serde_json::json!({ "port": port, "token": token, "proof": proof, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
+    if !claim(&path, &info) {
+        return None;
     }
-    let info = serde_json::json!({ "port": port, "token": token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
-    crate::audio::write_private(&path, info.to_string().as_bytes()).ok()?;
     let (tx, rx): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || {
-        for conn in listener.incoming() {
-            let Ok(mut s) = conn else { continue };
-            let _ = s.set_read_timeout(Some(READ));
-            let mut line = String::new();
-            {
-                let mut r = BufReader::new(&s).take(256 * 1024);
-                let _ = r.read_line(&mut line);
-            }
-            match parse_request(&line, &token) {
-                Some(paths) => {
-                    let _ = s.write_all(b"ok\n");
-                    if tx.send(paths).is_err() {
-                        break;
-                    }
-                    ctx.request_repaint();
-                }
-                None => {
-                    let _ = s.write_all(b"no\n");
-                }
-            }
-        }
-    });
+    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || ctx.request_repaint());
+    let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || serve(listener, token, proof, tx, wake));
     Some(rx)
 }
 
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
 pub fn forget() {
-    let Some(p) = info_path() else { return };
-    let ours = std::fs::read_to_string(&p)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.get("pid").and_then(|x| x.as_u64()))
-        == Some(std::process::id() as u64);
-    if ours {
-        let _ = std::fs::write(&p, b"{}");
+    if let Some(p) = info_path() {
+        forget_at(&p);
     }
 }
 
-use std::io::Read as _;
+/// Remove the record at `p` if it still names this AudioCraft, checked just before: another
+/// AudioCraft's record is never wiped, and no half-written file is left (REVIEW item 71).
+fn forget_at(p: &Path) {
+    let ours = std::fs::read_to_string(p)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("pid").and_then(|x| x.as_u64()))
+        == Some(u64::from(std::process::id()));
+    if ours {
+        let _ = std::fs::remove_file(p);
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -162,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_hand_over_needs_the_token_and_brings_its_paths() {
-        let files = vec![PathBuf::from(r"C:\music\take one.sesx"), PathBuf::from("/home/a/b.wav")];
+        let files = vec![std::env::temp_dir().join("take one.sesx"), std::env::temp_dir().join("b.wav")];
         let line = request_line("secret-123", &files);
         assert_eq!(parse_request(&line, "secret-123"), Some(files));
         assert_eq!(parse_request(&line, "another"), None, "a wrong token is refused");
@@ -170,24 +316,148 @@ mod tests {
         assert_eq!(parse_request("{\"token\":\"secret-123\"}", "secret-123"), None);
     }
 
+    /// A running listener and an info record naming it (as `listen` writes it).
+    fn running(token: &str, proof: &str) -> (serde_json::Value, Receiver<Vec<PathBuf>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (t, p) = (token.to_string(), proof.to_string());
+        std::thread::spawn(move || serve(listener, t, p, tx, Arc::new(|| {})));
+        (serde_json::json!({ "port": port, "token": token, "proof": proof }), rx)
+    }
+
     /// The listener and the hand-over talk over this computer only.
     #[test]
     fn a_listener_takes_a_hand_over() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let t = std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&s).read_line(&mut line).unwrap();
-            let got = parse_request(&line, "tok");
-            s.write_all(b"ok\n").unwrap();
-            got
-        });
+        let (info, rx) = running("tok", "proof-1");
+        let f = std::env::temp_dir().join("x.sesx");
+        assert!(hand_over_to(&info, std::slice::from_ref(&f)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), vec![f]);
+        assert!(alive(&info));
+    }
+
+    /// REVIEW item 198: relative paths are refused; item 73: more than MAX_PATHS too.
+    #[test]
+    fn only_absolute_paths_and_never_too_many() {
+        let abs = std::env::temp_dir().join("y.sesx");
+        let line = request_line("t", &[PathBuf::from("x.sesx"), abs.clone()]);
+        assert_eq!(parse_request(&line, "t"), Some(vec![abs.clone()]));
+        assert_eq!(parse_request(&request_line("t", &[PathBuf::from("x.sesx")]), "t"), None);
+        let many: Vec<PathBuf> = (0..300).map(|i| std::env::temp_dir().join(format!("{i}.wav"))).collect();
+        assert_eq!(parse_request(&request_line("t", &many), "t"), None);
+        let (info, _rx) = running("t", "p");
+        assert!(!hand_over_to(&info, &many), "the new start opens them itself");
+    }
+
+    /// REVIEW items 66, 67: a program answering a plain "ok", or streaming bytes, is not taken
+    /// for AudioCraft, and its answer is read through a small window.
+    #[test]
+    fn a_fake_listener_is_not_trusted() {
+        for answer in [b"ok\n".to_vec(), vec![b'o'; 1 << 20]] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let t = std::thread::spawn(move || {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                let _ = BufReader::new(&s).read_line(&mut line);
+                let _ = s.write_all(&answer);
+            });
+            let info = serde_json::json!({ "port": port, "token": "t", "proof": "the-real-one" });
+            assert!(!hand_over_to(&info, &[std::env::temp_dir().join("a.wav")]));
+            let _ = t.join();
+        }
+    }
+
+    /// REVIEW items 28, 74: a client that trickles bytes is dropped at the deadline and the next
+    /// hand-over is answered; a client that sends a request and closes at once opens nothing.
+    #[test]
+    fn slow_or_gone_clients_never_hold_or_open() {
+        let (info, rx) = running("tok", "proof-2");
+        let port = info["port"].as_u64().unwrap() as u16;
+        let mut slow = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = slow.write_all(b"{");
+        let f = std::env::temp_dir().join("z.sesx");
+        assert!(hand_over_to(&info, std::slice::from_ref(&f)), "answered while one trickles");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), vec![f.clone()]);
+        // gone before the answer: its files are never opened
+        {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let _ = s.write_all(request_line("tok", std::slice::from_ref(&f)).as_bytes());
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        let late = rx.recv_timeout(Duration::from_secs(3));
+        // (a socket closed after its request may still take the "ok" on some systems; then
+        // the file opens once, never twice)
+        assert!(late.is_err() || rx.recv_timeout(Duration::from_millis(500)).is_err());
+        drop(slow);
+    }
+
+    /// REVIEW item 68: a name that is no valid Unicode is never handed over as changed text:
+    /// this start opens it itself.
+    #[test]
+    fn an_odd_name_is_opened_here() {
+        #[cfg(unix)]
+        let odd: PathBuf = {
+            use std::os::unix::ffi::OsStringExt as _;
+            PathBuf::from(std::ffi::OsString::from_vec(b"/music/take\xff.wav".to_vec()))
+        };
+        #[cfg(windows)]
+        let odd: PathBuf = {
+            use std::os::windows::ffi::OsStringExt as _;
+            let mut w: Vec<u16> = r"C:\music\take".encode_utf16().collect();
+            w.push(0xD800);
+            PathBuf::from(std::ffi::OsString::from_wide(&w))
+        };
+        let (info, rx) = running("tok", "proof-4");
+        assert!(!hand_over_to(&info, &[odd]));
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing was sent");
+    }
+
+    /// REVIEW item 77: the real listener answers a wrong token "no" and sends nothing on.
+    #[test]
+    fn a_wrong_token_gets_no_from_the_real_listener() {
+        let (info, rx) = running("right", "proof-5");
+        let port = info["port"].as_u64().unwrap() as u16;
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(request_line("tok", &[PathBuf::from("x.sesx")]).as_bytes()).unwrap();
+        s.write_all(request_line("wrong", &[std::env::temp_dir().join("x.wav")]).as_bytes()).unwrap();
         let mut answer = String::new();
         BufReader::new(s).read_line(&mut answer).unwrap();
-        assert_eq!(answer.trim(), "ok");
-        assert_eq!(t.join().unwrap(), Some(vec![PathBuf::from("x.sesx")]));
+        assert_eq!(answer.trim(), "no");
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing was sent on");
+    }
+
+    /// REVIEW item 71: forgetting leaves another AudioCraft's record as it is.
+    #[test]
+    fn forget_leaves_another_record() {
+        let d = std::env::temp_dir().join(format!("ac-forget-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("instance.json");
+        let other = serde_json::json!({ "port": 1, "pid": 1 }).to_string();
+        std::fs::write(&p, &other).unwrap();
+        forget_at(&p);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), other);
+        std::fs::write(&p, serde_json::json!({ "port": 1, "pid": std::process::id() }).to_string()).unwrap();
+        forget_at(&p);
+        assert!(!p.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// REVIEW item 72: a running AudioCraft recorded in instance.json keeps its record.
+    #[test]
+    fn a_live_instance_keeps_its_record() {
+        let (info, _rx) = running("tok", "proof-3");
+        let d = std::env::temp_dir().join(format!("ac-instance-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let path = d.join("instance.json");
+        let mut old = info.clone();
+        old["pid"] = serde_json::json!(1);
+        std::fs::write(&path, old.to_string()).unwrap();
+        let mine = serde_json::json!({ "port": 1, "token": "x", "proof": "y", "pid": std::process::id() });
+        assert!(!claim(&path, &mine), "the older window keeps the files");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old.to_string());
+        // a record of one that is gone is taken over
+        std::fs::write(&path, serde_json::json!({ "port": 1, "token": "x", "proof": "z", "pid": 1 }).to_string()).unwrap();
+        assert!(claim(&path, &mine));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

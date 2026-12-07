@@ -61,9 +61,10 @@ pub fn markers_to_csv(markers: &[Marker]) -> String {
 /// Bad rows are skipped instead of failing the whole import.
 pub fn markers_from_csv(s: &str) -> Vec<Marker> {
     let mut out = Vec::new();
-    for line in s.lines() {
+    for (i, line) in csv_records(s).iter().enumerate() {
         let line = line.trim_end_matches(['\r', '\n']);
-        if line.trim().is_empty() || line.starts_with("Name,") {
+        // only the header line itself: a marker called "Name" stays (REVIEW item 267)
+        if line.trim().is_empty() || (i == 0 && line.trim() == "Name,Start,Duration") {
             continue;
         }
         let fields = split_csv(line);
@@ -76,10 +77,13 @@ pub fn markers_from_csv(s: &str) -> Vec<Marker> {
         if !time.is_finite() || time < 0.0 {
             continue;
         }
+        // a length that is not a number (inf, 1e999) is none, never a region to infinity (265)
         let duration = fields
             .get(2)
             .and_then(|v| v.trim().parse::<f64>().ok())
-            .unwrap_or(0.0);
+            .filter(|d| d.is_finite())
+            .unwrap_or(0.0)
+            .min(crate::panels::TIME_MAX);
         out.push(Marker {
             name: fields[0].trim().trim_matches('"').to_string(),
             time,
@@ -87,6 +91,28 @@ pub fn markers_from_csv(s: &str) -> Vec<Marker> {
         });
     }
     out.sort_by(|a, b| a.time.total_cmp(&b.time));
+    out
+}
+
+/// The records of a CSV text: lines, except that a line break inside quotes stays in its field
+/// (a marker name with a line break came back as broken rows; REVIEW item 267).
+fn csv_records(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in s.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            '\n' if !quoted => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
     out
 }
 

@@ -44,9 +44,6 @@ fn same_part(a: &Component, b: &Component) -> bool {
     }
 }
 
-/// `to` written relative to the folder `from`, '/'-separated with `..` steps
-/// (`C:/smt/stm/ggg` → `C:/smt/stm/rain.wav` gives `../rain.wav`). `None` when the two share
-/// no root (another drive), so nothing relative can reach it.
 /// A relative media path as a session writes it (rule P3): a bare name (media beside the
 /// session) gets `./`, so it is never taken for an older save's stand-in.
 pub fn dot_slash(rel: String) -> String {
@@ -57,6 +54,9 @@ pub fn dot_slash(rel: String) -> String {
     }
 }
 
+/// `to` written relative to the folder `from`, '/'-separated with `..` steps
+/// (`C:/smt/stm/ggg` → `C:/smt/stm/rain.wav` gives `../rain.wav`). `None` when the two share
+/// no root (another drive), so nothing relative can reach it.
 pub fn relative(from: &Path, to: &Path) -> Option<String> {
     let (nf, nt) = (normalize(from), normalize(to));
     let f: Vec<Component> = nf.components().collect();
@@ -97,9 +97,6 @@ pub fn library_root(session_dir: &Path, media: &[PathBuf]) -> PathBuf {
     root.iter().map(|c| c.as_os_str()).collect()
 }
 
-/// Where a session's media file is expected, and whether it is there: first relative to the
-/// session (it moves with the library), then the absolute path it was saved with, then a file
-/// of the same name beside the session. When none exists the relative place is the expected one.
 /// The server a Windows network path names (`\\host\share\...`, `//host/share/...`,
 /// `\\?\UNC\host\...`), lower-cased; None for any other path, and on other systems.
 pub fn network_host(p: &Path) -> Option<String> {
@@ -131,6 +128,9 @@ pub fn foreign_share(session_dir: &Path, p: &Path) -> bool {
     network_host(p).is_some_and(|h| network_host(session_dir).as_deref() != Some(h.as_str()))
 }
 
+/// Where a session's media file is expected, and whether it is there: first relative to the
+/// session (it moves with the library), then the absolute path it was saved with, then a file
+/// of the same name beside the session. When none exists the relative place is the expected one.
 pub fn resolve(session_dir: &Path, rel: Option<&str>, abs: Option<&Path>) -> (PathBuf, bool) {
     let rel_p = rel
         .filter(|r| !r.trim().is_empty())
@@ -527,6 +527,25 @@ impl Unopened {
 /// Rule R2: from the error the load itself got (`err`; None when it read the file and it did
 /// not parse as a session). Never the disk: no guess whether a file is gone for good or its
 /// drive is just unplugged.
+/// The largest session file AudioCraft reads (the biggest real ones are a few MB).
+pub const MAX_SESSION_BYTES: u64 = 256 << 20;
+
+/// A session file's bytes, refused unread when it is larger than `MAX_SESSION_BYTES` (a 6 GB
+/// XML was read whole, copied twice, on the interface thread; REVIEW item 110). The refusal
+/// is no "not a session" (rule R2 keeps its Open Recent entry).
+pub fn read_session_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    let len = std::fs::metadata(path)?.len();
+    if len > MAX_SESSION_BYTES {
+        return Err(std::io::Error::other(format!(
+            "{} is {} MB: a session file is at most {} MB",
+            path.display(),
+            len >> 20,
+            MAX_SESSION_BYTES >> 20
+        )));
+    }
+    std::fs::read(path)
+}
+
 pub fn unopened_from(err: Option<&std::io::Error>) -> Unopened {
     match err {
         None => Unopened::NotSession,
@@ -545,14 +564,38 @@ fn slashes(p: &Path) -> String {
 /// unmounted volume or an offline share leave the folder unanswered, and the entry stays (in
 /// case it comes back). Anything that can't be told keeps the entry.
 pub fn confirmed_missing(p: &Path) -> bool {
+    confirmed_missing_with(p, &Disk::real())
+}
+
+/// The three things Clear Missing asks the disk, given so a test can stand in for an offline
+/// share without reaching the network (REVIEW item 174).
+pub struct Disk<'a> {
+    /// The path answers (Some) as there (true) or not (false); None when it can't be told.
+    pub exists: &'a dyn Fn(&Path) -> Option<bool>,
+    pub is_dir: &'a dyn Fn(&Path) -> bool,
+    /// The folder lists at least one entry.
+    pub has_entries: &'a dyn Fn(&Path) -> bool,
+}
+
+impl Disk<'static> {
+    pub fn real() -> Disk<'static> {
+        Disk {
+            exists: &|p| p.try_exists().ok(),
+            is_dir: &|p| p.is_dir(),
+            has_entries: &|p| std::fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false),
+        }
+    }
+}
+
+/// `confirmed_missing` asking `disk`.
+pub fn confirmed_missing_with(p: &Path, disk: &Disk) -> bool {
     let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) else { return false };
-    if !(matches!(dir.try_exists(), Ok(true)) && dir.is_dir()) {
+    if !((disk.exists)(dir) == Some(true) && (disk.is_dir)(dir)) {
         return false;
     }
     // an empty folder may be a mount point whose drive is unmounted (an fstab /mnt/usb stays
     // behind empty): its entries stay
-    let has_something = std::fs::read_dir(dir).map(|mut r| r.next().is_some()).unwrap_or(false);
-    has_something && matches!(p.try_exists(), Ok(false))
+    (disk.has_entries)(dir) && (disk.exists)(p) == Some(false)
 }
 
 /// Where Relink Media starts searching: the library root (the deepest folder holding the

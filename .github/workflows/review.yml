@@ -45,7 +45,9 @@ jobs:
         with:
           tool: cargo-audit
       - name: Clippy
-        run: cargo clippy --offline --locked --all-targets --message-format=json > clippy.json || true
+        # its exit status is kept: the report says "clippy did not run" when cargo stopped
+        # before compiling, and the job fails after the report is uploaded (REVIEW item 175)
+        run: cargo clippy --offline --locked --all-targets --message-format=json > clippy.json || echo "clippy exited with $?" > clippy.failed
       - name: Audit dependencies
         run: cargo audit --json > audit.json || true
       - name: Write the report
@@ -56,9 +58,17 @@ jobs:
         with:
           name: review-report
           path: review-report.md
+      - name: Fail when clippy did not run
+        run: |
+          if grep -q "clippy did not run" review-report.md; then
+            cat clippy.failed 2>/dev/null || true
+            exit 1
+          fi
 
   publish-report:
     needs: [review]
+    # also when the review job failed because clippy did not run: the issue then says so
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
       issues: write
@@ -69,6 +79,8 @@ jobs:
       - name: Update the branch's fix-list issue
         env:
           GH_TOKEN: ${{ github.token }}
+          # no checkout in this job: gh needs the repository named (REVIEW item 305)
+          GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |

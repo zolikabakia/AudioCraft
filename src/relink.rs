@@ -285,6 +285,27 @@ impl App {
             ));
         }
         let need = check_length.then(|| self.needed_secs(id));
+        // the path is open already as another file (rule P2): the clips use that one, never a
+        // second entry for one disk file (saving one would write under the other; REVIEW 112)
+        if let Some(other) = self.file_at(path).filter(|o| *o != id) {
+            let len = self.file(other).map(|f| f.data.duration()).unwrap_or(0.0);
+            if let Some(need) = need
+                && len + 0.01 < need
+            {
+                return Err(format!("{} is {len:.2} s long; its clips need {need:.2} s", path.display()));
+            }
+            if let Some(s) = self.session.as_mut() {
+                for c in s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.file_id == id) {
+                    c.file_id = other;
+                }
+                s.touch();
+            }
+            self.offline.remove(&id);
+            self.close_file(id);
+            self.mix_key.0 = u64::MAX;
+            self.refresh_mix(true);
+            return Ok(());
+        }
         let uid = self.session.as_ref().map(|s| s.uid).unwrap_or(0);
         self.extra.relinks.insert(id, (path.to_path_buf(), uid));
         self.imports.start_relink(id, path.to_path_buf(), need, self.engine.ctx.clone());

@@ -183,6 +183,10 @@ pub enum VideoMsg {
 pub struct VideoEvent {
     pub path: PathBuf,
     pub msg: VideoMsg,
+    /// The import it comes from: events of an import that was replaced are dropped (its late
+    /// frames landed among the new ones, and its Done took the new one's cancel flag; REVIEW
+    /// item 232).
+    pub job: u64,
 }
 
 /// Options for one import.
@@ -199,7 +203,8 @@ pub struct ImportOpts {
 pub struct VideoQueue {
     tx: Sender<VideoEvent>,
     rx: Receiver<VideoEvent>,
-    jobs: HashMap<PathBuf, Arc<AtomicBool>>,
+    jobs: HashMap<PathBuf, (u64, Arc<AtomicBool>)>,
+    next_job: u64,
 }
 
 impl Default for VideoQueue {
@@ -209,6 +214,7 @@ impl Default for VideoQueue {
             tx,
             rx,
             jobs: HashMap::new(),
+            next_job: 0,
         }
     }
 }
@@ -222,11 +228,13 @@ impl VideoQueue {
         opts: ImportOpts,
         ctx: Option<egui::Context>,
     ) {
-        if let Some(old) = self.jobs.remove(&path) {
+        if let Some((_, old)) = self.jobs.remove(&path) {
             old.store(true, Ordering::Relaxed);
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        self.jobs.insert(path.clone(), cancel.clone());
+        self.next_job += 1;
+        let job = self.next_job;
+        self.jobs.insert(path.clone(), (job, cancel.clone()));
         let tx = self.tx.clone();
         let (tx2, path2) = (tx.clone(), path.clone());
         // a refused thread ends this import with an error, not a panic (REVIEW item 237)
@@ -236,6 +244,7 @@ impl VideoQueue {
                 let _ = tx.send(VideoEvent {
                     path: p2.clone(),
                     msg,
+                    job,
                 });
                 if let Some(c) = &ctx {
                     c.request_repaint();
@@ -245,19 +254,31 @@ impl VideoQueue {
         });
         if let Err(e) = started {
             let msg = VideoMsg::Done(Err(format!("Could not start reading the video: {e}")));
-            let _ = tx2.send(VideoEvent { path: path2, msg });
+            let _ = tx2.send(VideoEvent { path: path2, msg, job });
         }
     }
 
     pub fn drain(&mut self) -> Vec<VideoEvent> {
         let mut out = Vec::new();
         while let Ok(event) = self.rx.try_recv() {
+            // only the import running for that file now
+            if self.jobs.get(&event.path).map(|j| j.0) != Some(event.job) {
+                continue;
+            }
             if matches!(event.msg, VideoMsg::Done(_)) {
                 self.jobs.remove(&event.path);
             }
             out.push(event);
         }
         out
+    }
+}
+
+impl VideoQueue {
+    /// Whether an import of `path` is running (for tests).
+    #[cfg(test)]
+    pub fn running(&self, path: &std::path::Path) -> bool {
+        self.jobs.contains_key(path)
     }
 }
 
@@ -325,18 +346,25 @@ pub fn guessed_folders(os: &str) -> Vec<PathBuf> {
 
 /// Search the person's choice, their folders, the bundled copy, downloaded builds and PATH.
 pub fn detect_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
-    // the folders the person named first, then the bundled and downloaded copies, and the
-    // guessed folders last (a planted copy there never wins over them, REVIEW item 63)
+    let installed: Vec<PathBuf> = crate::ffmpeg::installed().into_iter().map(|i| i.path).collect();
+    detect_decoder_in(prefs, &installed, &guessed_folders(std::env::consts::OS), crate::ffmpeg::trusted)
+}
+
+/// `detect_decoder` with what it searches given (the installed copies, the guessed folders and
+/// the trust check), so the order is tested on the real code (REVIEW item 199): the folders the
+/// person named first, then the bundled and downloaded copies, and the guessed folders last (a
+/// planted copy there never wins over them, REVIEW item 63), and only one that is trusted.
+pub fn detect_decoder_in(prefs: &Prefs, installed: &[PathBuf], guessed: &[PathBuf], trusted: fn(&std::path::Path) -> bool) -> Result<PathBuf, String> {
     for f in chosen_folders(prefs) {
         if let Some(exe) = crate::ffmpeg::exe_below(&f, 2) {
             return Ok(exe);
         }
     }
-    if let Some(i) = crate::ffmpeg::installed().into_iter().next() {
-        return Ok(i.path);
+    if let Some(i) = installed.first() {
+        return Ok(i.clone());
     }
-    for f in guessed_folders(std::env::consts::OS) {
-        if let Some(exe) = crate::ffmpeg::exe_below(&f, 2).filter(|e| crate::ffmpeg::trusted(e)) {
+    for f in guessed {
+        if let Some(exe) = crate::ffmpeg::exe_below(f, 2).filter(|e| trusted(e)) {
             return Ok(exe);
         }
     }
@@ -346,7 +374,8 @@ pub fn detect_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
 /// The decoder an import will use: the one chosen in Preferences first.
 pub fn ensure_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
     let configured = PathBuf::from(prefs.video_decoder_exe.trim());
-    if configured.is_file() {
+    // a full path only: a relative one is run from elsewhere than where it was checked (197)
+    if configured.is_absolute() && configured.is_file() {
         return Ok(configured);
     }
     detect_decoder(prefs)
@@ -560,7 +589,10 @@ pub fn res_width(info: &VideoInfo, fit: u32) -> u32 {
 pub fn scaled_size(info: &VideoInfo, width: u32) -> (u32, u32) {
     let w = (width.max(16) / 2) * 2;
     let h = if info.width > 0 && info.height > 0 {
-        (w as f64 * info.height as f64 / info.width as f64 / 2.0).round() as u32 * 2
+        let h = (w as f64 * info.height as f64 / info.width as f64 / 2.0).round();
+        // a very tall video (2 x 60000) never makes a frame of gigabytes: at most four times
+        // as tall as wide and 4096 pixels (REVIEW item 37)
+        h.min((w as f64 * 4.0).min(4096.0) / 2.0) as u32 * 2
     } else {
         w * 9 / 16
     };

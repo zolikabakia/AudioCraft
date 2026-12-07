@@ -378,6 +378,9 @@ pub fn effect_for(entry: &PluginEntry) -> Effect {
 /// The block size plug-ins are prepared for; longer buffers are fed in pieces of this size.
 pub const PLUGIN_BLOCK: usize = 1024;
 
+/// The most latency a hosted plug-in may report (2 s at 192 kHz).
+pub const MAX_PLUGIN_LATENCY: usize = 384_000;
+
 /// A rack processor running a plug-in. If the plug-in cannot be created the audio passes through.
 ///
 /// The plug-in is created *and activated* here, on the UI thread (VST3 and CLAP expect
@@ -385,9 +388,6 @@ pub const PLUGIN_BLOCK: usize = 1024;
 /// prepared for stereo: mono audio is fed to both of its inputs and its outputs are averaged,
 /// so the audio thread never has to re-activate it. Settings and saved states arriving later
 /// are applied to this same instance, so a live edit never rebuilds it.
-/// The most latency a hosted plug-in may report (2 s at 192 kHz).
-pub const MAX_PLUGIN_LATENCY: usize = 384_000;
-
 pub struct PluginProc {
     plugin: Option<Box<dyn Plugin>>,
     id: String,

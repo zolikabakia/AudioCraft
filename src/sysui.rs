@@ -31,7 +31,7 @@ impl Ask for rfd::FileDialog {
 /// 264): on Windows `explorer.exe` from the Windows folder with `windows_raw` as its exact
 /// command line (Explorer reads its own quoting, not the usual one), `/usr/bin/open` on macOS,
 /// `xdg-open` from an absolute PATH folder elsewhere.
-fn launch(windows_raw: String, macos: Vec<String>, other: Vec<String>) -> std::io::Result<()> {
+fn launch(windows_raw: std::ffi::OsString, macos: Vec<std::ffi::OsString>, other: Vec<std::ffi::OsString>) -> std::io::Result<()> {
     if cfg!(test) {
         return Ok(());
     }
@@ -55,20 +55,32 @@ fn launch(windows_raw: String, macos: Vec<String>, other: Vec<String>) -> std::i
 }
 
 /// Explorer's command line that selects `p`: the path in quotes after `/select,`, so a space or
-/// a comma in it never splits it.
-pub fn reveal_arg(p: &Path) -> String {
-    format!("/select,\"{}\"", p.display())
+/// a comma in it never splits it. The path goes as it is, never as text made from it (a name
+/// that is no valid Unicode came back changed; REVIEW item 11).
+pub fn reveal_arg(p: &Path) -> std::ffi::OsString {
+    let mut s = std::ffi::OsString::from("/select,\"");
+    s.push(p.as_os_str());
+    s.push("\"");
+    s
+}
+
+/// `p` in double quotes, as it is.
+fn quoted(p: &Path) -> std::ffi::OsString {
+    let mut s = std::ffi::OsString::from("\"");
+    s.push(p.as_os_str());
+    s.push("\"");
+    s
 }
 
 /// Open a file (or folder) with the operating system's default application.
 pub fn open_external(p: &Path) -> std::io::Result<()> {
-    let s = p.display().to_string();
-    launch(format!("\"{s}\""), vec![s.clone()], vec![s])
+    let s = p.as_os_str().to_os_string();
+    launch(quoted(p), vec![s.clone()], vec![s])
 }
 
 /// Show a file in the system's file browser (its folder, on systems that cannot select it).
 pub fn reveal(p: &Path) -> std::io::Result<()> {
-    let s = p.display().to_string();
-    let dir = p.parent().unwrap_or(p).display().to_string();
+    let s = p.as_os_str().to_os_string();
+    let dir = p.parent().unwrap_or(p).as_os_str().to_os_string();
     launch(reveal_arg(p), vec!["-R".into(), s], vec![dir])
 }

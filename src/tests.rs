@@ -5,6 +5,41 @@ use crate::dsp::{self, Effect, EffectSlot, NoiseColor, Wave};
 use crate::session::{Clip, Session, mixdown};
 use std::sync::Arc;
 
+/// A temporary folder of this test run's own (process id, name and a counter), made empty and
+/// removed when it goes out of scope: two runs at once (target and target-alt, two worktrees)
+/// never share one, and nothing piles up in the temporary folder (REVIEW item 172).
+pub struct TestDir(std::path::PathBuf);
+
+impl TestDir {
+    pub fn new(name: &str) -> TestDir {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("audiocraft-t-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::create_dir_all(&d);
+        TestDir(d)
+    }
+}
+
+impl std::ops::Deref for TestDir {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for TestDir {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn energy(d: &AudioData) -> f64 {
     d.ch.iter()
         .flat_map(|c| c.iter())
@@ -14,7 +49,7 @@ fn energy(d: &AudioData) -> f64 {
 
 #[test]
 fn wav_roundtrip() {
-    let dir = std::env::temp_dir().join("audiocraft_test");
+    let dir = crate::tests::TestDir::new("test");
     std::fs::create_dir_all(&dir).unwrap();
     let t = dsp::gen_tone(44100, 2, 0.5, 440.0, Wave::Sine, -6.0);
     for (bits, float) in [(16u16, false), (24, false), (32, true)] {
@@ -436,7 +471,7 @@ fn brush_stamping_matches_point_weights() {
 
 #[test]
 fn wav_metadata_is_written_and_read_back() {
-    let dir = std::env::temp_dir().join("audiocraft_meta_test");
+    let dir = crate::tests::TestDir::new("meta_test");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("m.wav");
     let d = dsp::gen_tone(8000, 1, 0.1, 440.0, Wave::Sine, -12.0);
@@ -823,7 +858,7 @@ fn clip_pan_envelope_and_clip_effects_render() {
 
 #[test]
 fn stretched_sesx_clip_keeps_its_speed() {
-    let dir = std::env::temp_dir().join("audiocraft_sesx_speed");
+    let dir = crate::tests::TestDir::new("sesx_speed");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("s.sesx");
     let xml = r#"<?xml version="1.0"?><sesx><session sampleRate="48000"><tracks><audioTrack><trackParameters><name>T</name></trackParameters>
@@ -839,7 +874,7 @@ fn stretched_sesx_clip_keeps_its_speed() {
 
 #[test]
 fn sesx_effect_racks_track_params_and_crossfades_import() {
-    let dir = std::env::temp_dir().join("audiocraft_sesx_racks");
+    let dir = crate::tests::TestDir::new("sesx_racks");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("r.sesx");
     let xml = r#"<?xml version="1.0"?><!DOCTYPE sesx><sesx version="1.0"><session sampleRate="48000"><tracks>
@@ -1005,7 +1040,7 @@ fn rack_power_mix_and_post_fader() {
 
 #[test]
 fn sesx_export_round_trips_effect_racks() {
-    let dir = std::env::temp_dir().join("audiocraft_sesx_racks_rt");
+    let dir = crate::tests::TestDir::new("sesx_racks_rt");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("rt.sesx");
     let mut s = Session::new("rt", 48000, 1);
@@ -2228,7 +2263,7 @@ fn fade_handle_up_down_bends_the_curve_and_playback_follows() {
 
 #[test]
 fn sesx_log_fades_open_bent_and_save_back_as_log() {
-    let dir = std::env::temp_dir().join("audiocraft_sesx");
+    let dir = crate::tests::TestDir::new("sesx");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("log_fades.sesx");
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>

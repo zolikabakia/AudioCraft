@@ -194,8 +194,9 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
         && reg_set("DisplayIcon", "REG_SZ", &exe.display().to_string())
         && reg_set("InstallLocation", "REG_SZ", &dir.display().to_string())
         // the folder is named, so an install made with --dir is uninstalled from there (161)
-        && reg_set("UninstallString", "REG_SZ", &format!("\"{}\" --uninstall --dir \"{}\"", uninstaller.display(), dir.display()))
-        && reg_set("QuietUninstallString", "REG_SZ", &format!("\"{}\" --uninstall --quiet --dir \"{}\"", uninstaller.display(), dir.display()))
+        // `arg_quote`: a folder ending in a backslash read back as `...AudioCraft"` (REVIEW 314)
+        && reg_set("UninstallString", "REG_SZ", &format!("\"{}\" --uninstall --dir {}", uninstaller.display(), arg_quote(&dir.display().to_string())))
+        && reg_set("QuietUninstallString", "REG_SZ", &format!("\"{}\" --uninstall --quiet --dir {}", uninstaller.display(), arg_quote(&dir.display().to_string())))
         && reg_set("EstimatedSize", "REG_DWORD", &kb)
         && reg_set("NoModify", "REG_DWORD", "1")
         && reg_set("NoRepair", "REG_DWORD", "1");
@@ -232,6 +233,31 @@ fn uninstall(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A program argument in quotes, as Windows reads it back: backslashes before the closing
+/// quote are doubled, so a folder ending in `\` does not escape the quote (REVIEW item 314).
+fn arg_quote(s: &str) -> String {
+    let tail = s.len() - s.trim_end_matches('\\').len();
+    format!("\"{s}{}\"", "\\".repeat(tail))
+}
+
+/// `rel` (a line of the installed-files list) inside `dir`: every part a plain name, never a
+/// root, a drive or `..` (`/Users/x` and `D:x` are not absolute on Windows, yet joined they
+/// leave the folder; REVIEW item 313). None for anything else.
+fn inside(dir: &Path, rel: &str) -> Option<PathBuf> {
+    let rel = Path::new(rel);
+    let mut parts = rel.components().peekable();
+    parts.peek()?;
+    if !parts.all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return None;
+    }
+    // a drive letter in a name (`D:x` on other systems) is not a plain name either
+    if rel.to_string_lossy().contains(':') {
+        return None;
+    }
+    let p = dir.join(rel);
+    p.starts_with(dir).then_some(p)
+}
+
 /// The list of installed files (one relative path a line) the installer writes.
 const MANIFEST: &str = "installed-files.txt";
 
@@ -246,10 +272,10 @@ fn remove_installed(dir: &Path) -> Result<(), String> {
     let mut folders: Vec<PathBuf> = vec![];
     for rel in &listed {
         // only paths inside the folder (a damaged list never reaches outside it)
-        if rel.contains("..") || Path::new(rel).is_absolute() || rel == "uninstall.exe" {
+        if rel == "uninstall.exe" {
             continue;
         }
-        let p = dir.join(rel.replace('/', "\\"));
+        let Some(p) = inside(dir, rel) else { continue };
         let _ = std::fs::remove_file(&p);
         let mut up = p.parent();
         while let Some(f) = up.filter(|f| f.starts_with(dir) && *f != dir) {
@@ -462,6 +488,53 @@ mod tests {
         let line = finish_line(&dir);
         assert!(line.contains(&format!("rmdir \"{}\"", dir.display())) && !line.contains("/S"), "{line}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// REVIEW item 313: root- or drive-relative lines, `..` and empty lines reach nothing.
+    #[test]
+    fn a_damaged_list_never_leaves_the_folder() {
+        let dir = Path::new("inst");
+        assert_eq!(inside(dir, "docs/README.md"), Some(dir.join("docs/README.md")));
+        // a backslash separates only on Windows (elsewhere it is part of a name)
+        #[cfg(windows)]
+        assert_eq!(inside(dir, "\\Users\\me\\song.sesx"), None);
+        for bad in ["/Users/me/song.sesx", "D:x", "C:/x", "../x", "docs/../../x", ""] {
+            assert_eq!(inside(dir, bad), None, "{bad}");
+        }
+    }
+
+    /// REVIEW item 314: the stored folder reads back as itself, a trailing backslash too.
+    #[test]
+    fn the_stored_folder_reads_back() {
+        // Windows' rule for a quoted argument: 2n backslashes and a quote are n backslashes and
+        // the end; 2n+1 are n and a literal quote
+        fn read_back(q: &str) -> String {
+            let mut out = String::new();
+            let mut slashes = 0;
+            for ch in q.chars().skip(1) {
+                match ch {
+                    '\\' => slashes += 1,
+                    '"' if slashes % 2 == 0 => {
+                        out.push_str(&"\\".repeat(slashes / 2));
+                        return out;
+                    }
+                    '"' => {
+                        out.push_str(&"\\".repeat(slashes / 2));
+                        out.push('"');
+                        slashes = 0;
+                    }
+                    c => {
+                        out.push_str(&"\\".repeat(slashes));
+                        slashes = 0;
+                        out.push(c);
+                    }
+                }
+            }
+            out
+        }
+        for d in ["C:\\Apps\\AudioCraft\\", "C:\\Apps\\AudioCraft", "C:\\"] {
+            assert_eq!(read_back(&arg_quote(d)), d);
+        }
     }
 
     #[test]

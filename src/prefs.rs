@@ -614,11 +614,40 @@ impl Prefs {
     }
 }
 
+/// Tests only, once a run: the per-run folders earlier test runs left in the temporary folder
+/// (`audiocraft-test-config-<pid>`, `audiocraft-no-plugins-<pid>`, `audiocraft-t-...`, `ac-review-...`) are
+/// removed when a day old, never one of a run that may still be going (REVIEW item 172).
+pub fn sweep_old_test_folders() {
+    if !cfg!(test) {
+        return;
+    }
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let me = std::process::id().to_string();
+        let day = std::time::Duration::from_secs(24 * 3600);
+        let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) else { return };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let ours = ["audiocraft-test-config-", "audiocraft-no-plugins-", "audiocraft-t-", "ac-review-"].iter().any(|p| name.starts_with(p));
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > day);
+            if ours && old && !name.contains(&me) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    });
+}
+
 /// AudioCraft's settings folder (preferences, workspaces, recent files): `%APPDATA%\AudioCraft`
 /// or `~/.config/AudioCraft`. Tests get a private temporary folder, so they never read or
 /// change the person's own settings.
 pub fn config_dir() -> Option<PathBuf> {
     if cfg!(test) {
+        sweep_old_test_folders();
         return Some(
             std::env::temp_dir().join(format!("audiocraft-test-config-{}", std::process::id())),
         );

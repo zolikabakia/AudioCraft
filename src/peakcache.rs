@@ -34,7 +34,20 @@ fn cache_file(path: &Path) -> Option<PathBuf> {
 /// The saved peaks of `path`, if they exist and still fit its audio.
 pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
     let bytes = std::fs::read(cache_file(path)?).ok()?;
-    let mut r = Reader { b: &bytes, at: 0 };
+    let peaks = decode(&bytes, data)?;
+    // touched: the least recently used files go first when the cache is full
+    if let Some(f) = cache_file(path) {
+        let _ = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&f)
+            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
+    }
+    Some(peaks)
+}
+
+/// The peaks a cache file's bytes hold, if they fit `data`.
+fn decode(bytes: &[u8], data: &AudioData) -> Option<Peaks> {
+    let mut r = Reader { b: bytes, at: 0 };
     if r.take(MAGIC.len())? != MAGIC {
         return None;
     }
@@ -47,11 +60,18 @@ pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
     let mut levels = Vec::with_capacity(nlev);
     for (l, block) in BLOCKS.iter().enumerate() {
         let mut chs = Vec::with_capacity(chans);
-        for _ in 0..chans {
+        for ci in 0..chans {
             let n = r.u64()? as usize;
-            // the size a level of this file must have (guards against a damaged file)
-            let want = if l == 0 { frames.div_ceil(*block) } else { n };
-            if n != want || n > frames + 1 {
+            // the size a level of this file must have, from the level before it (a damaged file
+            // asked for gigabytes before a byte was read; REVIEW item 56), and the bytes for it
+            // must be there
+            let want = if l == 0 {
+                frames.div_ceil(*block)
+            } else {
+                let prev: &Vec<Vec<(f32, f32)>> = levels.get(l - 1)?;
+                prev.get(ci)?.len().div_ceil(*block / BLOCKS[l - 1])
+            };
+            if n != want || n > frames + 1 || n.checked_mul(8)? > r.b.len().saturating_sub(r.at) {
                 return None;
             }
             let mut v = Vec::with_capacity(n);
@@ -62,24 +82,11 @@ pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
         }
         levels.push(chs);
     }
-    // touched: the least recently used files go first when the cache is full
-    if let Some(f) = cache_file(path) {
-        let _ = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&f)
-            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
-    }
     Some(Peaks { levels })
 }
 
-/// Save the peaks of `path`, then keep the cache under its size limit.
-pub fn store(path: &Path, data: &AudioData, peaks: &Peaks) {
-    let Some(file) = cache_file(path) else {
-        return;
-    };
-    if peaks.levels.len() != BLOCKS.len() {
-        return;
-    }
+/// A cache file's bytes for `peaks` of `data`.
+fn encode(data: &AudioData, peaks: &Peaks) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(MAGIC);
     b.extend_from_slice(&(data.frames() as u64).to_le_bytes());
@@ -94,6 +101,30 @@ pub fn store(path: &Path, data: &AudioData, peaks: &Peaks) {
             }
         }
     }
+    b
+}
+
+/// For tests: the bytes of a cache file, the header's length, and reading them back.
+#[cfg(test)]
+pub fn encode_for_test(data: &AudioData, peaks: &Peaks) -> Vec<u8> {
+    encode(data, peaks)
+}
+#[cfg(test)]
+pub const HEADER_FOR_TEST: usize = 6 + 8 + 4 + 4;
+#[cfg(test)]
+pub fn decode_for_test(bytes: &[u8], data: &AudioData) -> Option<Peaks> {
+    decode(bytes, data)
+}
+
+/// Save the peaks of `path`, then keep the cache under its size limit.
+pub fn store(path: &Path, data: &AudioData, peaks: &Peaks) {
+    let Some(file) = cache_file(path) else {
+        return;
+    };
+    if peaks.levels.len() != BLOCKS.len() {
+        return;
+    }
+    let b = encode(data, peaks);
     if std::fs::create_dir_all(cache_dir()).is_err() {
         return;
     }

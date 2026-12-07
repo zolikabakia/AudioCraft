@@ -41,9 +41,10 @@ documents the constant and `even_out` (`:921`) has none.
 
 **Fix:** move the line back above `pub fn even_out`. **Test:** none needed (`cargo doc` shows it).
 
-### - [ ] 301. Doc comments moved onto the wrong items (Low)
+### - [x] 301. Doc comments moved onto the wrong items (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): each doc comment is back on its own item (`without`, `safe_out`, `relative`, `resolve`, `PluginProc`, `AutoPitch`, `spectral::apply`, `auto_heal`, `mcp_call`, `describe_call`); the stray lines above `note_changes` and `shutdown` are gone. Test: none (a read of the listed places)
 - **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
 
 `src/audio.rs:81` (`without_ranges` gets `without`'s doc), `engine.rs:845` (`device_channels` gets

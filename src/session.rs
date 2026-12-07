@@ -180,6 +180,17 @@ pub struct MixAuto {
 /// One effect parameter's automation: (rack slot, the effect's name, parameter path, envelope).
 pub type FxAuto = (usize, String, String, Vec<(f64, f32)>);
 
+/// Which effect settings a list of lanes automates, as a hash (slot, effect and path of each).
+pub fn lanes_key(fx: &[FxAuto]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (slot, name, path, _) in fx {
+        (slot, name, path).hash(&mut h);
+    }
+    fx.len().hash(&mut h);
+    h.finish()
+}
+
 impl MixAuto {
     fn rack_opts(&self, base: &RackOpts, t: f64) -> Option<RackOpts> {
         if self.rack_in.is_empty()
@@ -949,6 +960,15 @@ impl Session {
                 .unwrap_or(true)
     }
 
+    /// Whether closing asks about this session: unsaved, and holding something worth keeping:
+    /// clips, or a mixing template (effects, a bus), or a session saved before (REVIEW item 115).
+    pub fn worth_asking(&self) -> bool {
+        self.unsaved()
+            && (self.tracks.iter().any(|t| !t.clips.is_empty() || !t.rack.is_empty() || t.bus)
+                || !self.master.rack.is_empty()
+                || self.path.is_some())
+    }
+
     pub fn touch(&mut self) {
         self.revision += 1;
         self.dirty = true;
@@ -1085,6 +1105,50 @@ impl Session {
         } else {
             self.selected_gaps.push(g);
         }
+    }
+
+    /// A fresh stereo track right below track `i` (REVIEW item 152); its index.
+    pub fn add_track_below(&mut self, i: usize) -> usize {
+        let at = self.add_track(true);
+        let t = self.tracks.remove(at);
+        let to = (i + 1).min(self.tracks.len());
+        self.tracks.insert(to, t);
+        to
+    }
+
+    /// Remove track `i` (None when there is none): what pointed at it as a bus goes back to the
+    /// Master, picks and clip selections naming it or its clips are let go, and the selected
+    /// track stays the same track, or the one now at its place (REVIEW items 84, 153).
+    pub fn delete_track(&mut self, i: usize) -> Option<Track> {
+        if i >= self.tracks.len() {
+            return None;
+        }
+        let t = self.tracks.remove(i);
+        if t.bus {
+            // nothing may point at a bus that is gone
+            let key = Session::bus_name_for(t.id);
+            for o in self.tracks.iter_mut() {
+                if o.io.output == key {
+                    o.io.output = "Master".into();
+                }
+                if o.send.target == key {
+                    o.send.target = "None".into();
+                    o.send.on = false;
+                }
+            }
+        }
+        self.picked_tracks.retain(|id| *id != t.id);
+        if i < self.selected_track {
+            self.selected_track -= 1;
+        }
+        self.selected_track = self.selected_track.min(self.tracks.len().saturating_sub(1));
+        let gone = |c: &u64| t.clips.iter().any(|x| x.id == *c);
+        if self.selected_clip.as_ref().is_some_and(gone) {
+            self.selected_clip = None;
+        }
+        self.selected_clips.retain(|c| !gone(c));
+        self.touch();
+        Some(t)
     }
 
     pub fn clear_selected_clips(&mut self) {
@@ -1488,26 +1552,54 @@ pub fn effective_fades(t: &Track) -> Vec<(f64, f64, bool, bool)> {
     if !crate::prefs::auto_crossfade() {
         return v;
     }
+    // each clip is compared only with those starting inside it, found in start order (every
+    // pair was compared: seconds per edit with tens of thousands of clips; REVIEW item 109).
+    // Where several pairs touch one fade, the one later in the list wins, as before.
+    let (order, starts) = by_start(t);
+    let mut out_by: Vec<Option<usize>> = vec![None; t.clips.len()];
+    let mut in_by: Vec<Option<usize>> = vec![None; t.clips.len()];
     for (i, a) in t.clips.iter().enumerate() {
-        for (j, b) in t.clips.iter().enumerate() {
-            if i == j || a.muted || b.muted {
+        if a.muted {
+            continue;
+        }
+        let from = starts.partition_point(|s| *s <= a.start);
+        for &j in order[from..].iter().take_while(|&&j| t.clips[j].start < a.end()) {
+            let b = &t.clips[j];
+            if i == j || b.muted {
                 continue;
             }
             // a starts first and ends inside b: a partial overlap
             if a.start < b.start && a.end() > b.start + 1e-9 && a.end() < b.end() {
-                let ov = a.end() - b.start;
-                if a.auto_out {
-                    v[i].1 = ov.min(a.len);
-                }
-                v[i].3 = true;
-                if b.auto_in {
-                    v[j].0 = ov.min(b.len);
-                }
-                v[j].2 = true;
+                out_by[i] = Some(out_by[i].map_or(j, |k| k.max(j)));
+                in_by[j] = Some(in_by[j].map_or(i, |k| k.max(i)));
             }
         }
     }
+    for i in 0..t.clips.len() {
+        if let Some(j) = out_by[i] {
+            let (a, b) = (&t.clips[i], &t.clips[j]);
+            if a.auto_out {
+                v[i].1 = (a.end() - b.start).min(a.len);
+            }
+            v[i].3 = true;
+        }
+        if let Some(k) = in_by[i] {
+            let (a, b) = (&t.clips[k], &t.clips[i]);
+            if b.auto_in {
+                v[i].0 = (a.end() - b.start).min(b.len);
+            }
+            v[i].2 = true;
+        }
+    }
     v
+}
+
+/// A track's clip indices in start order, and their starts in that order.
+fn by_start(t: &Track) -> (Vec<usize>, Vec<f64>) {
+    let mut order: Vec<usize> = (0..t.clips.len()).collect();
+    order.sort_by(|&x, &y| t.clips[x].start.total_cmp(&t.clips[y].start).then(x.cmp(&y)));
+    let starts = order.iter().map(|&i| t.clips[i].start).collect();
+    (order, starts)
 }
 
 /// A fade shaped by points, as a dense straight-line table (fraction, gain) for playback; empty
@@ -1633,11 +1725,18 @@ pub fn hidden_ranges(t: &Track, fades: &[(f64, f64, bool, bool)]) -> Vec<Vec<(f6
     if crate::prefs::play_overlap() {
         return out;
     }
+    // only the clips starting inside each one, found in start order (REVIEW item 109), and
+    // taken in list order as before
+    let (order, starts) = by_start(t);
     for (i, a) in t.clips.iter().enumerate() {
         if a.muted {
             continue;
         }
-        for (j, b) in t.clips.iter().enumerate() {
+        let from = starts.partition_point(|s| *s < a.start - 1e-9);
+        let mut near: Vec<usize> = order[from..].iter().copied().take_while(|&j| t.clips[j].start < a.end()).collect();
+        near.sort_unstable();
+        for j in near {
+            let b = &t.clips[j];
             if i == j || b.muted {
                 continue;
             }
@@ -1881,16 +1980,21 @@ impl ChainCache {
     /// what they leave over back to be dropped off the audio thread (REVIEW item 22).
     pub fn take_built(&mut self) {
         let ChainCache { chains, master, clips, .. } = self;
-        crate::dsp::take_built(|uid, e, p| {
+        crate::dsp::take_built(|tag, e, p| {
             let mut job = Err((e, p));
             for c in std::iter::once(&mut master.1).chain(chains.iter_mut().map(|c| &mut c.1)).chain(clips.values_mut().map(|c| &mut c.1)) {
                 job = match job {
-                    Err((e, p)) => c.take_built(uid, e, p),
+                    Err((e, p)) => c.take_built(tag, e, p),
                     done => done,
                 };
             }
+            // what is left is freed off the audio thread, settings too (REVIEW item 295)
             match job {
-                Ok(left) | Err((_, left)) => crate::dsp::drop_later(left),
+                Ok(left) => crate::dsp::drop_later(left),
+                Err((e, left)) => {
+                    crate::dsp::drop_later(left);
+                    crate::dsp::drop_effect_later(e);
+                }
             }
         });
     }
@@ -2014,6 +2118,18 @@ impl ChainCache {
         false
     }
 
+    /// Feed the read-ahead again from the start (a jump to another place).
+    pub fn reprime(&mut self) {
+        self.primed = false;
+        self.pre_done = 0;
+    }
+
+    /// Play without the read-ahead (scrubbing).
+    pub fn skip_preroll(&mut self) {
+        self.primed = true;
+        self.pre_done = 0;
+    }
+
     pub fn flush(&mut self) {
         self.primed = false;
         self.pre_done = 0;
@@ -2049,6 +2165,13 @@ impl ChainCache {
             } else if !crate::dsp::same_instances(&self.chains[i].0, &t.rack) {
                 self.chains[i].1.update(&t.rack, rate);
                 self.chains[i].0 = t.rack.clone();
+            }
+            // another list of lanes: every lane is applied again (REVIEW item 298)
+            let key = lanes_key(&t.extra.fx);
+            let c = &mut self.chains[i].1;
+            if c.auto_key != key {
+                c.auto_last.clear();
+                c.auto_key = key;
             }
         }
         // clip chains: create/update the ones in use, drop the rest
@@ -2682,7 +2805,9 @@ fn track_signal(
             }
             let mut rebuild = false;
             for (k, (slot, name, path, env)) in t.extra.fx.iter().enumerate() {
-                let v = env_db(env, t0);
+                // on a loop, the read-ahead past its end takes the lanes at the loop's start,
+                // as the clips' audio does (REVIEW item 309)
+                let v = env_db(env, at(t0));
                 if entry.1.auto_last[k] == v {
                     continue;
                 }
@@ -2692,9 +2817,9 @@ fn track_signal(
                 if !s.effect.set_auto_param(path, v) {
                     continue;
                 }
-                let applied = match entry.1.automate(s.uid, &s.effect) {
+                let applied = match entry.1.automate(s.uid, &s.effect, path, v) {
                     Some(true) | None => true,
-                    Some(false) if scratch.live => crate::dsp::request_build(s.uid, &s.effect, rate),
+                    Some(false) if scratch.live => entry.1.request_rebuild(s.uid, &s.effect, rate),
                     Some(false) => {
                         rebuild = true;
                         true
@@ -2712,7 +2837,7 @@ fn track_signal(
                 entry.1.auto_last.clear();
             }
         }
-        let fx_now = t.extra.rack_opts(&t.fx, t0);
+        let fx_now = t.extra.rack_opts(&t.fx, at(t0));
         let fxo = fx_now.as_ref().unwrap_or(&t.fx);
         // run the track rack even without clips so tails ring out
         if let Some((_, chain)) = chain.filter(|_| rack_live)

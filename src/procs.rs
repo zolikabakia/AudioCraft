@@ -133,6 +133,11 @@ pub fn phase_correct(d: &mut AudioData, a: usize, b: usize, max_ms: f32) -> isiz
     let (a, b) = d.span(a, b);
     let maxlag = ((max_ms / 1000.0) * d.rate as f32) as isize;
     let len = (b - a).min(d.rate as usize * 4);
+    // too short to measure every lag: nothing moves (each lag scored 0 and the first, -5 ms,
+    // was applied; REVIEW item 263)
+    if len <= 2 * maxlag.max(0) as usize {
+        return 0;
+    }
     let (l, r) = (&d.ch[0][a..a + len], &d.ch[1][a..a + len]);
     let mut best = (0isize, f32::MIN);
     for lag in -maxlag..=maxlag {
@@ -230,8 +235,6 @@ pub fn dtmf(
     }
 }
 
-/// Auto Heal: rebuild a short selection from the audio around it (crossfading a copy of what
-/// precedes it into a copy of what follows), removing clicks, pops and short noises.
 /// Whether `auto_heal` can heal `a..b` of a file `n` frames long: as much audio as the
 /// selection on each side of it.
 pub fn can_auto_heal(n: usize, a: usize, b: usize) -> bool {
@@ -240,6 +243,8 @@ pub fn can_auto_heal(n: usize, a: usize, b: usize) -> bool {
     !(len == 0 || a < len || b + len > n)
 }
 
+/// Auto Heal: rebuild a short selection from the audio around it (crossfading a copy of what
+/// precedes it into a copy of what follows), removing clicks, pops and short noises.
 pub fn auto_heal(d: &mut AudioData, a: usize, b: usize) -> bool {
     let n = d.frames();
     let b = b.min(n);

@@ -789,7 +789,10 @@ pub fn graphic_bank(rate: f32, gains: &[f32], master_db: f32) -> Bank {
     let f = freqs
         .iter()
         .zip(gains.iter())
-        .filter(|(fr, g)| g.abs() > 0.01 && **fr < rate * 0.45)
+        // every band kept, a flat one too (a 0 dB peak passes the sound): a band dropping out
+        // when its lane crossed 0 dB changed the count and rebuilt the bank on the audio thread,
+        // with a click (REVIEW item 249)
+        .filter(|(fr, _)| **fr < rate * 0.45)
         .map(|(fr, g)| Biquad::new(FilterKind::Peak, rate, *fr, q, *g))
         .collect();
     Bank::new(f, master_db)
@@ -971,10 +974,13 @@ impl StudioReverb {
                     0.7f32.powi(i as i32 + 1),
                 )
             })
-            .collect();
+            .collect::<Vec<(usize, f32)>>();
+        // the line reaches the farthest early reflection after the pre-delay: at 176.4/192 kHz
+        // the late taps ran past it and piled up on one point (REVIEW item 250)
+        let farthest = taps.iter().map(|t| t.0).max().unwrap_or(0);
         StudioReverb {
             pre: vec![],
-            pre_len: pre_len + 2400,
+            pre_len: pre_len + farthest.max(2400),
             pos: 0,
             taps,
             early: early.clamp(0.0, 1.0),
@@ -994,6 +1000,14 @@ impl StudioReverb {
     fn with_pre(mut self, pre_len: usize) -> Self {
         self.taps.insert(0, (pre_len, 1.0));
         self
+    }
+
+    /// For tests: whether every reflection is read from inside the line.
+    #[cfg(test)]
+    pub fn reflections_fit(&self) -> bool {
+        let len = self.pre_len + 4000;
+        let pre = self.taps[0].0;
+        self.taps.iter().skip(1).all(|(d, _)| d + pre < len - 1)
     }
 }
 
@@ -1166,6 +1180,8 @@ pub fn preset_parts(rate: f32, kind: u8) -> std::sync::Arc<IrParts> {
     use std::sync::{Arc, Mutex, OnceLock};
     type Rooms = Mutex<HashMap<(u32, u8), Arc<IrParts>>>;
     static CACHE: OnceLock<Rooms> = OnceLock::new();
+    // kinds past the last room are the cathedral: one cache entry for them all (REVIEW item 251)
+    let kind = kind.min(4);
     let key = (rate.round().max(1.0) as u32, kind);
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(p) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -1642,14 +1658,22 @@ impl Processor for Spectral {
 /// Click/pop remover: finds samples far off a local prediction and redraws them smoothly.
 pub struct ClickRemover {
     sens: f32,
-    hist: Vec<Vec<f32>>,
+    /// Per channel, the input as it came (never repaired): the last `CLICK_CTX` samples already
+    /// played, then the `CLICK_LOOK` held back.
+    line: Vec<Vec<f32>>,
 }
+
+/// Samples of the past the Click Remover looks at, and samples it holds back to look ahead:
+/// a click is repaired before it is played, whatever the block size (a click in the last
+/// samples of a playback block was heard unrepaired; REVIEW item 248).
+const CLICK_CTX: usize = 192;
+const CLICK_LOOK: usize = 256;
 
 impl ClickRemover {
     pub fn new(sensitivity: f32) -> Self {
         ClickRemover {
             sens: sensitivity.clamp(0.05, 1.0),
-            hist: vec![],
+            line: vec![],
         }
     }
 }
@@ -1704,17 +1728,22 @@ pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
 }
 
 impl Processor for ClickRemover {
+    fn latency(&self) -> usize {
+        CLICK_LOOK
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        ensure(&mut self.hist, buf.len(), vec![0.0; 64]);
+        ensure(&mut self.line, buf.len(), vec![0.0; CLICK_CTX + CLICK_LOOK]);
         for (ci, c) in buf.iter_mut().enumerate() {
-            // include a little history so clicks at block edges are found
-            let mut tmp: Vec<f32> = self.hist[ci].clone();
-            tmp.extend_from_slice(c);
-            declick(&mut tmp, self.sens);
-            let h = self.hist[ci].len();
-            c.copy_from_slice(&tmp[h..]);
-            let keep = tmp.len().saturating_sub(64);
-            self.hist[ci] = tmp[keep..].to_vec();
+            let n = c.len();
+            // the played past, the held-back samples and this block, all as they came in
+            let line = &mut self.line[ci];
+            line.extend_from_slice(c);
+            let mut fixed = line.clone();
+            declick(&mut fixed, self.sens);
+            // out: the held-back samples first, `CLICK_LOOK` late
+            c.copy_from_slice(&fixed[CLICK_CTX..CLICK_CTX + n]);
+            let keep = line.len() - (CLICK_CTX + CLICK_LOOK);
+            line.drain(..keep);
         }
     }
 }

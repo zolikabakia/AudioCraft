@@ -613,6 +613,48 @@ fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Environment variables set for one test and put back when it ends, a panic included: a test
+/// that failed between setting PATH and restoring it left it empty for every later test
+/// (REVIEW item 171).
+pub struct EnvGuard(Vec<(String, Option<std::ffi::OsString>)>);
+
+impl EnvGuard {
+    pub fn set(vars: &[(&str, &str)]) -> EnvGuard {
+        let saved = vars.iter().map(|(k, _)| (k.to_string(), std::env::var_os(k))).collect();
+        for (k, v) in vars {
+            // SAFETY: the tests run on one thread (AGENTS.md: --test-threads=1)
+            unsafe { std::env::set_var(k, v) };
+        }
+        EnvGuard(saved)
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (k, v) in self.0.drain(..) {
+            // SAFETY: as in `set`
+            unsafe {
+                match v {
+                    Some(v) => std::env::set_var(&k, v),
+                    None => std::env::remove_var(&k),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_env_guard_restores_after_a_panic() {
+    let before = std::env::var_os("PATH");
+    let r = std::panic::catch_unwind(|| {
+        let _g = EnvGuard::set(&[("PATH", ""), ("AUDIOCRAFT_TEST_GUARD", "1")]);
+        panic!("a failing test");
+    });
+    assert!(r.is_err());
+    assert_eq!(std::env::var_os("PATH"), before);
+    assert!(std::env::var_os("AUDIOCRAFT_TEST_GUARD").is_none());
+}
+
 #[test]
 fn dropping_a_video_without_decoder_is_refused_cleanly() {
     let mut h = Harness::new(false, false);
@@ -623,22 +665,9 @@ fn dropping_a_video_without_decoder_is_refused_cleanly() {
         .to_string_lossy()
         .to_string();
     h.app.prefs.video_decoder_repos.clear();
-    let old_path = std::env::var_os("PATH");
-    let old_bundled = std::env::var_os(crate::ffmpeg::DISABLE_ENV);
-    unsafe {
-        std::env::set_var("PATH", "");
-        std::env::set_var(crate::ffmpeg::DISABLE_ENV, "1");
-    }
-    h.app.open_path(&PathBuf::from("holiday.mp4"));
-    unsafe {
-        match old_path {
-            Some(v) => std::env::set_var("PATH", v),
-            None => std::env::remove_var("PATH"),
-        }
-        match old_bundled {
-            Some(v) => std::env::set_var(crate::ffmpeg::DISABLE_ENV, v),
-            None => std::env::remove_var(crate::ffmpeg::DISABLE_ENV),
-        }
+    {
+        let _env = EnvGuard::set(&[("PATH", ""), (crate::ffmpeg::DISABLE_ENV, "1")]);
+        h.app.open_path(&PathBuf::from("holiday.mp4"));
     }
     assert!(
         h.app.files.is_empty(),
@@ -4898,7 +4927,7 @@ fn an_assistant_routes_automates_stretches_and_deletes() {
     let tracks = call(&mut h, "list_tracks", json!({}));
     assert!((tracks["tracks"][0]["clips"][0]["stretch_percent"].as_f64().unwrap() - 200.0).abs() < 0.01);
     // saved as .sesx and opened again: busses, routing and automation are all there
-    let dir = std::env::temp_dir().join("audiocraft_mcp_mix");
+    let dir = crate::tests::TestDir::new("mcp_mix");
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join("mix.sesx");
     let files: Vec<String> = h.app.files.iter().map(|f| f.path.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| f.name.clone())).collect();

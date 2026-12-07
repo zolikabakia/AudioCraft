@@ -42,6 +42,9 @@ use std::time::{Duration, Instant};
 const MAX_BODY: usize = 1 << 20;
 /// The largest request head (request line and headers) accepted.
 const MAX_HEAD: usize = 16 * 1024;
+/// The longest a request may take to arrive, head and body (REVIEW item 87): a connection that
+/// trickles a byte now and then never keeps a slot for long.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// Connections served at the same time.
 const MAX_CONNECTIONS: usize = 8;
 /// How long a change may wait for the person's answer.
@@ -180,24 +183,25 @@ impl McpServer {
                 while !stop2.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((stream, addr)) => {
-                            if !addr.ip().is_loopback()
-                                || active.load(Ordering::Relaxed) >= MAX_CONNECTIONS
-                            {
+                            if !addr.ip().is_loopback() {
                                 continue;
                             }
-                            active.fetch_add(1, Ordering::Relaxed);
-                            let (tx, token, ctx, active, sessions) = (
-                                tx.clone(),
-                                token.clone(),
-                                ctx.clone(),
-                                active.clone(),
-                                sessions.clone(),
-                            );
+                            // every slot taken: said so at once, never dropped without a word
+                            // (REVIEW item 87); a slot is taken in one step and given back
+                            // however its thread ends (REVIEW item 7)
+                            let Some(slot) = ConnSlot::take(&active, MAX_CONNECTIONS) else {
+                                let mut stream = stream;
+                                let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+                                respond(&mut stream, "503 Service Unavailable", "text/plain", "AudioCraft is busy; try again", "Retry-After: 1\r\n");
+                                continue;
+                            };
+                            let (tx, token, ctx, sessions) = (tx.clone(), token.clone(), ctx.clone(), sessions.clone());
+                            // (a thread that can't start drops its slot with the closure)
                             let _ = std::thread::Builder::new()
                                 .name("mcp-conn".into())
                                 .spawn(move || {
+                                    let _slot = slot;
                                     serve(stream, &token, port, &tx, ctx.as_ref(), &sessions);
-                                    active.fetch_sub(1, Ordering::Relaxed);
                                 });
                         }
                         Err(_) => std::thread::sleep(Duration::from_millis(25)),
@@ -206,6 +210,64 @@ impl McpServer {
             })
             .map_err(|e| e.to_string())?;
         Ok(McpServer { port, stop, rx })
+    }
+}
+
+/// The read timeout set to what is left of the request's time; false when none is left.
+fn time_left(stream: &TcpStream, deadline: Instant) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return false;
+    }
+    let _ = stream.set_read_timeout(Some(left.min(Duration::from_secs(5))));
+    true
+}
+
+/// `n` bytes of body, read in pieces within the deadline; None when they don't all arrive.
+fn read_body(reader: &mut BufReader<TcpStream>, stream: &TcpStream, n: usize, deadline: Instant) -> Option<Vec<u8>> {
+    let mut body = vec![0u8; n];
+    let mut got = 0;
+    while got < n {
+        if !time_left(stream, deadline) {
+            return None;
+        }
+        match reader.read(&mut body[got..(got + 8192).min(n)]) {
+            Ok(0) | Err(_) => return None,
+            Ok(k) => got += k,
+        }
+    }
+    Some(body)
+}
+
+/// One of the server's connection places: taken by a single compare-and-swap (never past
+/// `max`, however many connect at once) and given back when dropped, a panicking connection
+/// thread included (the check, then the count, could pass the limit and drift; REVIEW item 7).
+pub(crate) struct ConnSlot(Arc<AtomicUsize>);
+
+impl ConnSlot {
+    pub(crate) fn take(active: &Arc<AtomicUsize>, max: usize) -> Option<ConnSlot> {
+        active
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < max).then_some(n + 1))
+            .ok()
+            .map(|_| ConnSlot(active.clone()))
+    }
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// One line of the request head, read through what is left of `MAX_HEAD` (an endless line
+/// grew without bound before the size was checked; REVIEW item 6). None at the end of the
+/// stream or on an error; a line that reaches the bound comes back over it.
+fn head_line(reader: &mut BufReader<TcpStream>, head: usize) -> Option<String> {
+    let mut line = String::new();
+    let room = (MAX_HEAD.saturating_sub(head) + 1) as u64;
+    match reader.by_ref().take(room).read_line(&mut line) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(line),
     }
 }
 
@@ -262,23 +324,30 @@ fn serve(
     let Ok(read_half) = stream.try_clone() else {
         return;
     };
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     let mut reader = BufReader::new(read_half);
-    let mut head = 0usize;
-    let mut line = String::new();
-    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+    if !time_left(&stream, deadline) {
         return;
     }
-    head += line.len();
+    let Some(line) = head_line(&mut reader, 0) else {
+        return;
+    };
+    let mut head = line.len();
+    if head > MAX_HEAD {
+        return respond(&mut stream, "431 Request Header Fields Too Large", "text/plain", "", "");
+    }
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = vec![];
     loop {
-        let mut h = String::new();
-        match reader.read_line(&mut h) {
-            Ok(0) | Err(_) => return,
-            Ok(n) => head += n,
+        if !time_left(&stream, deadline) {
+            return;
         }
+        let Some(h) = head_line(&mut reader, head) else {
+            return;
+        };
+        head += h.len();
         if head > MAX_HEAD {
             return respond(&mut stream, "431 Request Header Fields Too Large", "text/plain", "", "");
         }
@@ -291,34 +360,37 @@ fn serve(
         }
     }
     let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let declared: usize = header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    // a refusal reads the body sent with it first (up to MAX_BODY): answered before it, the
+    // connection can be reset on Windows and the client loses the answer (REVIEW item 90)
+    let refuse_http = |stream: &mut TcpStream, reader: &mut BufReader<TcpStream>, status: &str, body: &str, extra: &str| {
+        let _ = read_body(reader, stream, declared.min(MAX_BODY), deadline);
+        respond(stream, status, "text/plain", body, extra);
+    };
     // only this computer: a web page in a browser cannot pose as it
     if header("host").is_some_and(|h| !local_name(h, port, false)) {
-        return respond(&mut stream, "403 Forbidden", "text/plain", "host not allowed", "");
+        return refuse_http(&mut stream, &mut reader, "403 Forbidden", "host not allowed", "");
     }
     if header("origin").is_some_and(|o| o != "null" && !local_name(o, port, true)) {
-        return respond(&mut stream, "403 Forbidden", "text/plain", "origin not allowed", "");
+        return refuse_http(&mut stream, &mut reader, "403 Forbidden", "origin not allowed", "");
     }
     if path.split('?').next() != Some("/mcp") {
-        return respond(&mut stream, "404 Not Found", "text/plain", "AudioCraft MCP lives at /mcp", "");
+        return refuse_http(&mut stream, &mut reader, "404 Not Found", "AudioCraft MCP lives at /mcp", "");
     }
     // no server-sent event stream (GET): AudioCraft never sends requests of its own
     if method != "POST" && method != "DELETE" {
-        return respond(
-            &mut stream,
-            "405 Method Not Allowed",
-            "text/plain",
-            "",
-            "Allow: POST, DELETE\r\n",
-        );
+        return refuse_http(&mut stream, &mut reader, "405 Method Not Allowed", "", "Allow: POST, DELETE\r\n");
     }
+    // the scheme in any case (RFC 7235; REVIEW item 217)
     let auth_ok = header("authorization")
-        .and_then(|a| a.strip_prefix("Bearer "))
-        .is_some_and(|t| same_secret(t.trim(), token));
+        .and_then(|a| a.trim().split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .is_some_and(|(_, t)| same_secret(t.trim(), token));
     if !auth_ok {
-        return respond(
+        return refuse_http(
             &mut stream,
+            &mut reader,
             "401 Unauthorized",
-            "text/plain",
             "missing or wrong access token (Preferences > Control Surface > MCP)",
             "WWW-Authenticate: Bearer\r\n",
         );
@@ -338,12 +410,12 @@ fn serve(
         return respond(&mut stream, "411 Length Required", "text/plain", "", "");
     }
     if len > MAX_BODY {
-        return respond(&mut stream, "413 Payload Too Large", "text/plain", "", "");
+        return refuse_http(&mut stream, &mut reader, "413 Payload Too Large", "", "");
     }
-    let mut body = vec![0u8; len];
-    if reader.read_exact(&mut body).is_err() {
+    // in pieces, within the request's deadline (REVIEW item 87)
+    let Some(body) = read_body(&mut reader, &stream, len, deadline) else {
         return;
-    }
+    };
     // (checked once the body is read: refusing before that can reset the connection on
     // Windows, and the client would lose the answer)
     let header_version = header("mcp-protocol-version").map(str::to_string);
@@ -424,6 +496,12 @@ fn serve(
 
 /// A new random access token (64 hex characters).
 pub fn new_token() -> String {
+    // the system's random source (REVIEW item 9)
+    let mut bytes = [0u8; 32];
+    if getrandom::fill(&mut bytes).is_ok() {
+        return bytes.iter().map(|b| format!("{b:02x}")).collect();
+    }
+    // (only if the system has none: hashes with random keys, as before)
     use std::hash::{BuildHasher, Hasher};
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -511,7 +589,6 @@ pub fn stdio_bridge() -> i32 {
             continue;
         }
         let msg = serde_json::from_str::<Value>(&line).ok();
-        let id = msg.as_ref().and_then(|v| v.get("id").cloned());
         if msg.as_ref().and_then(|m| m.get("method")).and_then(|m| m.as_str()) == Some("initialize") {
             link = Link::default();
         }
@@ -519,14 +596,7 @@ pub fn stdio_bridge() -> i32 {
         // restarting the assistant
         let p = crate::prefs::load();
         let answer = if !p.mcp_enabled {
-            id.map(|id| {
-                rpc_error(
-                    &id,
-                    -32000,
-                    "MCP is off in AudioCraft: turn it on in Preferences > Control Surface",
-                )
-                .to_string()
-            })
+            bridge_error(msg.as_ref(), "MCP is off in AudioCraft: turn it on in Preferences > Control Surface")
         } else {
             let mut r = post_in(p.mcp_port, &p.mcp_token, &line, &mut link);
             if matches!(r, Ok((404, _))) && link.session.is_some() {
@@ -540,14 +610,8 @@ pub fn stdio_bridge() -> i32 {
             match r {
                 Ok((_, body)) if is_rpc(&body) => Some(body),
                 Ok((202, _)) => None,
-                Ok((code, body)) => id.map(|id| {
-                    rpc_error(&id, -32000, &format!("AudioCraft answered {code}: {body}"))
-                        .to_string()
-                }),
-                Err(e) => id.map(|id| {
-                    rpc_error(&id, -32000, &format!("{e} (is AudioCraft running with MCP on?)"))
-                        .to_string()
-                }),
+                Ok((code, body)) => bridge_error(msg.as_ref(), &format!("AudioCraft answered {code}: {body}")),
+                Err(e) => bridge_error(msg.as_ref(), &format!("{e} (is AudioCraft running with MCP on?)")),
             }
         };
         if let Some(a) = answer {
@@ -556,6 +620,20 @@ pub fn stdio_bridge() -> i32 {
         }
     }
     0
+}
+
+/// The bridge's error answer to `msg` (one message, or a batch: one error for each element with
+/// an id, REVIEW item 89); None when nothing in it expects an answer (notifications).
+pub(crate) fn bridge_error(msg: Option<&Value>, why: &str) -> Option<String> {
+    let one = |m: &Value| m.get("id").filter(|id| !id.is_null()).map(|id| rpc_error(id, -32000, why));
+    match msg {
+        Some(Value::Array(batch)) => {
+            let out: Vec<Value> = batch.iter().filter_map(one).collect();
+            (!out.is_empty()).then(|| Value::Array(out).to_string())
+        }
+        Some(m) => one(m).map(|v| v.to_string()),
+        None => None,
+    }
 }
 
 /// A change waiting for the person's Allow / Deny.
@@ -621,8 +699,12 @@ pub fn command_level(id: &str) -> Option<u8> {
     }
     // commands whose titles don't show it: one hands a file to another program, one opens the
     // preferences window, one opens the plug-in manager (REVIEW items 31, 205)
-    if matches!(id, "clip.edit_original" | "edit.preferences" | "window.plugin_manager") {
+    if matches!(id, "clip.edit_original" | "edit.preferences" | "window.plugin_manager" | "window.command_palette") {
         return None;
+    }
+    // view commands that rewrite the preferences file: changes, asked like any edit (REVIEW 86)
+    if matches!(id, "view.theme_toggle" | "view.spectral_log") {
+        return Some(2);
     }
     // the microphone, and files written in the settings folder, are no navigation: asked when
     // "Ask me before each change" is on, like any edit (REVIEW item 31)
@@ -936,10 +1018,13 @@ impl App {
             ready.extend(self.mcp.held.drain(..).map(|(r, _)| r));
         }
         for req in incoming.drain(..) {
-            if dragging && self.mcp.held.len() < 64 && is_edit(&req.msg) {
-                self.mcp.held.push_back((req, Instant::now()));
-            } else {
-                ready.push(req);
+            match while_dragging(dragging, self.mcp.held.len(), is_edit(&req.msg)) {
+                Held::Hold => self.mcp.held.push_back((req, Instant::now())),
+                Held::Run => ready.push(req),
+                // never before the 64 held earlier (REVIEW item 213)
+                Held::Busy => {
+                    let _ = req.reply.send(refuse(&req.msg, "the person is dragging and 64 changes already wait: try again in a moment"));
+                }
             }
         }
         // a request its client gave up on (answered 504) is never run
@@ -1014,7 +1099,8 @@ impl App {
         // (one harmless-looking change could carry others; REVIEW item 30)
         let mut changes: Vec<String> = vec![];
         for m in msgs {
-            if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") {
+            // a notification never runs a tool, so the person is never asked about it (REVIEW 91)
+            if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") || m.get("id").is_none_or(|id| id.is_null()) {
                 continue;
             }
             let p = m.get("params").cloned().unwrap_or(Value::Null);
@@ -1225,8 +1311,6 @@ impl App {
         }
     }
 
-    /// Run one tool, with every guardrail.
-    /// A text answer is a JSON string; any other value is data (sent as structured content).
     /// Slots in rack `t` moved or went: the Rack Effect window, the picked effects and the rack
     /// selection there no longer point at what the person chose, so they are let go (REVIEW 207).
     fn mcp_forget_rack_picks(&mut self, t: crate::rack::RackTarget) {
@@ -1270,6 +1354,8 @@ impl App {
         d
     }
 
+    /// Run one tool, with every guardrail.
+    /// A text answer is a JSON string; any other value is data (sent as structured content).
     pub fn mcp_call(&mut self, name: &str, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
         // only the arguments a tool declares: an unknown one could pad the Allow window's text
         // and hide what the call does (REVIEW item 212)
@@ -1344,31 +1430,34 @@ impl App {
                 Ok(format!("ran {id}").into())
             }
             "set_playhead" => {
-                let t = args.get("seconds").and_then(|v| v.as_f64()).filter(|t| t.is_finite() && *t >= 0.0)
-                    .ok_or("seconds must be a number of seconds, 0 or more")?;
+                let t = seconds(args.get("seconds")).ok_or("seconds must be a number of seconds, 0 or more")?;
                 self.set_cursor(t);
                 Ok(format!("playhead at {:.3} s", self.cursor()).into())
             }
             "set_selection" => {
-                let a = args.get("start").and_then(|v| v.as_f64()).filter(|t| t.is_finite() && *t >= 0.0);
-                let b = args.get("end").and_then(|v| v.as_f64()).filter(|t| t.is_finite() && *t >= 0.0);
-                let (Some(a), Some(b)) = (a, b) else {
+                let (Some(a), Some(b)) = (seconds(args.get("start")), seconds(args.get("end"))) else {
                     return Err("start and end must be seconds, 0 or more".into());
                 };
                 if b <= a {
                     return Err("end must be after start".into());
                 }
-                match self.mode {
+                // the answer names what was stored (REVIEW item 215)
+                let (a, b) = match self.mode {
                     crate::app::Mode::Multitrack => {
                         let s = self.session.as_mut().ok_or("no session is open")?;
                         s.selection = Some((a, b));
+                        (a, b)
                     }
                     crate::app::Mode::Waveform => {
                         let f = self.cur_mut().ok_or("no file is open")?;
                         let d = f.data.duration();
-                        f.selection = Some((a.min(d), b.min(d)));
+                        if a >= d {
+                            return Err(format!("start is at or past the end of the file ({d:.3} s)"));
+                        }
+                        f.selection = Some((a, b.min(d)));
+                        (a, b.min(d))
                     }
-                }
+                };
                 Ok(format!("selected {a:.3}-{b:.3} s").into())
             }
             "set_track" => {
@@ -1448,6 +1537,11 @@ impl App {
                     .or_else(|| self.files.iter().find(|f| stem(&f.name) == stem(want)))
                     .map(|f| f.id)
                     .ok_or_else(|| format!("no open file is called {want} (see get_state's files)"))?;
+                // still decoding: its rate and length are not known yet, and a clip of it would
+                // be 0 s long (REVIEW item 308)
+                if self.imports.is_pending(id) || self.extra.session_media.contains(&id) {
+                    return Err(format!("{want} is still loading; try again in a moment."));
+                }
                 // a file at another rate would play fast or slow: the person decides (the Sample
                 // Rate Mismatch question), never the assistant (REVIEW item 83)
                 let (fr, sr) = (
@@ -1575,7 +1669,9 @@ impl App {
             "add_marker" => {
                 let t = seconds(args.get("seconds")).ok_or("seconds must be 0 or more")?;
                 let given = clean_name(args.get("name"));
-                match self.mode {
+                // the answer names the time stored: a Waveform marker stays within the file
+                // (REVIEW item 215)
+                let t = match self.mode {
                     crate::app::Mode::Multitrack => {
                         let n = self.session.as_ref().ok_or("no session is open")?.markers.len();
                         let name = given.unwrap_or_else(|| self.prefs.marker_name(n + 1));
@@ -1584,6 +1680,7 @@ impl App {
                         s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
                         // an undo step, as the Allow window promises (REVIEW item 85)
                         self.session_push("Assistant: Add Marker");
+                        t
                     }
                     crate::app::Mode::Waveform => {
                         let n = self.cur().ok_or("no file is open")?.markers.len();
@@ -1592,8 +1689,9 @@ impl App {
                         let t = t.min(f.data.duration());
                         f.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
                         f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                        t
                     }
-                }
+                };
                 Ok(format!("marker at {t:.3} s").into())
             }
             "add_effect" => {
@@ -1608,8 +1706,8 @@ impl App {
                     }
                     None => return Err("track is needed".into()),
                 };
-                if rack.len() >= 16 {
-                    return Err("that rack is full (16 effects)".into());
+                if rack.len() >= crate::rack::MAX_SLOTS {
+                    return Err(format!("that rack is full ({} effects)", crate::rack::MAX_SLOTS));
                 }
                 let label = effect.name().to_string();
                 rack.push(crate::dsp::EffectSlot::new(effect));
@@ -1720,29 +1818,9 @@ impl App {
                 if i >= s.tracks.len() {
                     return Err(format!("there is no track {i}"));
                 }
-                let t = s.tracks.remove(i);
-                if t.bus {
-                    // nothing may point at a bus that is gone
-                    let key = crate::session::Session::bus_name_for(t.id);
-                    for o in s.tracks.iter_mut() {
-                        if o.io.output == key {
-                            o.io.output = "Master".into();
-                        }
-                        if o.send.target == key {
-                            o.send.target = "None".into();
-                            o.send.on = false;
-                        }
-                    }
-                }
-                s.picked_tracks.retain(|id| *id != t.id);
                 // the person's selected track stays the same track (REVIEW item 84)
-                if i < s.selected_track {
-                    s.selected_track -= 1;
-                }
-                s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
-                if s.selected_clip.is_some_and(|c| t.clips.iter().any(|x| x.id == c)) {
-                    s.selected_clip = None;
-                }
+                let t = s.delete_track(i).ok_or_else(|| format!("there is no track {i}"))?;
+                self.forget_track_windows();
                 self.session_push("Assistant: Delete Track");
                 Ok(format!("deleted track {i} ({}); the tracks after it moved up one", t.name).into())
             }
@@ -1936,6 +2014,10 @@ impl App {
     fn mcp_rack(&self, args: &Value) -> Result<crate::rack::RackTarget, String> {
         use crate::rack::RackTarget;
         let clip = args.get("clip").and_then(|v| v.as_u64()).map(|v| v as usize);
+        // a clip given with the Master or the file: never another rack edited (REVIEW item 88)
+        if args.get("clip").is_some() && matches!(args.get("track"), Some(Value::String(_))) {
+            return Err("clips belong to tracks: give a track index with clip".into());
+        }
         match args.get("track") {
             Some(Value::String(t)) if t.eq_ignore_ascii_case("master") => {
                 self.session.as_ref().ok_or("no session is open")?;
@@ -1966,7 +2048,6 @@ impl App {
         }
     }
 
-    /// A track rack's effect automation follows its effects (other racks have none).
     /// Bring the list of changes up to date: whatever changed in the project since it was last
     /// looked at is `who`'s (the person's at the start of a frame, the assistant's straight after
     /// one of its tools ran).
@@ -2205,9 +2286,28 @@ fn find_knob(e: &crate::dsp::Effect, want: &str) -> Option<Knob> {
 }
 
 /// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
+/// What becomes of a request that arrives while the person may be dragging.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Held {
+    Hold,
+    Run,
+    Busy,
+}
+
+/// Held while the mouse is down (an edit), up to 64; past that it is refused, never run ahead
+/// of the ones held (REVIEW item 213).
+pub(crate) fn while_dragging(dragging: bool, held: usize, edit: bool) -> Held {
+    match (dragging && edit, held < 64) {
+        (false, _) => Held::Run,
+        (true, true) => Held::Hold,
+        (true, false) => Held::Busy,
+    }
+}
+
 fn is_edit(msg: &Value) -> bool {
+    // a notification (no id) never runs a tool: it is no edit (REVIEW item 91)
     let one = |m: &Value| {
-        m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && {
+        m.get("id").is_some_and(|id| !id.is_null()) && m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && {
             let p = m.get("params").cloned().unwrap_or(Value::Null);
             let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let args = p.get("arguments").cloned().unwrap_or(Value::Null);
@@ -2220,9 +2320,9 @@ fn is_edit(msg: &Value) -> bool {
     }
 }
 
-/// A number of seconds, 0 or more.
+/// A number of seconds, 0 or more and at most the time fields' limit (REVIEW item 33).
 fn seconds(v: Option<&Value>) -> Option<f64> {
-    v.and_then(|v| v.as_f64()).filter(|t| t.is_finite() && *t >= 0.0)
+    v.and_then(|v| v.as_f64()).filter(|t| t.is_finite() && (0.0..=crate::panels::TIME_MAX).contains(t))
 }
 
 /// A name without control characters, at most 64 characters, not blank.
@@ -2388,7 +2488,7 @@ fn key_spec(k: &Value, default_curve: Option<crate::curves::Interp>) -> Result<K
     } else {
         return Err(bad());
     };
-    let (Some(t), Some(v)) = (t.filter(|t| *t >= 0.0), v) else {
+    let (Some(t), Some(v)) = (t.filter(|t| (0.0..=crate::panels::TIME_MAX).contains(t)), v) else {
         return Err(bad());
     };
     // handles given without a curve mean a Bezier keyframe
@@ -2420,6 +2520,10 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
     let p = param.trim().to_ascii_lowercase();
     let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, key: None };
     if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
+        // a clip given with the Master: never the Master's envelope edited (REVIEW item 88)
+        if args.get("clip").is_some() {
+            return Err("clips belong to tracks: give a track index with clip".into());
+        }
         if p != "volume" {
             return Err("the Master's automation is its volume".into());
         }
@@ -2457,6 +2561,25 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                 }
                 None => return Err(format!("track {i} has no {param} envelope (see get_automation)")),
             };
+            // an effect lane whose slot now holds another effect (or none): playback skips it, so
+            // it is made afresh for what is there, or refused (REVIEW item 210)
+            let key = t.auto.params[pi].key.clone();
+            if key.starts_with("fx.") {
+                let now = automatable(t).into_iter().find(|(k, ..)| *k == key);
+                let a = &mut t.auto.params[pi];
+                match now {
+                    Some((_, _, fx, ..)) if fx == a.fx_name => {}
+                    Some((_, label, fx, lo, hi)) if create => {
+                        (a.label, a.fx_name, a.min, a.max) = (label, fx, lo, hi);
+                        a.env.clear();
+                        a.hs.clear();
+                    }
+                    Some((_, _, fx, ..)) => {
+                        return Err(format!("track {i}'s {} lane was for {}; that slot now holds {fx} (set_automation makes it afresh)", a.label, a.fx_name));
+                    }
+                    None => return Err(format!("track {i}'s {} lane automates an effect that is no longer there", a.label)),
+                }
+            }
             let a = &mut t.auto.params[pi];
             let binary = a.binary();
             let (lo, hi) = (a.min.min(a.max), a.max.max(a.min));
@@ -2647,7 +2770,7 @@ fn tool_answer(m: &Value, r: Result<Value, String>) -> Value {
 }
 
 /// Answer a waiting message (one request or a batch) with the same refusal for each request.
-fn refuse(msg: &Value, why: &str) -> Option<Value> {
+pub(crate) fn refuse(msg: &Value, why: &str) -> Option<Value> {
     match msg.as_array() {
         Some(batch) => {
             let out: Vec<Value> = batch
@@ -2657,11 +2780,12 @@ fn refuse(msg: &Value, why: &str) -> Option<Value> {
                 .collect();
             (!out.is_empty()).then_some(Value::Array(out))
         }
+        // a notification gets no answer, never one with a null id (REVIEW item 91)
+        None if msg.get("id").is_none_or(|id| id.is_null()) => None,
         None => Some(tool_answer(msg, Err(why.to_string()))),
     }
 }
 
-/// A short readable description of a tool call for the log and the Allow window.
 /// The argument names tool `name` declares (its input schema's properties).
 fn tool_args(name: &str) -> Option<Vec<String>> {
     let tools = tool_list();
@@ -2669,6 +2793,7 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
     Some(t["inputSchema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
 }
 
+/// A short readable description of a tool call for the log and the Allow window.
 fn describe_call(name: &str, args: &Value) -> String {
     match name {
         "run_command" => {

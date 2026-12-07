@@ -105,6 +105,13 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.add_stereo` | Add Stereo Track |  | Add a stereo track to the session. |
 | `track.add_bus` | Add Stereo Bus Track |  | Add a bus track: other tracks' sends and outputs can feed it (their Sends view and output menu), and it goes on to the Master with its own effects and fader. |
 | `track.add_mono` | Add Mono Track |  | Add a mono track to the session. |
+| `track.add_below` | Add Stereo Track Below |  | Add a new stereo track right below the selected track. |
+| `track.minimize` | Minimize or Restore Track |  | Fold the selected track to its header, or open it again. |
+| `track.height_small` | Track Height: Small |  | Make the selected track small. |
+| `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
+| `track.height_large` | Track Height: Large |  | Make the selected track large. |
+| `diagnostics.scan` | Diagnostics: Scan |  | Scan the current file for the problem chosen in the Diagnostics panel (clicks, clipping, silence or audio). |
+| `diagnostics.repair_all` | Diagnostics: Repair All |  | Repair, delete or mark everything the last Diagnostics scan found in the current file. |
 | `track.duplicate` | Duplicate Track | Ctrl+Shift+D | Copy the selected track and all its clips. |
 | `track.delete` | Delete Track |  | Remove the selected track and its clips. |
 | `track.move_up` | Move Track Up |  | Move the selected track one place up. |
@@ -119,6 +126,11 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.automation_clear` | Clear Volume Automation |  | Remove every volume-automation point from the selected track (or Master). |
 | `window.essential_sound` | Essential Sound | Shift+E | Show or hide the Essential Sound panel. |
 | `window.effects_rack` | Effects Rack |  | Show the Effects Rack. |
+| `rack.apply` | Apply Effects Rack |  | Process the current file (its selection, or all of it with Process: Entire File) with its Effects Rack, then clear the rack. |
+| `rack.copy_effects` | Copy Effects |  | Copy the effects picked in the Effects Rack. |
+| `rack.cut_effects` | Cut Effects |  | Copy the effects picked in the Effects Rack and take them out. |
+| `rack.paste_effects` | Paste Effects |  | Add the copied effects to the Effects Rack shown. |
+| `rack.remove_effects` | Remove Effects |  | Take the effects picked in the Effects Rack out. |
 | `window.markers` | Markers |  | Show the Markers panel. |
 | `window.amplitude_statistics` | Amplitude Statistics |  | Show peak, RMS and loudness numbers. |
 | `window.frequency_analysis` | Frequency Analysis |  | Show the frequency spectrum. |

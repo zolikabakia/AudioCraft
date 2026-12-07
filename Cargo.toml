@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.23.12"
+version = "0.25.3"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -18,6 +18,8 @@ rfd = "0.18.0"
 num-complex = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# access tokens and secrets from the system's random source (REVIEW item 9); already vendored
+getrandom = "0.3"
 # craft-libs (storytold/craft-libs), vendored in vendor/craft-libs (copied from reference/) at commit
 # 1f5cb949424dbf482ab38015f4a4bcabe888db9f (see docs/CRAFT-LIBS.md)
 craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "lossless-encode"] }

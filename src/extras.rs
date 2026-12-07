@@ -166,6 +166,14 @@ pub struct Extras {
     pub answering_close: bool,
     /// Files another start of AudioCraft handed over (a double-click while this one runs).
     pub open_requests: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
+    /// The file rack last handed to the engine: (file id, the engine's rack generation then,
+    /// the slots), so an unchanged rack is not copied every frame (REVIEW item 147).
+    pub synced_rack: Option<(u64, u64, Vec<crate::dsp::EffectSlot>)>,
+    /// The Diagnostics panel: the problem looked for (0 clicks, 1 clipping, 2 silence, 3 audio),
+    /// what the last scan found, and the file and audio it was found in.
+    pub diag_kind: usize,
+    pub diag_found: Vec<(usize, usize, usize)>,
+    pub diag_for: Option<(u64, usize)>,
     /// The dividers between docked groups drawn this frame: (region key, the group above or
     /// left of it, its rect).
     pub splitters: Vec<(usize, usize, egui::Rect)>,
@@ -233,6 +241,10 @@ impl Default for Extras {
             answering_close: false,
 
             open_requests: None,
+            synced_rack: None,
+            diag_kind: 0,
+            diag_found: vec![],
+            diag_for: None,
             mixer_after_session: false,
             stretch_job: None,
             stretch_job_piece: None,
@@ -1035,6 +1047,10 @@ impl App {
         }
         match self.mode {
             crate::app::Mode::Multitrack => {
+                // never silence for clips whose media are still loading (REVIEW item 291)
+                if self.media_loading().is_some() {
+                    return None;
+                }
                 // what open plug-in windows hold is in the mix (REVIEW items 279, 286)
                 let s = &self.session_for_render()?;
                 crate::session::mix_room(s.rate, a, b).ok()?;

@@ -38,7 +38,8 @@ pub fn pitch_correction_cents() -> f32 {
 
 /// Passes audio through unchanged and measures its loudness (K-weighting approximated by a
 /// high-pass at 60 Hz and a +4 dB shelf above 2 kHz; 400 ms momentary, 3 s short-term windows,
-/// gated integrated loudness).
+/// integrated loudness over 400 ms blocks with 75 % overlap, gated at -70 LUFS and 10 LU below,
+/// as BS.1770 does). Its peak is the sample peak (no oversampling).
 pub struct LoudnessMeter {
     rate: f32,
     hp: Vec<(f32, f32)>,
@@ -50,6 +51,36 @@ pub struct LoudnessMeter {
     acc: f64,
     acc_n: usize,
     pk: f32,
+    /// The last four 100 ms parts: a 400 ms gating block every 100 ms (75 % overlap, BS.1770).
+    sub: [f64; 4],
+    sub_n: u64,
+    /// Gating blocks by loudness, 0.1 LU bins from -70 LUFS up (energy sum, count): the
+    /// relative gate is worked out from them without keeping every block (REVIEW item 255).
+    hist: Box<[(f64, u32)]>,
+}
+
+/// Bins of the integrated-loudness histogram: 0.1 LU each, -70 to +10 LUFS.
+const HIST_BINS: usize = 800;
+
+fn lufs_of(ms: f64) -> f32 {
+    if ms > 1e-12 {
+        (-0.691 + 10.0 * ms.log10()) as f32
+    } else {
+        -100.0
+    }
+}
+
+/// Integrated loudness from a histogram of gating blocks: the absolute gate (-70 LUFS, the bins'
+/// floor), then the relative gate 10 LU below the loudness of what passed it.
+fn integrated(hist: &[(f64, u32)]) -> f32 {
+    let (sum, n) = hist.iter().fold((0.0, 0u64), |(s, n), b| (s + b.0, n + u64::from(b.1)));
+    if n == 0 {
+        return -100.0;
+    }
+    let gate = lufs_of(sum / n as f64) - 10.0;
+    let from = (((gate + 70.0) * 10.0).floor().max(0.0) as usize).min(hist.len());
+    let (s2, n2) = hist[from..].iter().fold((0.0, 0u64), |(s, n), b| (s + b.0, n + u64::from(b.1)));
+    if n2 == 0 { -100.0 } else { lufs_of(s2 / n2 as f64) }
 }
 
 impl LoudnessMeter {
@@ -65,6 +96,9 @@ impl LoudnessMeter {
             acc: 0.0,
             acc_n: 0,
             pk: 0.0,
+            sub: [0.0; 4],
+            sub_n: 0,
+            hist: vec![(0.0, 0); HIST_BINS].into_boxed_slice(),
         }
     }
 }
@@ -100,35 +134,30 @@ impl Processor for LoudnessMeter {
             self.acc += e;
             self.acc_n += 1;
             if self.acc_n >= block {
-                let ms = self.acc / self.acc_n as f64;
-                // absolute gate at -70 LUFS
-                if ms > 1e-7 {
-                    self.sum += ms;
-                    self.blocks += 1;
+                // a 400 ms block every 100 ms, gated at -70 LUFS into the histogram
+                self.sub[(self.sub_n % 4) as usize] = self.acc / self.acc_n as f64;
+                self.sub_n += 1;
+                if self.sub_n >= 4 {
+                    let ms = self.sub.iter().sum::<f64>() / 4.0;
+                    let l = lufs_of(ms);
+                    if l >= -70.0 {
+                        let bin = (((l + 70.0) * 10.0) as usize).min(HIST_BINS - 1);
+                        self.hist[bin].0 += ms;
+                        self.hist[bin].1 += 1;
+                        self.sum += ms;
+                        self.blocks += 1;
+                    }
                 }
                 self.acc = 0.0;
                 self.acc_n = 0;
             }
         }
-        let lufs = |ms: f64| {
-            if ms > 1e-12 {
-                (-0.691 + 10.0 * ms.log10()) as f32
-            } else {
-                -100.0
-            }
-        };
-        store(&LOUD_M, lufs(self.m));
-        store(&LOUD_S, lufs(self.s));
-        store(
-            &LOUD_I,
-            if self.blocks > 0 {
-                lufs(self.sum / self.blocks as f64)
-            } else {
-                -100.0
-            },
-        );
+        store(&LOUD_M, lufs_of(self.m));
+        store(&LOUD_S, lufs_of(self.s));
+        store(&LOUD_I, integrated(&self.hist));
         store(&LOUD_PK, crate::audio::db(self.pk));
-        self.pk *= 0.97;
+        // the held peak falls by time, about 6 dB a second, whatever the buffer size
+        self.pk *= 0.5f32.powf(n as f32 / self.rate);
     }
 }
 
@@ -213,11 +242,11 @@ pub fn difference_fn(x: &[f32], w: usize, max_lag: usize, plans: &(std::sync::Ar
     d
 }
 
-/// Automatic pitch correction: finds the pitch of the sound, picks the nearest note of the
-/// chosen scale and key, and moves the pitch towards it at the attack speed.
 /// Frames in Automatic Pitch Correction's delay line.
 const AUTO_PITCH_LINE: usize = 2048;
 
+/// Automatic pitch correction: finds the pitch of the sound, picks the nearest note of the
+/// chosen scale and key, and moves the pitch towards it at the attack speed.
 pub struct AutoPitch {
     rate: f32,
     scale: u8,

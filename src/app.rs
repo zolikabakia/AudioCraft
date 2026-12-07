@@ -419,6 +419,15 @@ impl AudioFile {
         }
     }
 
+    /// Keep the identity an import's worker looked up. A failed lookup there (a slow share, a
+    /// locked file) is not kept: the file counts as never looked up, so the write guards ask
+    /// once more (docs/PATHS-AND-RECENT.md, P2 write guards; REVIEW item 299).
+    pub fn keep_import_identity(&self, v: Option<crate::library::FileId>) {
+        if v.is_some() {
+            self.keep_identity(v);
+        }
+    }
+
     /// Look this file's disk identity up now (with `id`) and keep it.
     pub fn lookup_identity(
         &self,
@@ -2249,7 +2258,14 @@ impl App {
     /// and decoded on a worker; its clips sound once it arrives (`tick_imports`). Returns its id.
     fn load_session_media(&mut self, p: &std::path::Path, rate: u32) -> u64 {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        // the file on screen in the Waveform editor stays the current one: taken by the new
+        // media, the old session's file passed `release_session_media`'s check and was closed
+        // (REVIEW item 307)
+        let shown = self.current;
         let id = self.add_file(name, Some(p.to_path_buf()), AudioData::new(rate.max(1), 1, 0), 32, true, "Importing...");
+        if shown.is_some_and(|c| self.file(c).is_some()) {
+            self.current = shown;
+        }
         self.extra.session_media.insert(id);
         self.extra.session_brought.insert(id);
         self.imports.start(id, p.to_path_buf(), self.engine.ctx.clone());
@@ -2277,6 +2293,12 @@ impl App {
             {
                 continue;
             }
+            // closed before its audio came (a replaced session's media): nothing to do, and
+            // never Relink Media over another session (REVIEW item 306)
+            if self.file(event.id).is_none() {
+                self.extra.session_media.remove(&event.id);
+                continue;
+            }
             let name = self
                 .file(event.id)
                 .map(|f| f.name.clone())
@@ -2302,7 +2324,7 @@ impl App {
                         f.fresh_step = true;
                         f.hist_pos = 0;
                         f.saved_pos = Some(0);
-                        f.keep_identity(event.disk_id);
+                        f.keep_import_identity(event.disk_id);
                         // read on the worker (REVIEW item 14)
                         if let Some((bwf, meta)) = event.wav_meta.take() {
                             f.bwf = bwf;
@@ -3321,8 +3343,11 @@ impl App {
                         duration: 0.0,
                     });
                     s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
-                    s.dirty = true;
+                    s.touch();
                 }
+                // a step of its own, as Delete Marker makes: Undo removes only the marker
+                // (REVIEW item 290)
+                self.session_push("Add Marker");
             }
         }
     }
@@ -3799,18 +3824,32 @@ The take is still open; save it with File > Save As."
     /// restarted) is opened again, a recording through it is kept and the person told (REVIEW
     /// item 42); an output that opened at another rate re-syncs the mix (item 43).
     pub(crate) fn follow_audio_devices(&mut self) {
+        // each side on its own: a lost microphone never stops playback or reopens the output
+        // (REVIEW item 297)
         if self.engine.take_device_lost() {
             let recording = self.engine.lock().recording;
             if recording {
                 self.finish_recording();
             }
             self.engine.lock().playing = false;
-            self.engine.drop_input();
             self.engine.restart_output();
             let what = if recording { " The recording stopped there; what was recorded is kept." } else { "" };
             self.message(
                 "Audio device",
-                &format!("The sound device was disconnected or stopped working. AudioCraft opened the sound device again.{what}"),
+                &format!("The sound output device was disconnected or stopped working. AudioCraft opened it again.{what}"),
+            );
+        }
+        if self.engine.take_input_lost() {
+            let recording = self.engine.lock().recording;
+            if recording {
+                self.finish_recording();
+            }
+            // opened again when it is next needed (an armed or monitored track)
+            self.engine.drop_input();
+            let what = if recording { " The recording stopped there; what was recorded is kept." } else { "" };
+            self.message(
+                "Audio device",
+                &format!("An input device (microphone or audio interface) was disconnected or stopped working.{what}"),
             );
         }
         if std::mem::take(&mut self.engine.rate_changed) {
@@ -4489,13 +4528,13 @@ The take is still open; save it with File > Save As."
             Mode::Waveform => {
                 if let (Some(f), None) = (self.cur(), &self.preview_audio) {
                     let data = f.data.clone();
-                    let rack = (
-                        f.rack.clone(),
-                        f.rack_in_db,
-                        f.rack_out_db,
-                        f.rack_mix,
-                        f.rack_power,
-                    );
+                    // the file's effects are copied and handed over only when they changed
+                    // (here or in the engine), never compared under the engine's lock: two
+                    // plug-ins with large states were copied every frame (REVIEW item 147)
+                    let fid = f.id;
+                    let ui_same = self.extra.synced_rack.as_ref().is_some_and(|(id, _, r)| *id == fid && crate::dsp::same_instances(r, &f.rack));
+                    let fresh = (!ui_same).then(|| f.rack.clone());
+                    let opts = (f.rack_in_db, f.rack_out_db, f.rack_mix, f.rack_power);
                     let mut s = self.engine.lock();
                     let same = matches!(&s.source, Source::File(d) if Arc::ptr_eq(d, &data));
                     if !same {
@@ -4509,7 +4548,19 @@ The take is still open; save it with File > Save As."
                         self.meter_clip = [false; 2];
                         crate::fx3::reset_loudness();
                     }
-                    s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
+                    let in_step = ui_same && self.extra.synced_rack.as_ref().is_some_and(|(_, g, _)| *g == s.rack_gen);
+                    if in_step {
+                        s.set_rack_opts(opts.0, opts.1, opts.2, opts.3);
+                    } else {
+                        let slots = match fresh {
+                            Some(v) => v,
+                            None => self.extra.synced_rack.take().map(|c| c.2).unwrap_or_default(),
+                        };
+                        s.set_rack(&slots, opts.0, opts.1, opts.2, opts.3);
+                        let rack_gen = s.rack_gen;
+                        drop(s);
+                        self.extra.synced_rack = Some((fid, rack_gen, slots));
+                    }
                 }
             }
             // a dialog's preview keeps its own sound playing
@@ -5038,7 +5089,7 @@ The take is still open; save it with File > Save As."
 
     /// Open a `.sesx` session: load its audio files and map the clips onto them.
     fn load_sesx(&mut self, path: &std::path::Path) -> Result<(), String> {
-        let bytes = match std::fs::read(path) {
+        let bytes = match crate::library::read_session_bytes(path) {
             Ok(b) => b,
             Err(e) => {
                 return Err(self.unopened(path, Some(&e), format!("cannot read {}: {e}", path.display())));
@@ -5172,6 +5223,16 @@ The take is still open; save it with File > Save As."
             self.offline.remove(id);
             self.extra.session_brought.remove(id);
         }
+        // the new session's media are the ones still awaited as such (REVIEW item 306)
+        self.extra.session_media.retain(|id| now.contains(id));
+    }
+
+    /// Why a mix can't be rendered yet: some of the session's media are still loading (their
+    /// clips would render as silence; REVIEW item 291). None when every one has arrived.
+    pub fn media_loading(&self) -> Option<String> {
+        let media = self.session_media();
+        let n = media.iter().filter(|id| self.extra.session_media.contains(id) || self.imports.is_pending(**id)).count();
+        (n > 0).then(|| format!("{n} of this session's media file(s) are still loading. Try again when they have arrived."))
     }
 
     /// The session is being replaced or closed: clips still decoding for it, Sample Rate
@@ -5252,7 +5313,9 @@ The take is still open; save it with File > Save As."
         {
             return self.load_sesx(path);
         }
-        let txt = match std::fs::read_to_string(path) {
+        let txt = match crate::library::read_session_bytes(path)
+            .and_then(|b| String::from_utf8(b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+        {
             Ok(t) => t,
             Err(e) => return Err(self.unopened(path, Some(&e), e.to_string())),
         };
@@ -5740,6 +5803,27 @@ The take is still open; save it with File > Save As."
             .unwrap_or(c)
     }
 
+    /// A session command with no session open: said so, and nothing made (a command run from
+    /// the palette, a shortcut or an assistant made an "Untitled Session 1" even when it then
+    /// failed; REVIEW item 156).
+    pub fn need_session(&self) -> Result<(), String> {
+        if self.session.is_none() {
+            return Err("Open a multitrack session first.".into());
+        }
+        Ok(())
+    }
+
+    /// A track was removed: windows and picks that named rack places by track index let go
+    /// (the indices moved; REVIEW items 141, 153).
+    pub fn forget_track_windows(&mut self) {
+        if self.rack_window.is_some_and(|(t, _)| !matches!(t, crate::rack::RackTarget::File(_))) {
+            self.rack_window = None;
+        }
+        self.extra.rack_window_track = None;
+        self.extra.rack_picked = (None, Vec::new());
+        self.rack_drag = None;
+    }
+
     pub fn ensure_session(&mut self) {
         if self.session.is_none() {
             let s = Session::new("Untitled Session 1", 48000, 0);
@@ -5804,21 +5888,31 @@ pub fn has_session_ext(p: &std::path::Path) -> bool {
         .is_some_and(|e| matches!(e.as_str(), "sesx" | "acsession" | "xml" | "audiocraft"))
 }
 
+/// recent.json could not be read this run (a moment of locking): it is never written over
+/// with a shorter list (REVIEW item 233).
+pub static RECENT_UNREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn load_recent() -> Vec<PathBuf> {
     recent_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
-        .map(|v| {
-            // one entry per session (a list from an older version may hold two spellings)
-            let mut out: Vec<PathBuf> = vec![];
-            for p in v.into_iter().map(PathBuf::from).filter(|p| has_session_ext(p)) {
-                if !out.iter().any(|q| crate::library::same_path(q, &p)) {
-                    out.push(p);
-                }
-            }
-            out
-        })
+        .and_then(|p| crate::prefs::read_settings_file(&p, &RECENT_UNREAD))
+        .map(|t| recent_from_text(&t))
         .unwrap_or_default()
+}
+
+/// Open Recent from recent.json's text: every string entry that names a session, once each;
+/// an entry of another kind is passed over, never the whole list (REVIEW item 233).
+pub fn recent_from_text(t: &str) -> Vec<PathBuf> {
+    let Ok(serde_json::Value::Array(v)) = serde_json::from_str::<serde_json::Value>(t) else {
+        return vec![];
+    };
+    // one entry per session (a list from an older version may hold two spellings)
+    let mut out: Vec<PathBuf> = vec![];
+    for p in v.iter().filter_map(|x| x.as_str()).map(PathBuf::from).filter(|p| has_session_ext(p)) {
+        if !out.iter().any(|q| crate::library::same_path(q, &p)) {
+            out.push(p);
+        }
+    }
+    out
 }
 
 impl App {
@@ -5947,14 +6041,21 @@ impl App {
     }
 
     pub fn save_recent(&self) {
+        // never over a list this run could not read (REVIEW item 233)
+        if RECENT_UNREAD.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         if let Some(path) = recent_path() {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
+            // a path that is no valid Unicode can't go into the JSON list as it is: it is left
+            // out rather than saved changed (it came back with a replacement character and no
+            // longer opened; REVIEW item 11)
             let v: Vec<String> = self
                 .recent
                 .iter()
-                .map(|p| p.to_string_lossy().to_string())
+                .filter_map(|p| p.to_str().map(str::to_string))
                 .collect();
             // atomically: a crash mid-write never empties the list (REVIEW item 8)
             let _ = crate::audio::write_atomic(&path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());

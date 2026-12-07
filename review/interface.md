@@ -32,21 +32,6 @@ rate of 0, and low-rate WAVs exist (sensor and scientific data). **Fix:** `audio
 places (its doc already names this case). Test: open a 50 Hz WAV, show the pitch display and
 zoom the frequency axis.
 
-### - [x] 70. Decoder probes can hang the window (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `-version` probes stop the program after 5 s (`ffmpeg::probe_version`). Test: `tests_review::item70_a_hanging_decoder_probe_is_stopped`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/ffmpeg.rs:99`: `version()` and `usable()` run the program with `-version` and wait with no limit,
-on the UI thread for Test Selected (`src/prefs_ui.rs:1245`), Detect (`src/video.rs:311`) and
-`src/app.rs:2279`. Browsing to the wrong `.exe` (a GUI tool, a wrapper waiting for input) and
-clicking Test Selected hangs AudioCraft.
-
-**Fix:** spawn, wait with a deadline (`try_wait` loop for about 5 s, then kill), and run the probes on
-a worker. **Test:** `version()` of a helper that sleeps 60 s returns "does not run" in under 10 s.
-
 ### - [x] 136. Diagnostics repairs or deletes in the wrong file (Medium)
 
 - **Status:** Fixed
@@ -76,24 +61,6 @@ in a saved session and close AudioCraft: no Save Changes question, and the file 
 **Fix:** call `s.touch()` (and record an undo step, item 138) whenever a marker row changes or is
 removed. **Test:** open a session, remove a marker through `markers_panel`'s path: `unsaved()` is true.
 
-### - [x] 138. Marker and metronome edits are outside Undo (Medium)
-
-- **Status:** Fixed in part, see #290
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
-- **Fixed:** 2026-12-05, commit `8617e7b0`: session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Re-checked:** 2026-12-04, still present (round 2, part 6)
-
-`src/session.rs:784`: `HistState` holds only tracks, master, master_db and groups. Session markers (Add
-Marker, the Markers panel) and the metronome (`metronome.*` commands, its volume/pan knobs) change
-without a step, and Waveform markers (ruler drag, right-click delete at `src/ui_wave.rs:962`, Mark Audio,
-Diagnostics Mark All) are outside the file history too. Move a clip, then Tempo Up, then Ctrl+Z: the
-clip jumps back and the tempo stays.
-
-**Fix:** add `markers` and `metronome` to `HistState`; give marker edits in both editors an undo step
-(for files, keep markers with each history entry). **Test:** push a clip move, run
-`metronome.tempo_up`, `undo()`: the bpm is back and the clip has not moved.
-
 ### - [x] 139. Showing the Properties panel changes the selected track and clip (Medium)
 
 - **Status:** Fixed
@@ -109,9 +76,10 @@ louder, which the undo safety net records as an "Edit".
 **Fix:** write back only when the field really changed, with the same ranges as the other controls.
 **Test:** with height 400 and gain -80 dB, one run of the properties panel leaves both unchanged.
 
-### - [ ] 140. Dragging a clip below the last track adds several tracks (Low)
+### - [x] 140. Dragging a clip below the last track adds several tracks (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a Move drag makes at most one track below the last (`multi_drag.new_track`), reuses it while the pointer stays below, and removes it again when the clip leaves it empty. Test: `tests_review::item140_one_new_track_per_drag`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/ui_multi.rs:4400`: every drag frame with the pointer below the last row runs
@@ -123,85 +91,10 @@ two empty, even after dragging back up.
 leaves it before release). **Test:** two drag frames 300 px below the last lane raise the track count by
 exactly one.
 
-### - [x] 141. The Rack Effect window follows a track index, not a track (Medium)
+### - [x] 146. The Properties panel scans the whole file every frame (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the Rack Effect window follows its track by id each frame and closes when it goes (`App::follow_rack_window`); a session switch closes it. Test: `tests_review::item141_the_rack_window_follows_its_track`
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
-
-`src/ui_multi.rs:2999`: the Rack Effect window, the rack's picked effects and `rack_generic` are keyed
-by `RackTarget::Track(ti)`, and deleting, moving or undoing tracks never updates them (track.delete,
-`src/commands.rs:1918`; the header menu, `src/ui_multi.rs:2899`; `delete_picked_tracks`, `:388`; a track
-move, `:2966`; Undo). Open slot 0 of track 2, delete track 1: the window now edits slot 0 of the old
-track 3.
-
-**Fix:** key them by track id (as `track_eq_window` already is), or clear them in every path that
-removes or reorders tracks and in `restore_session_hist`. **Test:** open `rack_window` on Track(2),
-remove track 1, run `rack_windows`: the window is closed or still edits the original track.
-
-### - [x] 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: undo, redo and history restores clear the keyframe selection. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Re-checked:** 2026-12-04, still present (round 2, part 6)
-
-`src/app.rs:2623`: `multi_drag.key_sel` holds (target, index list); `end_session_drags` and
-`restore_session_hist` neither clear nor remap it, and `delete_selected_keys` (`src/keys.rs:1139`)
-removes whatever sits at those indices. Select keyframes C and D, undo the step that added B, press
-Delete: the wrong points go.
-
-**Fix:** clear `key_sel` (or rebuild it by keyframe time) in undo, redo and `restore_session_hist`.
-**Test:** select indices 2 and 3, undo, `delete_selected_keys`: the keyframes equal the state before
-the undo.
-
-### - [x] 143. A clip with a negative length panics when its envelope is clicked (Medium)
-
-- **Status:** Fixed
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. All four `ui_multi.rs` sites use `c.len.max(0.0)`, and `sanitize_loaded` repairs clips on load. Confirmed complete by round 2, part 6.
-
-`src/ui_multi.rs:4161` (and `:4182`, `:4779`, `:4797`): `(t - c.start).clamp(0.0, c.len)` panics when
-`c.len < 0`. The native loader (`src/app.rs:4893`) takes clips unchecked, and the hit rect gives such a
-clip a 2 px target (`x1.max(x0 + 2.0)`, `:3068`). A session with `"len": -1.0`: show envelopes, click
-the clip's line, the UI thread panics. AGENTS.md: no `clamp` whose bounds can cross.
-
-**Fix:** `audio::fit` or `.clamp(0.0, c.len.max(0.0))` here; refuse or repair a non-finite or
-non-positive `len` on load (with item 41). **Test:** a session with `len = -1` opens, and adding an
-envelope point to that clip does not panic (or the clip is refused at load).
-
-### - [x] 144. Delete Silence copies the whole file once per pause (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: Delete Silence and Diagnostics' Delete All cut every range in one pass (`AudioData::without_ranges`). Test: `tests_review::item144_cutting_many_ranges_at_once_matches_one_by_one`
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Re-checked:** 2026-12-04, still present (round 2, part 6)
-
-`src/procs.rs:101`: `delete_silence` runs `out = out.without(cs, ce)` once per quiet span, each copying
-the whole file, on the UI thread (`src/dialogs.rs:2601`); Diagnostics' Delete All (`src/dock.rs:2156`)
-loops the same way. A 1-hour stereo podcast with 2000 pauses copies terabytes; the window hangs.
-
-**Fix:** build the result in one pass, copying the kept ranges into one new buffer per channel.
-**Test:** `delete_silence` with N spans makes one copy per channel, with the same output as today.
-
-### - [x] 145. Fade and Gain Envelope sort the curve for every sample (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the envelope's points are sorted once, not per sample. Test: existing envelope tests
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
-- **Re-checked:** 2026-12-04, still present (round 2, part 6)
-
-`src/procs.rs:7`: `curve_at` does `points.to_vec()` and `sort_by` on every call, and `envelope` calls
-it for every sample of every channel (`src/dialogs.rs:2588`, via `App::process`), on the UI thread. A
-10-minute stereo file costs about 57 million allocations and sorts; the window freezes for many seconds.
-
-**Fix:** sort once in `envelope` and walk the points with a moving index (or binary search). **Test:**
-`envelope` over 1 M frames with 5 points makes no allocation per sample and gives the same output.
-
-### - [ ] 146. The Properties panel scans the whole file every frame (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the Properties panel's peak is worked out once per audio (`panels::peak_of`). Test: `tests_review::item146_peak_once_per_audio`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:1007`: in the Waveform editor `prop_text(.., audio::db(f.data.peak()))` folds over every
@@ -210,9 +103,10 @@ sample once per frame; with a 1-hour file and playback (60 fps) the playhead and
 **Fix:** cache the peak per `data` pointer, or take it from the peak pyramid's top level. **Test:** two
 frames with unchanged data make at most one `peak()` call.
 
-### - [ ] 147. `sync_engine` clones and compares the file rack every frame under the engine lock (Low)
+### - [x] 147. `sync_engine` clones and compares the file rack every frame under the engine lock (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `sync_engine` keeps the rack it last handed over with the engine's rack generation (`Shared::rack_gen`); an unchanged rack only updates gains and mix (`set_rack_opts`), and is compared outside the engine's lock. Test: `tests_review::item147_an_unchanged_rack_is_not_copied_each_frame`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/app.rs:4110`: in the Waveform editor `sync_engine` copies the file's rack every frame (plug-in
@@ -223,9 +117,10 @@ needs (item 2). Two VST3s with 500 KB of state: about 1 MB cloned and compared p
 **Fix:** a rack revision counter on `AudioFile`; call `set_rack` only when it changes, never clone or
 compare under the lock. **Test:** two `sync_engine` calls with an unchanged rack do no `rack.clone()`.
 
-### - [ ] 148. Statistics and Frequency Analysis rescan while a selection is dragged (Low)
+### - [x] 148. Statistics and Frequency Analysis rescan while a selection is dragged (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): Amplitude Statistics and Frequency Analysis keep their numbers while a selection is dragged and work them out when the mouse is let go (`dialogs::recompute_now`). Test: `tests_review::item148_no_rescans_while_dragging`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/dialogs.rs:2786`: `dsp::stats(&data, a, b)` and `average_spectrum` run over the whole selection on
@@ -236,9 +131,10 @@ stereo freezes the window.
 end. **Test:** two frames with different selection ends start at most one background job and never
 block the UI thread.
 
-### - [ ] 149. The Diagnostics click scan can freeze on loud noisy audio (Low)
+### - [x] 149. The Diagnostics click scan can freeze on loud noisy audio (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the click scan's local level is a running sum over its sliding window (O(n) in all), not a sum per loud sample. Test: `tests_review::item149_click_scan_on_noise_is_quick` (1 M samples of noise)
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/dock.rs:3005`: for every sample whose prediction error is above 0.2, `diagnose` (kind 0) computes an
@@ -248,9 +144,10 @@ noise.
 **Fix:** a running sum of squares over the window, and the scan on a worker with progress. **Test:**
 `diagnose` on 1 M samples of full-scale white noise finishes within a fixed time.
 
-### - [ ] 151. Free disk space is queried on the UI thread every second (Low)
+### - [x] 151. Free disk space is queried on the UI thread every second (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): free disk space is asked on a helper thread and shown when it comes; never asked again while one question is out (`Monitor::tick_with`). Test: `tests_review::item151_free_space_is_asked_on_the_side`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 6)
 
@@ -261,9 +158,10 @@ noise.
 **Fix:** query on a background thread and show the last value, or skip network paths. **Test:** with a
 disk-free stand-in that sleeps 2 s, `tick` returns at once with the previous value.
 
-### - [ ] 152. "Add Stereo Track Below" clones the clicked track (Low)
+### - [x] 152. "Add Stereo Track Below" clones the clicked track (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): "Add Stereo Track Below" adds a fresh stereo track (`Session::add_track`) and moves it below. Test: `tests_review::item152_153_track_add_and_delete_are_clean`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/ui_multi.rs:2887`: it keeps the source's mono/stereo and bus flags, arm and solo, input, sends,
@@ -273,9 +171,10 @@ on the same input; below a bus, a second bus.
 **Fix:** `Session::add_track(true)` for fresh defaults, then move it to `ti + 1`. **Test:** the added
 track is stereo, not a bus, not armed, with no automation.
 
-### - [ ] 153. The header menu's Delete Track differs from Edit > Delete Track (Low)
+### - [x] 153. The header menu's Delete Track differs from Edit > Delete Track (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the header menu, Edit > Delete Track and the assistant's `remove_track` share `Session::delete_track` (bus outputs and sends back to the Master, picks and clip selections let go, the selection stays near) and `App::forget_track_windows`. Test: `tests_review::item152_153_track_add_and_delete_are_clean`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3); also through MCP `remove_track`
 
@@ -287,9 +186,10 @@ rack action or Delete acts on track 1.
 window of item 141). **Test:** delete through the menu path: `selected_track` is the old index clamped
 and `picked_tracks` no longer holds the removed id.
 
-### - [ ] 154. Middle ellipsis measures one string per character (Low)
+### - [x] 154. Middle ellipsis measures one string per character (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `middle_ellipsis_by` finds how much to keep by halving (about log2(n) measures). Test: `tests_review::item154_middle_ellipsis_measures_little`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:1527`: `middle_ellipsis_by` shortens a name a character at a time, laying out a fresh
@@ -299,9 +199,10 @@ clips with 200-character names: about 10 000 layouts per frame.
 **Fix:** binary-search `keep`, or cache per (text, width). **Test:** a 200-character name takes at most
 about 10 measure calls.
 
-### - [ ] 155. The Media Browser lists the current drive twice (Low)
+### - [x] 155. The Media Browser lists the current drive twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the drive list and the current drive are both `C:\` (`panels::drive_values`), and a pick goes to the drive as listed. Test: `tests_review::item155_the_current_drive_is_listed_once`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/panels.rs:704`: entries hold `"C:\\"` but `drive` is the prefix `"C:"`, so the current drive is
@@ -310,9 +211,10 @@ never found and is added again; picking a drive then goes to `"D:\\" + "\\"`.
 **Fix:** compare with the backslash added (or store values without it) and build the path from the
 value as it is. **Test:** with drives [C:\, D:\] and dir C:\x, the list holds one C:.
 
-### - [ ] 156. Session commands create a session when none is open (Low)
+### - [x] 156. Session commands create a session when none is open (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): session commands that need a session say "Open a multitrack session first." (`App::need_session`); only the add-track commands make one. Test: `tests_review::item156_session_commands_make_no_session`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/commands.rs:1913`: many session commands (track.delete, clip.duplicate, clip.fade_in,
@@ -323,9 +225,10 @@ command then fails, and later Mixer or Multitrack actions use it.
 **Fix:** return "Open a multitrack session first." and create sessions only in commands meant to.
 **Test:** `exec("track.delete")` with no session returns Err and `session` stays None.
 
-### - [ ] 157. Track header and Diagnostics actions are not commands (Low)
+### - [x] 157. Track header and Diagnostics actions are not commands (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/`_large`, `diagnostics.scan` and `diagnostics.repair_all` are registered; the track header's menu and the Diagnostics panel's buttons run them (its state moved from egui's memory into the app), and docs/COMMANDS.md is regenerated. Test: `tests_review::item157_header_and_diagnostics_actions_are_commands`
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
 
 `src/ui_multi.rs:2886`: Add Stereo Track Below, Minimize/Restore Track and Height Small/Medium/Large in
@@ -336,58 +239,6 @@ AGENTS.md: every feature is a command runnable through `App::exec`.
 **Fix:** register them (e.g. `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/
 `_large`), route the menu through `exec`, regenerate docs/COMMANDS.md. **Test:**
 `commands::find("track.add_below")` is Some and `exec` runs it.
-
-### - [x] 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: Auto Heal runs only in the Waveform editor and checks it can heal before recording a step (`procs::can_auto_heal`). Test: `tests_review::item260_auto_heal_that_heals_nothing_changes_nothing`
-- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
-
-`src/menus.rs:287`: `auto_heal` always pushes a file step through `process` and, if nothing was healed,
-calls `self.undo()`. In the Multitrack editor (Ctrl+U, the palette and MCP have no mode check)
-`undo()` takes back the session's last edit instead, and the hidden file keeps a junk "Auto Heal"
-step and shows as changed. In the Waveform editor the push clears the redo stack and, at the undo
-limit, drops the oldest step and the saved mark. Example: select 50 ms at the start of a file, switch
-to Multitrack, move a clip, press Ctrl+U: "not enough audio", and the clip move is undone.
-
-**Fix:** run `procs::auto_heal` on a copy first and push only when it returns true; refuse the command
-outside the Waveform editor. **Test:** with a session step pushed and a file selection at frame 0,
-`exec("process.auto_heal")` in Multitrack leaves `session_hist_pos` and the file's `history.len()`
-unchanged.
-
-### - [x] 261. A keyframe selection survives opening another session (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `forget_session_work` clears the keyframe selection, rack drag, picked effects and track rack window. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
-- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
-
-`src/app.rs:4839`: `forget_session_work` does not clear `multi_drag.key_sel` or `rack_drag`
-(`finish_close_after` does). The pruning in `src/keys.rs:833` only checks that the envelope exists
-and is long enough; a Master target always exists, and clip ids restart in a new session, so
-`ClipVol(id)` targets can collide too. Select two Master volume keyframes in session A, open session
-B with Ctrl+O or Open Recent and press Delete: B's Master keyframes 0 and 1 are removed. The Rack
-Effect window keyed by track index (item 141) also carries over a session replacement.
-
-**Fix:** clear `key_sel`, `key_sel_seen`, `rack_drag`, the rack selection and the rack window in
-`forget_session_work`. **Test:** with `key_sel` = `MasterVol` [0, 1], `try_load_session` on a session
-whose master has 3 keys, then `delete_selected_keys()` returns false and the envelope keeps 3 points.
-
-### - [x] 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: Explorer gets `/select,"path"` as its exact command line; explorer, open and xdg-open run by full path. Test: `tests_review::item264_reveal_keeps_the_whole_path`
-- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
-
-`src/sysui.rs:67`: the argument `/select,C:\My Music\a.wav` contains a space, so Rust's argument
-quoting wraps the whole switch in quotes, which explorer does not read as `/select` (it opens a
-default folder); a comma in the path splits it. Revealing "C:\Users\me\My Music\Smith, John\take.wav"
-opens another folder. Also `explorer`, `open` and `xdg-open` are found by bare name, so on Windows the
-program's own folder is searched first (the class of items 135, 162 and 193). Not yet confirmed by
-running it.
-
-**Fix:** on Windows `raw_arg(format!("/select,\"{}\"", path))` or `SHOpenFolderAndSelectItems`, and run
-`%SystemRoot%\explorer.exe` by full path. **Test:** factor out the argument builder; for a path with a
-space and a comma the raw command line is `/select,"<path>"`.
 
 ### - [x] 266. A stepped number field can store a value above its maximum (Low)
 
@@ -401,15 +252,3 @@ stores 10. `count_slider` (`:326`) snaps first, then clamps.
 
 **Fix:** clamp after snapping, as `count_slider` does. **Test:** `number` with lo 2, hi 9, step 2 and
 input 9 stores at most 9.
-
-### - [ ] 290. Multitrack M marker is lost by the next Undo (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`src/app.rs:3324`: markers are now in the session undo history, but `add_marker` only sets
-`s.dirty = true`; no `s.touch()` or `session_push`. Move a clip, press M, Ctrl+Z: the step restored
-predates the marker, so it disappears, and Redo restores a step without it too.
-
-**Fix:** call `s.touch()` (or `session_push("Add Marker")`) as marker.delete and marker.import do.
-**Test:** add a marker with M after an edit; Undo removes only the marker, Redo brings it back.

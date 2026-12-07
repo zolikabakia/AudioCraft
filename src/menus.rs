@@ -332,6 +332,14 @@ impl App {
                 ui.close();
             }
         }
+        // the rack's Apply button as a command (REVIEW item 257)
+        if crate::cmenu::item(ui, wave, "Apply Effects Rack", "", "").clicked() {
+            let ctx = ui.ctx().clone();
+            if let Err(e) = self.exec("rack.apply", &ctx) {
+                self.message("Cannot apply the Effects Rack", &e);
+            }
+            ui.close();
+        }
         crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
             if crate::cmenu::item(ui, true, "Invert", "", "").clicked() {

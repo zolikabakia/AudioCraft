@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "audiocraft"
-version = "0.23.12"
+version = "0.25.3"
 dependencies = [
  "cpal",
  "craft-atomic",
@@ -475,6 +475,7 @@ dependencies = [
  "craft-xml",
  "eframe",
  "egui",
+ "getrandom 0.3.4",
  "hound",
  "image",
  "libc",

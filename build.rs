@@ -5,16 +5,16 @@
 
 #[path = "src/icon.rs"]
 mod icon;
+#[path = "src/buildcopy.rs"]
+mod buildcopy;
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 fn copy_if_changed(source: &Path, target: &Path) {
-    let same_size = fs::metadata(source)
-        .and_then(|s| fs::metadata(target).map(|t| s.len() == t.len()))
-        .unwrap_or(false);
-    if !same_size && fs::copy(source, target).is_err() {
+    // the same bytes, not only the same size (REVIEW item 180)
+    if !buildcopy::copy_if_changed(source, target) {
         // A stale copy is not fatal: the source tree still contains the decoder.
         println!(
             "cargo:warning=could not place {} beside the executable",
@@ -65,8 +65,10 @@ fn profile_dir(out_dir: &Path) -> Option<PathBuf> {
 }
 
 fn main() {
+    // both names: Linux and macOS copy `ffmpeg` (REVIEW item 180)
     for file in [
         "vendor/ffmpeg/bin/ffmpeg.exe",
+        "vendor/ffmpeg/bin/ffmpeg",
         "vendor/ffmpeg/LICENSE.txt",
         "vendor/ffmpeg/COPYING.GPLv3.txt",
         "vendor/ffmpeg/NOTICE.md",

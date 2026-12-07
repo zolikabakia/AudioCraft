@@ -16,9 +16,11 @@ pub const DISABLE_ENV: &str = "AUDIOCRAFT_NO_BUNDLED_FFMPEG";
 static SELECTED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Remember the decoder chosen in Preferences so every caller (import, export) uses it.
+/// Only a full path: a bare name or a relative one was checked against the working folder but
+/// run from PATH or the program's folders (REVIEW item 197).
 pub fn set_selected(path: Option<PathBuf>) {
     if let Ok(mut s) = SELECTED.lock() {
-        *s = path.filter(|p| p.is_file());
+        *s = path.filter(|p| p.is_absolute() && p.is_file());
     }
 }
 
@@ -27,7 +29,7 @@ pub fn selected() -> Option<PathBuf> {
         .lock()
         .ok()
         .and_then(|s| s.clone())
-        .filter(|p| p.is_file())
+        .filter(|p| p.is_absolute() && p.is_file())
 }
 
 /// A command for a helper program that never opens a console window (AudioCraft is a windowed
@@ -86,17 +88,27 @@ pub fn own_folders(exe: Option<&Path>) -> Vec<PathBuf> {
     let mut own = Vec::new();
     if let Some(dir) = exe.and_then(|e| e.parent()) {
         own.push(dir.to_path_buf());
-        if let Some(contents) = dir.parent().filter(|_| cfg!(target_os = "macos")) {
-            own.push(contents.join("Resources"));
+        if let Some(res) = bundle_resources(dir).filter(|_| cfg!(target_os = "macos")) {
+            own.push(res);
         }
     }
     own
 }
 
+/// A macOS bundle's `Resources` for a program in `dir`, only when `dir` is `X.app/Contents/MacOS`:
+/// a program anywhere else (`~/.cargo/bin`) never searches `../Resources` (REVIEW item 196).
+pub fn bundle_resources(dir: &Path) -> Option<PathBuf> {
+    let contents = dir.parent()?;
+    let named = |p: &Path, n: &str| p.file_name().is_some_and(|f| f == n);
+    let app = contents.parent()?;
+    let in_app = app.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    (named(dir, "MacOS") && named(contents, "Contents") && in_app).then(|| contents.join("Resources"))
+}
+
 /// The folders `bundled()` searches: the program's own folder (and a macOS bundle's
 /// `Resources`); with `dev` (a debug build) also the source folder it was built from, where
 /// `vendor/ffmpeg` sits. Never the working folder or the folders above the program: a source
-/// build run from Downloads or another account's `F:endor` would run a planted copy (REVIEW
+/// build run from Downloads or another account's `F:\vendor` would run a planted copy (REVIEW
 /// items 26, 192). `cwd` is kept for the callers and never searched.
 pub fn bundled_roots(exe: Option<&Path>, _cwd: Option<&Path>, manifest: Option<&Path>, dev: bool) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = own_folders(exe);
@@ -308,7 +320,9 @@ pub fn find() -> Option<PathBuf> {
     // the folders chosen in Preferences > Video, the bundled and downloaded builds, then PATH
     selected()
         .or_else(|| chosen_folders().iter().find_map(|f| exe_below(f, 2)))
-        .or_else(|| installed().into_iter().next().map(|i| i.path))
+        .or_else(|| own_builds().into_iter().next().map(|i| i.path))
+        // the system's only when it runs: a stub `ffmpeg` on PATH failed later with a
+        // confusing decoder error (REVIEW item 300)
         .or_else(|| on_path().filter(|p| usable(p)))
 }
 
@@ -427,6 +441,17 @@ pub struct Installed {
 
 /// Every decoder found: bundled, downloaded ones, PATH. Cheap: only checks that files exist.
 pub fn installed() -> Vec<Installed> {
+    let mut out = own_builds();
+    if let Some(p) = on_path()
+        && !out.iter().any(|i| i.path == p)
+    {
+        out.push(Installed { label: "System FFmpeg (PATH)".into(), path: p });
+    }
+    out
+}
+
+/// The bundled build and the downloaded or installed ones (not the system's on PATH).
+fn own_builds() -> Vec<Installed> {
     let mut out: Vec<Installed> = Vec::new();
     let mut push = |label: String, path: PathBuf| {
         if !out.iter().any(|i| i.path == path) {
@@ -436,13 +461,31 @@ pub fn installed() -> Vec<Installed> {
     if let Some(p) = bundled() {
         push("Bundled FFmpeg (LGPL)".into(), p);
     }
-    let root = install_root().unwrap_or_default();
-    for d in catalogue().iter().filter(|_| !root.as_os_str().is_empty()) {
+    if let Some(root) = install_root() {
+        for i in builds_in(&root) {
+            push(i.label, i.path);
+        }
+    }
+    out
+}
+
+/// The downloaded and installed decoders in the decoders folder `root`: only one AudioCraft
+/// trusts (on Unix the person's own, writable by no one else, and so are the folders above
+/// it): another account that can write there (a shared `XDG_DATA_HOME`, a mode-0777 data
+/// folder) never gets a planted decoder run (REVIEW items 194, 76).
+pub fn builds_in(root: &Path) -> Vec<Installed> {
+    let mut out: Vec<Installed> = Vec::new();
+    let mut push = |label: String, path: PathBuf| {
+        if trusted(&path) && !out.iter().any(|i| i.path == path) {
+            out.push(Installed { label, path });
+        }
+    };
+    for d in catalogue().iter() {
         if let Some(p) = exe_below(&root.join(d.id), 3) {
             push(format!("{} — downloaded", d.name), p);
         }
     }
-    if let Ok(entries) = std::fs::read_dir(&root).map_err(|_| ()).and_then(|r| if root.as_os_str().is_empty() { Err(()) } else { Ok(r) }) {
+    if let Ok(entries) = std::fs::read_dir(root) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if catalogue().iter().any(|d| d.id == name) {
@@ -453,10 +496,21 @@ pub fn installed() -> Vec<Installed> {
             }
         }
     }
-    if let Some(p) = on_path() {
-        push("System FFmpeg (PATH)".into(), p);
-    }
     out
+}
+
+/// The decoders folder for a download, made private to the person (mode 0700 on Unix).
+fn private_dir(dest: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest).map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Some(root) = dest.parent() {
+            let _ = std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700));
+        }
+        let _ = std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
 }
 
 /// Download and unpack a catalogue build into the decoders folder. Runs on a worker thread;
@@ -470,8 +524,7 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
     let dest = install_root()
         .ok_or("AudioCraft has no private folder to keep decoders in (no HOME or local application data folder)")?
         .join(d.id);
-    std::fs::create_dir_all(&dest)
-        .map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
+    private_dir(&dest)?;
     let archive = dest.join(if d.url.ends_with(".zip") {
         "download.zip"
     } else {

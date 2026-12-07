@@ -410,18 +410,39 @@ pub fn conform(src: &AudioData, rate: u32, channels: usize) -> AudioData {
 }
 
 /// `a` followed by `b` (b conformed to a's rate and channels).
+#[cfg(test)]
 pub fn append(a: &AudioData, b: &AudioData) -> AudioData {
-    let b = conform(b, a.rate, a.channels().max(1));
-    let mut out = a.clone();
-    if out.channels() == 0 {
-        return b;
+    append_all(a, &[b])
+}
+
+/// The bytes appending `parts` to audio of `frames` x `channels` at `rate` takes: the result,
+/// plus the copy of the audio it starts from (REVIEW item 231).
+pub fn append_bytes(frames: usize, channels: usize, rate: u32, parts: &[&AudioData]) -> u64 {
+    let more: u64 = parts
+        .iter()
+        .map(|p| (p.frames() as f64 * rate.max(1) as f64 / p.rate.max(1) as f64).ceil() as u64)
+        .sum();
+    let total = frames as u64 + more;
+    total.saturating_mul(channels.max(1) as u64).saturating_mul(4).saturating_add(frames as u64 * channels.max(1) as u64 * 4)
+}
+
+/// `first` followed by every one of `parts` (each conformed to `first`'s rate and channels),
+/// built once: joined one at a time, each step copied the growing result (REVIEW item 231).
+pub fn append_all(first: &AudioData, parts: &[&AudioData]) -> AudioData {
+    if first.channels() == 0 {
+        return parts.first().map(|p| append_all(p, &parts[1..])).unwrap_or_default();
     }
-    // nothing to add from audio with no channels (it indexed channel 0 - 1; REVIEW item 113)
-    if b.channels() == 0 {
-        return out;
-    }
-    for (ci, c) in out.ch.iter_mut().enumerate() {
-        c.extend_from_slice(&b.ch[ci.min(b.channels() - 1)]);
+    let chs = first.channels();
+    let conformed: Vec<AudioData> = parts.iter().map(|p| conform(p, first.rate, chs)).collect();
+    let total = first.frames() + conformed.iter().map(|c| c.frames()).sum::<usize>();
+    let mut out = AudioData { rate: first.rate, ch: Vec::with_capacity(chs) };
+    for ci in 0..chs {
+        let mut c = Vec::with_capacity(total);
+        c.extend_from_slice(&first.ch[ci]);
+        for p in conformed.iter().filter(|p| p.channels() > 0) {
+            c.extend_from_slice(&p.ch[ci.min(p.channels() - 1)]);
+        }
+        out.ch.push(c);
     }
     out
 }
@@ -820,7 +841,8 @@ impl App {
             && self
                 .session
                 .as_ref()
-                .map(|s| s.dirty && s.tracks.iter().any(|t| !t.clips.is_empty()))
+                // one rule for every close (REVIEW item 115)
+                .map(|s| s.worth_asking())
                 .unwrap_or(false)
         {
             items.insert(0, CloseItem::Session);
@@ -931,19 +953,25 @@ impl App {
                 if parts.is_empty() {
                     return Err("None of those files could be opened.".into());
                 }
+                // the memory for the whole result is checked first, and the result is built
+                // once (REVIEW item 231)
                 if to_current {
                     let n = parts.len();
+                    let (frames, chs, rate) = self.cur().map(|f| (f.data.frames(), f.data.channels(), f.data.rate)).unwrap_or((0, 1, 48000));
+                    let refs: Vec<&AudioData> = parts.iter().map(|p| &p.data).collect();
+                    audio::ensure_room(append_bytes(frames, chs, rate, &refs))?;
                     self.transform("Open Append", move |d, _, _| {
-                        parts.iter().fold(d.clone(), |acc, p| append(&acc, &p.data))
+                        let refs: Vec<&AudioData> = parts.iter().map(|p| &p.data).collect();
+                        append_all(d, &refs)
                     });
                     self.switch_mode(Mode::Waveform);
                     self.status = format!("Appended {n} files");
                 } else {
                     let (bits, float) = (parts[0].bits, parts[0].float);
-                    let mut all = parts[0].data.clone();
-                    for p in &parts[1..] {
-                        all = append(&all, &p.data);
-                    }
+                    let first = &parts[0].data;
+                    let refs: Vec<&AudioData> = parts[1..].iter().map(|p| &p.data).collect();
+                    audio::ensure_room(append_bytes(first.frames(), first.channels(), first.rate, &refs))?;
+                    let all = append_all(first, &refs);
                     let stem = paths[0]
                         .file_stem()
                         .map(|s| s.to_string_lossy().to_string())
@@ -1289,6 +1317,10 @@ impl App {
                         .ok_or("Make a time selection first.")?;
                     (a, b, format!("{} Bounce.wav", s.name))
                 };
+                // never silence for clips whose media are still loading (REVIEW item 291)
+                if let Some(why) = self.media_loading() {
+                    return Err(why);
+                }
                 crate::session::mix_room(copy.rate, a, b)?;
                 // the Master's effects, fader and automation are not baked in: the new track
                 // plays through the Master again (REVIEW item 100)

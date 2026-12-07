@@ -3,9 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 9. Access tokens do not come from the system's random source (Low)
+### - [x] 9. Access tokens do not come from the system's random source (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `new_token` takes 32 bytes from the system's random source (`getrandom::fill`, already vendored), the old hashes only if that fails. Test: `tests_review::item9_tokens_come_from_the_random_source`
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 3)
 
@@ -16,37 +17,6 @@ one.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it (`getrandom` is already in
 `vendor/crates`).
-
-### - [x] 26. A planted `ffmpeg` is taken for the bundled one (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 191, 271 and 272. Test: see #272
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. Release builds look only beside the program, but the dev build keeps the old search (#192), macOS adds `Resources` above programs outside a bundle (#196), and the new `trusted()` check is wrong (#191). Round 2, part 2.
-
-`src/ffmpeg.rs:65-84`: `bundled()` looks for `vendor/ffmpeg/bin/ffmpeg[.exe]` under the program's
-folder **and the five folders above it**, under the **current working folder**, and under the
-build machine's source folder (`CARGO_MANIFEST_DIR`, compiled in). `find()` prefers it to the
-system copy, and the first use runs it: a video import, an MP3/AAC export, or opening
-Preferences > Video (`usable`/`version` run `-version`). `video.rs` reaches it through `installed()` in
-`detect_decoder` (`src/video.rs:293`). Items 63 and 65 are two more ways in.
-
-- **Linux AppImage:** it runs from `/tmp/.mount_XXXX/usr/bin/`, so `/tmp/vendor/ffmpeg/bin/ffmpeg`
-  is searched; any account on the machine can create it, and the Linux build has no real copy
-  that would be found first. Another user's program runs as the person using AudioCraft.
-- **Windows:** above `C:\Program Files\AudioCraft` the search reaches `C:\`, where standard accounts
-  may create folders. An install without its own FFmpeg (every CI build before 0.23.1) runs
-  `C:\vendor\ffmpeg\bin\ffmpeg.exe`.
-- **Any system:** the working folder: AudioCraft started from a terminal, or a shortcut, in a
-  folder unpacked from a download that carries `vendor/ffmpeg/bin/`.
-
-**Fix:** release builds look only beside the program in the layout the packages use (the
-program's folder; on macOS the bundle's `Resources`); the folders above it, the working folder
-and `CARGO_MANIFEST_DIR` only under `cfg(debug_assertions)` for development. On Unix, also refuse a
-file that is writable by others or not owned by the user or root. Test: with a planted copy in
-the working folder and in a parent folder, `bundled()` returns neither in a release-style
-search (make the search roots a parameter so the test can pass them).
 
 ### - [x] 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
 
@@ -68,9 +38,10 @@ private new-file policy), and tighten an existing file's mode on start. Test (Un
 `listen` and a prefs save, both files are `0600`. Item 9 (where the tokens come from) applies to
 the hand-over token too: it is `mcp::new_token()`.
 
-### - [ ] 28. One slow connection holds the hand-over listener (Low)
+### - [x] 28. One slow connection holds the hand-over listener (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): each hand-over connection runs on a short-lived thread (at most 4, more are told "no") with a 2 s deadline for its whole request (`read_line_by`), and the line is capped at 128 KB. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -103,45 +74,6 @@ hashes as the Windows workflow now does; unpack into an empty staging folder and
 place only when it checks out; remove the archive on every path. Test with a local file URL:
 a wrong hash installs nothing and leaves the previous build in place.
 
-### - [x] 35. Opening a session contacts any server it names (Windows) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: on Windows a media path on a network share the session did not come from is never touched while opening (`library::foreign_share`): it shows as missing, for Relink Media. Test: `tests_review::item35_a_session_never_contacts_another_server`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 4)
-
-`src/library.rs` `resolve` (called for every media file of a session, `src/sesx.rs:586` and the
-native loader) runs `is_file()` on the session's paths: the absolute path, and the relative one
-joined to the session's folder (`join("//host/share/x.wav")` gives that UNC path). On Windows,
-touching `\\host\share` connects to that server and authenticates with the user's credentials
-(NTLM). Opening a session someone sent, or downloaded, sends them to a server of the sender's
-choosing, before anything is shown.
-
-**Fix:** when a session's media path is on a network share (UNC, `\\?\UNC\`, or a `file:`-style
-host) and the session did not come from that share, don't touch it while opening: mark those
-files offline and offer "Look for this session's media on \\host?" (remembered per host). Test:
-with a filesystem stand-in (make the existence check a parameter), resolving a session with a UNC
-path makes no call for it.
-
-### - [x] 63. Guessed Unix folders let a planted decoder run on Windows (High)
-
-- **Status:** Fixed
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-03, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. The guessed Unix folders are left out on Windows and come after the bundled and downloaded copies, filtered by `trusted`. Its test covers a test-only helper, not `detect_decoder` (#199). Round 2, part 2.
-
-`src/video.rs:275`: `decoder_folders` adds `/usr/bin`, `/usr/local/bin`, `/opt/ffmpeg/bin` and
-`/opt/homebrew/bin` on every system; on Windows they become `C:\usr\bin` and so on, on the working
-folder's drive, where standard accounts may create folders. `detect_decoder` (`:288`) searches them
-two levels deep with `exe_below`, before the bundled and downloaded copies. With Preferences > Video
-on Automatic, a video import runs `C:\opt\ffmpeg\bin\x\ffmpeg.exe` planted by another account,
-and Detect saves it as the decoder for good.
-
-**Fix:** add the Unix folders only under `cfg(unix)`; search `bundled()` and the downloaded builds
-before guessed folders (as the Preferences label and `ffmpeg::find()` already do). **Test:** with the
-OS as a parameter, `decoder_folders` for "windows" has no path starting with `/`; with a bundled
-copy present, `detect_decoder` returns it first.
-
 ### - [x] 64. A finished download keeps overriding the decoder choice (Medium)
 
 - **Status:** Fixed
@@ -159,26 +91,10 @@ the downloaded one; a PATH with a network folder stalls each repaint.
 **Test:** with "Installed X" set and the Video page open, click Automatic and run two frames:
 `video_decoder_exe` stays empty and the list is scanned at most once.
 
-### - [x] 65. Relative PATH entries search the working folder (Medium)
+### - [x] 66. The hand-over trusts whoever answers on the port (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 193) is fixed. Test: see #193
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-03, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. `system_dirs` keeps only absolute PATH entries, but the download runs `curl` and `tar` by bare name (#193) and a relative selected decoder path is still accepted (#197). Round 2, part 2.
-
-`src/ffmpeg.rs:111`: `on_path` joins `exe_name()` to every PATH entry without checking it is
-absolute; an empty entry (a trailing `;`, very common on Windows) gives the bare `ffmpeg.exe`, and
-`find()` runs it through `usable()` (`:137`). With no bundled copy and no decoder chosen, AudioCraft
-started from a folder holding a planted `ffmpeg.exe` runs it on an MP3 export or a video import:
-item 26's working-folder case through another door.
-
-**Fix:** skip entries where `!d.is_absolute()` in `system_dirs`. **Test:**
-`system_dirs("windows", Some("C:\\a;;.;rel"))` returns only `C:\a`.
-
-### - [ ] 66. The hand-over trusts whoever answers on the port (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `instance.json` holds a second secret (`proof`) the listener answers with (`ok <proof>`); a start accepts only that answer. Test: `instance::tests::a_fake_listener_is_not_trusted`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -190,9 +106,10 @@ and the double-clicked files never open: the server never proves it is AudioCraf
 only that, and checks the pid in the file is alive first. **Test:** a fake listener answering a plain
 "ok" makes `hand_over` return false (info path as a parameter).
 
-### - [ ] 67. Unbounded read of the hand-over answer (Low)
+### - [x] 67. Unbounded read of the hand-over answer (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the answer is read through a 256-byte window. Test: `instance::tests::a_fake_listener_is_not_trusted` (1 MB without a newline)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -221,7 +138,8 @@ parameter): `download` returns an error within the limit.
 
 ### - [ ] 72. The newest instance takes and then clears the hand-over record (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `listen` leaves `instance.json` to an AudioCraft recorded there that is running and answers as itself (`claim` asks it with a ping), so the newest start never takes the files from an older window or clears its record; still open: the window opens before `listen`, so a second double-click in that moment starts another AudioCraft. Test: `instance::tests::a_live_instance_keeps_its_record`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -234,9 +152,10 @@ AudioCraft.
 write it earlier in startup, or hold a lock file or named mutex while starting. **Test:** with a fake
 live instance recorded, `listen()` leaves the file unchanged.
 
-### - [ ] 73. The 257th handed-over file vanishes (Low)
+### - [x] 73. The 257th handed-over file vanishes (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a hand-over of more than `MAX_PATHS` files is refused (the new start opens them itself), and a start with more never hands them over. Test: `instance::tests::only_absolute_paths_and_never_too_many`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -246,9 +165,10 @@ start exits and the rest never open.
 **Fix:** `hand_over` starts normally for more than `MAX_PATHS` files, or the listener answers "no".
 **Test:** a request with 300 paths is refused.
 
-### - [ ] 74. A timed-out hand-over is opened anyway (Low)
+### - [x] 74. A timed-out hand-over is opened anyway (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the paths go to the window only once "ok" was written; with a thread per connection no request waits behind another. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -261,9 +181,10 @@ too.
 `ANSWER` ago. **Test:** a client that sends a valid line and closes at once: the listener sends
 nothing.
 
-### - [ ] 75. The hand-over accept loop spins on errors (Low)
+### - [x] 75. The hand-over accept loop spins on errors (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): an accept error waits 100 ms (and the loop ends after a minute of them). Test: none (needs a failing accept)
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -273,9 +194,10 @@ as EMFILE (file-descriptor limit) runs one core at 100 %, competing with the aud
 **Fix:** sleep about 100 ms on an error (and stop after a long run of them). **Test:** the loop as a
 function over an iterator of `Result`s: 1000 errors take at least the backoff time.
 
-### - [ ] 76. Decoders folder outside the user's own space (Low)
+### - [x] 76. Decoders folder outside the user's own space (Low)
 
-- **Status:** Fixed in part, see #194
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the rest (item 194) is fixed. Test: see #194
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-03, still present
 - **Fixed:** 2026-12-04, commit `e1bd92e8`. The base must be absolute and there is no fallback to the temporary folder, but nothing checks that the folder is private (#194). Round 2, part 2.
@@ -289,23 +211,6 @@ symlink makes `curl -o` write over the victim's file.
 **Fix:** ignore non-absolute values; without a private base, refuse to download and list nothing.
 **Test:** with the environment as a parameter, a relative `XDG_DATA_HOME`, or no `HOME`/XDG, gives no
 folder (or a private one), never under `temp_dir`.
-
-### - [x] 135. Speech runs a `powershell.exe` from AudioCraft's folder (Windows) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: PowerShell runs from the system folder (`ffmpeg::system_program`, `GetSystemDirectoryW`). Test: `tests_review::item135_system_tools_run_by_full_path`
-- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
-- **Re-checked:** 2026-12-04, still present (round 2, part 5), `src/speech.rs:81`, `:202`; `ffmpeg::command` also runs a bare `powershell.exe`
-
-`src/speech.rs:191` (and `installed_voices`, `:70`) start `powershell.exe` by bare name. The search
-starts with AudioCraft's own folder; the real copy, in `System32\WindowsPowerShell\v1.0`, is reached
-only through PATH. A portable AudioCraft unpacked into Downloads next to a planted `powershell.exe` runs
-it, with the user's text on its command line, as soon as Generate Speech lists voices. Same family as
-items 26 and 63.
-
-**Fix:** build the absolute path from the system folder (`GetSystemDirectoryW` +
-`WindowsPowerShell\v1.0\powershell.exe`). **Test:** a `powershell_path()` helper returns an absolute
-path under the system root.
 
 ### - [x] 162. The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Medium)
 
@@ -362,44 +267,10 @@ by the user or root and not writable by others; skip the owner check for the pro
 **Test:** `trusted()` with a stand-in uid: a root- or admin-owned file in the program's folder passes, a
 symlink fails, and HOME is not consulted.
 
-### - [x] 192. The dev build keeps the unsafe FFmpeg search (Medium)
+### - [x] 194. The decoders folder is not checked to be private (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: a development build searches its own folder and the source folder it was built from, never the working folder or the folders above. Test: `tests_review::item192_dev_build_never_searches_the_working_folder`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/ffmpeg.rs:79`: item 26 is fixed only for release builds. With `debug_assertions` on (the dev
-profile, which Cargo.toml calls the everyday build and README's `cargo build` makes), the search still
-covers the working folder, five folders above the program and `CARGO_MANIFEST_DIR`, with no trust check
-on Windows. A source build run from Downloads (holding an unpacked `vendor\ffmpeg\bin\ffmpeg.exe`),
-or with another account's `F:\vendor\ffmpeg\bin\ffmpeg.exe`, runs that file on the first MP3
-export. `ffmpeg::tests::bundled_decoder_is_found_and_runs` still passes only because of these roots
-(item 178).
-
-**Fix:** an explicit opt-in (`AUDIOCRAFT_DEV_FFMPEG_SEARCH` or a cargo feature) instead of
-`cfg!(debug_assertions)`, or only `CARGO_MANIFEST_DIR` as a dev root. **Test:** without the opt-in, the
-dev build's roots are exactly the program's own folder.
-
-### - [x] 193. The decoder download runs `curl` and `tar` by bare name (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: curl and tar run by full path: the system folder on Windows, an absolute PATH entry elsewhere. Test: `tests_review::item135_system_tools_run_by_full_path`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/ffmpeg.rs:346` (and `tar` at `:359`): on Windows Rust's `Command` looks in the program's own folder
-before System32; on Unix `posix_spawnp` treats an empty or relative PATH entry as the working folder,
-and `system_dirs`' absolute-only filter (item 65's fix) does not apply here. A portable AudioCraft in
-Downloads next to a drive-by `curl.exe` runs it on Download, then unpacks and runs its output as ffmpeg;
-on Linux with `PATH=/usr/bin:` and a `tar` script in the start folder, that script runs. Same family as
-items 135 and 162.
-
-**Fix:** on Windows run `System32\curl.exe` and `tar.exe` (`GetSystemDirectoryW`); on Unix resolve
-through `system_dirs` and run by absolute path. **Test:** the helper resolving the tools returns
-absolute paths under the system folder (Windows) or an absolute PATH entry (Unix).
-
-### - [ ] 194. The decoders folder is not checked to be private (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): downloaded and installed decoders are listed only when `trusted()` (on Unix: the person's own, writable by no one else, folders above too; `ffmpeg::builds_in`), and a download makes its folders mode 0700. Test: `tests_review::item194_a_world_writable_decoders_folder_lists_nothing` (Unix)
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:202`: item 76's fix makes `install_root_from` require an absolute base, but not a private
@@ -413,24 +284,10 @@ import runs it.
 user or writable by others; apply `trusted()` to what `exe_below` returns. **Test:** with a
 world-writable stand-in folder, `installed()` returns nothing.
 
-### - [ ] 196. macOS searches `../Resources` outside a bundle (Low)
+### - [x] 197. A relative selected decoder path is checked in one place and run from another (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/ffmpeg.rs:91`: `bundled_roots` adds `<parent of the program's folder>/Resources` for any program,
-not only `X.app/Contents/MacOS`. A release `audiocraft` in `~/.cargo/bin` or `~/Downloads/ac/bin/`
-searches `~/.cargo/Resources/vendor/ffmpeg/bin/ffmpeg` or `~/Downloads/ac/Resources/...`; a downloaded
-folder with that layout is the user's, passes `trusted()`, and runs on the first export. A gap in item
-26's fix.
-
-**Fix:** add `Resources` only when the program's folder is `MacOS` inside `Contents`. **Test:**
-`bundled_roots` for `/x/bin/audiocraft` has no `Resources` entry; for `/A.app/Contents/MacOS/audiocraft`
-it has one.
-
-### - [ ] 197. A relative selected decoder path is checked in one place and run from another (Low)
-
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `set_selected`, `selected` and `video::ensure_decoder` take only absolute paths. Test: `tests_review::item197_a_relative_decoder_path_is_refused`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:19`: a path typed in the "Other" box or from an imported settings file is checked with
@@ -442,9 +299,10 @@ separator runs a file from the working folder: item 65's door again. With `video
 **Fix:** accept only absolute paths in `set_selected`, `selected` and `video::ensure_decoder`. **Test:**
 `set_selected("ffmpeg")` and `set_selected("bin/ffmpeg")` are refused.
 
-### - [ ] 198. The hand-over accepts relative paths (Low)
+### - [x] 198. The hand-over accepts relative paths (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `parse_request` keeps only absolute paths and refuses a request with none left. Test: `instance::tests::only_absolute_paths_and_never_too_many`
 - **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
 
 `src/instance.rs:47`: `parse_request` accepts any non-empty string, though a real sender always sends
@@ -454,21 +312,6 @@ started in.
 
 **Fix:** keep only `Path::is_absolute()` entries and answer "no" if none are left. **Test:**
 `parse_request` with `["x.sesx", "/abs/y.sesx"]` keeps only the second.
-
-### - [x] 229. Backups are named from the session's inner name (path traversal) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: backups are named from the session file's own name, cleaned by `library::safe_file_stem`. Test: `tests_review::item229_backup_names_stay_in_their_folder`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
-
-`src/app.rs:5932`: `stem = bare_name(&s.name)` keeps separators, `..` and a drive letter, and
-`dir.join(format!("{prefix}{stamp}.acsession"))` follows them. A `.sesx` `<name>` of
-`..\..\Desktop\pwn` gets `Desktop\pwn_backup_<stamp>.acsession` written after the first edit
-(auto-save is on by default); a name with `:` makes an NTFS alternate stream the clean-up never sees.
-
-**Fix:** name backups from the session file's own stem, or replace separators, `:` and forbidden
-characters and refuse `.`/`..`. **Test:** `write_backup` with `s.name = "../../x"` writes only inside
-`<session dir>/Backups`.
 
 ### - [x] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
 

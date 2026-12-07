@@ -54,6 +54,10 @@ mod speech;
 mod sysinfo;
 mod sysui;
 #[cfg(test)]
+mod alloc_count;
+#[cfg(test)]
+mod buildcopy;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_app;
@@ -111,7 +115,6 @@ On Windows, `start /wait audiocraft --batch ...` waits for it to finish and give
 Batch steps:";
 
 /// The options that print to the console (and the batch run, whose result is printed).
-#[cfg(windows)]
 const CONSOLE_OPTIONS: [&str; 9] =
     ["--help", "-h", "--version", "-V", "--list-commands", "--inspect-session", "--batch", "--craft-theme-json", "--probe-plugin"];
 
@@ -119,13 +122,85 @@ const CONSOLE_OPTIONS: [&str; 9] =
 /// an option that prints, it writes to the console it was started from, so `audiocraft --version`
 /// in cmd or PowerShell shows its answer (REVIEW item 163).
 fn attach_console_for_output() {
-    #[cfg(windows)]
     if std::env::args().skip(1).any(|a| CONSOLE_OPTIONS.contains(&a.as_str())) {
-        // SAFETY: no preconditions; it fails harmlessly when there is no parent console or the
-        // output is already redirected to a file or a pipe
-        unsafe {
-            windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
+        attach_parent_console();
+    }
+}
+
+/// Write to the console this program was started from (Windows; elsewhere output already goes
+/// there).
+fn attach_parent_console() {
+    // SAFETY: no preconditions; it fails harmlessly when there is no parent console or the
+    // output is already redirected to a file or a pipe
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
+    }
+}
+
+/// Options that take a value, and options that stand alone (`--bench` takes an optional file).
+const VALUE_OPTIONS: &[&str] = &[
+    "--screenshot",
+    "--fxshot",
+    "--shot-dialog",
+    "--workspace",
+    "--probe-plugin",
+    "--batch",
+    "--do",
+    "--out",
+    "--inspect-session",
+];
+const FLAG_OPTIONS: &[&str] = &[
+    "--demo",
+    "--multitrack",
+    "--mixer",
+    "--spectral",
+    "--pitch",
+    "--autoshot",
+    "--selshot",
+    "--mcp-stdio",
+    "--craft-theme-json",
+    "--list-commands",
+    "--version",
+    "-V",
+    "--help",
+    "-h",
+];
+
+/// Command-line mistakes, found before anything runs (REVIEW items 176, 177): an unknown
+/// `--` option (it was opened as a file), an option without its value (the window opened and
+/// a script waited for a person), and `--do`/`--out` without `--batch` (ignored).
+pub fn check_args(args: &[String]) -> Result<(), String> {
+    let mut i = 0;
+    let (mut batch, mut needs_batch) = (false, None);
+    while i < args.len() {
+        let a = args[i].as_str();
+        if VALUE_OPTIONS.contains(&a) {
+            match args.get(i + 1) {
+                Some(v) if !v.trim().is_empty() && !v.starts_with("--") => {}
+                _ => return Err(format!("{a} needs a value (see --help)")),
+            }
+            if a == "--batch" {
+                batch = true;
+            }
+            if a == "--do" || a == "--out" {
+                needs_batch = Some(a);
+            }
+            i += 2;
+            continue;
         }
+        if a == "--bench" {
+            i += if args.get(i + 1).is_some_and(|v| !v.starts_with("--")) { 2 } else { 1 };
+            continue;
+        }
+        if !FLAG_OPTIONS.contains(&a) && a.starts_with("--") {
+            return Err(format!("unknown option {a} (see --help)"));
+        }
+        i += 1;
+    }
+    match needs_batch {
+        Some(o) if !batch => Err(format!("{o} works with --batch (see --help)")),
+        _ => Ok(()),
     }
 }
 
@@ -146,6 +221,12 @@ pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLoc
 fn main() -> eframe::Result<()> {
     STARTED.get_or_init(std::time::Instant::now);
     attach_console_for_output();
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = check_args(&argv) {
+        attach_parent_console();
+        eprintln!("error: {e}");
+        std::process::exit(2);
+    }
     let mut args = std::env::args().skip(1);
     let mut screenshot: Option<PathBuf> = None;
     let mut demo = false;
@@ -164,7 +245,7 @@ fn main() -> eframe::Result<()> {
             "--demo" => demo = true,
             "--multitrack" => multi = true,
             "--mixer" => multi = true,
-            "--spectral" | "--pitch" | "--autoshot" => {}
+            "--spectral" | "--pitch" | "--autoshot" | "--selshot" => {}
             "--workspace" => {
                 // read again by the app; skip the name here
                 let _ = args.next();
@@ -177,6 +258,9 @@ fn main() -> eframe::Result<()> {
                 if code != 0 || !plugins::hosted_loaded() {
                     std::process::exit(code);
                 }
+                // the VST3 module exits on this (the main) thread first, as AGENTS.md has it
+                // (REVIEW item 176)
+                plugins::shutdown_hosting();
                 plugins::finish_without_teardown();
             }
             "--mcp-stdio" => {
@@ -483,6 +567,42 @@ fn app_icon(size: u32) -> egui::IconData {
         rgba: icon::rgba(size),
         width: size,
         height: size,
+    }
+}
+
+#[cfg(test)]
+mod arg_tests {
+    use super::check_args;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// REVIEW items 176, 177: mistakes on the command line are said, never run.
+    #[test]
+    fn command_line_mistakes_are_refused() {
+        for bad in [
+            &["--batch"][..],
+            &["--bogus"],
+            &["--out", "x.wav"],
+            &["--probe-plugin"],
+            &["--probe-plugin", ""],
+            &["--scrennshot", "out.png"],
+            &["--screenshot", "--demo"],
+        ] {
+            assert!(check_args(&v(bad)).is_err(), "{bad:?}");
+        }
+        for good in [
+            &["song.sesx"][..],
+            &["--batch", "in.wav", "--do", "process.normalize", "--out", "o.wav"],
+            &["--screenshot", "s.png", "--demo", "--multitrack"],
+            &["--bench"],
+            &["--bench", "b.md"],
+            &["--version"],
+            &["-psn_0_12345"],
+        ] {
+            assert!(check_args(&v(good)).is_ok(), "{good:?}");
+        }
     }
 }
 

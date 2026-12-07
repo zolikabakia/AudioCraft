@@ -74,7 +74,6 @@ impl AudioData {
             ch: self.ch.iter().map(|c| c[a..b].to_vec()).collect(),
         }
     }
-    /// Remove a range and return the remainder.
     /// This audio without every range in `cuts` (any order; overlaps join), built in one pass:
     /// one copy per channel however many ranges go (cutting them one at a time copied the whole
     /// file once per pause; REVIEW item 144).
@@ -109,6 +108,7 @@ impl AudioData {
         }
     }
 
+    /// Remove a range and return the remainder.
     pub fn without(&self, a: usize, b: usize) -> AudioData {
         let n = self.frames();
         let a = a.min(n);
@@ -752,6 +752,82 @@ fn utc_now() -> (String, String) {
 }
 
 /// Insert a Broadcast Wave `bext` chunk into WAV bytes.
+/// The metadata key an export puts its markers under (JSON: `[[seconds, length, name], ...]`).
+pub const MARKERS_KEY: &str = "markers";
+
+/// Markers as an export carries them in its metadata (see `MARKERS_KEY`).
+pub fn markers_to_meta(meta: &mut std::collections::BTreeMap<String, String>, markers: &[crate::session::Marker], from: f64, to: f64) {
+    let v: Vec<serde_json::Value> = markers
+        .iter()
+        .filter(|m| m.time >= from && m.time <= to)
+        .map(|m| serde_json::json!([m.time - from, m.duration, m.name]))
+        .collect();
+    if !v.is_empty() {
+        meta.insert(MARKERS_KEY.into(), serde_json::Value::Array(v).to_string());
+    }
+}
+
+fn markers_from_meta(s: &str) -> Vec<(f64, f64, String)> {
+    serde_json::from_str::<Vec<(f64, f64, String)>>(s).unwrap_or_default()
+}
+
+/// Append a `cue ` chunk and a `LIST adtl` with each marker's name (`labl`) and, for a region,
+/// its length (`ltxt`), positions in samples at `rate`. A plain RIFF file only.
+fn add_cue(mut wav: Vec<u8>, markers: &[(f64, f64, String)], rate: u32) -> Vec<u8> {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || markers.is_empty() {
+        return wav;
+    }
+    let at = |t: f64| (t.max(0.0) * rate as f64).round().min(u32::MAX as f64) as u32;
+    let mut cue = Vec::new();
+    cue.extend_from_slice(&(markers.len() as u32).to_le_bytes());
+    for (i, (t, _, _)) in markers.iter().enumerate() {
+        let id = i as u32 + 1;
+        cue.extend_from_slice(&id.to_le_bytes());
+        cue.extend_from_slice(&at(*t).to_le_bytes());
+        cue.extend_from_slice(b"data");
+        cue.extend_from_slice(&0u32.to_le_bytes());
+        cue.extend_from_slice(&0u32.to_le_bytes());
+        cue.extend_from_slice(&at(*t).to_le_bytes());
+    }
+    let mut adtl = b"adtl".to_vec();
+    for (i, (_, len, name)) in markers.iter().enumerate() {
+        let id = i as u32 + 1;
+        let mut text: Vec<u8> = name.bytes().filter(|c| *c != 0).take(1024).collect();
+        text.push(0);
+        adtl.extend_from_slice(b"labl");
+        adtl.extend_from_slice(&(4 + text.len() as u32).to_le_bytes());
+        adtl.extend_from_slice(&id.to_le_bytes());
+        adtl.extend_from_slice(&text);
+        if text.len() % 2 == 1 {
+            adtl.push(0);
+        }
+        if *len > 0.0 && len.is_finite() {
+            adtl.extend_from_slice(b"ltxt");
+            adtl.extend_from_slice(&20u32.to_le_bytes());
+            adtl.extend_from_slice(&id.to_le_bytes());
+            adtl.extend_from_slice(&at(*len).to_le_bytes());
+            adtl.extend_from_slice(b"rgn ");
+            adtl.extend_from_slice(&[0u8; 8]);
+        }
+    }
+    wav.extend_from_slice(b"cue ");
+    wav.extend_from_slice(&(cue.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&cue);
+    wav.extend_from_slice(b"LIST");
+    wav.extend_from_slice(&(adtl.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&adtl);
+    let riff = riff_size(wav.len()).unwrap_or(u32::MAX);
+    wav[4..8].copy_from_slice(&riff.to_le_bytes());
+    wav
+}
+
+/// The RIFF size field for a WAV of `len` bytes; an error past 4 GB, where the field can't hold
+/// it (metadata added after the size check pushed a file over and wrapped it; REVIEW item 54).
+pub fn riff_size(len: usize) -> Result<u32, String> {
+    u32::try_from(len.saturating_sub(8))
+        .map_err(|_| "the file with its metadata would be larger than a WAV can hold (4 GB): save as RF64 by choosing 32-bit float, or untick the metadata".to_string())
+}
+
 fn add_bext(mut wav: Vec<u8>, description: &str, time_reference: u64) -> Vec<u8> {
     if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return wav;
@@ -784,7 +860,7 @@ fn add_bext(mut wav: Vec<u8>, description: &str, time_reference: u64) -> Vec<u8>
     let tail = wav.split_off(12);
     wav.extend_from_slice(&chunk);
     wav.extend_from_slice(&tail);
-    let riff = (wav.len() - 8) as u32;
+    let riff = riff_size(wav.len()).unwrap_or(u32::MAX);
     wav[4..8].copy_from_slice(&riff.to_le_bytes());
     wav
 }
@@ -796,7 +872,27 @@ pub fn has_bext(path: &Path) -> bool {
     let n = std::fs::File::open(path)
         .and_then(|mut f| f.read(&mut buf))
         .unwrap_or(0);
-    buf[..n].windows(4).any(|w| w == b"bext")
+    wav_has_chunk(&buf[..n], b"bext")
+}
+
+/// Whether the RIFF chunks in `head` (the start of a WAV) include `id`, walking chunk headers:
+/// the bytes "bext" in samples or a comment are no chunk (REVIEW item 62).
+pub fn wav_has_chunk(head: &[u8], id: &[u8; 4]) -> bool {
+    if head.len() < 12 || !(head.starts_with(b"RIFF") || head.starts_with(b"RF64")) || &head[8..12] != b"WAVE" {
+        return false;
+    }
+    let mut at = 12usize;
+    while at + 8 <= head.len() {
+        if &head[at..at + 4] == id {
+            return true;
+        }
+        let size = u32::from_le_bytes([head[at + 4], head[at + 5], head[at + 6], head[at + 7]]) as usize;
+        let Some(next) = at.checked_add(8).and_then(|x| x.checked_add(size + (size & 1))) else {
+            return false;
+        };
+        at = next;
+    }
+    false
 }
 
 fn ext80(rate: f64) -> [u8; 10] {
@@ -813,7 +909,7 @@ fn ext80(rate: f64) -> [u8; 10] {
     out
 }
 
-fn aiff_bytes(d: &AudioData, bits: u16) -> Vec<u8> {
+fn aiff_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     let mut dz = Dither::new(crate::prefs::dither_lsb());
     let bits = if bits == 24 {
         24u16
@@ -826,6 +922,9 @@ fn aiff_bytes(d: &AudioData, bits: u16) -> Vec<u8> {
     let n = d.frames();
     let chs = d.channels();
     let data_len = n * chs * bps;
+    // AIFF's sizes are 32-bit: past 4 GB they wrapped and the file was broken without a word
+    // (REVIEW item 16)
+    aiff_fits(n, chs, bps)?;
     let mut v = Vec::with_capacity(54 + data_len);
     v.extend_from_slice(b"FORM");
     v.extend_from_slice(&((4 + 26 + 16 + data_len) as u32).to_be_bytes());
@@ -848,7 +947,16 @@ fn aiff_bytes(d: &AudioData, bits: u16) -> Vec<u8> {
             v.extend_from_slice(&be[4 - bps..]);
         }
     }
-    v
+    Ok(v)
+}
+
+/// Whether an AIFF of `frames` x `channels` x `bytes` per sample fits its 32-bit sizes.
+pub fn aiff_fits(frames: usize, channels: usize, bytes: usize) -> Result<(), String> {
+    let data = frames.checked_mul(channels).and_then(|x| x.checked_mul(bytes));
+    match data.and_then(|d| d.checked_add(4 + 26 + 16)) {
+        Some(total) if total <= u32::MAX as usize && frames <= u32::MAX as usize => Ok(()),
+        _ => Err("the audio is too long for an AIFF file (4 GB): save as WAV with 32-bit float (RF64), or split it".into()),
+    }
 }
 
 /// A FLAC file of `d` at 16 or 24 bits. The samples are quantized (and dithered) here, exactly
@@ -918,13 +1026,18 @@ fn add_info(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>)
     wav.extend_from_slice(b"LIST");
     wav.extend_from_slice(&(body.len() as u32).to_le_bytes());
     wav.extend_from_slice(&body);
-    let riff = (wav.len() - 8) as u32;
+    let riff = riff_size(wav.len()).unwrap_or(u32::MAX);
     wav[4..8].copy_from_slice(&riff.to_le_bytes());
     wav
 }
 
 /// Append an iXML chunk with the production fields (skipped when there are none).
 fn add_ixml(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
+    // a plain RIFF file only: an RF64 file (a float WAV over 4 GB) keeps 0xFFFFFFFF there and
+    // its sizes in `ds64` (REVIEW item 17), as `add_bext` and `add_info` already do
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" {
+        return wav;
+    }
     let fields = [
         ("Project", "PROJECT"),
         ("Scene", "SCENE"),
@@ -955,7 +1068,7 @@ fn add_ixml(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>)
     wav.extend_from_slice(b"iXML");
     wav.extend_from_slice(&(x.len() as u32).to_le_bytes());
     wav.extend_from_slice(&x);
-    let riff = (wav.len() - 8) as u32;
+    let riff = riff_size(wav.len()).unwrap_or(u32::MAX);
     wav[4..8].copy_from_slice(&riff.to_le_bytes());
     wav
 }
@@ -1086,9 +1199,17 @@ fn save_encoded(
             }
             bytes = add_info(bytes, meta);
             bytes = add_ixml(bytes, meta);
+            // markers as cue points with their names (and lengths for regions), when the
+            // export asked for them (REVIEW item 114)
+            if let Some(m) = meta.get(MARKERS_KEY) {
+                bytes = add_cue(bytes, &markers_from_meta(m), d.rate);
+            }
+            if bytes.starts_with(b"RIFF") {
+                riff_size(bytes.len())?;
+            }
             write_atomic(path, &bytes)
         }
-        SaveFormat::Aiff => write_atomic(path, &aiff_bytes(d, if float { 24 } else { bits })),
+        SaveFormat::Aiff => write_atomic(path, &aiff_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Flac => write_atomic(path, &flac_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Mp3 | SaveFormat::Aac => {
             let exe = ffmpeg().ok_or("MP3 and AAC export use FFmpeg, which was not found beside the app or on PATH. Reinstall AudioCraft with vendor/ffmpeg, or save as WAV, AIFF or FLAC.")?;

@@ -18,12 +18,31 @@ pub struct Monitor {
     last: Option<(Instant, u64)>,
     pub snap: Snapshot,
     at: Option<Instant>,
+    /// The free-space question on its way (asked on a helper thread: on a network share that
+    /// dropped it can take seconds; REVIEW item 151).
+    disk: Option<std::sync::mpsc::Receiver<Option<u64>>>,
 }
 
 
 impl Monitor {
     /// Refresh about once a second.
     pub fn tick(&mut self, path: Option<&std::path::Path>) -> Snapshot {
+        self.tick_with(path, imp::disk_free)
+    }
+
+    /// `tick` with the free-space question given (tests use a slow one). It is asked on a
+    /// helper thread and its answer shown when it comes; never asked again while one is out.
+    pub fn tick_with(&mut self, path: Option<&std::path::Path>, free: fn(&std::path::Path) -> Option<u64>) -> Snapshot {
+        if let Some(rx) = &self.disk {
+            match rx.try_recv() {
+                Ok(v) => {
+                    self.snap.disk_free = v;
+                    self.disk = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.disk = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if self
             .at
             .map(|t| t.elapsed().as_secs_f32() < 1.0)
@@ -35,7 +54,17 @@ impl Monitor {
         let dir = path
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .or_else(|| std::env::current_dir().ok());
-        self.snap.disk_free = dir.and_then(|d| imp::disk_free(&d));
+        if self.disk.is_none()
+            && let Some(d) = dir
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let asked = std::thread::Builder::new().name("disk-free".into()).spawn(move || {
+                let _ = tx.send(free(&d));
+            });
+            if asked.is_ok() {
+                self.disk = Some(rx);
+            }
+        }
         self.snap.mem = imp::memory();
         if let Some(cpu_now) = imp::cpu_time_100ns() {
             let now = Instant::now();

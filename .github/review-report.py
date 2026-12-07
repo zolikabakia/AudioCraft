@@ -21,14 +21,26 @@ FIRST = {"error", "dead_code", "unused_variables", "unused_imports", "unused_mut
 
 
 def clippy(path):
+    """The findings, and whether clippy ran at all: cargo ends a build with `build-finished`;
+    without it, or a failed build with no compiler message, cargo stopped before compiling
+    (Cargo.lock out of date, a vendored crate missing) and "0 findings" would be untrue."""
     seen, items = set(), []
-    for line in open(path, encoding="utf-8", errors="replace"):
+    finished, success, messages = False, False, 0
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").readlines()
+    except OSError:
+        lines = []
+    for line in lines:
         try:
             m = json.loads(line)
         except ValueError:
             continue
+        if m.get("reason") == "build-finished":
+            finished, success = True, bool(m.get("success"))
+            continue
         if m.get("reason") != "compiler-message":
             continue
+        messages += 1
         msg = m["message"]
         if msg.get("level") not in ("warning", "error"):
             continue
@@ -53,7 +65,8 @@ def clippy(path):
             fix = c["message"] + (f": `{one[:100]}`" if one and "\n" not in one and "`" not in one else "")
             break
         items.append({"code": code, "level": msg["level"], "file": f, "line": s["line_start"], "msg": msg["message"], "fix": fix})
-    return items
+    ran = finished and (success or messages > 0)
+    return items, ran
 
 
 def audit(path):
@@ -74,7 +87,7 @@ def audit(path):
 
 
 def main():
-    items = clippy(sys.argv[1])
+    items, ran = clippy(sys.argv[1])
     adv = audit(sys.argv[2]) if len(sys.argv) > 2 else None
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
@@ -82,7 +95,9 @@ def main():
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}. "
                f"Manual review findings are in [REVIEW.md](https://github.com/{repo}/blob/main/REVIEW.md)." if repo else "Manual review findings are in REVIEW.md.")
     out.append("")
-    out.append(f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
+    lint = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
+            if ran else "**clippy did not run** (cargo stopped before compiling: see the Clippy step's log); ")
+    out.append(lint
                + ("**no known vulnerable dependencies**." if adv == [] else
                   f"**{len(adv)} dependency advisories**." if adv else "dependency audit did not run."))
     out.append("")

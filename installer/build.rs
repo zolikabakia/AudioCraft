@@ -39,12 +39,19 @@ fn main() {
         }
         let mut list = Vec::new();
         files(&dir, &dir, &mut list);
+        assert!(
+            list.iter().any(|p| p.strip_prefix(&dir).is_ok_and(|r| r == std::path::Path::new("audiocraft.exe"))),
+            "the payload folder {} has no audiocraft.exe",
+            dir.display()
+        );
         for p in list {
             let rel = p.strip_prefix(&dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             if rel == "version.txt" {
                 continue;
             }
-            let data = fs::read(&p).unwrap_or_default();
+            // a file that can't be read stops the build: packed empty, a 0-byte audiocraft.exe
+            // was installed (REVIEW item 167)
+            let data = fs::read(&p).unwrap_or_else(|e| panic!("cannot read {} for the installer: {e}", p.display()));
             let packed = miniz_oxide::deflate::compress_to_vec(&data, 6);
             payload.extend_from_slice(&(rel.len() as u16).to_le_bytes());
             payload.extend_from_slice(rel.as_bytes());

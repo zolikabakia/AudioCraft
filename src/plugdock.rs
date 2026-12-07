@@ -74,9 +74,7 @@ impl PlugDock {
 
 /// Short label for the rack a plug-in sits in.
 fn target_label(app: &App, t: RackTarget) -> String {
-    app.rack_get(t)
-        .map(|(l, _, _)| l)
-        .unwrap_or_else(|| "(gone)".into())
+    app.rack_label(t).unwrap_or_else(|| "(gone)".into())
 }
 
 /// Whether an egui window, menu or popup lies over `area` (the native editor would hide it,
@@ -145,8 +143,8 @@ impl App {
 
     /// Whether a rack slot holds a hosted (VST3/CLAP) plug-in.
     pub fn slot_is_hosted(&self, t: RackTarget, slot: usize) -> bool {
-        self.rack_get(t)
-            .and_then(|(_, s, _)| {
+        self.rack_slots(t)
+            .and_then(|s| {
                 s.get(slot).map(
                     |s| matches!(&s.effect, Effect::Plugin { id, .. } if plugins::is_hosted(id)),
                 )
@@ -194,12 +192,15 @@ impl App {
         slot: usize,
         sync: bool,
     ) -> Option<(Option<Result<usize, u64>>, usize, EffectSlot)> {
-        let (_, slots, _) = self.rack_get(t)?;
-        let s = slots.get(slot)?.clone();
-        if !s.enabled {
-            return None;
-        }
-        let nth = slots[..slot].iter().filter(|x| x.enabled).count();
+        // the one slot copied, never the whole rack (REVIEW item 133)
+        let (s, nth) = {
+            let slots = self.rack_slots(t)?;
+            let s = slots.get(slot)?;
+            if !s.enabled {
+                return None;
+            }
+            (s.clone(), slots[..slot].iter().filter(|x| x.enabled).count())
+        };
         let which = match t {
             RackTarget::File(id) => {
                 if self.mode != crate::app::Mode::Waveform
@@ -324,8 +325,7 @@ impl App {
 
     /// The instance id of rack `t`'s slot `slot`, if there is one.
     pub fn slot_uid_at(&self, t: RackTarget, slot: usize) -> Option<u64> {
-        let (_, slots, _) = self.rack_get(t)?;
-        slots.get(slot).map(|s| s.uid)
+        self.rack_slots(t)?.get(slot).map(|s| s.uid)
     }
 
     /// Where an editor's slot instance (`uid`) is now in rack `t`: its old `slot` when that
@@ -334,8 +334,7 @@ impl App {
         if self.slot_uid_at(t, slot) == Some(uid) {
             return Some(slot);
         }
-        let (_, slots, _) = self.rack_get(t)?;
-        slots.iter().position(|s| s.uid == uid)
+        self.rack_slots(t)?.iter().position(|s| s.uid == uid)
     }
 
     /// Where an editor's rack is now: a track's rack follows its track (by id) when tracks
@@ -490,7 +489,9 @@ impl App {
             // read from the playing instance itself: storing it in the slot must not reload it
             let _ = self.with_live_proc(target, slot, false, |p| p.adopt_state(st));
         }
-        if let (Some(st), Some((_, mut slots, _))) = (st, self.rack_get(target)) {
+        if let Some(st) = st
+            && let Some((_, mut slots, _)) = self.rack_get(target)
+        {
             if let Some(EffectSlot {
                 effect: Effect::Plugin { state, .. },
                 ..
@@ -756,8 +757,8 @@ impl App {
         };
         // the slot strip: power (bypass), where it sits, generic controls
         let enabled = self
-            .rack_get(t)
-            .and_then(|(_, s, _)| s.get(slot).map(|s| s.enabled))
+            .rack_slots(t)
+            .and_then(|s| s.get(slot).map(|s| s.enabled))
             .unwrap_or(true);
         let mut pop = false;
         ui.horizontal(|ui| {

@@ -555,7 +555,7 @@ fn cp1252(b: u8) -> char {
 
 /// Import a session. Clip `file_id`s are indexes into the returned file list.
 pub fn import(path: &Path) -> Result<(Session, Vec<PathBuf>), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = crate::library::read_session_bytes(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     import_bytes(path, &bytes)
 }
 
