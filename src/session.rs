@@ -1973,6 +1973,12 @@ pub struct ChainCache {
     pub parallel: bool,
     /// Each track's block buffer, kept between blocks.
     track_bufs: Vec<Vec<Vec<f32>>>,
+    /// The render's per-block lists (read-ahead, delays, order), kept between blocks: made
+    /// every block, they allocated on the audio thread (REVIEW item 24).
+    rs: RenderLists,
+    /// Lists for `max_lead` (asked through `&self`).
+    lead_scratch: std::cell::RefCell<Vec<usize>>,
+    lead_scratch2: std::cell::RefCell<Vec<usize>>,
 }
 
 impl ChainCache {
@@ -2013,19 +2019,25 @@ impl ChainCache {
     /// compensation): `(own, after)` frames per track, `own` for its own effects, `after` for
     /// the bus it plays into and the Master.
     pub fn leads(&self, mix: &Mix) -> (Vec<usize>, Vec<usize>) {
-        let own: Vec<usize> = (0..mix.tracks.len())
-            .map(|i| self.chains.get(i).map(|(_, c)| c.latency()).unwrap_or(0))
-            .collect();
+        let (mut own, mut after) = (vec![], vec![]);
+        self.leads_into(mix, &mut own, &mut after);
+        (own, after)
+    }
+
+    /// `leads` into kept lists.
+    fn leads_into(&self, mix: &Mix, own: &mut Vec<usize>, after: &mut Vec<usize>) {
+        own.clear();
+        own.extend((0..mix.tracks.len()).map(|i| self.chains.get(i).map(|(_, c)| c.latency()).unwrap_or(0)));
         let master = self.master.1.latency();
         // every bus on the way to the Master delays the sound (busses can feed busses); a
         // track with a send is read ahead by the slower of its two ways, and the faster one is
         // held back to match (`path_offsets`)
-        let after = mix
-            .tracks
-            .iter()
-            .map(|t| master + Self::chain_lat(mix, &own, t.to_bus).max(t.send.map(|(b, _, _)| Self::chain_lat(mix, &own, Some(b))).unwrap_or(0)))
-            .collect();
-        (own, after)
+        after.clear();
+        after.extend(
+            mix.tracks
+                .iter()
+                .map(|t| master + Self::chain_lat(mix, own, t.to_bus).max(t.send.map(|(b, _, _)| Self::chain_lat(mix, own, Some(b))).unwrap_or(0))),
+        );
     }
 
     /// The delay of the busses from `start` on to the Master (each bus's own effects).
@@ -2046,7 +2058,15 @@ impl ChainCache {
     /// The track's own rack counts on both ways, except for a pre-fader send taken before a
     /// post-fader rack (it skips the rack, so it waits for the rack's latency too).
     pub fn path_offsets(mix: &Mix, own: &[usize]) -> Vec<(usize, usize)> {
-        mix.tracks
+        let mut out = vec![];
+        Self::path_offsets_into(mix, own, &mut out);
+        out
+    }
+
+    /// `path_offsets` into a kept list.
+    fn path_offsets_into(mix: &Mix, own: &[usize], out: &mut Vec<(usize, usize)>) {
+        out.clear();
+        out.extend(mix.tracks
             .iter()
             .enumerate()
             .map(|(i, t)| {
@@ -2063,14 +2083,19 @@ impl ChainCache {
                     }
                     None => (0, 0),
                 }
-            })
-            .collect()
+            }));
     }
 
-    /// The longest read-ahead of any track.
+    /// The longest read-ahead of any track (asked every block of a pre-roll: worked out in the
+    /// kept lists, nothing allocated; REVIEW item 24).
     pub fn max_lead(&self, mix: &Mix) -> usize {
-        let (own, after) = self.leads(mix);
-        own.iter().zip(&after).map(|(o, a)| o + a).max().unwrap_or(0)
+        let mut own = std::mem::take(&mut *self.lead_scratch.borrow_mut());
+        let mut after = std::mem::take(&mut *self.lead_scratch2.borrow_mut());
+        self.leads_into(mix, &mut own, &mut after);
+        let m = own.iter().zip(&after).map(|(o, a)| o + a).max().unwrap_or(0);
+        *self.lead_scratch.borrow_mut() = own;
+        *self.lead_scratch2.borrow_mut() = after;
+        m
     }
 
     /// Feed the delayed effects the audio just before `t0`, so playback or a render starting
@@ -2250,8 +2275,10 @@ pub fn render_mix(
     }
     let dt = 1.0 / rate as f64;
     let _t1 = t0 + n as f64 * dt;
-    let (lead_own, lead_after) = cache.leads(mix);
-    let offsets = ChainCache::path_offsets(mix, &lead_own);
+    let mut rs = std::mem::take(&mut cache.rs);
+    cache.leads_into(mix, &mut rs.lead_own, &mut rs.lead_after);
+    ChainCache::path_offsets_into(mix, &rs.lead_own, &mut rs.offsets);
+    let (lead_own, lead_after, offsets) = (&rs.lead_own, &rs.lead_after, &rs.offsets);
     if cache.path_delays.len() < mix.tracks.len() {
         cache.path_delays.resize_with(mix.tracks.len(), Default::default);
     }
@@ -2266,7 +2293,9 @@ pub fn render_mix(
             }
         }
     }
-    let order: Vec<usize> = if any_bus {
+    let mut order = std::mem::take(&mut rs.order);
+    order.clear();
+    if any_bus {
         // a bus feeding another renders before it: the more busses still ahead of it on the
         // way to the Master, the earlier
         let depth = |i: usize| {
@@ -2278,27 +2307,44 @@ pub fn render_mix(
             }
             d
         };
-        let mut busses: Vec<usize> = (0..mix.tracks.len()).filter(|i| mix.tracks[*i].bus).collect();
+        let mut busses = std::mem::take(&mut rs.busses);
+        busses.clear();
+        busses.extend((0..mix.tracks.len()).filter(|i| mix.tracks[*i].bus));
         busses.sort_by_key(|i| std::cmp::Reverse(depth(*i)));
-        (0..mix.tracks.len())
-            .filter(|i| !mix.tracks[*i].bus)
-            .chain(busses)
-            .collect()
+        order.extend((0..mix.tracks.len()).filter(|i| !mix.tracks[*i].bus));
+        order.extend_from_slice(&busses);
+        rs.busses = busses;
     } else {
-        (0..mix.tracks.len()).collect()
-    };
-    let plain: Vec<usize> = order.iter().copied().filter(|i| !mix.tracks[*i].bus).collect();
+        order.extend(0..mix.tracks.len());
+    }
+    let mut plain = std::mem::take(&mut rs.plain);
+    plain.clear();
+    plain.extend(order.iter().copied().filter(|i| !mix.tracks[*i].bus));
     let mut bufs = std::mem::take(&mut cache.track_bufs);
     bufs.resize_with(order.len(), Vec::new);
-    let slot_of: Vec<usize> = {
-        let mut v = vec![0; mix.tracks.len()];
-        for (slot, ti) in order.iter().enumerate() {
-            v[*ti] = slot;
+    let mut slot_of = std::mem::take(&mut rs.slot_of);
+    slot_of.clear();
+    slot_of.resize(mix.tracks.len(), 0);
+    for (slot, ti) in order.iter().enumerate() {
+        slot_of[*ti] = slot;
+    }
+    let mut sigs = std::mem::take(&mut rs.sigs);
+    sigs.clear();
+    sigs.resize_with(mix.tracks.len(), || None);
+    let parallel = cache.parallel && crate::par::threads() > 1 && plain.len() > 1;
+    if !parallel {
+        // live playback: one track after another with the cache's own chains and buffers,
+        // nothing gathered into lists (REVIEW item 24)
+        let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
+        for &ti in plain.iter() {
+            let slot = slot_of[ti];
+            let chain = cache.chains.get_mut(ti);
+            let sig = track_signal(mix, ti, rate, t0, n, lead_own, lead_after, chain, &mut cache.clips, &mut scratch, &mut bufs[slot], None);
+            sigs[ti] = Some(sig);
         }
-        v
-    };
-    let mut sigs: Vec<Option<TrackSignal>> = (0..mix.tracks.len()).map(|_| None).collect();
-    {
+        cache.cbuf = scratch.cbuf;
+        cache.dry = scratch.dry;
+    } else {
         // each plain track's chains, apart from every other track's
         let mut chains: Vec<Option<&mut (Vec<EffectSlot>, Chain)>> = cache.chains.iter_mut().map(Some).collect();
         let mut slots: Vec<Option<&mut Vec<Vec<f32>>>> = bufs.iter_mut().map(Some).collect();
@@ -2313,7 +2359,7 @@ pub fn render_mix(
         }
         let jobs = work.len();
         let threads = if cache.parallel { crate::par::threads().min(jobs) } else { 1 };
-        let (lo, la): (&[usize], &[usize]) = (&lead_own, &lead_after);
+        let (lo, la): (&[usize], &[usize]) = (lead_own, lead_after);
         let run = |part: Vec<(usize, TrackChains, &mut Vec<Vec<f32>>)>, scratch: &mut Scratch| {
             part.into_iter()
                 .map(|(ti, (chain, mut clips), buf)| {
@@ -2351,16 +2397,17 @@ pub fn render_mix(
         let sig = match sigs[ti].take() {
             Some(sig) => sig,
             None if t.bus => {
-                // a bus renders in its turn: everything sent to it is in by now
-                let input = cache.bus_in.get(ti).cloned();
-                let mut clips: std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)> =
-                    t.clips.iter().filter_map(|c| cache.clips.remove(&c.id).map(|e| (c.id, e))).collect();
+                // a bus renders in its turn: everything sent to it is in by now (its input lent,
+                // not copied; REVIEW item 24)
+                let input = cache.bus_in.get_mut(ti).map(std::mem::take);
                 let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
                 let chain = cache.chains.get_mut(ti);
-                let sig = track_signal(mix, ti, rate, t0, n, &lead_own, &lead_after, chain, &mut clips, &mut scratch, &mut bufs[slot], input.as_ref());
+                let sig = track_signal(mix, ti, rate, t0, n, lead_own, lead_after, chain, &mut cache.clips, &mut scratch, &mut bufs[slot], input.as_ref());
                 cache.cbuf = scratch.cbuf;
                 cache.dry = scratch.dry;
-                cache.clips.extend(clips);
+                if let (Some(i), Some(b)) = (input, cache.bus_in.get_mut(ti)) {
+                    *b = i;
+                }
                 sig
             }
             None => {
@@ -2464,6 +2511,8 @@ pub fn render_mix(
         track_peaks[ti] = pk;
     }
     cache.track_bufs = bufs;
+    (rs.order, rs.plain, rs.slot_of, rs.sigs) = (order, plain, slot_of, sigs);
+    cache.rs = rs;
     if let Some(click) = &mix.metronome
         && let [l, r, ..] = &mut out[..]
     {
@@ -2497,6 +2546,19 @@ pub fn render_mix(
             c[i] *= g;
         }
     }
+}
+
+/// The lists `render_mix` works out each block, kept so they are refilled, not made.
+#[derive(Default)]
+struct RenderLists {
+    lead_own: Vec<usize>,
+    lead_after: Vec<usize>,
+    offsets: Vec<(usize, usize)>,
+    order: Vec<usize>,
+    plain: Vec<usize>,
+    busses: Vec<usize>,
+    slot_of: Vec<usize>,
+    sigs: Vec<Option<TrackSignal>>,
 }
 
 /// A short stereo delay line (delay compensation between a track's output and its send). Its

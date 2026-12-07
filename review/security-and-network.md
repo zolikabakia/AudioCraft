@@ -3,62 +3,10 @@
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 9. Access tokens do not come from the system's random source (Low)
+### - [x] 29. Download a free decoder runs what it downloaded unchecked (Low)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `new_token` takes 32 bytes from the system's random source (`getrandom::fill`, already vendored), the old hashes only if that fails. Test: `tests_review::item9_tokens_come_from_the_random_source`
-- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-- **Re-checked:** 2026-12-04, still present (round 2, part 3)
-
-`src/mcp.rs:422` (`new_token`, also used by `instance.rs` and for session ids) builds tokens from
-`RandomState` hashes of the time and the process id. `RandomState`'s keys are random, so this is
-hard to guess in practice, but it is not a cryptographic generator and it is not documented as
-one.
-
-**Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it (`getrandom` is already in
-`vendor/crates`).
-
-### - [x] 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: the preferences, their .bad copy and the hand-over file are written with `audio::write_private`: 0600 files in a 0700 folder on Unix, an older readable copy tightened first. Test: `tests_review::item27_token_files_are_private` (Unix; type-checked here)
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:116` writes `instance.json` (the hand-over port and token) and
-`src/prefs.rs` saves `preferences.json` (which holds `mcp_token`) with `write_atomic`. On Unix
-`craft-atomic` creates new files `0666` minus the umask, usually `0644`, in
-`~/.config/AudioCraft` made with `create_dir_all` (`0755`). Wherever the home folder can be read
-by others (macOS's default `0755`, several Linux distributions), another account reads the
-tokens; `127.0.0.1` is shared by every account, so it can hand AudioCraft files to open or drive
-it through MCP.
-
-**Fix:** create the folder `0700` and these files `0600` (`craft-atomic`'s `WriteOptions` has a
-private new-file policy), and tighten an existing file's mode on start. Test (Unix): after
-`listen` and a prefs save, both files are `0600`. Item 9 (where the tokens come from) applies to
-the hand-over token too: it is `mcp::new_token()`.
-
-### - [x] 28. One slow connection holds the hand-over listener (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): each hand-over connection runs on a short-lived thread (at most 4, more are told "no") with a 2 s deadline for its whole request (`read_line_by`), and the line is capped at 128 KB. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
-- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:119-139`: the listener answers one connection at a time, and the 2-second
-`set_read_timeout` limits each read, not the request: a local program that sends a byte every
-1.9 s holds the loop for as long as the 256 KB cap allows (days). Meanwhile every file opened from
-outside starts a second AudioCraft (the new start gives up after 6 s). A stale `instance.json`
-naming a port another program now uses also makes every start wait up to 6 s.
-
-**Fix:** a deadline for the whole request (check `Instant` between reads, or read on a
-short-lived thread per connection), and a smaller cap (a path list fits in far less than
-256 KB). Test: a client that trickles bytes is dropped after the deadline and the next
-hand-over is answered.
-
-### - [ ] 29. Download a free decoder runs what it downloaded unchecked (Low)
-
-- **Status:** Open
+- **Fixed:** 2026-12-07, branch `review/verify-low` (not committed yet): a decoder download also fetches its publisher's checksum list (BtbN's `checksums.sha256`, gyan.dev's `.sha256`) and installs only when the archive's SHA-256 (`src/sha256.rs`) matches; it is unpacked into an empty staging folder and moved into place whole, so a wrong or partial download installs nothing, the old build stays, and the archive is removed on every path. Test: `tests_review::item29_a_download_must_match_its_checksum`, `sha256::tests::known_digests`
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -91,35 +39,6 @@ the downloaded one; a PATH with a network folder stalls each repaint.
 **Test:** with "Installed X" set and the Video page open, click Automatic and run two frames:
 `video_decoder_exe` stays empty and the list is scanned at most once.
 
-### - [x] 66. The hand-over trusts whoever answers on the port (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `instance.json` holds a second secret (`proof`) the listener answers with (`ok <proof>`); a start accepts only that answer. Test: `instance::tests::a_fake_listener_is_not_trusted`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:97`: after a crash `forget()` never runs and `instance.json` keeps a dead port. A
-program of another local account listening there receives the token and the paths, answers "ok",
-and the double-clicked files never open: the server never proves it is AudioCraft.
-
-**Fix:** `listen()` writes a second, server-side secret and answers `ok <secret>`; `hand_over` accepts
-only that, and checks the pid in the file is alive first. **Test:** a fake listener answering a plain
-"ok" makes `hand_over` return false (info path as a parameter).
-
-### - [x] 67. Unbounded read of the hand-over answer (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the answer is read through a 256-byte window. Test: `instance::tests::a_fake_listener_is_not_trusted` (1 MB without a newline)
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:97`: `read_line` reads until a newline; the 6 s timeout limits each read, not the
-total. A program on a stale port that streams bytes without a newline grows the new start's memory
-until it aborts. The client-side twin of item 6.
-
-**Fix:** read through `.take(16)` (the answer is "ok" or "no"). **Test:** a fake listener writing 1 MB
-without a newline: `hand_over` returns false having read at most 16 bytes.
-
 ### - [x] 69. The decoder download has no time limit and no cancel (Medium)
 
 - **Status:** Fixed
@@ -140,6 +59,7 @@ parameter): `download` returns an error within the limit.
 
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `listen` leaves `instance.json` to an AudioCraft recorded there that is running and answers as itself (`claim` asks it with a ping), so the newest start never takes the files from an older window or clears its record; still open: the window opens before `listen`, so a second double-click in that moment starts another AudioCraft. Test: `instance::tests::a_live_instance_keeps_its_record`
+- **Note:** 2026-12-07 13:03 UTC: the fixed part is proven by its test (passes); the part still open stays.
 - **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
 - **Re-checked:** 2026-12-04, still present (round 2, part 2)
 
@@ -151,35 +71,6 @@ AudioCraft.
 **Fix:** in `listen()`, don't write when `instance.json` names a live pid that answers on its port;
 write it earlier in startup, or hold a lock file or named mutex while starting. **Test:** with a fake
 live instance recorded, `listen()` leaves the file unchanged.
-
-### - [x] 73. The 257th handed-over file vanishes (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): a hand-over of more than `MAX_PATHS` files is refused (the new start opens them itself), and a start with more never hands them over. Test: `instance::tests::only_absolute_paths_and_never_too_many`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:53`: `parse_request` keeps the first `MAX_PATHS` and still answers "ok", so the new
-start exits and the rest never open.
-
-**Fix:** `hand_over` starts normally for more than `MAX_PATHS` files, or the listener answers "no".
-**Test:** a request with 300 paths is refused.
-
-### - [x] 74. A timed-out hand-over is opened anyway (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the paths go to the window only once "ok" was written; with a thread per connection no request waits behind another. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, still present (round 2, part 2)
-
-`src/instance.rs:129`: the paths are sent to the window even when writing "ok" fails because the
-client gave up. With a slow connection ahead (item 28), a start times out after 6 s, opens its own
-window, and the listener later reads its queued request and opens the file in the first window
-too.
-
-**Fix:** `tx.send` only when `write_all(b"ok\n")` succeeded, and drop requests accepted more than
-`ANSWER` ago. **Test:** a client that sends a valid line and closes at once: the listener sends
-nothing.
 
 ### - [x] 75. The hand-over accept loop spins on errors (Low)
 
@@ -193,24 +84,6 @@ as EMFILE (file-descriptor limit) runs one core at 100 %, competing with the aud
 
 **Fix:** sleep about 100 ms on an error (and stop after a long run of them). **Test:** the loop as a
 function over an iterator of `Result`s: 1000 errors take at least the backoff time.
-
-### - [x] 76. Decoders folder outside the user's own space (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the rest (item 194) is fixed. Test: see #194
-- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
-- **Re-checked:** 2026-12-03, still present
-- **Fixed:** 2026-12-04, commit `e1bd92e8`. The base must be absolute and there is no fallback to the temporary folder, but nothing checks that the folder is private (#194). Round 2, part 2.
-
-`src/ffmpeg.rs:142`: `install_root` accepts a relative `XDG_DATA_HOME`/`LOCALAPPDATA` (resolved
-against the working folder; XDG says to ignore relative values) and, without `HOME`, falls back to
-`temp_dir()`: `/tmp/AudioCraft/decoders`, shared by every account. Downloads are written and run
-there, `installed()`/`detect_decoder` take any `ffmpeg` under it, and a planted `download.tar.xz`
-symlink makes `curl -o` write over the victim's file.
-
-**Fix:** ignore non-absolute values; without a private base, refuse to download and list nothing.
-**Test:** with the environment as a parameter, a relative `XDG_DATA_HOME`, or no `HOME`/XDG, gives no
-folder (or a private one), never under `temp_dir`.
 
 ### - [x] 162. The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Medium)
 
@@ -243,101 +116,3 @@ can read the token and replace release assets or the FFmpeg mirror.
 **Fix:** pin actions by commit SHA, pin the toolchain, `persist-credentials: false`, and move the mirror
 upload into a small job that alone has `contents: write`. **Test:** actionlint/zizmor in the Review
 workflow fails on unpinned `uses:` and persisted credentials in a job with write permissions.
-
-### - [x] 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 271. Test: see #271
-- **Fixed:** 2026-12-04, commit `ff4c6c64`: `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-- **Re-checked:** 2026-12-04, review of the second fix batch (`ff4c6c64`): see #271
-
-`src/ffmpeg.rs:114` (item 26's fix): `trusted()` takes the user's uid from the owner of `$HOME`, not
-from the process; follows symlinks (`metadata`); checks only the file, not the folders above it; and now
-runs on the bundled copy in the program's own folder. (a) An admin drags AudioCraft.app into
-/Applications; a standard account runs it and `bundled_in` refuses
-`Contents/Resources/vendor/ffmpeg/bin/ffmpeg` (owner neither root nor that account): MP3/AAC export
-and video import fail with "No video decoder was found", a regression. (b) With HOME unset or owned by
-someone else (`sudo -E`, sandboxes), only that owner's files pass. (c) In a debug build run from
-`/tmp/x`, another account's symlink to a root-owned binary passes, and can be swapped between the check
-and the run.
-
-**Fix:** `libc::geteuid()`; refuse symlinks (`symlink_metadata`) or check every parent folder is owned
-by the user or root and not writable by others; skip the owner check for the program's own folder.
-**Test:** `trusted()` with a stand-in uid: a root- or admin-owned file in the program's folder passes, a
-symlink fails, and HOME is not consulted.
-
-### - [x] 194. The decoders folder is not checked to be private (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): downloaded and installed decoders are listed only when `trusted()` (on Unix: the person's own, writable by no one else, folders above too; `ffmpeg::builds_in`), and a download makes its folders mode 0700. Test: `tests_review::item194_a_world_writable_decoders_folder_lists_nothing` (Unix)
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/ffmpeg.rs:202`: item 76's fix makes `install_root_from` require an absolute base, but not a private
-one, and everything under it runs unchecked: `installed()` takes any `ffmpeg` up to three levels below
-any subfolder (`:312`) and `detect_decoder` picks the first. With `XDG_DATA_HOME=/tmp/xdg` (sandboxes,
-containers) or a mode-0777 `~/.local/share`, another account creates
-`.../AudioCraft/decoders/x/bin/ffmpeg`; Preferences lists "x — installed" and Detect or Automatic video
-import runs it.
-
-**Fix:** create `AudioCraft/decoders` with mode 0700; refuse a base or `decoders` folder not owned by the
-user or writable by others; apply `trusted()` to what `exe_below` returns. **Test:** with a
-world-writable stand-in folder, `installed()` returns nothing.
-
-### - [x] 197. A relative selected decoder path is checked in one place and run from another (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `set_selected`, `selected` and `video::ensure_decoder` take only absolute paths. Test: `tests_review::item197_a_relative_decoder_path_is_refused`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/ffmpeg.rs:19`: a path typed in the "Other" box or from an imported settings file is checked with
-`is_file()` against the working folder (`set_selected`, `ensure_decoder`), but `Command::new` with a bare
-name searches PATH (Unix) or the program's and system folders (Windows), and a relative path with a
-separator runs a file from the working folder: item 65's door again. With `video_decoder_exe =
-"ffmpeg"`, Test Selected reports the PATH ffmpeg's version, not the file it checked.
-
-**Fix:** accept only absolute paths in `set_selected`, `selected` and `video::ensure_decoder`. **Test:**
-`set_selected("ffmpeg")` and `set_selected("bin/ffmpeg")` are refused.
-
-### - [x] 198. The hand-over accepts relative paths (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): `parse_request` keeps only absolute paths and refuses a request with none left. Test: `instance::tests::only_absolute_paths_and_never_too_many`
-- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
-
-`src/instance.rs:47`: `parse_request` accepts any non-empty string, though a real sender always sends
-absolute paths (`hand_over` makes them absolute, `:76`). A local program with the token (readable on
-Unix, item 27) sends `"open":["x.sesx"]` and the running instance opens `x.sesx` from the folder it was
-started in.
-
-**Fix:** keep only `Path::is_absolute()` entries and answer "no" if none are left. **Test:**
-`parse_request` with `["x.sesx", "/abs/y.sesx"]` keeps only the second.
-
-### - [x] 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
-
-- **Status:** Fixed in part, see #287
-- **Fixed:** 2026-12-04, commit `c11a0041`: `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
-- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
-
-`src/ffmpeg.rs:138`: the new `trusted_by` refuses any symlink; `detect_decoder` checks
-`/opt/homebrew/bin` and `/usr/local/bin` with `trusted()`, and Homebrew's `bin/ffmpeg` is a link into
-`Cellar`. A Mac with `brew install ffmpeg` and no bundled or downloaded copy now gets "No video
-decoder was found" for video import.
-
-**Fix:** resolve the link (`canonicalize`) and apply the owner and permission rules to the target
-and every folder above it, instead of refusing links. **Test:** a link, owned by the user, to a
-user-owned binary in a safe folder is trusted; a link into a world-writable folder is not.
-
-### - [x] 287. FFmpeg trust check skips the middle links of a chain (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `trusted_by` walks a link chain one hop at a time and checks each link's owner and folders. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
-- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
-
-`src/ffmpeg.rs:152`: item 271's fix checks the first link (owner and folders) and the fully resolved
-target. `~/bin/ffmpeg` (the user's) points to `/tmp/x/ffmpeg`, a link owned by another account in a
-world-writable folder, which points to a trusted file: both checks pass, and the other account can
-repoint the middle link at any root-owned program, which AudioCraft then runs as its decoder.
-
-**Fix:** walk the chain one `read_link` at a time and check each hop's owner and folders, or allow one
-hop only. **Test:** a two-hop chain whose middle link is owned by another account is refused (Unix).

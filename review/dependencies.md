@@ -2,20 +2,3 @@
 
 Each finding in this category, in full. The method, the review's progress and the Work list
 of every finding are in [`REVIEW.md`](../REVIEW.md).
-
-### - [x] 13. Dependencies: one advisory to fix, some to watch (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-05, commit `8617e7b0`: `url` is 2.5.9 and `pin-project-lite` 0.2.19 (no longer yanked); the unmaintained ones stay on watch. Test: cargo audit in CI
-- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
-
-From cargo audit (the issue "Automated review: fix list (main)" keeps this current):
-
-- **`url` 2.5.8, RUSTSEC-2026-0592:** a stack overflow in `Url::origin()` on nested `blob:` URLs.
-  It comes in through `eframe` -> `egui-winit` -> `webbrowser` (opening links), so AudioCraft
-  only meets it with URLs it opens itself. **Fix:** `cargo update -p url --precise 2.5.9`, then
-  re-vendor (`cargo vendor` into `vendor/crates`, as the vendoring notes describe) and build with
-  `--offline --locked`.
-- **`pin-project-lite` 0.2.17 is yanked:** `cargo update -p pin-project-lite` with the same re-vendor.
-- **Unmaintained** (`chrono`, `ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`): all come
-  in through other libraries. Nothing to do now; replace them if their parent crates do.

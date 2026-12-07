@@ -516,6 +516,7 @@ pub fn follow_view(view: (f64, f64), cursor: f64, max_start: Option<f64>, mode: 
 pub fn set_live(p: &Prefs) {
     use std::sync::atomic::Ordering::Relaxed;
     crate::ffmpeg::set_chosen_folders(crate::video::chosen_folders(p));
+    crate::plugins::set_wanted_folders(&p.vst_scan_folders);
     UNDO_LIMIT.store(p.undo_steps.clamp(1, 100_000) as usize, Relaxed);
     TRACK_HEIGHT.store(p.default_track_height.clamp(40.0, 400.0) as u32, Relaxed);
     let io = if p.track_io_button_height.is_finite() {

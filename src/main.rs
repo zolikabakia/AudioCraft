@@ -51,6 +51,7 @@ mod sesx;
 mod shortcuts;
 mod spectral;
 mod speech;
+mod sha256;
 mod sysinfo;
 mod sysui;
 #[cfg(test)]

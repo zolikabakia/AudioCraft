@@ -1,7 +1,7 @@
 //! Loudness metering (Loudness Meter, Loudness Radar Meter) and Automatic Pitch Correction.
 
 use crate::dsp::Processor;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 fn store(a: &AtomicU32, v: f32) {
     a.store(v.to_bits(), Ordering::Relaxed);
@@ -11,29 +11,89 @@ fn load(a: &AtomicU32) -> f32 {
     f32::from_bits(a.load(Ordering::Relaxed))
 }
 
-/// Latest readings of the loudness meters (momentary, short-term, integrated LUFS, true peak dB).
-static LOUD_M: AtomicU32 = AtomicU32::new(0xc2c8_0000); // -100.0
-static LOUD_S: AtomicU32 = AtomicU32::new(0xc2c8_0000);
-static LOUD_I: AtomicU32 = AtomicU32::new(0xc2c8_0000);
-static LOUD_PK: AtomicU32 = AtomicU32::new(0xc2c8_0000);
-/// Latest correction of the automatic pitch correction, in cents.
-static PITCH_CENTS: AtomicU32 = AtomicU32::new(0);
+/// One meter's readings, written by its processor while it plays and read by its window: each
+/// instance has its own, so two meters (or an offline render's copy: Apply, Export, a bounce)
+/// never show each other's values (REVIEW item 130).
+pub struct Readings {
+    m: AtomicU32,
+    s: AtomicU32,
+    i: AtomicU32,
+    pk: AtomicU32,
+    cents: AtomicU32,
+    /// The `reset_loudness` count these readings were measured under.
+    era: AtomicU64,
+}
 
-/// (momentary, short-term, integrated, peak) as last measured while playing.
+impl Readings {
+    fn new() -> std::sync::Arc<Readings> {
+        let quiet = (-100.0f32).to_bits();
+        std::sync::Arc::new(Readings {
+            m: AtomicU32::new(quiet),
+            s: AtomicU32::new(quiet),
+            i: AtomicU32::new(quiet),
+            pk: AtomicU32::new(quiet),
+            cents: AtomicU32::new(0),
+            era: AtomicU64::new(RESET.load(Ordering::Relaxed)),
+        })
+    }
+
+    /// (momentary, short-term, integrated, peak); all quiet after a `reset_loudness` until the
+    /// meter measures again.
+    pub fn loudness(&self) -> (f32, f32, f32, f32) {
+        if self.era.load(Ordering::Relaxed) != RESET.load(Ordering::Relaxed) {
+            return (-100.0, -100.0, -100.0, -100.0);
+        }
+        (load(&self.m), load(&self.s), load(&self.i), load(&self.pk))
+    }
+
+    pub fn cents(&self) -> f32 {
+        load(&self.cents)
+    }
+}
+
+/// How many times the loudness readings were cleared (`reset_loudness`).
+static RESET: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The readings of the meter whose window is being drawn (`show_readings`).
+    static SHOWN: std::cell::RefCell<Option<std::sync::Arc<Readings>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The playing instance whose readings the effect window drawn next shows (None: none plays).
+pub fn show_readings(r: Option<std::sync::Arc<Readings>>) {
+    SHOWN.with(|s| *s.borrow_mut() = r);
+}
+
+/// The readings of a playing Loudness Meter or Automatic Pitch Correction.
+pub fn readings_of(p: &dyn Processor) -> Option<std::sync::Arc<Readings>> {
+    let any = p.as_any();
+    any.downcast_ref::<LoudnessMeter>()
+        .map(|m| m.out.clone())
+        .or_else(|| any.downcast_ref::<AutoPitch>().map(|a| a.out.clone()))
+}
+
+impl LoudnessMeter {
+    /// This meter's own readings (for tests).
+    #[cfg(test)]
+    pub fn readings(&self) -> std::sync::Arc<Readings> {
+        self.out.clone()
+    }
+}
+
+/// (momentary, short-term, integrated, peak) of the meter whose window is drawn.
 pub fn loudness_readings() -> (f32, f32, f32, f32) {
-    (load(&LOUD_M), load(&LOUD_S), load(&LOUD_I), load(&LOUD_PK))
+    SHOWN.with(|s| s.borrow().as_ref().map(|r| r.loudness())).unwrap_or((-100.0, -100.0, -100.0, -100.0))
 }
 
-/// Clear held loudness and true-peak readings when playback starts on a new source.
+/// Clear held loudness and peak readings when playback starts on a new source: every meter
+/// starts measuring afresh.
 pub fn reset_loudness() {
-    store(&LOUD_M, -100.0);
-    store(&LOUD_S, -100.0);
-    store(&LOUD_I, -100.0);
-    store(&LOUD_PK, -100.0);
+    RESET.fetch_add(1, Ordering::Relaxed);
 }
 
+/// The correction of the Automatic Pitch Correction whose window is drawn, in cents.
 pub fn pitch_correction_cents() -> f32 {
-    load(&PITCH_CENTS)
+    SHOWN.with(|s| s.borrow().as_ref().map(|r| r.cents())).unwrap_or(0.0)
 }
 
 /// Passes audio through unchanged and measures its loudness (K-weighting approximated by a
@@ -57,6 +117,9 @@ pub struct LoudnessMeter {
     /// Gating blocks by loudness, 0.1 LU bins from -70 LUFS up (energy sum, count): the
     /// relative gate is worked out from them without keeping every block (REVIEW item 255).
     hist: Box<[(f64, u32)]>,
+    /// Its readings, and the `reset_loudness` count it measures under.
+    out: std::sync::Arc<Readings>,
+    seen: u64,
 }
 
 /// Bins of the integrated-loudness histogram: 0.1 LU each, -70 to +10 LUFS.
@@ -99,12 +162,23 @@ impl LoudnessMeter {
             sub: [0.0; 4],
             sub_n: 0,
             hist: vec![(0.0, 0); HIST_BINS].into_boxed_slice(),
+            out: Readings::new(),
+            seen: RESET.load(Ordering::Relaxed),
         }
     }
 }
 
 impl Processor for LoudnessMeter {
     fn process(&mut self, buf: &mut [Vec<f32>]) {
+        // cleared (a new file): measure afresh
+        let era = RESET.load(Ordering::Relaxed);
+        if era != self.seen {
+            self.seen = era;
+            (self.m, self.s, self.sum, self.blocks, self.acc, self.acc_n, self.pk) = (0.0, 0.0, 0.0, 0, 0.0, 0, 0.0);
+            self.sub = [0.0; 4];
+            self.sub_n = 0;
+            self.hist.iter_mut().for_each(|b| *b = (0.0, 0));
+        }
         let nch = buf.len();
         self.hp.resize(nch, (0.0, 0.0));
         self.sh.resize(nch, (0.0, 0.0));
@@ -152,10 +226,11 @@ impl Processor for LoudnessMeter {
                 self.acc_n = 0;
             }
         }
-        store(&LOUD_M, lufs_of(self.m));
-        store(&LOUD_S, lufs_of(self.s));
-        store(&LOUD_I, integrated(&self.hist));
-        store(&LOUD_PK, crate::audio::db(self.pk));
+        store(&self.out.m, lufs_of(self.m));
+        store(&self.out.s, lufs_of(self.s));
+        store(&self.out.i, integrated(&self.hist));
+        store(&self.out.pk, crate::audio::db(self.pk));
+        self.out.era.store(self.seen, Ordering::Relaxed);
         // the held peak falls by time, about 6 dB a second, whatever the buffer size
         self.pk *= 0.5f32.powf(n as f32 / self.rate);
     }
@@ -204,42 +279,62 @@ fn dot8(a: &[f32], b: &[f32]) -> f32 {
 /// more). Worked out as the two stretches' energies less twice their correlation, the
 /// correlation for every lag at once through one transform and one back (it took `w` steps for
 /// each of hundreds of lags).
+#[cfg(test)]
 pub fn difference_fn(x: &[f32], w: usize, max_lag: usize, plans: &(std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>)) -> Vec<f32> {
+    let mut s = DiffScratch::default();
+    difference_into(x, w, max_lag, plans, &mut s);
+    s.d
+}
+
+/// The working buffers of `difference_fn`, kept by the playing pitch correction so each hop
+/// allocates nothing (REVIEW item 38).
+#[derive(Default)]
+pub struct DiffScratch {
+    pub d: Vec<f32>,
+    z: Vec<num_complex::Complex<f32>>,
+    c: Vec<num_complex::Complex<f32>>,
+    total: Vec<f64>,
+}
+
+/// `difference_fn` into `s.d`.
+pub fn difference_into(x: &[f32], w: usize, max_lag: usize, plans: &(std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>), s: &mut DiffScratch) {
     use num_complex::Complex;
     let span = w + max_lag;
     let size = plans.0.len();
-    let mut d = vec![0.0f32; max_lag + 1];
+    s.d.clear();
+    s.d.resize(max_lag + 1, 0.0);
     if x.len() < span || size < span || plans.1.len() != size {
-        for (lag, dv) in d.iter_mut().enumerate().skip(1) {
+        for (lag, dv) in s.d.iter_mut().enumerate().skip(1) {
             if lag + w <= x.len() {
                 *dv = sq_diff(&x[..w], &x[lag..lag + w]);
             }
         }
-        return d;
+        return;
     }
     // the first stretch in the real part, the whole span in the imaginary part
-    let mut z = vec![Complex::new(0.0f32, 0.0); size];
+    s.z.clear();
+    s.z.resize(size, Complex::new(0.0f32, 0.0));
     for (i, v) in x[..w].iter().enumerate() {
-        z[i].re = *v;
+        s.z[i].re = *v;
     }
     for (i, v) in x[..span].iter().enumerate() {
-        z[i].im = *v;
+        s.z[i].im = *v;
     }
-    plans.0.process(&mut z);
-    let mut c = crate::fft::cross_spectrum(&z);
-    plans.1.process(&mut c);
+    plans.0.process(&mut s.z);
+    crate::fft::cross_spectrum_into(&s.z, &mut s.c);
+    plans.1.process(&mut s.c);
     // the energies of x[lag .. lag + w], from running totals
-    let mut total = vec![0.0f64; span + 1];
+    s.total.clear();
+    s.total.resize(span + 1, 0.0);
     for (i, v) in x[..span].iter().enumerate() {
-        total[i + 1] = total[i] + (*v as f64) * (*v as f64);
+        s.total[i + 1] = s.total[i] + (*v as f64) * (*v as f64);
     }
-    let e0 = total[w];
-    for (lag, dv) in d.iter_mut().enumerate().skip(1) {
-        let corr = c[lag].re as f64 / size as f64;
-        let el = total[lag + w] - total[lag];
+    let e0 = s.total[w];
+    for (lag, dv) in s.d.iter_mut().enumerate().skip(1) {
+        let corr = s.c[lag].re as f64 / size as f64;
+        let el = s.total[lag + w] - s.total[lag];
         *dv = (e0 + el - 2.0 * corr).max(0.0) as f32;
     }
-    d
 }
 
 /// Frames in Automatic Pitch Correction's delay line.
@@ -266,6 +361,10 @@ pub struct AutoPitch {
     since: usize,
     /// The transforms of the pitch search (one size, made once).
     plans: (std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>),
+    /// Its correction, for its window (REVIEW item 130).
+    out: std::sync::Arc<Readings>,
+    /// The pitch search's buffers, kept between hops (REVIEW item 38).
+    scratch: DiffScratch,
 }
 
 impl AutoPitch {
@@ -300,11 +399,13 @@ impl AutoPitch {
             pos: 0,
             phase: 0.0,
             since: 0,
+            out: Readings::new(),
+            scratch: DiffScratch::default(),
         }
     }
 
     /// Pitch of the last `win` samples in Hz (difference-function method), if clear enough.
-    fn detect(&self) -> Option<f32> {
+    fn detect(&mut self) -> Option<f32> {
         let x = &self.hist;
         let n = x.len();
         if n < self.win {
@@ -318,7 +419,8 @@ impl AutoPitch {
         let min_lag = (self.rate / 1000.0) as usize;
         let max_lag = ((self.rate / 60.0) as usize).min(self.win / 2);
         let w = self.win / 2;
-        let d = difference_fn(x, w, max_lag, &self.plans);
+        difference_into(x, w, max_lag, &self.plans, &mut self.scratch);
+        let d = &self.scratch.d;
         // cumulative mean normalised difference
         let mut run = 0.0;
         let mut best: Option<usize> = None;
@@ -433,7 +535,7 @@ impl Processor for AutoPitch {
             }
             self.pos = (self.pos + 1) % size;
         }
-        store(&PITCH_CENTS, self.cents);
+        store(&self.out.cents, self.cents);
     }
 }
 
@@ -501,6 +603,9 @@ pub struct PhaseCurve {
     inv: std::sync::Arc<crate::fft::Fft>,
     points: Vec<(f32, f32)>,
     rate_set: f32,
+    /// A frame's spectrum, kept between frames (a new one each frame allocated on the audio
+    /// thread; REVIEW item 38).
+    fr: Vec<num_complex::Complex<f32>>,
 }
 
 impl PhaseCurve {
@@ -522,6 +627,7 @@ impl PhaseCurve {
             inv: crate::fft::inverse(n),
             points,
             rate_set: 0.0,
+            fr: vec![],
         }
     }
 
@@ -555,9 +661,9 @@ impl PhaseCurve {
             self.inp[0].push(*x0);
             self.inp[1].push(*x1);
             if self.inp[0].len() == n {
-                let mut fr: Vec<Complex<f32>> = (0..n)
-                    .map(|k| Complex::new(self.inp[0][k] * self.win[k], self.inp[1][k] * self.win[k]))
-                    .collect();
+                let mut fr = std::mem::take(&mut self.fr);
+                fr.clear();
+                fr.extend((0..n).map(|k| Complex::new(self.inp[0][k] * self.win[k], self.inp[1][k] * self.win[k])));
                 self.fwd.process(&mut fr);
                 // the curve's turn for the positive frequencies, its mirror for the negative
                 for j in 1..n / 2 {
@@ -582,6 +688,7 @@ impl PhaseCurve {
                     self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
                     self.inp[c].drain(..self.hop);
                 }
+                self.fr = fr;
             }
             *x0 = self.outq[0].pop_front().unwrap_or(0.0);
             *x1 = self.outq[1].pop_front().unwrap_or(0.0);
@@ -637,11 +744,9 @@ impl Processor for PhaseCurve {
             for x in ch.iter_mut().take(len) {
                 self.inp[c].push(*x);
                 if self.inp[c].len() == n {
-                    let mut fr: Vec<num_complex::Complex<f32>> = self.inp[c]
-                        .iter()
-                        .zip(&self.win)
-                        .map(|(x, w)| num_complex::Complex::new(x * w, 0.0))
-                        .collect();
+                    let mut fr = std::mem::take(&mut self.fr);
+                    fr.clear();
+                    fr.extend(self.inp[c].iter().zip(&self.win).map(|(x, w)| num_complex::Complex::new(x * w, 0.0)));
                     if active {
                         self.fwd.process(&mut fr);
                         for (f, r) in fr.iter_mut().zip(&self.rot).take(n / 2 + 1) {
@@ -665,6 +770,7 @@ impl Processor for PhaseCurve {
                     self.acc[c].drain(..self.hop);
                     self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
                     self.inp[c].drain(..self.hop);
+                    self.fr = fr;
                 }
                 *x = self.outq[c].pop_front().unwrap_or(0.0);
             }
@@ -687,6 +793,18 @@ pub struct PhaseCorrection {
     from: [usize; 2],
     fade: usize,
     count: usize,
+    /// The lag search's buffers and transforms, kept between searches (REVIEW item 38).
+    lag_scratch: LagScratch,
+}
+
+/// The working buffers of `best_lag`: made every 4096 samples while playing, they allocated on
+/// the audio thread (REVIEW item 38).
+#[derive(Default)]
+pub struct LagScratch {
+    z: Vec<num_complex::Complex<f32>>,
+    c: Vec<num_complex::Complex<f32>>,
+    scores: Vec<f32>,
+    plans: Option<(usize, std::sync::Arc<crate::fft::Fft>, std::sync::Arc<crate::fft::Fft>)>,
 }
 
 /// Samples a change of Phase Correction's delay fades over.
@@ -706,11 +824,18 @@ impl PhaseCorrection {
             from: [0, 0],
             fade: 0,
             count: 0,
+            lag_scratch: LagScratch::default(),
         }
     }
 
     /// Lag (in samples) of the right channel behind the left that best lines them up.
+    #[cfg(test)]
     pub fn best_lag(l: &[f32], r: &[f32], max: usize) -> i64 {
+        Self::best_lag_with(l, r, max, &mut LagScratch::default())
+    }
+
+    /// `best_lag` with its buffers given (kept by the playing effect).
+    pub fn best_lag_with(l: &[f32], r: &[f32], max: usize, sc: &mut LagScratch) -> i64 {
         let n = l.len().min(r.len());
         if n <= 2 * max {
             return 0;
@@ -720,22 +845,30 @@ impl PhaseCorrection {
         // every shift's score at once: the cross-correlation through one transform of both
         // channels (the left in the real part, the right in the imaginary part) and one back
         let size = n.next_power_of_two();
-        let scores: Vec<f32> = if 2 * max + 1 > 64 {
+        sc.scores.clear();
+        if 2 * max + 1 > 64 {
             use num_complex::Complex;
-            let mut z = vec![Complex::new(0.0f32, 0.0); size];
+            if sc.plans.as_ref().is_none_or(|p| p.0 != size) {
+                sc.plans = Some((size, crate::fft::forward(size), crate::fft::inverse(size)));
+            }
+            let Some((_, fwd, inv)) = sc.plans.as_ref() else { return 0 };
+            sc.z.clear();
+            sc.z.resize(size, Complex::new(0.0f32, 0.0));
             for (i, v) in a.iter().enumerate() {
-                z[i].re = *v;
+                sc.z[i].re = *v;
             }
             for (i, v) in r[..n].iter().enumerate() {
-                z[i].im = *v;
+                sc.z[i].im = *v;
             }
-            crate::fft::forward(size).process(&mut z);
-            let mut c = crate::fft::cross_spectrum(&z);
-            crate::fft::inverse(size).process(&mut c);
-            (0..=2 * max).map(|m| c[m].re / size as f32).collect()
+            fwd.process(&mut sc.z);
+            crate::fft::cross_spectrum_into(&sc.z, &mut sc.c);
+            inv.process(&mut sc.c);
+            let c = &sc.c;
+            sc.scores.extend((0..=2 * max).map(|m| c[m].re / size as f32));
         } else {
-            (0..=2 * max).map(|m| dot8(a, &r[m..m + a.len()])).collect()
-        };
+            sc.scores.extend((0..=2 * max).map(|m| dot8(a, &r[m..m + a.len()])));
+        }
+        let scores = &sc.scores;
         for lag in -(max as i64)..=(max as i64) {
             let s = scores[(max as i64 + lag) as usize];
             if s > best.1 {
@@ -763,7 +896,7 @@ impl Processor for PhaseCorrection {
         self.count += n;
         if self.count >= 4096 {
             self.count = 0;
-            self.lag = Self::best_lag(&self.hist[0], &self.hist[1], self.max);
+            self.lag = Self::best_lag_with(&self.hist[0], &self.hist[1], self.max, &mut self.lag_scratch);
         }
         // delay the channel that comes first by the lag
         let (lead, d) = if self.lag > 0 {
@@ -856,7 +989,7 @@ mod tests {
         let mut buf = d.ch.clone();
         m.process(&mut buf);
         assert_eq!(buf, d.ch);
-        let (mo, _, i, pk) = loudness_readings();
+        let (mo, _, i, pk) = m.out.loudness();
         assert!(
             mo > -30.0 && mo < -10.0 && i > -30.0 && pk > -21.0,
             "{mo} {i} {pk}"

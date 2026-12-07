@@ -796,16 +796,13 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 /// The whole way, as the person goes: Export Video with Mix, the window's Export button, a save
 /// name typed without an extension. A progress window shows while it is written, the video
 /// file is there afterwards (with the extension added), and a window says where it went.
+// listed as ignored where it can't run, never passed without running (REVIEW item 173)
 #[test]
+#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
 fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     use crate::app::Dialog;
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    if !cfg!(windows) {
-        return; // the Linux build uses a system decoder instead
-    }
-    let Some(exe) = crate::ffmpeg::bundled() else {
-        return;
-    };
+    let exe = crate::ffmpeg::bundled().expect("the Windows build ships FFmpeg in vendor/ffmpeg");
     let dir = std::env::temp_dir().join(format!("audiocraft-video-window-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let clip = dir.join("clip.mp4");
@@ -834,7 +831,8 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     h.frames(2);
     assert!(h.app.extra.video_export.is_some() || matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "the export started");
     let mut saw_progress = false;
-    for _ in 0..600 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < WAIT_DEADLINE {
         if h.app.extra.video_export.is_none() {
             break;
         }
@@ -3472,7 +3470,8 @@ fn offline_media_keeps_its_clips_and_relinks() {
 
 /// Waits (at most 5 s) for the relinks asked for to arrive and be swapped in.
 fn wait_relinks(h: &mut Harness) {
-    for _ in 0..500 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < WAIT_DEADLINE {
         h.frames(1);
         if h.app.extra.relinks.is_empty() {
             return;
@@ -8895,15 +8894,23 @@ fn typing_a_new_duration_sets_the_stretch() {
 }
 
 /// Waits (frame by frame, as the app runs) until `until` holds.
+/// Draw frames until `until` holds, for at most `WAIT_DEADLINE`; past it the test fails
+/// with a clear message instead of going on as if it had happened (REVIEW item 170).
 pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
-    for _ in 0..1500 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < WAIT_DEADLINE {
         h.frames(1);
         if until(h) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    panic!("waited {WAIT_DEADLINE:?} and it never happened");
 }
+
+/// How long a test waits for a worker: generous, so a busy machine (a virus scan, a loaded CI
+/// runner) slows a test down instead of failing it (REVIEW item 170).
+pub(crate) const WAIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A Stretch and Pitch test file: `secs` of a stereo tone, no selection, playhead at `at`,
 /// the dialog open at `ratio`.

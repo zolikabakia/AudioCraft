@@ -9,6 +9,54 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.25.8 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **First VST3 use:** opening a session with a VST3 or showing a plug-in's controls no longer
+  loads every installed VST3 first: the saved plug-in list remembers where each one lives, so
+  only that plug-in loads, and the Plug-in Manager's folders are scanned only on Scan or Rescan
+  (129).
+- **Plug-in text fields:** Space types a space in a plug-in's text field (a preset name) instead
+  of starting playback; elsewhere in a plug-in window it still plays and stops (131).
+- **Tests:** the recording take is checked to ask for no memory while it records (178).
+
+## 0.25.7 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **Multitrack playback:** the mix no longer asks for memory on the audio thread on every block
+  (track lists, read-ahead, bus inputs and clip effects are kept and reused), so busy sessions
+  drop out less (24).
+
+## 0.25.6 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **Effects while playing:** no built-in effect asks for memory on the audio thread any more once
+  it plays (the EQs, Phaser, reverbs, suites, convolution, FFT Filter, Click Remover, the DeNoise
+  family, pitch and phase correction, the Graphic Phase Shifter): fewer dropouts under load (38,
+  in part: craft-libs effects on more than two channels still do).
+
+## 0.25.5 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **Plug-in editors:** when a background editor reconnects to a new instance (a rate change, a
+  rebuilt rack), the editor that was in front stays in front (132).
+- **Linux cross build:** it reads the ALSA function list from the vendored crates and builds
+  offline, so it works on a clean machine (169).
+- **Tests:** waits for background work have a generous deadline and fail with a message when it
+  passes, instead of failing at random on a busy machine or going on silently (170); tests that
+  need the bundled FFmpeg are listed as ignored where it is missing instead of passing without
+  running, and CI runs the installer's tests (173, in part).
+
+## 0.25.4 (2026-12-07)
+
+### Fixed (REVIEW items)
+- **Download a free decoder:** the download is checked against the SHA-256 its publisher lists
+  and installed only when it matches; it is unpacked beside the old build and replaces it whole,
+  so a wrong or broken download installs nothing and the previous decoder keeps working (29).
+- **Loudness Meter and Automatic Pitch Correction:** each window shows its own effect's
+  readings, never another meter's or an Apply or Export run's (130).
+- **Code comments:** two comments describe their own code again (315, 316, 190).
+
 ## 0.25.3 (2026-12-07)
 
 ### Fixed (REVIEW items)

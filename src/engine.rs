@@ -36,7 +36,7 @@ pub struct Shared {
     pub rack_in_meter: [f32; 2],
     pub rack_out_meter: [f32; 2],
     pub preview: Option<Vec<EffectSlot>>,
-    preview_chain: Option<(Vec<EffectSlot>, Chain)>,
+    pub(crate) preview_chain: Option<(Vec<EffectSlot>, Chain)>,
     pub out_rate: u32,
     pub out_channels: usize,
     /// The device output channels the Master's Left and Right play on (Preferences > Audio
@@ -1249,7 +1249,6 @@ impl RecBuf {
     }
 }
 
-/// Gives every channel of a take the first channel's length: cut, or padded with silence.
 /// Cut from the start of a take what was recorded while the play position was held for `wait`
 /// output frames (at `out_rate`; the take is at `rec_rate`), so the take starts where the
 /// timeline did (REVIEW item 302).
@@ -1263,6 +1262,7 @@ pub fn cut_lead(rec: &mut [Vec<f32>], wait: usize, out_rate: u32, rec_rate: u32)
     }
 }
 
+/// Gives every channel of a take the first channel's length: cut, or padded with silence.
 pub fn even_out(rec: &mut [Vec<f32>]) {
     let Some(n) = rec.first().map(|c| c.len()) else {
         return;
@@ -1564,12 +1564,11 @@ impl Engine {
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
                     let frames = data.len() / chans.max(1);
-                    // the engine's lock, waited for a quarter of this buffer at most: a short
-                    // hold by the interface costs nothing, a long one (effect tails flushed
-                    // after Stop) never leaves the sound card without samples. Then this block
-                    // fades out from the last frame instead of clicking (REVIEW item 2)
-                    // Waited for most of the buffer (a quarter dropped blocks the waiting used to
-                    // absorb; REVIEW item 303)
+                    // the engine's lock, waited for three quarters of this buffer at most
+                    // (`block_wait`): a short hold by the interface costs nothing, a long one
+                    // (effect tails flushed after Stop) never leaves the sound card without
+                    // samples. Then this block fades out from the last frame instead of
+                    // clicking (REVIEW items 2, 303, 315)
                     let Some(mut s) = lock_within(&shared, block_wait(frames, rate)) else {
                         const FADE: usize = 64;
                         for (i, fr) in data.chunks_mut(chans.max(1)).enumerate() {
@@ -2234,10 +2233,13 @@ mod multichannel_tests {
         let mut r = RecBuf::new(2, 48000).expect("a take");
         let caps: Vec<usize> = r.chans.iter().map(|c| c.chunks.capacity()).collect();
         let n = REC_CHUNK * 3 + 17;
-        for i in 0..n {
-            r.push(0, i as f32);
-            r.push(1, -(i as f32));
-        }
+        let (_, allocs) = crate::alloc_count::count(|| {
+            for i in 0..n {
+                r.push(0, i as f32);
+                r.push(1, -(i as f32));
+            }
+        });
+        assert_eq!(allocs, 0, "the pushes asked for memory (REVIEW item 178)");
         assert!(!r.overrun);
         assert_eq!(caps, r.chans.iter().map(|c| c.chunks.capacity()).collect::<Vec<_>>(), "no list grew");
         let ch = r.take();

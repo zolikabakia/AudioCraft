@@ -49,9 +49,41 @@ pub fn configure() {
             soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
             soundcraft_vst3_host::set_search_paths(Some(dirs));
         }
-        // the folders the person added in the Plug-in Manager
-        set_scan_folds(&crate::prefs::load().vst_scan_folders);
+        // the folders the person added in the Plug-in Manager: searched by the next scan, not
+        // scanned now (the first plug-in used would otherwise load every VST3; REVIEW item 129);
+        // the app's own copy of the preferences when it gave one
+        let wanted = wanted_folders()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        register_folders(&wanted.unwrap_or_else(|| crate::prefs::load().vst_scan_folders));
     });
+}
+
+/// The user-added VST3 folders from the app's preferences (`prefs::set_live`).
+fn wanted_folders() -> &'static std::sync::Mutex<Option<Vec<PathBuf>>> {
+    static W: OnceLock<std::sync::Mutex<Option<Vec<PathBuf>>>> = OnceLock::new();
+    W.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// The app's preferences hold these user-added VST3 folders (used when hosting starts; changes
+/// while it runs go through `set_scan_folds`).
+pub fn set_wanted_folders(dirs: &[PathBuf]) {
+    *wanted_folders()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(dirs.to_vec());
+}
+
+/// Make `dirs` the user-added VST3 folders without scanning anything: the next scan (the
+/// Plug-in Manager's Scan or Rescan) searches them.
+pub fn register_folders(dirs: &[PathBuf]) {
+    let mut g = user_folders()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    g.0 = dirs.to_vec();
+    g.1.retain(|d| !dirs.contains(d));
+    drop(g);
+    soundcraft_vst3_host::set_user_dirs(dirs.to_vec());
 }
 
 /// The user-added VST3 folders now in effect, and the ones removed during this run (their
@@ -77,6 +109,10 @@ pub fn folder_changes(old: &[PathBuf], new: &[PathBuf]) -> (Vec<PathBuf>, Vec<Pa
 /// standard folders. Only `add_search_dir` (part of every version of the VST3 host) is used,
 /// so this builds against the original SoundCraft host as well as the vendored one.
 pub fn set_scan_folds(dirs: &[PathBuf]) {
+    if !hosting_disabled() {
+        // the search policy (and the folders in effect) first
+        configure();
+    }
     let mut g = user_folders()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -242,10 +278,12 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     } else {
         soundcraft_vst3_host::scan()
     };
+    let mut places: Vec<(String, PathBuf)> = vec![];
     for d in vst
         .into_iter()
         .filter(|d| !d.is_instrument && !in_removed_folder(&d.path))
     {
+        places.push((d.id.clone(), d.path.clone()));
         v.push(PluginEntry {
             id: d.id,
             name: d.name,
@@ -259,7 +297,7 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
             .cmp(b.format)
             .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    save_list(&v);
+    save_list(&v, &places);
     v
 }
 
@@ -270,22 +308,62 @@ fn list_path() -> Option<std::path::PathBuf> {
     Some(crate::prefs::config_dir()?.join("plugin-list.json"))
 }
 
-fn save_list(v: &[PluginEntry]) {
+fn save_list(v: &[PluginEntry], places: &[(String, PathBuf)]) {
     if cfg!(test) {
         return;
     }
     let Some(p) = list_path() else { return };
-    let rows: Vec<serde_json::Value> = v
-        .iter()
-        .map(|e| {
-            serde_json::json!({"id": e.id, "name": e.name, "vendor": e.vendor,
-                "format": e.format, "category": e.category})
-        })
-        .collect();
+    let rows = list_rows(v, places);
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     let _ = crate::audio::write_atomic(&p, serde_json::Value::Array(rows).to_string().as_bytes());
+}
+
+/// The saved list's rows; a VST3 row keeps its bundle's path, so using it later loads only that
+/// bundle (REVIEW item 129).
+pub fn list_rows(v: &[PluginEntry], places: &[(String, PathBuf)]) -> Vec<serde_json::Value> {
+    v.iter()
+        .map(|e| {
+            let mut row = serde_json::json!({"id": e.id, "name": e.name, "vendor": e.vendor,
+                "format": e.format, "category": e.category});
+            if let Some((_, p)) = places.iter().find(|(id, _)| *id == e.id)
+                && let Some(o) = row.as_object_mut()
+            {
+                o.insert("path".into(), serde_json::Value::String(p.to_string_lossy().into_owned()));
+            }
+            row
+        })
+        .collect()
+}
+
+/// Where the saved list `txt` says the VST3 plug-in `id` lives (None: not listed, no path, or
+/// not a VST3).
+pub fn listed_path(txt: &str, id: &str) -> Option<PathBuf> {
+    if !id.starts_with("vst3:") {
+        return None;
+    }
+    let rows: Vec<serde_json::Value> = serde_json::from_str(txt).ok()?;
+    let row = rows.iter().find(|r| r.get("id").and_then(|x| x.as_str()) == Some(id))?;
+    let p = row.get("path")?.as_str()?;
+    (!p.is_empty()).then(|| PathBuf::from(p))
+}
+
+/// Before a VST3 plug-in is first used: when nothing was scanned yet, read only its own bundle
+/// (where the saved list says it lives) and tell the host, so no full scan runs (REVIEW item
+/// 129). Anything missing or moved falls back to the scan.
+fn locate_vst3(id: &str) {
+    if soundcraft_vst3_host::findable(id) || soundcraft_vst3_host::is_scanned() {
+        return;
+    }
+    let Some(txt) = list_path().and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+    let Some(path) = listed_path(&txt, id) else { return };
+    if in_removed_folder(&path) {
+        return;
+    }
+    if let Ok(ds) = soundcraft_vst3_host::load_bundle(&path) {
+        soundcraft_vst3_host::remember(ds);
+    }
 }
 
 /// The plug-in list saved by the last scan (no plug-in is loaded to read it).
@@ -332,6 +410,7 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     if id.starts_with("clap:") {
         soundcraft_clap_host::plugin_info(id)
     } else if id.starts_with("vst3:") {
+        locate_vst3(id);
         soundcraft_vst3_host::plugin_info(id)
     } else {
         // a SoundCraft built-in saved in an older session opens as its craft-libs counterpart
@@ -348,6 +427,7 @@ pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
     if id.starts_with("clap:") {
         soundcraft_clap_host::instantiate(id).map_err(|e| e.to_string())
     } else if id.starts_with("vst3:") {
+        locate_vst3(id);
         soundcraft_vst3_host::instantiate(id).map_err(|e| e.to_string())
     } else {
         let id = crate::craftfx::migrate(id).unwrap_or(id);

@@ -1367,6 +1367,9 @@ impl App {
                 }
                 Dialog::Effect { effect, preview } => {
                     let previewing = *preview;
+                    // a meter shows the preview playing through it, never another instance
+                    // (REVIEW item 130)
+                    crate::fx3::show_readings(self.engine.lock().preview_chain.as_ref().and_then(|(_, c)| c.readings()));
                     craft_form(ui, &title, Footer::pair("Close", "Apply"), &mut ok, &mut close, |ui| {
                         craft_note(ui, format!("Applies to {scope}."));
                         // the effect's own editor (its graphs, knobs and sliders: AudioCraft's

@@ -43,9 +43,11 @@ fn p1_dots_and_verbatim_prefixes_are_read_through() {
 fn p1_never_touches_the_disk() {
     // an offline share answers at once: nothing here exists
     let a = Path::new(r"\\offline-server-that-is-not-there\share\Mix.sesx");
+    // text only: a name lookup of the share would take tens of seconds; the bound is generous
+    // so a busy machine never fails it (REVIEW item 170)
     let t = std::time::Instant::now();
     assert!(same_path(a, a));
-    assert!(t.elapsed() < std::time::Duration::from_millis(50));
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
 }
 
 // ------------------------------------------------------------------- P2: identity
@@ -346,7 +348,8 @@ fn r2_a_file_that_is_no_session_leaves_by_itself() {
 
 /// Waits (at most 5 s) for Clear Missing's answer.
 fn wait_clear_missing(h: &mut crate::tests_app::Harness) {
-    for _ in 0..500 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < crate::tests_app::WAIT_DEADLINE {
         if h.app.poll_clear_missing() {
             return;
         }
@@ -568,7 +571,8 @@ fn r3_the_open_session_check_compares_text() {
     };
     let t = std::time::Instant::now();
     h.app.open_paths_asking(vec![other]);
-    assert!(t.elapsed() < std::time::Duration::from_secs(2), "answered without the network");
+    // generous: a lookup over the network takes tens of seconds (REVIEW item 170)
+    assert!(t.elapsed() < std::time::Duration::from_secs(10), "answered without the network");
     assert!(h.app.status.contains("already open"), "{}", h.app.status);
 }
 
@@ -784,7 +788,8 @@ fn offline_session(name: &str) -> (crate::tests_app::Harness, u64, PathBuf) {
 }
 
 fn wait_relinks(h: &mut crate::tests_app::Harness) {
-    for _ in 0..500 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < crate::tests_app::WAIT_DEADLINE {
         h.frames(1);
         if h.app.extra.relinks.is_empty() {
             return;

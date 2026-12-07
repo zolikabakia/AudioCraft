@@ -4987,6 +4987,11 @@ impl Chain {
         same
     }
 
+    /// The readings of the first meter in the chain (a dialog's preview; REVIEW item 130).
+    pub fn readings(&self) -> Option<std::sync::Arc<crate::fx3::Readings>> {
+        self.procs.iter().find_map(|p| crate::fx3::readings_of(p.0.as_ref()))
+    }
+
     pub fn proc_for(&mut self, nth: usize, slot: &EffectSlot) -> Option<&mut Box<dyn Processor>> {
         let same = match (self.slots.get(nth).map(|s| &s.effect), &slot.effect) {
             (Some(Effect::Plugin { id: a, .. }), Effect::Plugin { id: b, .. }) => a == b,

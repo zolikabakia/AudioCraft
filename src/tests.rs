@@ -487,14 +487,11 @@ fn wav_metadata_is_written_and_read_back() {
     assert_eq!(l.data.frames(), d.frames());
 }
 
+// listed as ignored where it can't run, never passed without running (REVIEW item 173)
 #[test]
+#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
 fn bundled_ffmpeg_writes_mp3_and_aac_exports() {
-    if !cfg!(windows) {
-        return; // the Windows build ships FFmpeg; other platforms use a system copy
-    }
-    let Some(exe) = crate::ffmpeg::bundled() else {
-        return;
-    };
+    let exe = crate::ffmpeg::bundled().expect("the Windows build ships FFmpeg in vendor/ffmpeg");
     assert_eq!(
         audio::ffmpeg(),
         Some(exe),
@@ -1240,11 +1237,11 @@ fn loudness_reset_clears_a_held_true_peak() {
     let mut m = crate::fx3::LoudnessMeter::new(48000.0);
     m.process(&mut buf);
     assert!(
-        crate::fx3::loudness_readings().3 > -6.0,
+        m.readings().loudness().3 > -6.0,
         "loud tone should show a peak"
     );
     crate::fx3::reset_loudness();
-    let (_, _, _, peak) = crate::fx3::loudness_readings();
+    let (_, _, _, peak) = m.readings().loudness();
     assert_eq!(peak, -100.0, "a new file must not keep the old true peak");
 }
 

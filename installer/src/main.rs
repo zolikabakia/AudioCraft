@@ -148,16 +148,13 @@ fn size_of(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Install: write the files, copy the installer in as the uninstaller, make the shortcuts and
-/// register AudioCraft with Windows. Returns the program's path.
-fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
-    let entries = unpack(PAYLOAD)?;
-    if entries.is_empty() {
-        return Err("this installer holds no files (it was built without AudioCraft)".into());
-    }
+/// The files part of an install: every entry written into `dir`, then the list of what was
+/// installed, so uninstalling removes exactly that and never a person's own files kept in the
+/// folder (REVIEW item 161). `install` calls it, and so does the test (REVIEW item 173).
+fn write_files(dir: &Path, entries: &[Entry]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-    for e in &entries {
-        let to = dir.join(e.path.replace('/', "\\"));
+    for e in entries {
+        let to = dir.join(e.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(p) = to.parent() {
             std::fs::create_dir_all(p).map_err(|err| format!("could not make {}: {err}", p.display()))?;
         }
@@ -165,6 +162,21 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
             format!("could not write {}: {err}\n\nIf AudioCraft is open, close it and run the installer again.", to.display())
         })?;
     }
+    let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    listed.push("uninstall.exe".into());
+    listed.push(MANIFEST.into());
+    std::fs::write(dir.join(MANIFEST), listed.join("\n"))
+        .map_err(|e| format!("could not write {}: {e}", dir.join(MANIFEST).display()))
+}
+
+/// Install: write the files, copy the installer in as the uninstaller, make the shortcuts and
+/// register AudioCraft with Windows. Returns the program's path.
+fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
+    let entries = unpack(PAYLOAD)?;
+    if entries.is_empty() {
+        return Err("this installer holds no files (it was built without AudioCraft)".into());
+    }
+    write_files(dir, &entries)?;
     let exe = dir.join("audiocraft.exe");
     let uninstaller = dir.join("uninstall.exe");
     if let Ok(me) = std::env::current_exe() {
@@ -172,13 +184,6 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
             let _ = std::fs::copy(&me, &uninstaller);
         }
     }
-    // what was installed, so uninstalling removes exactly that and never a person's own files
-    // kept in the folder (REVIEW item 161)
-    let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
-    listed.push("uninstall.exe".into());
-    listed.push(MANIFEST.into());
-    std::fs::write(dir.join(MANIFEST), listed.join("\n"))
-        .map_err(|e| format!("could not write {}: {e}", dir.join(MANIFEST).display()))?;
     if let Some(l) = start_menu_link() {
         make_shortcut(&l, &exe)?;
     }
@@ -542,12 +547,11 @@ mod tests {
         // the files part of an install (shortcuts and registry are left to the real run)
         let dir = std::env::temp_dir().join(format!("ac_setup_test_{}", std::process::id()));
         let e = unpack(&pack(&[("audiocraft.exe", b"exe"), ("docs/README.md", b"read me")])).expect("unpacks");
-        for x in &e {
-            let to = dir.join(&x.path);
-            std::fs::create_dir_all(to.parent().expect("a parent")).expect("folder");
-            std::fs::write(&to, &x.data).expect("write");
-        }
-        assert_eq!(std::fs::read(dir.join("docs/README.md")).expect("written"), b"read me");
+        // the function install() uses (REVIEW item 173)
+        write_files(&dir, &e).expect("written");
+        assert_eq!(std::fs::read(dir.join("docs").join("README.md")).expect("written"), b"read me");
+        let list = std::fs::read_to_string(dir.join(MANIFEST)).expect("the list of installed files");
+        assert!(list.contains("docs/README.md") && list.contains("uninstall.exe"), "{list}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

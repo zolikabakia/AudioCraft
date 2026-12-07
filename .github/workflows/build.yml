@@ -150,6 +150,10 @@ jobs:
           unzip -o -q -j "$zip" '*/bin/ffmpeg.exe' -d vendor/ffmpeg/bin
           rm -rf ffmpeg-in
           echo "674099b77826e5619ad4d953d910e4ad0cc693eae4c881c1a5a7fe97917c0bb2  vendor/ffmpeg/bin/ffmpeg.exe" | sha256sum -c -
+      - name: Test the installer
+        # its unpacking, uninstall list and file writing, on the system it runs on (REVIEW item 173)
+        shell: bash
+        run: cargo test --offline --manifest-path installer/Cargo.toml
       - name: Build installer
         shell: bash
         run: |

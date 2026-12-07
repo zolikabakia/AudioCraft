@@ -360,6 +360,8 @@ pub struct Download {
     pub name: &'static str,
     pub licence: &'static str,
     pub url: &'static str,
+    /// Where its publisher lists the archive's SHA-256 (REVIEW item 29).
+    pub sums: &'static str,
 }
 
 /// Free FFmpeg builds published by their maintainers for this system. LGPL builds first (the
@@ -381,18 +383,21 @@ pub fn catalogue_for(os: &str) -> &'static [Download] {
                 name: "FFmpeg (BtbN, LGPL, latest)",
                 licence: "LGPL-2.1+",
                 url: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip",
+                sums: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256",
             },
             Download {
                 id: "btbn-gpl",
                 name: "FFmpeg (BtbN, GPL, more codecs)",
                 licence: "GPL-3.0",
                 url: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+                sums: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256",
             },
             Download {
                 id: "gyan-essentials",
                 name: "FFmpeg (gyan.dev essentials release)",
                 licence: "GPL-3.0",
                 url: "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                sums: "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256",
             },
         ]
     } else {
@@ -402,12 +407,14 @@ pub fn catalogue_for(os: &str) -> &'static [Download] {
                 name: "FFmpeg (BtbN, LGPL, latest)",
                 licence: "LGPL-2.1+",
                 url: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl.tar.xz",
+                sums: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256",
             },
             Download {
                 id: "btbn-gpl",
                 name: "FFmpeg (BtbN, GPL, more codecs)",
                 licence: "GPL-3.0",
                 url: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz",
+                sums: "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256",
             },
         ]
     }
@@ -521,23 +528,37 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
         .iter()
         .find(|d| d.id == id)
         .ok_or("unknown decoder")?;
-    let dest = install_root()
-        .ok_or("AudioCraft has no private folder to keep decoders in (no HOME or local application data folder)")?
-        .join(d.id);
-    private_dir(&dest)?;
-    let archive = dest.join(if d.url.ends_with(".zip") {
-        "download.zip"
-    } else {
-        "download.tar.xz"
-    });
+    let root = install_root()
+        .ok_or("AudioCraft has no private folder to keep decoders in (no HOME or local application data folder)")?;
+    let dest = root.join(d.id);
+    private_dir(&root.join(".staging"))?;
+    // the archive and the checksum list beside the builds, removed however this ends
+    let archive = crate::speech::TempFile(root.join(format!(".{}.{}", d.id, if d.url.ends_with(".zip") { "zip" } else { "tar.xz" })));
+    let sums = crate::speech::TempFile(root.join(format!(".{}.sha256", d.id)));
+    fetch(d.url, &archive.0, cancel)?;
+    fetch(d.sums, &sums.0, cancel)?;
+    let list = std::fs::read_to_string(&sums.0).map_err(|e| format!("Could not read the checksum list: {e}"))?;
+    let name = d.url.rsplit('/').next().unwrap_or(d.url);
+    let tar = system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
+    let exe = install_checked(&archive.0, &list, name, &dest, &tar)?;
+    if !usable(&exe) {
+        return Err(format!(
+            "{} was installed but does not run on this computer",
+            exe.display()
+        ));
+    }
+    Ok(exe)
+}
+
+/// Download `url` into `to` over https only (a dropped connection or a captive portal ends it
+/// within a minute or so; REVIEW item 69). Stopped when `cancel` is set.
+fn fetch(url: &str, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     let curl = system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
-    // a dropped connection or a captive portal ends the download within a minute or so, and
-    // only https is followed (REVIEW item 69)
     let mut child = command(&curl)
         .args(["-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https"])
         .args(["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60", "-o"])
-        .arg(&archive)
-        .arg(d.url)
+        .arg(to)
+        .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -546,7 +567,6 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = std::fs::remove_file(&archive);
             return Err("Download cancelled.".into());
         }
         match child.try_wait() {
@@ -563,29 +583,60 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
         }
         return Err(format!("Download failed: {}", err.trim()));
     }
-    let tar = system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
-    let unpacked = command(&tar)
+    Ok(())
+}
+
+/// The SHA-256 a checksum list gives for `name`: a `<hash>  <name>` line (BtbN's list), or a
+/// file holding only the hash (gyan.dev's `.sha256`).
+pub fn listed_sha256(list: &str, name: &str) -> Option<String> {
+    let is_hash = |h: &str| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit());
+    for line in list.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(h), rest) = (parts.next(), parts.next()) else { continue };
+        let file = rest.map(|f| f.trim_start_matches('*'));
+        if is_hash(h) && file.is_none_or(|f| f == name || f.rsplit('/').next() == Some(name)) {
+            return Some(h.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+/// Install `archive` into `dest` only when its SHA-256 is the one `list` gives for `name`:
+/// unpacked into an empty staging folder first and moved into place only when it holds
+/// ffmpeg, so a wrong or partial download installs nothing and the build already there stays
+/// (and two builds are never mixed in one folder; REVIEW item 29).
+pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar: &Path) -> Result<PathBuf, String> {
+    let want = listed_sha256(list, name).ok_or_else(|| format!("The publisher lists no checksum for {name}: nothing was installed."))?;
+    let got = crate::sha256::file_hex(archive).map_err(|e| format!("Could not read the download: {e}"))?;
+    if got != want {
+        return Err(format!("The download of {name} does not match its published checksum: nothing was installed."));
+    }
+    let root = dest.parent().ok_or("no decoders folder")?;
+    let stage = root.join(".staging").join(dest.file_name().unwrap_or_default());
+    let _ = std::fs::remove_dir_all(&stage);
+    private_dir(&stage)?;
+    let unpacked = command(tar)
         .arg("-xf")
-        .arg(&archive)
+        .arg(archive)
         .arg("-C")
-        .arg(&dest)
+        .arg(&stage)
         .output()
         .map_err(|e| format!("Could not start tar: {e}"))?;
-    let _ = std::fs::remove_file(&archive);
     if !unpacked.status.success() {
+        let _ = std::fs::remove_dir_all(&stage);
         return Err(format!(
             "Could not unpack the decoder: {}",
             String::from_utf8_lossy(&unpacked.stderr).trim()
         ));
     }
-    let exe = exe_below(&dest, 3).ok_or("The download did not contain ffmpeg")?;
-    if !usable(&exe) {
-        return Err(format!(
-            "{} was installed but does not run on this computer",
-            exe.display()
-        ));
+    if exe_below(&stage, 3).is_none() {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err("The download did not contain ffmpeg: nothing was installed.".into());
     }
-    Ok(exe)
+    // the new build takes the old one's place whole
+    let _ = std::fs::remove_dir_all(dest);
+    std::fs::rename(&stage, dest).map_err(|e| format!("Could not put the decoder in place ({e}); is the old one still running?"))?;
+    exe_below(dest, 3).ok_or_else(|| "The download did not contain ffmpeg".into())
 }
 
 #[cfg(test)]

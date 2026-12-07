@@ -1286,6 +1286,25 @@ mod codec_tests {
     //! the writer quantized (with or without dither) must come back exactly.
     use super::*;
 
+    /// REVIEW item 17: an RF64 file keeps its 0xFFFFFFFF size marker (no iXML is added); a
+    /// plain RIFF file gets its iXML chunk and a RIFF size that counts it.
+    #[test]
+    fn ixml_leaves_an_rf64_file_alone() {
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("ixml.Project".to_string(), "Film".to_string());
+        let mut rf64 = b"RF64".to_vec();
+        rf64.extend_from_slice(&u32::MAX.to_le_bytes());
+        rf64.extend_from_slice(b"WAVE");
+        rf64.extend_from_slice(&[0u8; 28]);
+        assert_eq!(add_ixml(rf64.clone(), &meta), rf64, "RF64 untouched");
+        let mut riff = b"RIFF".to_vec();
+        riff.extend_from_slice(&4u32.to_le_bytes());
+        riff.extend_from_slice(b"WAVE");
+        let out = add_ixml(riff, &meta);
+        assert_eq!(&out[12..16], b"iXML");
+        assert_eq!(u32::from_le_bytes([out[4], out[5], out[6], out[7]]) as usize, out.len() - 8);
+    }
+
     /// A test signal with the hard cases: full scale both ways, just under it, over it (clipped
     /// in integer files, kept in float ones), tiny values and a sweep.
     fn signal(chs: usize, frames: usize) -> AudioData {

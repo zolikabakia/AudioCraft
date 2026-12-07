@@ -3093,7 +3093,7 @@ fn item255_integrated_loudness_has_the_relative_gate() {
                 m.process(&mut buf);
             }
         }
-        crate::fx3::loudness_readings().2
+        m.readings().loudness().2
     };
     let (alone, with_quiet) = (run(false), run(true));
     assert!((alone - with_quiet).abs() < 0.5, "{alone} vs {with_quiet}");
@@ -3286,4 +3286,212 @@ fn item224_placeholders_only_for_used_media_and_tiny() {
     let used = h.app.files.iter().find(|f| f.name == "used.wav").expect("a placeholder for the used file");
     assert!(used.data.frames() <= 16, "{} frames", used.data.frames());
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// REVIEW item 130: two meters each show their own readings, and a window shows only the
+/// instance it was given.
+#[test]
+fn item130_each_meter_reads_its_own_sound() {
+    use crate::dsp::Processor;
+    let loud = crate::dsp::gen_tone(48000, 2, 1.0, 1000.0, crate::dsp::Wave::Sine, -10.0);
+    let soft = crate::dsp::gen_tone(48000, 2, 1.0, 1000.0, crate::dsp::Wave::Sine, -40.0);
+    let (mut a, mut b) = (crate::fx3::LoudnessMeter::new(48000.0), crate::fx3::LoudnessMeter::new(48000.0));
+    let (mut x, mut y) = (loud.ch.clone(), soft.ch.clone());
+    a.process(&mut x);
+    b.process(&mut y);
+    let (ia, ib) = (a.readings().loudness().0, b.readings().loudness().0);
+    assert!(ia - ib > 20.0, "{ia} vs {ib}");
+    crate::fx3::show_readings(Some(b.readings()));
+    assert_eq!(crate::fx3::loudness_readings().0, ib, "the window shows the one it was given");
+    crate::fx3::show_readings(None);
+    assert_eq!(crate::fx3::loudness_readings().0, -100.0, "no playing instance: nothing shown");
+}
+
+/// REVIEW item 29: a decoder download is installed only when its SHA-256 is the one its
+/// publisher lists; a wrong one installs nothing and the build already there stays.
+#[test]
+fn item29_a_download_must_match_its_checksum() {
+    use crate::ffmpeg::{install_checked, listed_sha256};
+    let list = "aaaa  other.zip
+".to_string() + &"ab".repeat(32) + "  ffmpeg-master-latest-win64-lgpl.zip
+";
+    assert_eq!(listed_sha256(&list, "ffmpeg-master-latest-win64-lgpl.zip"), Some("ab".repeat(32)));
+    assert_eq!(listed_sha256(&"CD".repeat(32), "x.zip"), Some("cd".repeat(32)), "a file holding only the hash");
+    assert_eq!(listed_sha256(&list, "missing.zip"), None);
+    let d = temp("item29");
+    let archive = d.join("x.zip");
+    std::fs::write(&archive, b"not the published archive").unwrap();
+    let dest = d.join("btbn-lgpl");
+    std::fs::create_dir_all(dest.join("bin")).unwrap();
+    std::fs::write(dest.join("bin").join("old"), b"the build already there").unwrap();
+    let wrong = format!("{}  x.zip", "00".repeat(32));
+    let r = install_checked(&archive, &wrong, "x.zip", &dest, Path::new("tar"));
+    assert!(r.is_err_and(|e| e.contains("does not match")));
+    assert!(dest.join("bin").join("old").exists(), "the old build stays");
+    assert!(install_checked(&archive, "", "x.zip", &dest, Path::new("tar")).is_err(), "no checksum listed: nothing");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// REVIEW item 38: no built-in effect allocates while it plays, once warmed up (two seconds).
+#[test]
+fn item38_effects_allocate_nothing_while_playing() {
+    use crate::dsp::Effect;
+    let tone = crate::dsp::gen_tone(48000, 2, 4.0, 330.0, crate::dsp::Wave::Sine, -12.0);
+    let mut found: Vec<String> = vec![];
+    for e in Effect::all_defaults() {
+        if matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) {
+            continue;
+        }
+        let mut p = e.make(48000.0);
+        let block = 512;
+        let mut k = 0;
+        while k + block <= 96000 {
+            let mut b: Vec<Vec<f32>> = tone.ch.iter().map(|c| c[k..k + block].to_vec()).collect();
+            p.process(&mut b);
+            k += block;
+        }
+        let mut bufs: Vec<Vec<Vec<f32>>> = vec![];
+        let mut j = k;
+        while j + block <= tone.frames() {
+            bufs.push(tone.ch.iter().map(|c| c[j..j + block].to_vec()).collect());
+            j += block;
+        }
+        let (_, n) = crate::alloc_count::count(|| {
+            for b in bufs.iter_mut() {
+                p.process(b);
+            }
+        });
+        if n > 0 {
+            found.push(format!("{} ({n})", e.name()));
+        }
+    }
+    assert!(found.is_empty(), "allocate while playing: {}", found.join(", "));
+}
+
+/// REVIEW item 24: the live multitrack render asks for no memory once playing (tracks with
+/// clips, a bus with a send, track racks, clip effects, volume automation).
+#[test]
+fn item24_the_multitrack_render_allocates_nothing() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::engine::{Shared, Source};
+    let rate = 48000u32;
+    let tone = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 8.0, 220.0, crate::dsp::Wave::Sine, -18.0));
+    let mut s = crate::session::Session::new("t", rate, 3);
+    for (i, t) in s.tracks.iter_mut().enumerate() {
+        t.clips.push(crate::session::Clip {
+            id: 100 + i as u64,
+            file_id: 1,
+            name: "c".into(),
+            start: 0.0,
+            offset: 0.0,
+            len: 8.0,
+            gain_db: -3.0,
+            muted: false,
+            fade_in: 0.1,
+            fade_out: 0.1,
+            env: vec![],
+            pan_env: vec![],
+            rack: if i == 1 { vec![EffectSlot::new(Effect::Amplify { gain_db: -2.0 })] } else { vec![] },
+            speed: 1.0,
+            fx: Default::default(),
+            auto_in: true,
+            auto_out: true,
+            curves: Default::default(),
+        });
+        t.rack.push(EffectSlot::new(Effect::Delay { time_ms: 120.0, feedback: 0.3, mix: 0.3 }));
+        t.vol_env = vec![(0.0, 0.0), (4.0, -6.0), (8.0, 0.0)];
+    }
+    let bus = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[bus].id);
+    s.tracks[0].send.target = key;
+    s.tracks[0].send.on = true;
+    let mix = s.snapshot(&|_| Some(tone.clone()));
+    let mut sh = Shared::new();
+    sh.out_rate = rate;
+    sh.source = Source::Mix(std::sync::Arc::new(mix));
+    sh.sync_mix_chains();
+    sh.end = 8.0;
+    sh.playing = true;
+    // warm up: a second
+    for _ in 0..94 {
+        sh.render(512);
+    }
+    let (_, n) = crate::alloc_count::count(|| {
+        for _ in 0..188 {
+            sh.render(512);
+        }
+    });
+    assert_eq!(n, 0, "the render allocated {n} times in 2 s");
+    // and it did play the mix: the playhead moved and the meter shows the tone
+    assert!(sh.pos > 2.5, "the playhead stayed at {}", sh.pos);
+    assert!(sh.meter[0] > 0.01 && sh.meter[1] > 0.01, "the mix was silent: {:?}", sh.meter);
+}
+
+/// REVIEW item 131: Space reaches a plug-in's text fields (edit controls by class, or any control
+/// that keeps a text selection), and stays AudioCraft's play/stop everywhere else in an editor.
+#[test]
+fn item131_space_goes_to_plugin_text_fields() {
+    use crate::plugdock::{DLGC_HASSETSEL, is_text_field};
+    for c in ["Edit", "EDIT", "RichEdit20W", "RICHEDIT50W", "WindowsForms10.EDIT.app.0.141b42a_r6_ad1"] {
+        assert!(is_text_field(c, 0), "{c} is a text field");
+    }
+    // a framework's own text box that answers like an edit control
+    assert!(is_text_field("VSTGUI_Frame", DLGC_HASSETSEL | 0x0080));
+    // the editor's own window, buttons, knobs: Space plays and stops
+    for c in ["SoundCraftVst3Editor", "SoundCraftClapEditor", "AudioCraftPlugDock", "Button", "JUCE_1a2b", "Editor", "EditorView"] {
+        assert!(!is_text_field(c, 0), "{c} is not a text field");
+    }
+    // wanting all keys or characters is not taking text
+    assert!(!is_text_field("JUCE_1a2b", 0x0004 | 0x0080));
+}
+
+/// REVIEW item 129: the user's VST3 folders are registered without a scan, the saved plug-in list
+/// keeps each VST3's bundle, and a plug-in the host was told about is found with no full scan.
+/// Nothing is loaded: the host searches only an empty folder here.
+#[test]
+fn item129_first_vst3_use_scans_nothing() {
+    use crate::plugins::{PluginEntry, list_rows, listed_path, register_folders};
+    let empty = crate::tests::TestDir::new("item129-none");
+    let user = crate::tests::TestDir::new("item129-user");
+    let _ = std::fs::create_dir_all(&*empty);
+    let _ = std::fs::create_dir_all(&*user);
+    soundcraft_vst3_host::set_search_paths(Some(vec![empty.to_path_buf()]));
+    let before = soundcraft_vst3_host::scan_count();
+    // the Plug-in Manager's folders: searched by the next scan, not scanned now
+    register_folders(std::slice::from_ref(&user.to_path_buf()));
+    assert_eq!(soundcraft_vst3_host::user_dirs(), vec![user.to_path_buf()]);
+    assert_eq!(soundcraft_vst3_host::scan_count(), before, "registering folders scanned");
+    assert!(!soundcraft_vst3_host::is_scanned());
+    // a plug-in from the saved list: found from its own bundle, no full scan
+    let id = "vst3:00112233445566778899AABBCCDDEEFF";
+    let d = soundcraft_vst3_host::Vst3Descriptor {
+        id: id.into(),
+        class_id: "00112233445566778899AABBCCDDEEFF".into(),
+        name: "Stand-in".into(),
+        vendor: "Test".into(),
+        version: "1".into(),
+        sdk_version: String::new(),
+        sub_categories: vec!["Fx".into()],
+        category: soundcraft_dsp::Category::Other,
+        is_instrument: false,
+        path: user.join("Stand-in.vst3"),
+    };
+    assert!(!soundcraft_vst3_host::findable(id));
+    soundcraft_vst3_host::remember(vec![d.clone()]);
+    assert!(soundcraft_vst3_host::findable(id));
+    assert_eq!(soundcraft_vst3_host::find_descriptor(id), Ok(d.clone()));
+    assert_eq!(soundcraft_vst3_host::scan_count(), before, "the first use scanned every folder");
+    // one that is not known falls back to the (empty) scan: once
+    assert!(soundcraft_vst3_host::find_descriptor("vst3:FFEEDDCCBBAA99887766554433221100").is_err());
+    assert_eq!(soundcraft_vst3_host::scan_count(), before + 1);
+    // the saved list keeps each VST3's bundle and reads it back; CLAP rows have none
+    let entry = |id: &str, format: &'static str| PluginEntry { id: id.into(), name: "n".into(), vendor: "v".into(), format, category: "Special" };
+    let rows = list_rows(&[entry(id, "VST3"), entry("clap:x", "CLAP")], &[(id.into(), d.path.clone())]);
+    let txt = serde_json::Value::Array(rows).to_string();
+    assert_eq!(listed_path(&txt, id), Some(d.path.clone()));
+    assert_eq!(listed_path(&txt, "clap:x"), None);
+    assert_eq!(listed_path(&txt, "vst3:FFEEDDCCBBAA99887766554433221100"), None);
+    assert_eq!(listed_path("not json", id), None);
+    assert_eq!(listed_path(r#"[{"id":"vst3:00112233445566778899AABBCCDDEEFF"}]"#, id), None, "an older list without paths");
+    register_folders(&[]);
 }

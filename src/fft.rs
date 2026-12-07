@@ -77,13 +77,13 @@ pub fn unpack_pair(z: &[Complex<f32>], k: usize) -> (Complex<f32>, Complex<f32>)
 
 /// The correlation of two real signals for every lag, from their one shared transform (see
 /// [`unpack_pair`]): bin `k` of `conj(A) · B`, which transforms back to `Σ a[i] · b[i + lag]`.
-pub fn cross_spectrum(z: &[Complex<f32>]) -> Vec<Complex<f32>> {
-    (0..z.len())
-        .map(|k| {
-            let (a, b) = unpack_pair(z, k);
-            a.conj() * b
-        })
-        .collect()
+/// Written into `out`, kept by its caller, so nothing is allocated while playing.
+pub fn cross_spectrum_into(z: &[Complex<f32>], out: &mut Vec<Complex<f32>>) {
+    out.clear();
+    out.extend((0..z.len()).map(|k| {
+        let (a, b) = unpack_pair(z, k);
+        a.conj() * b
+    }));
 }
 
 #[cfg(test)]

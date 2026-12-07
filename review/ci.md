@@ -35,17 +35,3 @@ lints still there.
 **Fix:** keep cargo's exit status; with a failure and no compiler messages write "clippy did not run" (as
 the audit part does) and fail the step. **Test:** `review-report.py` on an empty `clippy.json` says "did
 not run".
-
-### - [x] 305. The fix-list issue no longer updates (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-06, branch `fix/review-items-5` (not committed yet): the issue step sets `GH_REPO: ${{ github.repository }}`. Test: the next push's run log
-- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
-
-`.github/workflows/review.yml:60`: the issue step moved to `publish-report`, which has no checkout and
-no `GH_REPO`; `gh issue list/edit/create` then fails with "not a git repository" and `set -euo
-pipefail` stops it (`close-deleted-branch` sets `GH_REPO` for this reason). Every push leaves
-"Automated review: fix list (<branch>)" with its old content.
-
-**Fix:** `GH_REPO: ${{ github.repository }}` in that step's env, or `-R "$GITHUB_REPOSITORY"`.
-**Test:** a push updates its branch's issue (the run log shows the edit).

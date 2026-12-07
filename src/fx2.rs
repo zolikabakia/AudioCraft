@@ -6,9 +6,12 @@ use crate::audio::undb;
 use crate::dsp::{Biquad, BqState, FilterKind, Freeverb, Processor};
 use std::f32::consts::PI;
 
-fn ensure<T: Clone>(v: &mut Vec<T>, n: usize, init: T) {
-    if v.len() < n {
-        v.resize(n, init);
+/// At least `n` entries in `v`, new ones made by `init`. `init` runs only when entries are
+/// missing: given a value, a `vec![...]` was built and freed on every block, on the audio
+/// thread (REVIEW item 38).
+fn ensure<T>(v: &mut Vec<T>, n: usize, init: impl Fn() -> T) {
+    while v.len() < n {
+        v.push(init());
     }
 }
 
@@ -71,7 +74,7 @@ impl Processor for Phaser {
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
-        ensure(&mut self.state, buf.len(), (vec![0.0; 12], 0.0));
+        ensure(&mut self.state, buf.len(), || (vec![0.0; 12], 0.0));
         for i in 0..n {
             for (ci, c) in buf.iter_mut().enumerate() {
                 let ph = self.lfo + ci as f32 * PI * 0.5;
@@ -159,8 +162,8 @@ impl Processor for AnalogDelay {
         for ci in self.lines.len()..buf.len() {
             self.lines.push(vec![0.0; self.len[ci % 2]]);
         }
-        ensure(&mut self.pos, buf.len(), 0);
-        ensure(&mut self.lp, buf.len(), BqState::default());
+        ensure(&mut self.pos, buf.len(), || 0);
+        ensure(&mut self.lp, buf.len(), BqState::default);
         let k = 1.0 + self.drive * 4.0;
         let norm = 1.0 / k.tanh().max(1e-3);
         for (ci, c) in buf.iter_mut().enumerate() {
@@ -243,11 +246,7 @@ impl Processor for DeEsser {
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
-        ensure(
-            &mut self.st,
-            buf.len(),
-            (BqState::default(), BqState::default()),
-        );
+        ensure(&mut self.st, buf.len(), || (BqState::default(), BqState::default()));
         for i in 0..n {
             let mut lvl = 0.0f32;
             for (ci, c) in buf.iter().enumerate() {
@@ -366,7 +365,7 @@ impl Processor for Multiband {
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
-        ensure(&mut self.st, buf.len(), [BqState::default(); 2]);
+        ensure(&mut self.st, buf.len(), || [BqState::default(); 2]);
         let nc = buf.len();
         let mut bands = [[0.0f32; 3]; 8];
         for i in 0..n {
@@ -748,11 +747,8 @@ impl Processor for Bank {
         true
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        ensure(
-            &mut self.st,
-            buf.len(),
-            vec![BqState::default(); self.f.len()],
-        );
+        let bands = self.f.len();
+        ensure(&mut self.st, buf.len(), || vec![BqState::default(); bands]);
         for (ci, c) in buf.iter_mut().enumerate() {
             let st = &mut self.st[ci];
             for s in c.iter_mut() {
@@ -1028,7 +1024,7 @@ impl Processor for StudioReverb {
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
         let len = self.pre_len + 4000;
-        ensure(&mut self.pre, buf.len(), vec![0.0; len]);
+        ensure(&mut self.pre, buf.len(), || vec![0.0; len]);
         self.scratch.resize(buf.len(), vec![]);
         let base = self.pos;
         for (ci, c) in buf.iter().enumerate() {
@@ -1217,6 +1213,10 @@ pub struct Convolver {
     tbuf: Vec<Vec<f32>>,
     /// How much of the current block every channel holds.
     fill: usize,
+    /// A block's spectrum and the two channels' sums, kept between blocks: made every block,
+    /// they allocated on the audio thread (REVIEW item 38).
+    spec: Vec<num_complex::Complex<f32>>,
+    acc: [(Vec<f32>, Vec<f32>); 2],
 }
 
 #[derive(Clone)]
@@ -1266,25 +1266,30 @@ impl Convolver {
             tail_q: vec![],
             tbuf: vec![],
             fill: 0,
+            spec: vec![],
+            acc: [(vec![], vec![]), (vec![], vec![])],
         }
     }
 
     /// The spectrum of channel `ci`'s newest block into its delay line, and the sum of its
-    /// recent blocks times the response's pieces (`bins` values, real and imaginary apart).
-    fn accumulate(&mut self, ci: usize, x: impl Fn(usize) -> num_complex::Complex<f32>) -> (Vec<f32>, Vec<f32>) {
-        let b = self.ir.block;
+    /// recent blocks times the response's pieces (`bins` values, real and imaginary apart),
+    /// into `ar` and `ai` (kept, so nothing is allocated).
+    fn accumulate(ir: &IrParts, ch: &mut ConvCh, ci: usize, x: impl Fn(usize) -> num_complex::Complex<f32>, ar: &mut Vec<f32>, ai: &mut Vec<f32>) {
+        let b = ir.block;
         let bins = b + 1;
-        let parts = self.ir.parts();
-        let irc = ci % self.ir.re.len().max(1);
-        let ch = &mut self.ch[ci];
+        let parts = ir.parts();
+        let irc = ci % ir.re.len().max(1);
         ch.head = (ch.head + 1) % parts;
         for k in 0..bins {
             let v = x(k);
             ch.fdl_re[ch.head][k] = v.re;
             ch.fdl_im[ch.head][k] = v.im;
         }
-        let (mut ar, mut ai) = (vec![0.0f32; bins], vec![0.0f32; bins]);
-        let (hre, him) = (&self.ir.re[irc], &self.ir.im[irc]);
+        ar.clear();
+        ar.resize(bins, 0.0);
+        ai.clear();
+        ai.resize(bins, 0.0);
+        let (hre, him) = (&ir.re[irc], &ir.im[irc]);
         for p in 0..hre.len() {
             let slot = (ch.head + parts - p) % parts;
             let (xr, xi) = (&ch.fdl_re[slot][..bins], &ch.fdl_im[slot][..bins]);
@@ -1294,7 +1299,6 @@ impl Convolver {
                 ai[k] += xr[k] * hi[k] + xi[k] * hr[k];
             }
         }
-        (ar, ai)
     }
 
     /// A block of channels `c0` and `c1` (when there is one) is in: one transform carries both
@@ -1316,13 +1320,18 @@ impl Convolver {
             }
         }
         self.fwd.process(&mut work);
-        let spec = work.clone();
-        let (r0, i0) = self.accumulate(c0, |k| crate::fft::unpack_pair(&spec, k).0);
-        let y1 = c1.map(|c| self.accumulate(c, |k| crate::fft::unpack_pair(&spec, k).1));
+        let mut spec = std::mem::take(&mut self.spec);
+        spec.clear();
+        spec.extend_from_slice(&work);
+        let [mut a0, mut a1] = std::mem::take(&mut self.acc);
+        Self::accumulate(&self.ir, &mut self.ch[c0], c0, |k| crate::fft::unpack_pair(&spec, k).0, &mut a0.0, &mut a0.1);
+        if let Some(c) = c1 {
+            Self::accumulate(&self.ir, &mut self.ch[c], c, |k| crate::fft::unpack_pair(&spec, k).1, &mut a1.0, &mut a1.1);
+        }
         let iu = Complex::new(0.0f32, 1.0);
         for k in 0..=b {
-            let y0 = Complex::new(r0[k], i0[k]);
-            let y1k = y1.as_ref().map(|(r, i)| Complex::new(r[k], i[k])).unwrap_or_default();
+            let y0 = Complex::new(a0.0[k], a0.1[k]);
+            let y1k = if c1.is_some() { Complex::new(a1.0[k], a1.1[k]) } else { Complex::default() };
             work[k] = y0 + iu * y1k;
             if k > 0 && k < b {
                 work[n - k] = y0.conj() + iu * y1k.conj();
@@ -1341,6 +1350,8 @@ impl Convolver {
             ch.input.copy_within(b..n, 0);
         }
         self.work = work;
+        self.spec = spec;
+        self.acc = [a0, a1];
     }
 }
 
@@ -1455,6 +1466,9 @@ pub struct Spectral {
     cut_bin: usize,
     ch: Vec<SpecCh>,
     work: Vec<num_complex::Complex<f32>>,
+    /// The two channels' new spectra, kept between frames (made every hop, they allocated on
+    /// the audio thread; REVIEW item 38).
+    ys: (Vec<num_complex::Complex<f32>>, Vec<num_complex::Complex<f32>>),
 }
 
 #[derive(Clone, Default)]
@@ -1485,6 +1499,7 @@ impl Spectral {
                 as usize,
             ch: vec![],
             work: vec![],
+            ys: (vec![], vec![]),
         }
     }
 
@@ -1549,8 +1564,11 @@ impl Spectral {
         }
         let warm = [chs[0].frames < 8, chs[1].frames < 8];
         let i_unit = Complex::new(0.0f32, 1.0);
-        let mut y0 = vec![Complex::new(0.0f32, 0.0); half + 1];
-        let mut y1 = vec![Complex::new(0.0f32, 0.0); half + 1];
+        let (mut y0, mut y1) = std::mem::take(&mut self.ys);
+        y0.clear();
+        y0.resize(half + 1, Complex::new(0.0, 0.0));
+        y1.clear();
+        y1.resize(half + 1, Complex::new(0.0, 0.0));
         for k in 0..=half {
             let (x0, x1) = crate::fft::unpack_pair(&self.work, k);
             let g0 = self.gain(&mut chs[0], k, x0.norm(), warm[0]);
@@ -1576,10 +1594,11 @@ impl Spectral {
                 let v = if slot == 0 { self.work[i].re } else { self.work[i].im };
                 c.acc[i] += v * self.win[i] * norm;
             }
-            let out: Vec<f32> = c.acc.drain(0..self.hop).collect();
-            c.acc.resize(n, 0.0);
-            c.outq.extend(out);
+            let SpecCh { acc, outq, .. } = c;
+            outq.extend(acc.drain(0..self.hop));
+            acc.resize(n, 0.0);
         }
+        self.ys = (y0, y1);
         let [a, b] = chs;
         self.ch[c0] = a;
         if let Some(c) = c1 {
@@ -1661,6 +1680,10 @@ pub struct ClickRemover {
     /// Per channel, the input as it came (never repaired): the last `CLICK_CTX` samples already
     /// played, then the `CLICK_LOOK` held back.
     line: Vec<Vec<f32>>,
+    /// Working buffers, kept between blocks.
+    work: Vec<f32>,
+    res: Vec<f32>,
+    total: Vec<f64>,
 }
 
 /// Samples of the past the Click Remover looks at, and samples it holds back to look ahead:
@@ -1674,18 +1697,28 @@ impl ClickRemover {
         ClickRemover {
             sens: sensitivity.clamp(0.05, 1.0),
             line: vec![],
+            work: vec![],
+            res: vec![],
+            total: vec![],
         }
     }
 }
 
 /// Repair clicks in one channel in place. Returns how many samples were fixed.
 pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
+    declick_with(x, sensitivity, &mut vec![], &mut vec![])
+}
+
+/// `declick` with its working buffers given (kept by the playing Click Remover, so nothing is
+/// allocated on the audio thread; REVIEW item 38).
+fn declick_with(x: &mut [f32], sensitivity: f32, res: &mut Vec<f32>, total: &mut Vec<f64>) -> usize {
     let n = x.len();
     if n < 16 {
         return 0;
     }
     // residual of a 2nd-order linear prediction
-    let mut res = vec![0.0f32; n];
+    res.clear();
+    res.resize(n, 0.0);
     for i in 2..n {
         res[i] = x[i] - (2.0 * x[i - 1] - x[i - 2]);
     }
@@ -1694,7 +1727,8 @@ pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
     let k = 4.0 + (1.0 - sensitivity) * 16.0;
     // running totals of the residual's size, so each sample's local average is one
     // subtraction (it summed 256 values for every sample)
-    let mut total = vec![0.0f64; n + 1];
+    total.clear();
+    total.resize(n + 1, 0.0);
     for (j, r) in res.iter().enumerate() {
         total[j + 1] = total[j] + r.abs() as f64;
     }
@@ -1732,16 +1766,17 @@ impl Processor for ClickRemover {
         CLICK_LOOK
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        ensure(&mut self.line, buf.len(), vec![0.0; CLICK_CTX + CLICK_LOOK]);
+        ensure(&mut self.line, buf.len(), || vec![0.0; CLICK_CTX + CLICK_LOOK]);
         for (ci, c) in buf.iter_mut().enumerate() {
             let n = c.len();
             // the played past, the held-back samples and this block, all as they came in
             let line = &mut self.line[ci];
             line.extend_from_slice(c);
-            let mut fixed = line.clone();
-            declick(&mut fixed, self.sens);
+            self.work.clear();
+            self.work.extend_from_slice(line);
+            declick_with(&mut self.work, self.sens, &mut self.res, &mut self.total);
             // out: the held-back samples first, `CLICK_LOOK` late
-            c.copy_from_slice(&fixed[CLICK_CTX..CLICK_CTX + n]);
+            c.copy_from_slice(&self.work[CLICK_CTX..CLICK_CTX + n]);
             let keep = line.len() - (CLICK_CTX + CLICK_LOOK);
             line.drain(..keep);
         }
@@ -1834,7 +1869,7 @@ impl Processor for Exciter {
         true
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        ensure(&mut self.st, buf.len(), BqState::default());
+        ensure(&mut self.st, buf.len(), BqState::default);
         for (ci, c) in buf.iter_mut().enumerate() {
             for s in c.iter_mut() {
                 let h = self.st[ci].run(&self.hp, *s);

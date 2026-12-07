@@ -63,7 +63,13 @@ impl PlugDock {
             .iter()
             .position(|w| w.target == t && w.slot == slot)
     }
-    pub fn is_open(&self, t: RackTarget, slot: usize) -> bool {
+    /// Put the editor of (rack, slot) `front` in front again, wherever it is now in the list.
+    pub fn keep_front(&mut self, front: Option<(RackTarget, usize)>) {
+        if let Some(i) = front.and_then(|(t, slot)| self.find(t, slot)) {
+            self.active = i;
+        }
+    }
+        pub fn is_open(&self, t: RackTarget, slot: usize) -> bool {
         self.find(t, slot).is_some()
     }
     /// The editor in front (index kept in range).
@@ -366,16 +372,19 @@ impl App {
                 redo.push((i, t, slot));
             }
         }
+        if redo.is_empty() {
+            return;
+        }
+        // the editor in front stays in front, by its rack and slot: reopening another one made
+        // that one the front (REVIEW item 132)
+        let front = self.plug_dock.front().map(|i| (self.plug_dock.wins[i].target, self.plug_dock.wins[i].slot));
         for (i, t, slot) in redo.into_iter().rev() {
-            let front = self.plug_dock.active == i;
             self.plug_close(i);
             if let Err(e) = self.plug_open(t, slot) {
                 self.status = e;
-            } else if !front && self.plug_dock.wins.len() > 1 {
-                // keep the editor that was in front there
-                self.plug_dock.active = self.plug_dock.active.min(self.plug_dock.wins.len() - 1);
             }
         }
+        self.plug_dock.keep_front(front);
     }
 
     /// Open a hosted plug-in's own editor: docked in the Plug-ins panel (shown if it was
@@ -1091,6 +1100,20 @@ pub mod native {
         }
     }
 
+    /// The keyboard focus is a text field (see `super::is_text_field`).
+    fn focus_takes_text() -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_GETDLGCODE};
+        // SAFETY: no arguments; the focus window of this thread (or null).
+        let f = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() };
+        if f.is_null() {
+            return false;
+        }
+        // SAFETY: the focus window belongs to this thread, so the message is a direct call;
+        // WM_GETDLGCODE with no message is a plain question every window answers.
+        let code = unsafe { SendMessageW(f, WM_GETDLGCODE, 0, 0) };
+        super::is_text_field(&class_of(f), code as u32)
+    }
+
     static SPACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     unsafe extern "system" fn key_hook(
@@ -1099,8 +1122,9 @@ pub mod native {
         l: LPARAM,
     ) -> windows_sys::Win32::Foundation::LRESULT {
         use windows_sys::Win32::UI::WindowsAndMessaging::CallNextHookEx;
-        // Space (play/stop) while a plug-in editor has the keyboard: AudioCraft's, not the editor's
-        if code >= 0 && w == 0x20 && focus_in_plugin() {
+        // Space (play/stop) while a plug-in editor has the keyboard: AudioCraft's, not the
+        // editor's, unless the editor is taking text (a preset name: REVIEW item 131)
+        if code >= 0 && w == 0x20 && focus_in_plugin() && !focus_takes_text() {
             let up = (l >> 31) & 1 == 1;
             let repeat = (l >> 30) & 1 == 1;
             if !up && !repeat {
@@ -1537,6 +1561,22 @@ pub mod native {
     }
 }
 
+/// `WM_GETDLGCODE`'s "has a text selection" answer (`DLGC_HASSETSEL`), given by edit controls.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const DLGC_HASSETSEL: u32 = 0x0008;
+
+/// Whether a window with this class and `WM_GETDLGCODE` answer is a text field, so Space typed
+/// into it is a space for the plug-in, not AudioCraft's play/stop (REVIEW item 131): the
+/// standard edit controls (also inside combo boxes), rich edits, Windows Forms edits, and any
+/// control that says it keeps a text selection.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_text_field(class: &str, dlg_code: u32) -> bool {
+    let c = class.to_ascii_lowercase();
+    dlg_code & DLGC_HASSETSEL != 0
+        || c == "edit"
+        || c.starts_with("richedit")
+        || c.contains(".edit.")
+}
 
 /// Put the editors' `states` (by instance) into the plug-in slots of `slots` that hold them.
 pub fn with_states(slots: &mut [EffectSlot], states: &[(u64, Vec<u8>)]) {

@@ -119,6 +119,21 @@ mod api {
     pub fn cached() -> Option<Vec<Vst3Descriptor>> {
         registry::cached()
     }
+    pub fn remember(descs: Vec<Vst3Descriptor>) {
+        registry::remember(descs)
+    }
+    pub fn findable(id: &str) -> bool {
+        registry::findable(id)
+    }
+    pub fn is_scanned() -> bool {
+        registry::is_scanned()
+    }
+    pub fn scan_count() -> usize {
+        registry::scan_count()
+    }
+    pub fn find_descriptor(id: &str) -> Result<Vst3Descriptor, Vst3Error> {
+        registry::find_descriptor(id)
+    }
     pub fn scan() -> Vec<Vst3Descriptor> {
         registry::scan()
     }
@@ -160,6 +175,19 @@ mod api {
 
     pub fn cached() -> Option<Vec<Vst3Descriptor>> {
         Some(Vec::new())
+    }
+    pub fn remember(_descs: Vec<Vst3Descriptor>) {}
+    pub fn findable(_id: &str) -> bool {
+        false
+    }
+    pub fn is_scanned() -> bool {
+        true
+    }
+    pub fn scan_count() -> usize {
+        0
+    }
+    pub fn find_descriptor(id: &str) -> Result<Vst3Descriptor, Vst3Error> {
+        Err(Vst3Error::NotFound(id.to_string()))
     }
     pub fn scan() -> Vec<Vst3Descriptor> {
         Vec::new()
@@ -232,6 +260,34 @@ pub fn scan_paths(dirs: &[PathBuf]) -> Vec<Vst3Descriptor> {
 /// The plugins of the last scan, without scanning: `None` until something has scanned.
 pub fn cached() -> Option<Vec<Vst3Descriptor>> {
     api::cached()
+}
+
+/// Tells the host where plug-ins live (descriptors read with [`load_bundle`], for instance from
+/// a list saved by an earlier scan), so creating one before any scan loads only its own binary
+/// instead of scanning every folder. Added by AudioCraft.
+pub fn remember(descs: Vec<Vst3Descriptor>) {
+    api::remember(descs)
+}
+
+/// Whether `id` can be created without a scan (scanned already, or remembered).
+pub fn findable(id: &str) -> bool {
+    api::findable(id)
+}
+
+/// Whether a scan has run (and its list is cached).
+pub fn is_scanned() -> bool {
+    api::is_scanned()
+}
+
+/// How many full scans have run in this process.
+pub fn scan_count() -> usize {
+    api::scan_count()
+}
+
+/// The descriptor of a `vst3:` id: from the cached scan, else one given to [`remember`] (no
+/// scan), else after a full scan.
+pub fn find_descriptor(id: &str) -> Result<Vst3Descriptor, Vst3Error> {
+    api::find_descriptor(id)
 }
 
 /// Shuts plugin hosting down: runs the module exit of every loaded binary that has no live

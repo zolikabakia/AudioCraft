@@ -40,10 +40,11 @@ def run(cmd, **kw):
 
 def alsa_functions():
     """Every C function the Rust ALSA bindings may call."""
-    home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
-    found = sorted(glob.glob(os.path.join(home, "registry", "src", "*", "alsa-sys-*", "src", "generated.rs")))
+    # the vendored copy (this repository builds offline from vendor/crates): never the cargo
+    # registry, which holds no alsa-sys here or another project's version (REVIEW item 169)
+    found = sorted(glob.glob(os.path.join(APP, "vendor", "crates", "alsa-sys*", "src", "generated.rs")))
     if not found:
-        sys.exit("alsa-sys sources not found: run `cargo fetch` first")
+        sys.exit("vendor/crates/alsa-sys is missing: the vendored crates are incomplete")
     names = set()
     for path in found:
         src = open(path, encoding="utf-8").read()
@@ -99,7 +100,7 @@ def main():
         "--config", f'target.{TARGET}.alsa.rustc-link-lib=["asound"]',
         "--config", f'target.{TARGET}.alsa.rustc-link-search=["{STUB.replace(os.sep, "/")}"]',
     ]
-    run(["cargo", "zigbuild", "--release", "--locked", "--target", f"{TARGET}.{GLIBC}",
+    run(["cargo", "zigbuild", "--release", "--locked", "--offline", "--target", f"{TARGET}.{GLIBC}",
          "--target-dir", WORK] + cfg, cwd=APP, env=env)
     out = os.path.join(WORK, TARGET, "release")
     exe = os.path.join(out, "audiocraft")

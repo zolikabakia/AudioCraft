@@ -24,6 +24,12 @@ struct Registry {
     infos: HashMap<String, &'static PluginInfo>,
     /// Ids that failed to instantiate (not retried every UI frame).
     failed: HashSet<String>,
+    /// Plug-ins whose bundle the host was told about (from a list saved by an earlier scan):
+    /// used before any scan, so the first instance loads only its own binary. Added by
+    /// AudioCraft (REVIEW item 129).
+    known: HashMap<String, Vst3Descriptor>,
+    /// Full scans run so far.
+    scans: usize,
 }
 
 fn registry() -> &'static Mutex<Registry> {
@@ -78,6 +84,7 @@ pub fn scan_paths(dirs: &[PathBuf]) -> Vec<Vst3Descriptor> {
 
 fn ensure_scanned(r: &mut Registry) -> &Vec<Vst3Descriptor> {
     if r.scanned.is_none() {
+        r.scans += 1;
         let mut dirs = r.search_override.clone().unwrap_or_else(paths::default_search_paths);
         for d in &r.user_dirs {
             if !dirs.iter().any(|x| x == d) {
@@ -118,6 +125,46 @@ pub fn set_user_dirs(dirs: Vec<PathBuf>) {
 /// The user-added scan folders.
 pub fn user_dirs() -> Vec<PathBuf> {
     registry().lock().unwrap_or_else(PoisonError::into_inner).user_dirs.clone()
+}
+
+/// Tell the host where plug-ins live (descriptors read from their own bundles), so creating one
+/// before any scan loads only its binary. A scan, once run, is used instead.
+pub fn remember(descs: Vec<Vst3Descriptor>) {
+    let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    for d in descs {
+        r.known.insert(d.id.clone(), d);
+    }
+}
+
+/// Whether `id` can be found without a scan (scanned already, or remembered).
+pub fn findable(id: &str) -> bool {
+    let r = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    r.known.contains_key(id) || r.scanned.as_ref().is_some_and(|s| s.iter().any(|d| d.id == id))
+}
+
+/// Whether a scan has run (and is cached).
+pub fn is_scanned() -> bool {
+    registry().lock().unwrap_or_else(PoisonError::into_inner).scanned.is_some()
+}
+
+/// How many full scans have run.
+pub fn scan_count() -> usize {
+    registry().lock().unwrap_or_else(PoisonError::into_inner).scans
+}
+
+/// The descriptor of `id`: from the scan when one ran, else a remembered one, else after a full
+/// scan.
+pub fn find_descriptor(id: &str) -> Result<Vst3Descriptor, Vst3Error> {
+    let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    if r.failed.contains(id) {
+        return Err(Vst3Error::Instantiate(id.to_string(), "failed before".into()));
+    }
+    if r.scanned.is_none()
+        && let Some(d) = r.known.get(id)
+    {
+        return Ok(d.clone());
+    }
+    ensure_scanned(&mut r).iter().find(|d| d.id == id).cloned().ok_or_else(|| Vst3Error::NotFound(id.to_string()))
 }
 
 pub fn cached() -> Option<Vec<Vst3Descriptor>> {
@@ -233,13 +280,7 @@ fn build_info(d: &Vst3Descriptor, inst: &Instance) -> &'static PluginInfo {
 /// Finds the descriptor, loads its binary and creates an instance plus its (cached) info.
 fn instantiate_raw(id: &str) -> Result<(Instance, &'static PluginInfo), Vst3Error> {
     let cid = parse_id(id).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?;
-    let desc = {
-        let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
-        if r.failed.contains(id) {
-            return Err(Vst3Error::Instantiate(id.to_string(), "failed before".into()));
-        }
-        ensure_scanned(&mut r).iter().find(|d| d.id == id).cloned().ok_or_else(|| Vst3Error::NotFound(id.to_string()))?
-    };
+    let desc = find_descriptor(id)?;
     let made = Bundle::load(&desc.path).and_then(|b| b.instantiate(&cid));
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     match made {

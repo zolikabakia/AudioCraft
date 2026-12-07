@@ -909,11 +909,15 @@ impl App {
                         });
                         ui.separator();
                     }
+                // a meter's window shows its own playing instance (REVIEW item 130)
+                let shown = self.with_live_proc(t, i, false, |p| crate::fx3::readings_of(p.as_ref())).flatten();
+                crate::fx3::show_readings(shown);
                 egui::ScrollArea::vertical()
                     .max_height(520.0)
                     .show(ui, |ui| {
                         s.effect.ui(ui, rate as f32);
                     });
+                crate::fx3::show_readings(None);
                 // the dry/wet mix on its own row, then the footer like the original:
                 // channels, power at the left, where the effect sits at the right
                 dsp::slider(ui, "Mix (Dry/Wet)", &mut s.mix, 0.0..=1.0, "", false);
