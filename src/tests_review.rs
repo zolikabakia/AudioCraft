@@ -3495,3 +3495,31 @@ fn item129_first_vst3_use_scans_nothing() {
     assert_eq!(listed_path(r#"[{"id":"vst3:00112233445566778899AABBCCDDEEFF"}]"#, id), None, "an older list without paths");
     register_folders(&[]);
 }
+
+/// REVIEW item 2 (the part fixed): the output callback never waits on the engine's lock longer
+/// than its limit: while the interface holds the lock for long, it gives up in time (and the
+/// block fades out) instead of leaving the sound card waiting.
+#[test]
+fn item2_a_long_hold_is_given_up_on_in_time() {
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::engine::Shared::new()));
+    let limit = crate::engine::block_wait(480, 48000.0);
+    let held = shared.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let t = std::thread::spawn(move || {
+        let g = held.lock().unwrap();
+        tx.send(()).unwrap();
+        // held until the test is done, or 5 s at most
+        let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+        drop(g);
+    });
+    rx.recv().unwrap();
+    let start = std::time::Instant::now();
+    let got = crate::engine::lock_within(&shared, limit).is_some();
+    let took = start.elapsed();
+    let _ = done_tx.send(());
+    t.join().unwrap();
+    assert!(!got, "the lock was not free");
+    assert!(took >= limit, "waited its limit first ({took:?} < {limit:?})");
+    assert!(took < std::time::Duration::from_secs(1), "gave up in time, not when the hold ended ({took:?})");
+}

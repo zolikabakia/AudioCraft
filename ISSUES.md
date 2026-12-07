@@ -43,6 +43,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 - **Status:** Fixed in part (#303 is fixed; the input callbacks still wait)
 - **Fixed:** 2026-12-05, commit `8617e7b0`: the output callback waits for the engine's lock a quarter of its buffer at most, then fades out from the last frame instead of leaving the sound card without samples; the input callbacks still wait, and the slow work under the lock is not moved out yet. Test: none (needs a sound card)
+- **Note:** 2026-12-07 21:07 UTC: the fixed part is proven: `tests_review::item2_a_long_hold_is_given_up_on_in_time` (a long hold is given up on within the limit; fails when the callback waits for the lock) and `item303_a_short_hold_still_renders_the_block`; the wait is now three quarters of the buffer (`block_wait`, item 303). The input callbacks and the slow work under the lock stay open.
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Re-checked:** 2026-12-04, still present (round 2, part 1)
 
@@ -134,6 +135,7 @@ parts never holds more than one copy (count the bytes allocated while joining st
 
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-07, commit `6557d8fc`: no built-in effect allocates once playing (two channels): `ensure` builds its default only when entries are missing (it built a `vec!` every block for the EQ banks, Phaser, reverbs and the suites), and the Convolver, Click Remover, the DeNoise family, Automatic Pitch Correction (`DiffScratch`), Automatic Phase Correction (`LagScratch`, plans kept) and the Graphic Phase Shifter keep their working buffers; still open: craft-libs effects on more than two channels build a list of channel slices per block. Test: `tests_review::item38_effects_allocate_nothing_while_playing` (every built-in effect, 2 s of warm-up, then 2 s under a counting allocator)
+- **Note:** 2026-12-07 21:07 UTC: the fixed part is proven: `item38_effects_allocate_nothing_while_playing` fails when `ensure` builds its default every block again (11 effects allocate). Effects on more than two channels stay open.
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
 - **Re-checked:** 2026-12-04, still present (round 2, part 5)
 
@@ -205,6 +207,7 @@ Clips select, move and delete together, but a group has no mark on screen and a 
 
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-05, commit `8617e7b0`: until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
+- **Note:** 2026-12-07 21:07 UTC: the fixed part is read: `scripts/build-macos.sh`, which CI's macOS job runs, writes no `CFBundleDocumentTypes`. The open-files event handler stays open.
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `scripts/build-macos.sh:66`: Info.plist declares `CFBundleDocumentTypes`, so Finder offers AudioCraft for
@@ -220,6 +223,7 @@ into the open queue, plus a manual check on macOS.
 
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-07, commit `6557d8fc`: the two FFmpeg tests are `#[ignore]` off Windows with the reason (listed, never passed without running) and fail on Windows when the bundled FFmpeg is missing; the installer test writes through `write_files`, which `install()` calls, and CI's Windows job runs the installer's tests; still open: `recent_json_keeps_one_entry_per_session` asserts only on Windows (letter case on macOS is a rule P1 change, docs/PATHS-AND-RECENT.md). Test: `cargo test -- --list --ignored` on Linux shows both FFmpeg tests; installer `tests::installing_writes_the_files_into_the_folder`
+- **Note:** 2026-12-07 21:07 UTC: the fixed part is read and seen in CI: the FFmpeg tests carry `ignore` off Windows and `expect` the bundled FFmpeg on Windows; the installer test writes through `write_files`, which `install()` calls; the Windows job's "Test the installer" step passed on `1f49d571`. `recent_json_keeps_one_entry_per_session` stays open.
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 
 `src/tests_app.rs:9806` (`recent_json_keeps_one_entry_per_session`) asserts only under `cfg!(windows)`,
