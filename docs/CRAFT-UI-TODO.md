@@ -221,7 +221,7 @@ egui buttons, check boxes, text edits and windows.
 - [x] Preferences' colour pickers in a craft popover; AudioCraft's egui windows get a craft
   header and frame (`cw::window_header`, `cw::window_frame`)
 - [x] Per-track automation pickers scoped by track; the Keyboard Shortcuts dialog lists the keymap
-- [x] What is still missing: `docs/MISSING.md`
+- [x] What is still missing: `docs/MISSING.md` (since 2026-12-07 in `ISSUES.md`)
 
 ## Notes
 

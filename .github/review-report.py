@@ -93,7 +93,7 @@ def main():
     errors = sum(1 for i in items if i["level"] == "error")
     out = ["<!-- automated review -->", "# Automated review: fix list", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}. "
-               f"Manual review findings are in [REVIEW.md](https://github.com/{repo}/blob/main/REVIEW.md)." if repo else "Manual review findings are in REVIEW.md.")
+               f"Manual review findings are in [ISSUES.md](https://github.com/{repo}/blob/main/ISSUES.md) (open) and [FIXED.md](https://github.com/{repo}/blob/main/FIXED.md) (fixed)." if repo else "Manual review findings are in ISSUES.md (open) and FIXED.md (fixed).")
     out.append("")
     lint = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
             if ran else "**clippy did not run** (cargo stopped before compiling: see the Clippy step's log); ")

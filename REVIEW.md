@@ -5,12 +5,16 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 (audio engine: `engine.rs`, `audio.rs`, `par.rs`, `peakcache.rs`, then the mix render in
 `session.rs`, `Chain` in `dsp.rs` and `PluginProc` in `plugins.rs`; network: `instance.rs`, `ffmpeg.rs`; MCP: `mcp.rs`; files, effects, interface, and tests, build and startup: see the table below). The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
-Two lists are kept:
+Issues are kept in two lists, each with its own counts:
 
-- **This file and `review/`:** findings from reading the code, with a fix for each. This file has
-  the method, the progress and the Work list, one row per finding; each finding's full write-up
-  (where, what happens, the fix, the test, its status and dates) is in its category's file under
-  `review/`.
+- **[ISSUES.md](ISSUES.md):** every open issue (code review findings, unfinished fixes, missing
+  features, checks still to make on real hardware), grouped by category and priority, each in full.
+- **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
+  test.
+
+This file holds only the method and the review's progress. Beside the two lists, CI writes a report
+of its own:
+
 - **The issues "Automated review: fix list (<branch>)":** one per branch, rewritten on every push
   to that branch by the Review workflow (`.github/workflows/review.yml`): clippy lints in the
   project's own code and known security holes in its dependencies (cargo audit). Branches never
@@ -18,7 +22,7 @@ Two lists are kept:
   each run's summary page.
 
 Overall the code is careful: the MCP server checks Host, Origin and a token, saving goes through
-atomic writes, and the never-crash rule shows. The findings in the Work list are mostly about the real-time
+atomic writes, and the never-crash rule shows. The findings were mostly about the real-time
 audio thread and a few edges.
 
 ## How the review goes
@@ -48,19 +52,17 @@ Each part below runs as its own background review:
 - **Reviewed:** AudioCraft's own code: `src/`, `build.rs`, `installer/`, `scripts/`, `tools/`
   (committed files only), `.github/`. **Not reviewed:** `vendor/` (CraftLibs, SoundCraft, the
   crates), except to check what AudioCraft's code relies on.
-- **Two lists:** this file with `review/` (findings from reading the code) and the issue
-  "Automated review: fix list (<branch>)" for each branch (clippy and cargo audit, rewritten on
-  every push).
-- **Existing findings:** a review skips what the Work list already holds (search `review/` for
-  the file and line), but says whether each one it meets is still present (that is its re-check,
-  see below).
-- **Keep this file short.** Reviews read only the first 150 KB of REVIEW.md, so full write-ups go
-  in `review/`, never here; this file holds the method, the progress and one Work list row per
-  finding.
+- **Two lists:** ISSUES.md (open) and FIXED.md (fixed); beside them, the issue "Automated
+  review: fix list (<branch>)" for each branch (clippy and cargo audit, rewritten on every push).
+- **Existing findings:** a review skips what ISSUES.md or FIXED.md already holds (search both for
+  the file and line), but says whether each open one it meets is still present (that is its
+  re-check, see below). A fixed one that is back is a new finding.
+- **Keep this file short.** Reviews read only the first 150 KB of a file, so write-ups go in
+  ISSUES.md, never here, and FIXED.md keeps only a short entry per issue.
 
-**How a finding is tracked.** Every finding gets the next number (numbers are never reused), a
-row in the Work list under its category, and a section in its category's file under `review/`
-(AGENTS.md: every crash fix ships with a regression test), in this form:
+**How a finding is tracked.** Every finding gets the next number after the highest in ISSUES.md
+and FIXED.md (numbers are never reused), a row in ISSUES.md's overview, and a section under its
+category in ISSUES.md (AGENTS.md: every crash fix ships with a regression test), in this form:
 
 ```
 ### - [ ] N. What goes wrong, in a few words (Priority)
@@ -74,8 +76,9 @@ row in the Work list under its category, and a section in its category's file un
 **Fix:** what to change. **Test:** the test that proves it.
 ```
 
-When a fix goes in, tick the box (`- [x]`) and add a **Fixed:** line (date and commit), then a
-**Verified:** line; the Work list row gets the same dates.
+When a fix goes in, tick the box (`- [x]`) and add a **Fixed:** line (date, commit and test); the
+overview row gets the Fixed date. Once verified, the issue moves to FIXED.md (see "Working the
+list later").
 
 | Status | Meaning |
 |---|---|
@@ -98,8 +101,8 @@ Every part's prompt starts with the same opening, then its checklist:
 
 > Full-file review, not a diff: read every line of these files as they are on `main`. Follow a
 > call into another file when it decides whether something is a bug (which thread runs it, what
-> a caller guarantees). Skip findings already in REVIEW.md's Work list or in `review/`, but say for
-> each one you meet whether it is still present. Check the rules in AGENTS.md (never crash: no `unwrap` on outside data, no
+> a caller guarantees). Skip findings already in ISSUES.md or FIXED.md, but say for
+> each open one you meet whether it is still present. Check the rules in AGENTS.md (never crash: no `unwrap` on outside data, no
 > `clamp` whose bounds can cross; atomic writes; paths per docs/PATHS-AND-RECENT.md). For each
 > finding give: file and line, what happens and when (the input or state that causes it), a
 > fix, and a test that would prove the fix.
@@ -114,67 +117,36 @@ Every part's prompt starts with the same opening, then its checklist:
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs`; round 2 `/code-review` 2026-12-04 at `2477a1ac`: items 258-267 added (second pass given to `icon.rs`, `lucide.rs`, the knobs and meters in `theme.rs`, the risky parts of `dialogs.rs`, the clip drawing in `ui_multi.rs`; the rest searched, not read line by line); interface side of `e1bd92e8` checked: 143 complete, 117's fix closes files the user is editing (259); items 40, 138, 142, 144, 145, 151 re-checked (still present); 70, 136, 141, 146, 147, 153-157 not re-checked |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
 
-When a part's `/code-review` has run and its findings are in the Work list, write its date and
+When a part's `/code-review` has run and its findings are in ISSUES.md, write its date and
 item numbers in the Status column.
 
-### After every review: into the Work list
+### After every review: into ISSUES.md
 
-A review is not done until what it found is written in this file and `review/`, so it can be
-worked on later.
+A review is not done until what it found is written in ISSUES.md, so it can be worked on later.
 The reviewer only reports; whoever ran it (Claude, or a person) writes it down, before the next
 part starts:
 
 1. **Each finding the review reports**, confirmed or not (a review's "plausible" ones too, marked
-   "(unconfirmed)" in the title), goes into the Work list:
+   "(unconfirmed)" in the title), goes into ISSUES.md:
    - **Already listed:** don't add it again. Update the **Re-checked** line in its section; if
-     the review says it is gone, set its status to Gone (in the section and the Work list).
-   - **New:** the next number; a Work list row under its category (higher priorities first) with
-     its priority, one line, status **Open** and today's **Found** date; and a section in its
-     category's file under `review/`, in the form above. A category that does not exist yet gets
-     a new file in `review/` and a line in the list at the end of this file.
+     the review says it is gone, move it to FIXED.md with status Gone.
+   - **New:** the next number; an overview row (by category, then priority) with its priority,
+     one line, status **Open** and today's **Found** date; and a section under its category, in
+     the form above. A category that does not exist yet gets a heading of its own. The counts at
+     the top of ISSUES.md and in the category heading are updated.
    - **Priority** from what it does, not from the reviewer's label: `important` and
      `pre_existing` are High or Medium by the rules above; `nit` is Low.
 2. **The part's Status** in the parts table: the date it ran and the item numbers it added.
-3. **One commit for the part** (REVIEW.md and `review/`) on a branch (never on `main`), message
+3. **One commit for the part** (REVIEW.md and ISSUES.md) on a branch (never on `main`), message
    "REVIEW.md: <part> findings N-M", pushed, with a pull request to `main`. A review that found nothing new is
    written down too (the part's Status, the re-checked dates).
 
 **Working the list later:** take Open items by priority (High first). Each fix is its own change,
 made when it is asked for, following AGENTS.md (tests, CHANGELOG, version). The fix sets the item
-to **Fixed** with the date and its commit in the item's section (box ticked) and its Work list row; once the fix is shown to be in the code and
-proven by a test (or, for a comment-only fix, read), the item is taken off the Work list and its
-section out of `review/`; git history keeps the record. Items that need a running app, CI or
-hardware to prove stay listed as Fixed.
-
-## Work list
-
-Every finding, by category and then priority. Work from the top of a category, or take all the
-**High** ones first; open the finding's section in its category's file (listed at the end) for
-where it is, what happens, the fix and the test. When a fix goes in, fill in **Fixed** here and in
-its section and tick its box; once it is verified, its row and section are taken out (see "Working the list later"). On 2026-12-07 the list holds 0 High, 3 Medium and 6 Low findings: 0 fixed, 8 fixed in part, 1 open.
-
-| # | Category | Priority | Finding | Status | Found | Fixed | Verified |
-|---|---|---|---|---|---|---|---|
-| 2 | Audio engine | Medium | The audio callbacks wait on the same lock the interface holds | Fixed in part, see #303 | 2026-12-03 | 2026-12-05 |  |
-| 72 | Security and network | Low | Opening and closing a second AudioCraft leaves the first one deaf to double-clicked files | Fixed in part | 2026-12-03 | 2026-12-06 |  |
-| 97 | Files: open, import, export | Medium | A video's sound is imported with no memory check, holding two full copies | Fixed in part, see #317 | 2026-12-03 | 2026-12-05 |  |
-| 317 | Files: open, import, export | Low | A video longer than two minutes still holds its sound twice while the decoded parts are joined (item 97's fix) | Open | 2026-12-07 |  |  |
-| 231 | Files: open, import, export | Low | Open Append decodes on the UI thread and copies the growing result for each file, with no memory check for the total | Fixed in part | 2026-12-04 | 2026-12-06 |  |
-| 38 | Effects and plug-ins | Low | Some effects allocate on every block or FFT frame on the audio thread | Fixed in part | 2026-12-03 | 2026-12-07 |  |
-| 133 | Effects and plug-ins | Low | With editors open, every frame clones each rack and takes the engine lock | Fixed in part | 2026-12-04 | 2026-12-06 |  |
-| 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |  |
-| 173 | Tests and startup | Low | Some tests cannot fail on the systems CI runs (return early, or check nothing) | Fixed in part | 2026-12-04 | 2026-12-07 |  |
-
-## Findings in full, by category
-
-- [Audio engine](review/audio-engine.md) (1)
-- [Security and network](review/security-and-network.md) (1)
-- [MCP](review/mcp.md) (0)
-- [Files: open, import, export](review/files.md) (3)
-- [Effects and plug-ins](review/effects-and-plug-ins.md) (2)
-- [Interface](review/interface.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (2)
-- [Build and release](review/build-and-release.md) (0)
-- [CI](review/ci.md) (0)
-- [Code quality](review/code-quality.md) (0)
-- [Dependencies](review/dependencies.md) (0)
+to **Fixed** with the date, its commit and its test in the item's section (box ticked) and its
+overview row. Once the fix is shown to be in the code and proven (a test that fails without the
+fix; for a comment, a read; where no test can reach it, such as timing, hardware, panels or CI, a
+code review of the fix), the issue moves to FIXED.md: its row and section leave ISSUES.md, a short
+entry (found, fixed, verified and how) goes under its category in FIXED.md, and both files' counts
+are updated. A fix found to be partial stays in ISSUES.md as "Fixed in part, see #N" with a new
+issue N for the rest.

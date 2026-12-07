@@ -1,0 +1,1986 @@
+# AudioCraft: fixed issues
+
+Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+
+**On 2026-12-07: 337 fixed**: 308 numbered issues (23 High, 134 Medium, 151 Low), 26 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+
+| Category | High | Medium | Low | All |
+|---|---:|---:|---:|---:|
+| Audio engine | 7 | 17 | 24 | 48 |
+| Security and network | 2 | 13 | 14 | 29 |
+| MCP | 1 | 21 | 15 | 37 |
+| Files: open, import, export | 7 | 39 | 33 | 79 |
+| Effects and plug-ins | 5 | 20 | 24 | 49 |
+| Interface | 0 | 14 | 15 | 29 |
+| Tests and startup | 0 | 4 | 14 | 18 |
+| Build and release | 0 | 5 | 6 | 11 |
+| CI | 1 | 1 | 1 | 3 |
+| Code quality | 0 | 0 | 4 | 4 |
+| Dependencies | 0 | 0 | 1 | 1 |
+| **All numbered** | **23** | **134** | **151** | **308** |
+| Before the numbered list | | | | 26 |
+| Checked on real hardware | | | | 3 |
+
+## Audio engine (48: 7 High, 17 Medium, 24 Low)
+
+### 1. Recording grows a `Vec` inside the audio input callback (High)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 182 and 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The input callback no longer grows a `Vec` (chunks from a pool the UI tops up), but the fix brought in #182, #183 and #189 (round 2, part 1).
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 22. Effect automation rebuilds effects inside the audio callback (High)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Was:** Fixed in part, see #295 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: automation sets values in place on the chain's own copy of the rack (no rack copy per block, a lane that holds still costs nothing); a processor that can't take a value in place gets one made by the effect builder thread (`dsp::start_effect_builder`), whose settings it takes over (`retune`), and what is left over is dropped there: live playback builds and frees no processor on the audio thread. Offline renders still build in place. Test: `tests_auto::live_automation_builds_nothing_on_the_audio_thread`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 41. A clip offset or speed from a session file panics `sample_at` (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `sample_at` returns silence for empty audio and wild, infinite or NaN times; clip times and speeds are made safe on load. Confirmed complete by round 2, part 1.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 182. A stalled UI empties the recording pool: input is dropped and the take shifts (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: a helper thread keeps the pool filled; input that found no room is written as silence, so the take keeps its timing. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 258. A minimized window stops refilling the recording pool: input is lost after ~11 s (High)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 268. Test: see #268
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: the pool is refilled by a helper thread that runs whether the window draws or not. Test: `engine::multichannel_tests::a_take_whose_pool_ran_dry_keeps_its_timing` (the refill itself needs a real device)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 295. Live automation still allocates on the audio thread (High)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 303. Short lock holds now drop out and shift recordings (High)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 23. Every chain update resets the dry delay of part-wet effects (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `Chain::update` keeps a slot's dry line when the same instance with the same latency is still there. Test: `dsp::denormal_tests::a_chain_update_keeps_the_dry_line`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 42. A lost audio device is never noticed or reopened (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #297 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a stream error meaning the device is gone sets a flag; the interface keeps a recording's take, stops, reopens the devices and says so (`App::follow_audio_devices`). Test: `tests_review::item42_a_lost_device_is_noticed`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 43. A device switch leaves effects at the old sample rate (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `start_output` rebuilds every chain when the rate changes and the interface re-syncs the mix. Test: `tests_review::item42_a_lost_device_is_noticed`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 45. Input monitoring at different input and output rates (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: input monitoring reads the input at its own rate against the output's (linear between frames), so a 44.1 kHz input heard at 48 kHz keeps its pitch, without gaps. Test: `engine::multichannel_tests::monitoring_follows_the_input_rate`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 46. A Multitrack loop with latency plays past its end (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #309 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: while looping, the tracks' read-ahead wraps to the loop's start (`ChainCache::loop_range`); a scrub jump primes the delayed effects again. Test: `tests_auto::a_loop_with_latency_plays_its_start_after_each_wrap`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 47. A part-wet rack with latency comb-filters (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #304 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rack Mix's dry sound is held back by the chain's latency (`Chain::delay_dry`), on tracks and on the file rack (whose dry copy is now kept between blocks). Test: `dsp::denormal_tests::a_part_wet_rack_blends_in_step`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 48. NaN and infinite samples reach the sound card (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the output callback turns NaN and infinities into silence and limits every sample to +-4 (`engine::safe_out`). Test: `dsp::denormal_tests::output_samples_are_finite_and_limited`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 49. The audio callbacks wait on egui's lock (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the audio callbacks only set a flag; a small thread (`Engine::start_waker`) asks egui to redraw. Test: none (timing)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 50. Denormals in reverb and delay tails (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: delay, comb and allpass feedback is flushed below 1e-20 (`dsp::flush_denormal`). Test: `dsp::denormal_tests::a_reverb_tail_never_goes_subnormal`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 183. Stop copies the whole take under the engine lock (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: the take is joined after the engine lock is let go. Test: none (timing)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 186. A rate change makes automation rebuild plug-in chains on the audio thread (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #310 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: automation never updates a chain built for another rate on the audio thread. Test: none (audio thread)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 187. Unlimited plug-in latency sizes buffers on the audio thread (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a plug-in latency past 2 s at 192 kHz (`MAX_PLUGIN_LATENCY`) is taken as none. Test: none (needs a plug-in)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 268. After a gap, the input callback writes all owed silence at once (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: owed silence is paid by moving the channel's fill on (a chunk is silence where unwritten), at most one chunk per push, so every channel gets its turn. Test: `engine::multichannel_tests::owed_silence_is_paid_a_chunk_at_a_time_on_every_channel`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 269. The recording pool can reserve about 1 GB at Record (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the pool holds at most `RecBuf::POOL_BYTES` (192 MiB) besides 20 s; `give` never fills past what is wanted; chunks are allocated fallibly and Record says when memory is short. Test: `engine::multichannel_tests::the_pool_stays_under_its_byte_cap_and_two_fillers_never_double_it`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 297. Any lost device stops playback and reopens the output (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 302. Overdubs land early with a latent effect (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 304. A part-wet rack replays old dry audio after Stop (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 18. Monitored input piles up with no output stream (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: the input callback puts frames on the monitor ring through `Shared::push_monitor`, which drops the oldest past `MON_FRAMES` frames, so the ring stays bounded with no output taking from it. Test: `tests_review::item18_monitor_ring_stays_bounded_without_output`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 19. The input callback allocates on every buffer (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: the input callback's per-channel peaks are a `[f32; MAX_CHANNELS]` on the stack, as `build_extra_in` does. Test: none (no allocation; covered by the build and item 188's test)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 20. A loop shorter than one sample would hang the audio thread (hardening) (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a loop shorter than one sample (or the wrong way round) plays silence for the rest of the block instead of spinning the audio thread. Test: `tests_review::item20_a_loop_shorter_than_a_sample_does_not_hang`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 24. The multitrack render allocates on every block (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: `render_mix` keeps its per-block lists (read-ahead, path delays, order, slots, signals) in the cache and refills them; live playback renders the tracks one after another with the cache's own chains and clip effects (no lists of references, no per-track map of clip chains); a bus's input is lent instead of copied; `max_lead` (asked every pre-roll block) works in kept lists; offline renders keep the parallel path. Test: `tests_review::item24_the_multitrack_render_allocates_nothing` (three tracks with clips, fades, volume automation, track racks, a clip effect, a bus and a send: 1 s warm-up, then 2 s under a counting allocator, 0 allocations, and the mix sounds)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 25. The delay-compensation read-ahead renders in one callback (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Was:** Fixed in part, see #296 (that one is fixed too)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: live playback feeds the read-ahead one block's worth per callback (`ChainCache::preroll_step`); the blocks before are silent and the position waits. Offline renders still feed it at once. Test: `tests_review::item25_preroll_is_spread_over_blocks`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 44. Clip effect chains keep the old rate after a rate change (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: `ChainCache::sync` clears the clip chains on a rate change too. Test: `tests_review::item44_clip_chains_follow_a_rate_change`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 51. Automation looked up by linear scan per sample (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #298 (that one is fixed too)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: `env_db` finds its keys by halving (`partition_point`), and the master automation gain is worked out once per frame for all channels. Test: `tests_review::item51_envelope_lookup_matches_the_walk`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 52. Dry delay keeps the old latency (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #294 (that one is fixed too)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: a part-wet slot's dry line takes the processor's current latency each block (drops the oldest when shorter, silence first when longer). Test: `dsp::denormal_tests::a_latency_change_keeps_dry_and_wet_in_step`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 53. F64 inputs are chosen but cannot be opened (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: `open_input` and `open_extra_inputs` open F64 inputs (`build_in::<f64>`, `build_extra_in::<f64>`), as `widest` and `at_rate` allow. Test: none (needs an F64 input device)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 57. The Multitrack callback allocates `part` every block (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: the Multitrack block buffer `part` is kept in `Shared` between callbacks. Test: `tests_review::item57_multitrack_part_buffer_is_kept`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 58. `par::map` drops a failed worker's results (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `par::map_min` waits for every worker and hands a worker's panic to the caller, as with one thread, instead of returning fewer results. Test: `tests_review::item58_a_failed_worker_is_not_a_shorter_result`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 59. Extra-device notes repeat and vanish (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: output and input notes are separate lists (`extra_out_note`, `extra_in_note`), each cleared when its side reopens; Preferences shows both (`Engine::extra_note`). Test: `tests_review::item59_device_notes_are_kept_per_side`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 60. `build_out` and a 0-channel config (hardening) (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every device stream's channel count goes through `engine::device_channels`, never 0. Test: `tests_review::item60_zero_device_channels_count_as_one`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 61. `remap_channels` and empty audio (hardening) (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `remap_channels` of audio with no channels gives silence of the asked shape. Test: `tests_review::item61_remap_of_no_channels_is_silence`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 188. Extra-output, monitor and scope queues grow inside the callbacks (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #293 (that one is fixed too)
+- **Fixed:** 2026-12-06, commit `8617e7b0`: the monitor ring gets its full room when monitoring is set (`Shared::set_monitors`, interface thread), an extra output's ring is made at `extra_cap` frames, and both and the scope drop old values before taking new ones (`push_scope`), so no callback grows them. Test: `tests_review::item188_audio_queues_never_grow_in_the_callbacks`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 189. Recording chunks page-fault inside the input callback (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: new chunks have every page written once before they are handed in (`RecBuf::chunk`). Test: none (page faults)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 270. The recording helper thread: unchecked spawn, old helpers live on (Low)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the helper is started with `thread::Builder` (no thread: the interface's top-up still fills the pool) and ends when its take number (`Shared::rec_take`) changes. Test: none (needs a real device)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 293. Monitor queue still grows inside the input callback (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the monitor ring's room is made where the input opens (`Shared::reserve_monitor`, main and extra inputs) as well as when monitoring is set. Test: `tests_review::item293_monitor_room_follows_the_input`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 294. Part-wet dry delay allocates inside the audio callback (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the rack's and the slots' dry lines are sized on the interface thread with room for one more frame (`Chain::prepare_dry`), and the callback takes out before it puts in; a latency change pads or trims in place. Test: `tests_review::item304_294_the_rack_dry_line_is_ready_and_never_stale` (allocation-counting)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 296. Scrub jumps restart the pre-roll badly (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a scrub jump starts the pre-roll from the beginning (`ChainCache::reprime`), and scrubbing plays its grains without a pre-roll. Test: `tests_review::item296_a_jump_feeds_the_whole_new_range`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 298. A replaced automation lane can skip its value (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: each chain keeps which lanes its last values belong to (`auto_key`, a hash of slot, effect and path); another list of lanes starts afresh. Test: `tests_review::item298_a_replaced_lane_is_applied`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 309. Loop read-ahead uses automation from past the loop end (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: effect lanes and rack options are read at the wrapped time on a loop, as the clips' audio is. Test: `tests_review::item309_loop_read_ahead_takes_lanes_from_the_loop_start` (fails with the fix reverted)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 310. Stale effect builds are applied (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: each build carries its instance, rate and request number (`BuildTag`); a chain takes only the answer to its latest request at its own rate, and any change made on the interface outdates the requests before it. Test: `tests_review::item310_stale_builds_are_not_taken`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 315. A stale comment on the output callback's lock wait (Low)
+
+- **Found:** 2026-12-07, branch `fix/review-items-5` (verifying item 303)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: the output callback's comment says three quarters of the buffer (`block_wait`), one note for items 2, 303 and 315. Test: none (comment only; read)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+## Security and network (29: 2 High, 13 Medium, 14 Low)
+
+### 26. A planted `ffmpeg` is taken for the bundled one (High)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 191, 271 and 272. Test: see #272
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Release builds look only beside the program, but the dev build keeps the old search (#192), macOS adds `Resources` above programs outside a bundle (#196), and the new `trusted()` check is wrong (#191). Round 2, part 2.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 63. Guessed Unix folders let a planted decoder run on Windows (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The guessed Unix folders are left out on Windows and come after the bundled and downloaded copies, filtered by `trusted`. Its test covers a test-only helper, not `detect_decoder` (#199). Round 2, part 2.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 27. Tokens in files other accounts can read (Linux, macOS) (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the preferences, their .bad copy and the hand-over file are written with `audio::write_private`: 0600 files in a 0700 folder on Unix, an older readable copy tightened first. Test: `tests_review::item27_token_files_are_private` (Unix; type-checked here)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 35. Opening a session contacts any server it names (Windows) (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: on Windows a media path on a network share the session did not come from is never touched while opening (`library::foreign_share`): it shows as missing, for Relink Media. Test: `tests_review::item35_a_session_never_contacts_another_server`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 64. A finished download keeps overriding the decoder choice (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a finished download is taken as the choice once (`download_fresh`), so another choice sticks and the folders are not rescanned every frame. Test: none (preferences page)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 65. Relative PATH entries search the working folder (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 193) is fixed. Test: see #193
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `system_dirs` keeps only absolute PATH entries, but the download runs `curl` and `tar` by bare name (#193) and a relative selected decoder path is still accepted (#197). Round 2, part 2.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 69. The decoder download has no time limit and no cancel (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: curl gets a connect timeout, a stall limit and https-only redirects, and the Video page has a Cancel that stops it. Test: none (needs a network)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 135. Speech runs a `powershell.exe` from AudioCraft's folder (Windows) (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: PowerShell runs from the system folder (`ffmpeg::system_program`, `GetSystemDirectoryW`). Test: `tests_review::item135_system_tools_run_by_full_path`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 162. The installer runs a planted `powershell`, `reg` or `cmd` from its own folder (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the installer runs PowerShell, reg and cmd from the system folder. Test: none (installer)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 165. CI runs unpinned code while holding write tokens (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Was:** Fixed in part, see #305 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: actions pinned by commit SHA, the toolchain pinned (1.99.1), checkouts keep no credentials, workflows read-only by default; the FFmpeg mirror and the issue report run in small jobs of their own that build nothing (no actionlint check yet). Test: none (workflow)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 191. The FFmpeg `trusted()` check refuses good decoders and passes some bad ones (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 271. Test: see #271
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `trusted` uses the effective user id (libc), refuses links and checks every folder above; the program's own folder only refuses links. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; not built here on Windows)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 192. The dev build keeps the unsafe FFmpeg search (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a development build searches its own folder and the source folder it was built from, never the working folder or the folders above. Test: `tests_review::item192_dev_build_never_searches_the_working_folder`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 193. The decoder download runs `curl` and `tar` by bare name (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: curl and tar run by full path: the system folder on Windows, an absolute PATH entry elsewhere. Test: `tests_review::item135_system_tools_run_by_full_path`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 229. Backups are named from the session's inner name (path traversal) (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: backups are named from the session file's own name, cleaned by `library::safe_file_stem`. Test: `tests_review::item229_backup_names_stay_in_their_folder`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 271. Homebrew's FFmpeg is refused as a symlink (item 191's fix) (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #287 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 9. Access tokens do not come from the system's random source (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `new_token` takes 32 bytes from the system's random source (`getrandom::fill`, already vendored), the old hashes only if that fails. Test: `tests_review::item9_tokens_come_from_the_random_source`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 28. One slow connection holds the hand-over listener (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: each hand-over connection runs on a short-lived thread (at most 4, more are told "no") with a 2 s deadline for its whole request (`read_line_by`), and the line is capped at 128 KB. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 29. Download a free decoder runs what it downloaded unchecked (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: a decoder download also fetches its publisher's checksum list (BtbN's `checksums.sha256`, gyan.dev's `.sha256`) and installs only when the archive's SHA-256 (`src/sha256.rs`) matches; it is unpacked into an empty staging folder and moved into place whole, so a wrong or partial download installs nothing, the old build stays, and the archive is removed on every path. Test: `tests_review::item29_a_download_must_match_its_checksum`, `sha256::tests::known_digests`
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 66. The hand-over trusts whoever answers on the port (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `instance.json` holds a second secret (`proof`) the listener answers with (`ok <proof>`); a start accepts only that answer. Test: `instance::tests::a_fake_listener_is_not_trusted`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 67. Unbounded read of the hand-over answer (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the answer is read through a 256-byte window. Test: `instance::tests::a_fake_listener_is_not_trusted` (1 MB without a newline)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 73. The 257th handed-over file vanishes (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a hand-over of more than `MAX_PATHS` files is refused (the new start opens them itself), and a start with more never hands them over. Test: `instance::tests::only_absolute_paths_and_never_too_many`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 74. A timed-out hand-over is opened anyway (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the paths go to the window only once "ok" was written; with a thread per connection no request waits behind another. Test: `instance::tests::slow_or_gone_clients_never_hold_or_open`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 75. The hand-over accept loop spins on errors (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: an accept error waits 100 ms (and the loop ends after a minute of them). Test: none (needs a failing accept)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 76. Decoders folder outside the user's own space (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the rest (item 194) is fixed. Test: see #194
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The base must be absolute and there is no fallback to the temporary folder, but nothing checks that the folder is private (#194). Round 2, part 2.
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 194. The decoders folder is not checked to be private (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: downloaded and installed decoders are listed only when `trusted()` (on Unix: the person's own, writable by no one else, folders above too; `ffmpeg::builds_in`), and a download makes its folders mode 0700. Test: `tests_review::item194_a_world_writable_decoders_folder_lists_nothing` (Unix)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 196. macOS searches `../Resources` outside a bundle (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, in 0.23.14 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 197. A relative selected decoder path is checked in one place and run from another (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `set_selected`, `selected` and `video::ensure_decoder` take only absolute paths. Test: `tests_review::item197_a_relative_decoder_path_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 198. The hand-over accepts relative paths (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `parse_request` keeps only absolute paths and refuses a request with none left. Test: `instance::tests::only_absolute_paths_and_never_too_many`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 287. FFmpeg trust check skips the middle links of a chain (Low)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `trusted_by` walks a link chain one hop at a time and checks each link's owner and folders. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## MCP (37: 1 High, 21 Medium, 15 Low)
+
+### 202. `remove_track` retargets open plug-in editors to the next track (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: editors on a track rack remember the track id and follow it; its track gone, the editor closes without writing. Test: `tests_review::item240_editors_follow_their_instance_and_track`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 30. A confirmed batch runs more than the person saw (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Allow window lists every change of a batch. Test: `tests_app::mcp_a_batch_shows_every_change`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 31. "Navigate & play" may start recording, unasked (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: recording and workspace saving are level 2 (asked when confirmation is on); Preferences and the plug-in manager are never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 78. MCP does not restart after a settings change (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a server start that fails is tried again on the next frames. Test: none (needs a busy port)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 79. Edits held while dragging are held again and again (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: edits held past their time run at once; only new ones are held. Test: none (timing)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 80. Requests run after their client gave up (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: requests carry their arrival time and are never run once the client was told 504 (`REPLY_WAIT`). Test: none (timing)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 81. No-op assistant edits take over the person's undo step (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant edit that changes nothing records no step and renames none. Test: `tests_app::mcp_a_no_op_edit_keeps_the_persons_step`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 82. `set_routing` changes things and then refuses (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_routing` checks every argument before changing anything. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 83. `add_clip` skips the sample-rate question (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Was:** Fixed in part, see #308 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` refuses a file at another sample rate and says why. Test: none
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 84. `remove_track` leaves the selection on the wrong track (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_track` keeps the person's selected track. Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 85. Assistant edits without Undo (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an assistant's session marker is an undo step; the Allow window says when a change can't be undone (saving, the open file's effects or markers). Test: none (window text)
+- **Note:** 2026-12-07 01:46 UTC: the marker part is proven (`tests_review::item85_an_assistant_marker_is_an_undo_step` fails without `session_push`); the Allow window's "cannot be undone" text (`mcp_undoable`, private to `mcp.rs`) is only read, not tested.
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 201. `set_effect` and `get_effects` disagree with the new safe limits (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `set_effect` answers the value stored after the safe limits; automation ranges are narrowed by `safe_value` (item 158's fix). Test: `tests_app::mcp_tools_leave_no_half_changes_and_answer_what_they_stored`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 203. Automation curve handles overshoot the range unlimited (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every played curve is kept in its lane's range (`session::bake_within`). Test: `tests_app::played_automation_stays_in_its_range`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 204. Level 1 lets `clip.trim_selection` and `multitrack.bounce_selection` through (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: navigation outside the view, transport, tool and window groups is a fixed list, not a word in the id. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 205. `clip.edit_original` launches another program at the Edit level (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `clip.edit_original` is never available. Test: `tests_app::mcp_command_levels_follow_what_commands_do`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 206. Assistant commands replace an open dialog (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `run_command` is refused while a window waits for the person. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 207. `remove_effect`/`move_effect` leave the rack window and picks on the wrong slots (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `remove_effect` and `move_effect` let go of the rack window, picks and selection in that rack. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 208. "Allow all" survives later permission changes (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: changing the level or the confirmation setting ends Allow all and answers what waits. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 209. Held edits run after MCP is disabled (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: edits held during a drag are answered when the MCP settings change. Test: none (timing)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 211. `add_clip` and `move_clip` change the person's selection (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `add_clip` keeps the person's selection; `move_clip` moves the selected track with the person's selected clip. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 212. The Allow window's description can be padded or go stale (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: unknown argument names are refused; the Allow window names tracks; a change is refused at Allow if its description changed meanwhile. Test: `tests_app::mcp_leaves_the_persons_windows_and_choices_alone`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 308. `add_clip` rate check reads the placeholder's rate (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 6. MCP: request line and headers read without a size bound (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-07, commit `daa8dfc6`: each line of the request head is read through what is left of `MAX_HEAD` (`mcp::head_line`); a longer one is answered 431 without growing. Test: `tests_review::item6_an_endless_request_line_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 7. MCP: connection limit checked, then counted (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-07, commit `daa8dfc6`: a connection place is taken by one compare-and-swap that never passes the limit (`mcp::ConnSlot`) and given back in `Drop`, a panicking connection thread or a thread that can't start included. Test: `tests_review::item7_connection_places_never_drift`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 33. Times from assistants have no upper limit (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `seconds()` and `key_spec` accept 0..`panels::TIME_MAX` (the time fields' limit, one constant); `set_playhead` and `set_selection` use `seconds()`. Test: `tests_review::item33_assistant_times_have_a_limit`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 86. More level-1 commands that open windows or write preferences (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `window.command_palette` is never available; `view.theme_toggle` and `view.spectral_log` (they rewrite the preferences) are level 2. Test: `tests_review::item86_more_command_levels`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 87. Slow connections fill every MCP slot (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a request has 10 s to arrive, head and body, checked between reads (`time_left`, `read_body`), and a connection over the limit is answered 503 at once. Test: `tests_review::item87_90_217_mcp_http_answers`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 88. `clip` with a named track edits the wrong target (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `mcp_rack` and `env_target` refuse `clip` with a named track. Test: `tests_review::item88_a_clip_with_a_named_track_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 89. The stdio bridge drops failed batches (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the bridge answers a failed batch with one error for each element with an id (`bridge_error`), MCP off too. Test: `tests_review::item89_the_bridge_answers_a_failed_batch`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 90. 401 and 413 sent before reading the body (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: every refusal after the head (403, 404, 405, 401, 413) reads the declared body first, up to `MAX_BODY`, within the deadline. Test: `tests_review::item87_90_217_mcp_http_answers` (a 3 KB POST with a bad token reads back 401)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 91. Notifications reach the Allow window (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a message without an id is no edit, never put before the person, and `refuse` gives it no answer. Test: `tests_review::item91_notifications_never_wait_for_the_person`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 210. `set_automation` reuses a lane naming another effect (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: an effect lane whose slot holds another effect is made afresh by `set_automation` (label, effect, range; old keyframes dropped) and refused by `set_curve`; a lane whose effect is gone is refused. Test: `tests_review::item210_a_stale_effect_lane_is_refreshed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 213. A full held queue runs the next edit immediately (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: with 64 edits held during a drag, the next is answered "busy, try again" (`while_dragging`), never run ahead of them. Test: `tests_review::item213_a_full_held_queue_refuses`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 214. `set_effect` `clamp` panics on NaN plug-in ranges (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: set_param refuses a plug-in range that is not finite and limits with `audio::fit`. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 215. `add_marker`/`set_selection` report times they didn't use (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `add_marker` and `set_selection` answer with the stored times; a Waveform selection starting at or past the end is refused. Test: `tests_review::item215_answers_name_the_stored_times`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 216. `add_effect` uses 16 instead of `rack::MAX_SLOTS` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `add_effect` uses `rack::MAX_SLOTS` for the check and the message. Test: `tests_review::item216_add_effect_up_to_the_rack_limit`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 217. The Bearer scheme is matched case-sensitively (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Files: open, import, export (79: 7 High, 39 Medium, 33 Low)
+
+### 92. A partly unreadable session opens empty and saved (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest is item 222. Test: see #222
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Unknown enum variants are refused (`check_session_parts`), but unknown struct fields are dropped and wrongly typed fields fall back to defaults (#222). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 94. Save As .sesx drops the Master rack and Track EQ (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 218 and 273. Test: see #273
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. .sesx keeps the Master rack and mute, Track EQ and the metronome, but the compatibility window now opens on every save (#218) and slot Mix is still lost (#226). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 106. Export overwrites the open source file (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 221: disk identity) is fixed; Export checks every open file's identity. Test: see #221
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Export refuses an open file's path, but only by text: another spelling of the same path gets past (#221). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 107. Save Selection As over the open file (High)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 221) is fixed; Save Selection As checks every open file's identity. Test: see #221
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Save Selection As refuses an open file's path, but only by text (#221); Save As has no guard at all (#234). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 218. The compatibility window blocks every .sesx save (item 94's fix) (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 273. Test: see #273
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: Track EQ and the metronome no longer open the window; conversion leaves clip groups out, so nothing is left to ask. Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 234. Save As over another open file (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 277. Test: see #277
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `save_file` refuses a path that is another open file (`open_file_at_write_except`). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 284. Saving as .sesx drops clip groups without a word (High)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: clip groups are written in AudioCraft's own element (`<audiocraftClipGroup group=…/>` in each grouped clip) and read back. Test: `tests_review::item284_sesx_keeps_clip_groups`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 14. Opening a WAV reads the whole file again on the UI thread (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the WAV metadata reader walks the chunk headers with seeks and reads only the LIST body; it runs on the import worker with the BWF check. Test: `tests_review::item14_wav_metadata_reads_only_the_headers`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 15. Every MP3/AAC export uses the same temporary WAV (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Note:** 2026-12-07 01:46 UTC: read: each export's temporary WAV is named with the process id and a counter (`src/audio.rs`); not tested, it needs FFmpeg to encode.
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Each MP3/AAC export gets its own temporary WAV; confirmed complete by round 2, part 1.
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 32. Mixdown and export grow with no memory check (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every mix render checks the memory it needs first (`session::mix_room`) and says so instead of growing until the program ends; the result is reserved once. Test: `tests_app::a_mix_that_cannot_fit_is_refused`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 34. Effect settings from session files are not range-checked (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 184) is fixed. Test: see #184
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Size fields are limited on native and `.sesx` loads (`Effect::sanitized`, `dsp::safe_value`), but the new limits clamp Phaser and Analog Delay feedback wrongly: #184 (round 2, part 1).
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 36. Video export writes over the target in place (Medium)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the video export writes to a `.partial` file beside the target and moves it over only on success; the source check uses disk identity. Test: `tests_review::item36_a_failed_video_export_keeps_the_old_file`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 55. A huge length in a header reserves memory unchecked (macOS) (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a header's length reserves no more than the file can hold (uncompressed), fallibly; an overstated capacity is trimmed. Test: `tests_review::item55_a_huge_claimed_length_reserves_only_what_the_file_holds`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 93. Huge ids in a session overflow `next_id` (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 227) is fixed. Test: see #227
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Huge ids no longer overflow, but group ids are left out of `next_id` (#227). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 95. Native sessions save bare relative names (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: native sessions write media beside the session as `./name` (`library::dot_slash`, shared with the .sesx writer). Test: `tests_rules::p3_native_sessions_write_media_beside_the_session_as_dot_slash`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 96. Video duration from the header sizes allocations (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a video duration that is infinite, negative or past two days is refused; timeline audio is padded at most 5 s past what was decoded; the silent track is allocated fallibly. Test: `tests_review::item96_absurd_video_headers_are_not_trusted`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 98. Export bit rate ignored (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Note:** 2026-12-07 01:46 UTC: read: the chosen kbps reaches FFmpeg's `-b:a` (`save_with_meta_kbps`); not tested, it needs FFmpeg to encode.
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. The chosen bit rate is used; confirmed complete by round 2, part 1.
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 99. Export drops text after a dot (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. "take.2" keeps its name; confirmed complete. Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 100. Bounce renders through the Master and mutes the bus (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a bounce leaves out the Master's rack, fader and automation, and the bounced track goes straight out (output Master, send off), so a bus-routed track is heard. Test: `tests_app::bounce_takes_the_track_alone_not_the_master`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 101. Metronome baked into exports (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Export, mixdown and bounce clear the metronome and the pre-render turns it off; confirmed complete by round 2, part 1.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 103. Parallel imports each pass `ensure_room` (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: at most two files decode at once (`imports::DecodeSlot`), so each one's memory check means something. Test: `imports::tests::only_a_few_files_decode_at_once`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 104. Native sessions: rate, bits and heights unchecked (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 225) is fixed. Test: see #225
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Rate, bits, heights and clip times are made safe on load, but gains are not (#225). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 105. Session open decodes on the UI thread (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Was:** Fixed in part, see #291 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a session's media open at once as placeholders and decode in the background; their clips sound when each arrives, and a file that can't be read becomes an offline placeholder with the reason in Relink Media. Test: `tests_rules::a_source_there_but_unreadable_says_why`, `tests_app::a_session_opens_after_its_library_folder_moves`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 108. Settings import is overwritten; settings export carries secrets (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the settings export leaves out the hand-over file and blanks every token; the import never writes a hand-over file and loads preferences, workspaces and recent files into the running app (the token stays this computer's). Test: `tests_review::item108_settings_bundles_carry_no_secrets`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 111. A bad workspace entry wipes every workspace (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 220) is fixed. Test: see #220
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Workspaces are read entry by entry, but a failed read still loses everything (#220) and one unknown tab resets the whole live layout (#223). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 117. A replaced session's files stay open (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (reported by the user; cause found by reading the code)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 219) is fixed; files a session brought in close with it (item 259). Test: see #219
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. A replaced session's media close, except on New Session's failed-folder branch (#219). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 150. One unreadable value in preferences.json resets every preference (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 220) is fixed. Test: see #220
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Preferences are read entry by entry, but a failed read (non-UTF-8 byte, a scanner's lock) still loses everything (#220). Round 2, part 4.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 195. Export and video import search for FFmpeg differently (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Was:** Fixed in part, see #300 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: export finds FFmpeg in video import's order: the chosen one, the chosen folders, bundled and downloaded builds, then PATH. Test: `tests_review::item195_export_finds_the_decoder_video_import_finds`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 220. Unreadable preferences or workspaces files are overwritten with defaults (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest: one bad entry in a list or map setting (a shortcut override) keeps every other entry. Test: `tests_review::item220_one_bad_shortcut_keeps_the_others`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a settings file with non-UTF-8 bytes is read lossily and kept as `.json.bad`; one that can't be read is never written over this run; a nested setting with one bad entry is still reset whole. Test: `tests_review::item220_unreadable_settings_are_never_thrown_away`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 221. The open-file guards compare path text (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: write guards use `library::may_be_same_file` (disk identity when the target exists). Test: `tests_review::item234_save_as_never_writes_over_another_open_file`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 222. Unknown fields and wrong types in native sessions are dropped silently (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a wrongly typed rate, bits, mix, master gain or name refuses the session; settings this build doesn't know are listed in a message when it opens (an older removed field reads the same way, so they are not refused). Test: `tests_review::item222_wrong_types_refuse_and_unknown_settings_are_listed`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 224. Offline placeholders are made for every listed file, unlimited (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: missing media no clip uses gets no placeholder; placeholders hold 16 samples. Test: existing session tests
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 225. Native session gains are unlimited (item 104's fix) (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `sanitize_loaded` limits master, track, send, Track EQ, clip and metronome gains and pans. Test: `tests_review::item225_loaded_gains_are_limited`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 226. .sesx loses effect slot Mix (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: each slot's Mix is written as `audiocraftMix` and read back within 0..1. Test: `tests_review::item226_sesx_keeps_slot_mix_and_group_ids_stay_unique`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 227. Group ids are left out of `next_id` on load (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: both loaders count clip-group ids in `next_id`. Test: `tests_review::item226_sesx_keeps_slot_mix_and_group_ids_stay_unique`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 228. Insert Files places clips before their import finishes (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Insert Files queues a still-decoding file in `pending_placements`. Test: none (needs a decoding import)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 230. Video audio rate from the stream line is unlimited (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a video's sound rate is kept within 1000..768000 Hz. Test: `tests_review::item96_absurd_video_headers_are_not_trusted`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 236. Bounce freezes the window (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Bounce renders as a background job with progress and Cancel; the new track and its clip are placed when it is done, in the session it came from. Test: `tests_app::bounce_runs_in_the_background_and_places_its_clip`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 259. Opening a session closes files you are editing, with their undo history (Medium)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Was:** Fixed in part, see #307 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: only files a session brought in when it opened close with it; never the file on screen in the Waveform editor or one with undo steps. Test: `tests_app::a_new_or_opened_session_closes_the_last_sessions_media`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 262. The Batch Processor overwrites inputs and its own outputs (Medium)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Batch Processor never writes over an existing file (an input, an open file, an earlier or same-run output): a free name instead. Test: `tests_review::item262_batch_outputs_never_overwrite`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 273. Clip groups: the save window still returns; Preview Conversion deletes them (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #284 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: clip groups never open the compatibility window and the conversion keeps them (they are simply not written). Test: `tests_review::item218_no_compatibility_window_for_what_needs_no_conversion`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 277. Ctrl+S refused when a file is open under two spellings (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #285 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: Save to the file's own path skips the open-file guard (`save_file_at`). Test: `tests_review::item277_save_to_its_own_path_is_never_refused`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 283. Opening a file on a slow share freezes the window (Medium)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Was:** Fixed in part, see #299 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: opening a file asks the disk nothing: an import's worker looks the identity up (`ImportEvent::disk_id`), other files when a write guard first needs it. Test: `tests_rules::p2_write_guards_never_ask_other_volumes_or_the_interface_at_open`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 291. Renders right after opening a session can be silent (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 306. A replaced session's failed media opens Relink over the new one (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 307. Opening a session still closes the on-screen Waveform file (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 8. Recent files and workspaces are not written atomically (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. workspaces.json and recent.json are written atomically; confirmed complete. Round 2, part 4.
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 11. Paths with non-UTF-8 names change when saved (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the system opener and Explorer get the path as it is (`OsString`, never `display()` text), and Open Recent leaves out a name that is no valid Unicode instead of saving it changed. Test: `tests_review::item11_68_odd_names_are_never_changed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 16. AIFF files over 4 GB are written with wrong sizes (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `aiff_bytes` returns an error when the file would pass AIFF's 32-bit sizes (`audio::aiff_fits`). Test: `tests_review::item16_aiff_past_4_gb_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 17. iXML metadata breaks a float WAV over 4 GB (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `add_ixml` adds to a plain RIFF file only, as `add_bext` and `add_info` do: an RF64 file keeps its size marker. Test: see #54 (same helpers)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 21. `load` trusts the decoder's sample rate; 0 Hz would crash `resample` (hardening) (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `audio::load` refuses a file that states 0 Hz with a message. Test: `tests_review::item21_a_zero_sample_rate_file_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 37. A very tall video makes thumbnail frames gigabytes (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `scaled_size` keeps a thumbnail at most four times as tall as wide and 4096 pixels. Test: `tests_review::item37_tall_video_thumbnails_are_capped`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 54. Metadata pushes a WAV over 4 GB unchecked (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the metadata helpers use `audio::riff_size`, and a WAV whose metadata takes it past 4 GB is refused with a message before anything is written. Test: `tests_review::item54_a_wav_past_4_gb_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 56. A damaged peak-cache file reserves memory before reading (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: each level's length must follow from the level before it and its bytes must be there before anything is reserved (`peakcache::decode`). Test: `tests_review::item56_a_damaged_peak_cache_is_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 62. `has_bext` reports a chunk that isn't there (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `has_bext` walks the RIFF chunk headers (`audio::wav_has_chunk`). Test: `tests_review::item62_bext_is_a_chunk_not_bytes`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 68. Hand-over changes non-UTF-8 names (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a start whose file names are not valid Unicode opens them itself instead of handing them over as changed text. Test: `instance::tests::an_odd_name_is_opened_here`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 71. `forget()` is not atomic (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `forget` checks the pid just before and removes the record (`forget_at`); another AudioCraft's record is left as it is. Test: `instance::tests::forget_leaves_another_record`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 102. Import worker panics are never reported (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the import worker catches a decoder's panic and sends an error, so the file never waits for ever. Test: `tests_review::item102_a_panicking_import_is_reported`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 109. Fades and hidden ranges are quadratic (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `effective_fades` and `hidden_ranges` compare each clip only with those starting inside it, found in start order (`by_start`), keeping the old results (the latest pair in list order wins). Test: `tests_review::item109_fades_and_hidden_ranges_in_start_order` (against the old pairwise code, and 20 000 clips)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 110. Session files have no size limit (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: session files are read through `library::read_session_bytes`, which refuses one over 256 MB by its size, unread (the Open Recent entry stays). Test: `tests_review::item110_huge_session_files_are_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 112. Relink to an already-open file (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: relinking to a path already open as another file (rule P2) points the clips at that file and closes the offline entry. Test: `tests_review::item112_relink_to_an_open_file_uses_it`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 113. `append` and zero-channel audio (hardening) (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `append` with audio that has no channels keeps the first part. Test: `tests_review::item113_appending_no_channels_keeps_the_audio`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 114. Export never writes markers (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: with "Include markers and other metadata", a WAV export writes the file's markers (a mixdown: the session's within its range) as `cue ` points with `labl` names and `ltxt` lengths for regions. Test: `tests_review::item114_exported_wavs_carry_their_markers` (read back with craft-audio's marker reader)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 115. Close prompts skip sessions without clips (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: every close asks by one rule, `Session::worth_asking`: unsaved and holding clips, effects, a bus, or saved before. Test: `tests_review::item115_a_mixing_template_is_asked_about`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 116. Cancel shown where it cannot work (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: Cancel shows only while the job renders or converts (`ExportJob::can_cancel`); a job with nothing to render starts in its writing stage. Test: `tests_review::item116_cancel_only_where_it_works`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 219. New Session's failed-folder branch keeps the old media (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: New Session's failed-folder branch releases the old session's media too. Test: none (needs a folder that can't be made)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 223. An unknown panel tab resets the whole layout (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a tab this build doesn't know is dropped from its group (empty groups go too), the rest of the layout and that workspace stay; the `.json.bad` copy is written once and never overwritten. Test: `tests_review::item223_an_unknown_tab_leaves_the_rest_of_the_layout` (and item 111's test, updated)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 232. Video import events carry no job id (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: every video import event carries its job number; `drain` drops events of a replaced import, so its Done never removes the new one's cancel flag and its late frames are never taken. Test: `tests_review::item232_a_replaced_video_import_is_ignored`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 233. Open Recent is lost on a bad read (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: recent.json is read entry by entry (`recent_from_text`, strings kept), and a list that could not be read is never written over (`RECENT_UNREAD`). Test: `tests_review::item233_recent_keeps_good_entries`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 235. Workspace ids overflow on `max + 1` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: floating panels and windows take `workspace::free_id` (the first free id when the highest is the largest number). Test: `tests_review::item235_workspace_ids_do_not_overflow`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 237. Import threads are spawned with `thread::spawn` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: imports, video imports and the relink search start their threads with `thread::Builder`; a refused thread is an error for that file (or ends the search), not a panic. Test: `tests_review::item102_a_panicking_import_is_reported` (same send path)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 265. An imported marker CSV can give a marker an infinite length (Low)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a marker length that is not a finite number is 0, and lengths stop at the time fields' limit. Test: `tests_review::item265_267_marker_csv_round_trip`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 267. Marker CSV export and import lose some marker names (Low)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the CSV is split into records with quoted line breaks kept (`csv_records`), and only an exact header on the first line is skipped. Test: `tests_review::item265_267_marker_csv_round_trip`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 280. Write guards query the disk for every open file (Low)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #283 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: each open file keeps its disk identity from open, save and relink (`AudioFile::disk_id`); a write looks up only the target, once (`open_file_at_write_with`); `may_be_same_file` is gone. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 282. The write guards' same-file rule is not documented or tested (Low)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: docs/PATHS-AND-RECENT.md P2 has the write-guard rule. Test: `tests_rules::p2_write_guards_find_another_spelling_by_the_kept_identity`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 285. Save to its own path skips the guard for a second entry of the same file (Low)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a save to a file's own path marks a second entry for the same disk file changed and says so. Test: `tests_review::item285_the_other_entry_of_a_saved_file_is_marked_changed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 289. An open file's kept disk identity goes stale (Low)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the write guard asks the open files on the target's own volume again (that volume just answered), so a replaced file is still found; other volumes are never asked; the rule is in P2. Test: `tests_rules::p2_write_guards_find_a_file_another_program_replaced`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 299. A failed identity lookup is never retried by the write guard (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: rule P2's write guard (docs/PATHS-AND-RECENT.md): a lookup that fails on the import's worker is not kept, so the file counts as never looked up and is asked once at the next write. Test: `tests_rules::p2_write_guards_ask_again_after_a_failed_lookup_at_import`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 300. FFmpeg on PATH is used without a probe (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `find()` takes the bundled and downloaded builds (`own_builds`), and the system's on PATH only when it runs. Test: `tests_review::item300_a_stub_ffmpeg_on_path_is_not_used`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Effects and plug-ins (49: 5 High, 20 Medium, 24 Low)
+
+### 118. A plug-in editor saves its state into another slot (High)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 240 and 274. Test: see #274
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Editors follow their plug-in by id (`follow_plugin`), but two copies of the same plug-in still swap state (#240), editors are still keyed by track index (#202), and the fix adds rack clones every frame (#254). Round 2, part 5.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 238. Apply with the rack off wipes the rack (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `apply_rack` returns whether it applied; the panel clears the rack only then, and Apply is disabled with the rack off. Test: `tests_review::item238_apply_with_the_rack_off_keeps_the_rack`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 240. Plug-in editors confuse two copies of the same plug-in (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is item 274. Test: see #274
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: every `EffectSlot` has an instance id (`uid`, never saved, new on paste); editors follow it. Test: `tests_review::item240_editors_follow_their_instance_and_track`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 244. Open plug-in editors' state is not read before saving (High)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the rest is items 276, 278 and 279. Test: see #276
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: `plug_flush_states` reads open editors' state into their slots (windows stay open) before session saves, Copy and Cut. Test: none (needs a real plug-in)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 274. Swapped plug-in copies with equal settings: editor drives the other copy (High)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: rebuild decisions compare instance ids too (`dsp::same_instances`); `Chain::update` moves each running processor with its own instance. Test: `tests_review::item274_swapped_equal_instances_are_a_change`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 3. Speech on Windows: curly quotes break out of the PowerShell string (Medium)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `ps_quote` doubles every single-quote character PowerShell accepts (`'`, U+2018 to U+201B), and the voice name and output path use it too; confirmed complete. Round 2, part 5.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 119. Rack edits in the panel leave automation on the wrong slot (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `rack_set` moves every effect's automation with its instance (and drops a removed effect's lanes), for the panel, presets and assistants alike. Test: `tests_review::item119_automation_follows_its_effect`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 120. `set_auto_param` does not clamp (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 185) is fixed. Test: see #185
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `set_auto_param` limits the names `safe_value` knows (`_ms`, feedback, room, decay, frequencies); every other automated setting is still unlimited: #185 (round 2, part 1).
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 122. DeHummer harmonics have no limit (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Limited on every load path (`Effect::sanitized`); DeHummer's own `make` still has no limit. Round 2, part 1.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 123. Delay and Flanger feedback can reach 1.0 (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. Feedback is limited for automation, MCP (to the knob range) and loads; `DelayFx` and `ModDelay` themselves still don't clamp, which matters only if a new way in appears. Round 2, part 1.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 124. List settings get a 0..1 range (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Was:** Fixed in part, see #292 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a list item's range comes from its list: Graphic EQ bands -20..20 dB, notch and curve-point frequencies 20..20000 Hz, curve values -180..180. Test: `tests_review::item124_list_settings_get_their_lists_range`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 125. Apply bakes in a powered-off rack (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest (item 238) is fixed. Test: see #238
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. `apply_rack` returns early with the rack off, but the panel then clears the rack with no undo (#238), and Apply now drops bypassed slots it never applied (#239). Round 2, part 5.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 126. Spectral edits hold the whole spectrum in memory (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a spectral edit checks the memory it needs first (`spectral::memory_needed`) and says to select a shorter stretch instead of ending the program. Test: none (needs a long file)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 184. `safe_value` changes Phaser and Analog Delay feedback on load and in automation (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `safe_value` keeps any stable feedback (-0.97..0.97), so a Phaser's negative feedback and an Analog Delay at 0.97 survive. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 185. Automation lanes are still unlimited outside `safe_value`'s names (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every automation lane is kept in its own range where it plays (on/off lanes in 0..1), and a ratio never goes below 1:1. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 239. Apply drops bypassed slots it never applied (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Apply removes only the slots it applied; bypassed ones stay. Test: `tests_review::item239_apply_keeps_bypassed_effects`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 241. FFT Filter latency leaves out the linear-phase delay (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the FFT Filter reports its taps' centre delay as well as the convolver block. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 242. Auto Pitch has 1024 samples of unreported latency (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Automatic Pitch Correction reports half its delay line. Test: `tests_review::item241_latent_effects_report_their_whole_delay`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 243. Reverb damping and effect mix/width are unlimited on load (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `safe_value` keeps damping and mix in 0..1 and width in 0..3. Test: `tests_review::item184_safe_values_keep_real_settings_and_stop_wild_ones`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 247. Phase Correction jumps its delay without a crossfade (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Phase Correction reads a fixed ring and crossfades over 256 samples to a new delay. Test: `fx3::tests::phase_correction_fades_between_delays`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 252. Opening an old Phase Shifter converts it lossily (Medium)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: an older Phase Shifter setting is shown as a curve but kept until the curve is edited. Test: none (window)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 275. Rack presets reuse instance ids: an open editor overwrites them (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: rack presets are stored and applied as fresh instances (`fresh_copy`). Test: none (interface only)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 276. Saving skips plug-in editors whose slot moved (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #286 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: `plug_flush_states` follows each editor's track and slot before storing its state. Test: `tests_review::item276_flush_follows_a_moved_slot_before_storing`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 279. Export and Apply miss an open plug-in editor's state (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: `plug_flush_states` runs before Apply, export renders (`mix_job_source`), Bounce and the video export's mix. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 292. FFT Filter points accept +180 dB (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 5. Effects rack dry/wet copies the block on the audio thread (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-07, commit `daa8dfc6`: already so: the file rack's dry copy is a kept buffer (`Shared::dry_buf`, resized and filled in place, no new block each time; done with item 47's fix), checked again. Test: see `tests_review::item304_294_the_rack_dry_line_is_ready_and_never_stale`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 10. Speech on Linux and macOS: text starting with `-` is read as an option (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: espeak gets `--` before the text, so text starting with `-` is never an option. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 121. An FFT Filter with an empty curve panics its editor (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `curve_editor` turns a curve with fewer than two points into the flat default. Test: `tests_review::item121_curve_editor_survives_an_empty_curve`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 127. Huge pitch shifts and stretches ask for enormous memory (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the batch runner refuses pitch shifts outside +-48 semitones and stretches outside 10..1000 %, and `pitch_range`/`stretch_range` keep their ratios within those limits whoever asks. Test: `tests_review::item127_huge_pitch_and_stretch_are_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 128. Parametric EQ drag panics at a very low sample rate (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the EQ handle's frequency uses `audio::fit`, whose bounds may cross. Test: `tests_review::item128_214_crossed_bounds_do_not_panic`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 129. The first plug-in touch scans every VST3 (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: `plugins::configure` registers the user's VST3 folders with the host (`register_folders` → `set_user_dirs`) without scanning, and takes them from the app's preferences (`prefs::set_live` → `set_wanted_folders`) instead of re-reading the file; the saved plug-in list keeps each VST3's bundle path, and before the first use of a VST3 with nothing scanned, AudioCraft reads only that bundle and gives the host its descriptor (`soundcraft_vst3_host::remember`; the host's `find_descriptor` uses it before any scan and falls back to the full scan when the plug-in moved); a full scan runs only on Scan/Rescan or a folder added in the Plug-in Manager. Test: `tests_review::item129_first_vst3_use_scans_nothing` (host scan counter: registering folders and finding a remembered plug-in scan nothing; an unknown one scans once; the saved list keeps and reads back VST3 paths, older lists without paths fall back)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 130. Meter windows show whichever instance ran last (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: each Loudness Meter and Automatic Pitch Correction keeps its own readings (`fx3::Readings`); the rack window shows the playing instance of its slot and the effect dialog its preview's (`show_readings`), and an offline render's copy is never shown; `reset_loudness` makes every meter start afresh. Test: `tests_review::item130_each_meter_reads_its_own_sound`
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 131. Space can't be typed into plug-in text fields (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: the keyboard hook lets Space through when the focused window is a text field (`plugdock::is_text_field`: Edit, RichEdit and Windows Forms edit classes, or a control answering `WM_GETDLGCODE` with `DLGC_HASSETSEL`); everywhere else in an editor Space still plays and stops; a manual check with a real plug-in's text field is still to do. Test: `tests_review::item131_space_goes_to_plugin_text_fields`
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 132. Reattaching a background editor brings it to the front (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: `plug_reattach` remembers the front editor by its rack and slot before closing and reopening the replaced ones, and puts it in front again (`PlugDock::keep_front`). Test: none (needs open plug-in editors)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 134. Failed speech leaves its temporary WAV (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the temporary WAV is held by a guard (`speech::TempFile`) that removes it on every return path. Test: `speech::tests::the_temporary_wav_is_always_removed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 245. flite gets the text without `-t` (to confirm) (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: flite gets `-t` before the text (never read as a file to speak or an option); not checked against a real flite here. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 246. Generic Controls `clamp` panics on bad CLAP ranges (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `ParamInfo::clamp` uses max/min on ordered ends (no `clamp`), and the CLAP registry swaps reversed ranges and makes a non-finite one 0..1. Test: `tests_review::item246_crossed_parameter_ranges_do_not_panic`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 248. Click Remover has no look-ahead at block edges (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the Click Remover reports 256 samples of latency and holds that much back: a click is found and repaired before it is played, the same at any block size (the input is kept unrepaired for the next block's look). Test: `tests_review::item248_click_remover_sees_ahead_at_block_edges`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 249. Graphic EQ automation through 0 dB rebuilds the bank (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `graphic_bank` keeps every band (a flat one passes the sound), so a lane crossing 0 dB retunes the bank instead of rebuilding it. Test: `tests_review::item249_graphic_eq_through_0_db_is_retuned`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 250. Reverb early-reflection taps overrun the line at high rates (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the Studio/Surround Reverb line is sized from its farthest early reflection. Test: `tests_review::item250_reverb_reflections_fit_at_high_rates`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 251. Convolution cache keyed by unmapped `kind` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `preset_parts` maps every kind past the last room to the cathedral before keying its cache. Test: `tests_review::item251_convolution_rooms_share_one_entry`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 253. `apply_rack` slices `c[a..b]` without `span` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `apply_rack` limits the range with `span` first. Test: `tests_review::item253_rack_apply_past_the_end_does_not_panic`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 254. `follow_plugin` clones the rack every frame (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the slot strip, window labels and slot following read the rack borrowed (`rack_slots`, `rack_label`), and closing an editor copies the rack only when it has a state to store. Test: `tests_review::item133_254_rack_slots_are_borrowed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 255. Loudness Meter readings don't follow BS.1770 (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the integrated loudness is measured over 400 ms blocks every 100 ms (75 % overlap), gated at -70 LUFS and 10 LU below (a histogram, nothing allocated while playing); the peak is labelled Sample Peak (not oversampled) and falls by time, not by buffer. Test: `tests_review::item255_integrated_loudness_has_the_relative_gate`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 256. Noise reduction delay note is wrong (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the DeNoise note says the delay the processor reports at the rate (`dsp::denoise_delay_ms`: 75 ms at 48 kHz). Test: `tests_review::item256_denoise_delay_note`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 257. Rack Apply and effect clipboard actions are not commands (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `rack.apply`, `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects` and `rack.remove_effects` are registered commands (Effects > Apply Effects Rack, the rack's own buttons and Ctrl+C/X/V), and docs/COMMANDS.md is regenerated. Test: `tests_review::item257_rack_actions_are_commands`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 263. Automatic Phase Correction shifts a short selection by -5 ms (Low)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `phase_correct` moves nothing when the selection is too short to measure every lag. Test: `tests_review::item263_short_phase_correction_moves_nothing`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 278. Rack Copy marks the session changed (Low)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: Copy and Cut read open editors' state into the copy only (`editor_state`); the rack is left as it is. Test: `tests_review::item278_copy_takes_the_editor_state_without_touching_the_rack`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 286. Export and Apply mark the session changed (editor states flushed into the racks) (Low)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: renders read the editors' states into a copy (`session_for_render`, `with_states`); Apply into the applied slots only; no rack or changed mark is touched. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Interface (29: 14 Medium, 15 Low)
+
+### 70. Decoder probes can hang the window (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `-version` probes stop the program after 5 s (`ffmpeg::probe_version`). Test: `tests_review::item70_a_hanging_decoder_probe_is_stopped`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 136. Diagnostics repairs or deletes in the wrong file (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Diagnostics' results are kept with the file and audio they were found in and let go when either changes; Mark All sorts the markers. Test: none (panel)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 137. Markers panel edits in Multitrack are never saved (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: a marker renamed, moved or removed in the Markers panel marks the session changed (and the undo safety net records it). Test: none (panel)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 138. Marker and metronome edits are outside Undo (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Was:** Fixed in part, see #290 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the rest: a file's markers are kept with each step of its history; a marker change is a step of its own (or part of an edit made with it), and Undo/Redo bring the markers back. Test: `tests_review::item138_file_markers_are_in_undo`
+- **Fixed:** 2026-12-05, commit `8617e7b0`: session markers and the metronome are in undo steps; a single file's markers are not yet in its history. Test: `tests_review::item138_the_metronome_is_in_undo`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 139. Showing the Properties panel changes the selected track and clip (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Height and Clip Gain are written back only when changed, in the ranges the other controls allow. Test: none (panel)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 141. The Rack Effect window follows a track index, not a track (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Rack Effect window follows its track by id each frame and closes when it goes (`App::follow_rack_window`); a session switch closes it. Test: `tests_review::item141_the_rack_window_follows_its_track`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 142. Undo keeps a keyframe selection by index: Delete removes other keyframes (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: undo, redo and history restores clear the keyframe selection. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 143. A clip with a negative length panics when its envelope is clicked (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-04, commit `e1bd92e8`. All four `ui_multi.rs` sites use `c.len.max(0.0)`, and `sanitize_loaded` repairs clips on load. Confirmed complete by round 2, part 6.
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 144. Delete Silence copies the whole file once per pause (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Delete Silence and Diagnostics' Delete All cut every range in one pass (`AudioData::without_ranges`). Test: `tests_review::item144_cutting_many_ranges_at_once_matches_one_by_one`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 145. Fade and Gain Envelope sort the curve for every sample (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the envelope's points are sorted once, not per sample. Test: existing envelope tests
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 260. Auto Heal that heals nothing undoes the wrong edit (Medium)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Auto Heal runs only in the Waveform editor and checks it can heal before recording a step (`procs::can_auto_heal`). Test: `tests_review::item260_auto_heal_that_heals_nothing_changes_nothing`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 261. A keyframe selection survives opening another session (Medium)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `forget_session_work` clears the keyframe selection, rack drag, picked effects and track rack window. Test: `tests_review::item142_keyframe_selections_are_dropped_on_undo_and_session_switch`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 264. Reveal in Explorer fails for paths with spaces or commas (unconfirmed) (Medium)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: Explorer gets `/select,"path"` as its exact command line; explorer, open and xdg-open run by full path. Test: `tests_review::item264_reveal_keeps_the_whole_path`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 290. Multitrack M marker is lost by the next Undo (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 39. The Leveler graph panics for a negative maximum gain (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the Leveler graph's curve (`dsp::leveler_curve`) limits by the bound's size with `audio::fit`. Test: `tests_review::item39_leveler_graph_with_a_negative_maximum`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 40. A very low sample rate panics the spectral and pitch displays (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the pitch display's range and the frequency zoom use `audio::fit`. Test: `tests_review::item40_a_very_low_rate_frequency_axis_zooms`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 140. Dragging a clip below the last track adds several tracks (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: a Move drag makes at most one track below the last (`multi_drag.new_track`), reuses it while the pointer stays below, and removes it again when the clip leaves it empty. Test: `tests_review::item140_one_new_track_per_drag`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 146. The Properties panel scans the whole file every frame (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the Properties panel's peak is worked out once per audio (`panels::peak_of`). Test: `tests_review::item146_peak_once_per_audio`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 147. `sync_engine` clones and compares the file rack every frame under the engine lock (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `sync_engine` keeps the rack it last handed over with the engine's rack generation (`Shared::rack_gen`); an unchanged rack only updates gains and mix (`set_rack_opts`), and is compared outside the engine's lock. Test: `tests_review::item147_an_unchanged_rack_is_not_copied_each_frame`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 148. Statistics and Frequency Analysis rescan while a selection is dragged (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: Amplitude Statistics and Frequency Analysis keep their numbers while a selection is dragged and work them out when the mouse is let go (`dialogs::recompute_now`). Test: `tests_review::item148_no_rescans_while_dragging`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 149. The Diagnostics click scan can freeze on loud noisy audio (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the click scan's local level is a running sum over its sliding window (O(n) in all), not a sum per loud sample. Test: `tests_review::item149_click_scan_on_noise_is_quick` (1 M samples of noise)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 151. Free disk space is queried on the UI thread every second (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: free disk space is asked on a helper thread and shown when it comes; never asked again while one question is out (`Monitor::tick_with`). Test: `tests_review::item151_free_space_is_asked_on_the_side`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 152. "Add Stereo Track Below" clones the clicked track (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: "Add Stereo Track Below" adds a fresh stereo track (`Session::add_track`) and moves it below. Test: `tests_review::item152_153_track_add_and_delete_are_clean`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 153. The header menu's Delete Track differs from Edit > Delete Track (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the header menu, Edit > Delete Track and the assistant's `remove_track` share `Session::delete_track` (bus outputs and sends back to the Master, picks and clip selections let go, the selection stays near) and `App::forget_track_windows`. Test: `tests_review::item152_153_track_add_and_delete_are_clean`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 154. Middle ellipsis measures one string per character (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `middle_ellipsis_by` finds how much to keep by halving (about log2(n) measures). Test: `tests_review::item154_middle_ellipsis_measures_little`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 155. The Media Browser lists the current drive twice (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the drive list and the current drive are both `C:\` (`panels::drive_values`), and a pick goes to the drive as listed. Test: `tests_review::item155_the_current_drive_is_listed_once`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 156. Session commands create a session when none is open (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: session commands that need a session say "Open a multitrack session first." (`App::need_session`); only the add-track commands make one. Test: `tests_review::item156_session_commands_make_no_session`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 157. Track header and Diagnostics actions are not commands (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 6, interface)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `track.add_below`, `track.minimize`, `track.height_small`/`_medium`/`_large`, `diagnostics.scan` and `diagnostics.repair_all` are registered; the track header's menu and the Diagnostics panel's buttons run them (its state moved from egui's memory into the app), and docs/COMMANDS.md is regenerated. Test: `tests_review::item157_header_and_diagnostics_actions_are_commands`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 266. A stepped number field can store a value above its maximum (Low)
+
+- **Found:** 2026-12-04, commit `2477a1ac` (round 2, `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `number` snaps to its step first and limits after (`fx_ui::snap_number`). Test: `tests_review::item266_a_stepped_number_stays_below_its_maximum`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Tests and startup (18: 4 Medium, 14 Low)
+
+### 4. CI never ran the tests, and 4 fail on Linux (Medium)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the four tests follow each system's path rules (the Windows-only one is `cfg(windows)`, case only where the file system folds it, `x/..` folders created); the CI skips are gone. Test: the four tests themselves, in CI
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 158. `tests_auto.rs` is never compiled (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `tests_auto` is built; its three tests found real bugs, fixed: Mute and rack power lanes honour Hold keyframes, an envelope reads the new value at a step's own time, automation ranges stay inside each setting's safe limits; `scripts/check-case.py` reports `.rs` files no `mod` names. Test: `tests_auto::*`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 163. Command-line options print nothing in a Windows console (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: with an option that prints (help, version, list, inspect, batch), the program writes to the console it was started from (`AttachConsole`); `--help` tells about `start /wait` for exit codes. Test: none (needs a console)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 272. The item 26 test fails on Linux after item 191's fix (Medium)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Fixed:** 2026-12-04, commit `c11a0041`: `bundled_in` takes the program's own folders (`ffmpeg::own_folders`, `Resources` on macOS only) instead of the running exe's. Test: `tests_review::item26_release_finds_no_planted_ffmpeg`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 77. No test reaches the real listener (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-07, commit `daa8dfc6`: the serving loop is `instance::serve`, called by `listen` and by the tests, which run the real listener (wrong token: "no" and nothing sent; right token: the proof and the paths; slow, gone and fake clients). Test: `instance::tests::a_wrong_token_gets_no_from_the_real_listener` and the other `instance::tests`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 170. Tests that time things or wait fixed budgets fail at random (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: `wait_for` waits up to 60 s (`WAIT_DEADLINE`) and fails with a message at it instead of returning silently; Clear Missing, relink and video export waits use the same deadline by time; the two "no network" timing checks allow 5 and 10 s. Test: the full suite under the new deadlines (706 passed)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 171. A test empties PATH while workers run, and restores it without a guard (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: tests set environment variables through `tests_app::EnvGuard`, which puts them back when the test ends, a panic included. Test: `tests_app::an_env_guard_restores_after_a_panic`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 172. Tests share fixed temporary folders and never clean up (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-07, commit `daa8dfc6`: the tests that used fixed folders use `tests::TestDir` (process id, name and a counter, removed when the test ends), and each run removes the per-run folders earlier runs left once they are a day old (`prefs::sweep_old_test_folders`, only names these tests make). Test: `tests_review::item172_test_folders_are_private_and_removed`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 174. A test reaches out to the network on Windows (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: Clear Missing asks the disk through `library::Disk` (`confirmed_missing_with`); the offline-share case in the R2 test uses a stand-in that never answers, so the test never reaches the network. Test: `tests_rules::r2_clear_missing_lists_only_files_gone_from_their_folders`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 176. `--probe-plugin` skips the shutdown and picks any plug-in without a name (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `--probe-plugin` without a name (or an empty one) is a usage error, and the VST3 module exits run (`shutdown_hosting`) before `finish_without_teardown`. Test: `arg_tests::command_line_mistakes_are_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 177. Command-line mistakes are never reported (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `check_args` runs before anything else: an unknown `--` option, an option without its value and `--do`/`--out` without `--batch` print a usage error and exit with code 2 (the console is attached for it on Windows). Test: `arg_tests::command_line_mistakes_are_refused`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 178. Most High items have no test (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: every item the section names has its test now: 1 (`engine::tests::a_take_fills_chunk_after_chunk_without_allocating`, now also counting allocations: 0), 22 (`tests_auto.rs` is compiled), 26, 41, 63, 92, 106, 107 (`tests_review::item26_…`, `item41_…`, `item63_…`, `item92_…`, `item106_…`, `item107_…`), 118 (`item240_editors_follow_their_instance_and_track`), 94 (`item94_sesx_keeps_master_rack_track_eq_and_metronome`, Master mute too) and the clip groups (`item284_sesx_keeps_clip_groups`). Test: the tests listed; `a_take_fills_chunk_after_chunk_without_allocating` gained the counting-allocator check
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 181. `AUDIOCRAFT_WRITE_GOLDEN` rewrites every golden file (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `AUDIOCRAFT_WRITE_GOLDEN` names the files it rewrites (`dsp`, `sesx`, or both), and each rewrite is said on stderr. Test: `tests_review::item181_golden_switch_names_its_file`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 199. Item 63's test misses the fixed code (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-06, in 0.24.1 (commit `daa8dfc6`; see CHANGELOG)
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 281. Tests of the second fix batch that cannot fail (Low)
+
+- **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
+- **Was:** Fixed in part, see #288 (that one is fixed too)
+- **Fixed:** 2026-12-04, commit `c11a0041`: the 221 test uses a hard link, the 191 test runs in a safe folder and checks that the user's own file passes; 244 has fake-editor tests (276, 278, 279); 258 by 268's test. Test: the tests named in 221, 191, 268, 276, 278, 279 (183 and 189 are timing and page-fault matters with no test)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 288. The item 191/271 test can skip itself and pass (Low)
+
+- **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the test picks a folder safe from other accounts (beside the test program, home or source folder) and fails when there is none, never skipping itself. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 311. The item 55 test cannot fail (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the item 55 test claims 200 MB (a size the memory check allows) and requires the load to succeed with a small reservation. Test: the test itself
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 312. The item 36 test never runs in CI (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the item 36 test uses a stand-in decoder that writes part of the file and fails, so it runs everywhere, CI too. Test: the test itself (it checks the stand-in ran)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Build and release (11: 5 Medium, 6 Low)
+
+### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Was:** Fixed in part, see #314 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the finishing shell gets its exact command line (`raw_arg`). Test: `installer` test `uninstalling_removes_only_what_was_installed`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 161. `--dir` installs uninstall the wrong folder; uninstall deletes user files (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Was:** Fixed in part, see #313 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the installer writes a list of what it installed; uninstall removes only that and the folder only when empty; the uninstall entry names the folder, and without --dir the uninstaller's own folder is used. Test: `installer` test `uninstalling_removes_only_what_was_installed`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 166. The Windows installer script can pack an old AudioCraft (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the script takes the release from CARGO_TARGET_DIR when set and checks the FFmpeg hash before packing. Test: none (script)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 168. Packages ship without third-party licence notices (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `scripts/third-party-licenses.py` writes THIRD-PARTY-LICENSES.txt (every crate in Cargo.lock with its licence and texts, the vendored notices, the standard MIT and Apache texts); every package script copies it. Test: `tests_review::item168_packages_carry_every_crates_licence`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 179. The AppImage tools have no recorded source, hash or full licence (Medium)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `tools/appimage/SOURCE.md` records where the tools come from, their SHA-256 and the runtime's parts and licences (libfuse LGPL 2.1 and others); `build-appimage.sh` checks `SHA256SUMS` first and puts the list in the AppImage; README corrected. Test: `tests_review::item179_the_appimage_tools_are_checked`
+- **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 167. An unreadable payload file is packed empty (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the installer's build stops with the path when a payload file can't be read, and when the payload has no audiocraft.exe. Test: none (a build script; the installer's tests build it)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 169. The Linux cross build fails on a clean machine (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: `alsa_functions` reads `vendor/crates/alsa-sys*/src/generated.rs` (never the cargo registry, nothing outside the folder), and the zigbuild call is `--offline`. Test: checked by hand: with `CARGO_HOME` at an empty folder it finds 1422 functions
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 180. `build.rs` can keep a stale FFmpeg (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: `build.rs` reruns for both FFmpeg names and copies when the bytes differ, not only the size (`src/buildcopy.rs`, shared with the tests). Test: `tests_review::item180_same_size_other_bytes_is_copied`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 200. The fix batch did not raise the version or add a CHANGELOG entry (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 2, network)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: every fix round since raises PATCH with a CHANGELOG entry (0.23.2 to 0.23.11). Test: none (process)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 313. Uninstall list can reach outside the install folder (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the uninstaller accepts only list lines made of plain names inside the folder (`inside`). Test: `installer: tests::a_damaged_list_never_leaves_the_folder`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 314. A `--dir` with a trailing backslash cannot be uninstalled (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the stored uninstall command quotes the folder as Windows reads it back (`arg_quote` doubles trailing backslashes). Test: `installer: tests::the_stored_folder_reads_back`
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## CI (3: 1 High, 1 Medium, 1 Low)
+
+### 159. Published release downloads are replaced by builds of later code (High)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the build workflow runs the tests and the release needs them as well as every build. Test: none (workflow)
+- **Fixed:** 2026-12-04, commit `ff4c6c64`: the release job runs only when every build succeeded and never touches a version already released; tests do not run in CI yet (item 4). Test: none (workflow)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 305. The fix-list issue no longer updates (Medium)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the issue step sets `GH_REPO: ${{ github.repository }}`. Test: the next push's run log
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 175. A clippy that cannot build reports an all-clear (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: the clippy step keeps its exit status; `review-report.py` says "clippy did not run" when cargo ended without `build-finished` (or failed with no compiler message), the job fails after uploading the report, and the issue is still updated. Test: checked by hand: an empty clippy.json gives "clippy did not run", a clean one "0 lint findings"
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+## Code quality (4: 4 Low)
+
+### 12. Clippy findings (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the clippy fix list is worked through: `cargo clippy --all-targets` reports no warnings on Windows or Linux. Test: clippy in CI
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 190. `even_out`'s doc comment moved onto `REC_CHUNK` (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 1, audio engine)
+- **Was:** Fixed in part, see #316 (that one is fixed too)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: the doc comment is back above `even_out`. Test: none needed
+- **Note:** 2026-12-07 13:03 UTC: the comment went missing again: item 302's fix put `cut_lead` between it and `even_out` (#316).
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 301. Doc comments moved onto the wrong items (Low)
+
+- **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
+- **Fixed:** 2026-12-06, commit `daa8dfc6`: each doc comment is back on its own item (`without`, `safe_out`, `relative`, `resolve`, `PluginProc`, `AutoPitch`, `spectral::apply`, `auto_heal`, `mcp_call`, `describe_call`); the stray lines above `note_changes` and `shutdown` are gone. Test: none (a read of the listed places)
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 316. `even_out`'s doc comment is on `cut_lead` again (item 302's fix) (Low)
+
+- **Found:** 2026-12-07, branch `review/verify-low` (verifying item 190)
+- **Fixed:** 2026-12-07, commit `6557d8fc`: the doc line is back above `pub fn even_out`; `cut_lead` keeps only its own. Test: none (comment only; read)
+- **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+## Dependencies (1: 1 Low)
+
+### 13. Dependencies: one advisory to fix, some to watch (Low)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-05, commit `8617e7b0`: `url` is 2.5.9 and `pin-project-lite` 0.2.19 (no longer yanked); the unmaintained ones stay on watch. Test: cargo audit in CI
+- **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Before the numbered list (26)
+
+Fixes from the reviews of 2026-11-22, 2026-11-26 and 2026-12-02, before findings were numbered.
+
+- **Plug-in windows could stay tied to a plug-in copy the engine had replaced (playback starting at another sample rate, a rebuilt rack).** Turning a plug-in's knobs during playback changed nothing you could hear. Fixed: Each window checks every frame which copy is playing and reconnects to it, carrying its settings over (`plugdock::plug_reattach`) (2026-11-22 review, `docs/REVIEW.md`)
+- **About 150 fixed grey colours in the effect editors, meters, mixer, rack, lanes and dialogs.** Those parts ignored the chosen theme. Fixed: They go through `theme::gray`, which maps each grey onto the theme's own surfaces and text; AudioCraft's own theme keeps the exact old greys (2026-11-22 review, `docs/REVIEW.md`)
+- **Title bar always the system colour.** The window frame ignored the theme. Fixed: Windows 11 caption, text and border take the theme's colours (`theme::apply_title_bar`) (2026-11-22 review, `docs/REVIEW.md`)
+- **Dialog buttons in three different styles (small egui buttons, outlined, filled) and two sizes.** Some Cancel buttons were bigger and outlined. Fixed: One flat button for every dialog footer; the main action is the blue one at the far right (2026-11-22 review, `docs/REVIEW.md`)
+- **Save Changes: Yes / Yes To All / No / No To All / Cancel in one row.** Discarding sat next to saving. Fixed: Don't Save (and Don't Save Any) on the left; Cancel, Save All and Save on the right (2026-11-22 review, `docs/REVIEW.md`)
+- **Some theme text colours were too faint.** Hard to read in a few PhotoCraft/VectorCraft themes. Fixed: Text is lifted to at least 4.5:1 and dim text to 3:1; themes under 7:1 are marked "Lower contrast" on their card and in Appearance (2026-11-22 review, `docs/REVIEW.md`)
+- **Preferences > Video "Other:" radio did nothing.** Clicking it gave no feedback. Fixed: It now puts the cursor in the path box (2026-11-22 review, `docs/REVIEW.md`)
+- **Three file pickers called the system dialog directly.** A test touching them would hang on a real dialog. Fixed: They go through the test-safe wrapper (`sysui::Ask`) like the others (2026-11-22 review, `docs/REVIEW.md`)
+- **Two menu-item helpers did the same thing.** Duplicate code; the new one lacked shortcuts and help text. Fixed: The new menus use the main menu helper (2026-11-22 review, `docs/REVIEW.md`)
+- **An unused older copy of the Effects menu (`effects_menu_v1`, 171 lines).** Dead duplicate code. Fixed: Removed (2026-11-22 review, `docs/REVIEW.md`)
+- **Two unused theme functions.** Dead code. Fixed: Used: the status bar names the new theme; Appearance warns about lower-contrast themes (2026-11-22 review, `docs/REVIEW.md`)
+- **Esc was taken by "clear selection" before any window was drawn.** Esc did not cancel dialogs (unless a text box had focus), nor a dragged rack effect. Fixed: Esc now closes the topmost popup first: a dialog (as Cancel), the effect settings window, a track EQ, an analysis window, Help; it clears the selection only when nothing is open (2026-11-22 review, `docs/REVIEW.md`)
+- **Saving a session wrote changed audio as "<name>.wav".** Two sources with the same name overwrote each other, and an unrelated file of that name in the folder was overwritten. Fixed: A free name is chosen ("take (2).wav"); tested (2026-11-22 review, `docs/REVIEW.md`)
+- **A noise print taken at one sample rate was used bin-for-bin at another.** Noise Reduction removed the wrong frequencies (and an empty print could crash it). Fixed: The print is read by frequency; an empty print does nothing (2026-11-22 review, `docs/REVIEW.md`)
+- **Brightness at full turned dark themes grey.** It moved surfaces 70% toward white. Fixed: Brightness is now a trim (a fifth toward white, a quarter toward black): dark themes stay dark, light themes stay light; tested for every theme (2026-11-22 review, `docs/REVIEW.md`)
+- **Unused code.** Compiler warnings, dead weight. Fixed: Removed: unused imports, the unused "fx" path icon, two slider methods, three icons, the "not available" menu item kind, the old left-tab state, unused panel flags, the close-prompt flag, a drag flag and drag kind, two import-queue helpers, the mixer's duplicate pan, a plug-in rate field and the editor's duplicate slot/id; test-only and Linux-only code is marked as such. Only the library's "renamed" notes remain. (2026-11-22 review, `docs/REVIEW.md`)
+- **Deprecated `egui::Id::new` calls.** Listed as still to look at; the sweep was done by the 0.19.2 review (the build gives no warning) (2026-11-22 review, `docs/REVIEW.md`)
+- The red-and-white box that flashed when moving between menu-bar menus: egui's "Double use of ID" warning. View-menu toggles (`theme::check_toggle`) drew egui buttons inside craft menus, which run their rows twice a pass; they are craft check rows now. (2026-11-26 review, `docs/MISSING.md`)
+- The sound generators' sliders (Generate Speech > Vocal Tract) did not drag: unnamed craft slider fields traded identities between a dialog's measuring and drawn runs, so the drag was cancelled. Every slider row has a stable id of its own now (`dsp::craft_track`, `cw::slider`). (2026-11-26 review, `docs/MISSING.md`)
+- The two colour pickers in Preferences (and the track colour) open in a craft popover. (2026-11-26 review, `docs/MISSING.md`)
+- Preferences, Help, Relink Media, the effect and Track EQ windows, the analysis windows, Save Changes and the AI assistant's request get AudioCraft's craft header and frame. (2026-11-26 review, `docs/MISSING.md`)
+- Track headers' automation pickers ignored the id they were given (two tracks showing "Read" shared one picker); each is scoped by its track now. (2026-11-26 review, `docs/MISSING.md`)
+- Duplicated code: the Keyboard Shortcuts dialog kept a hand-written copy of the shortcuts; it lists the keymap now. Unused code removed: four `RSlider` options and its label, five unused imports, a needless `mut`. (2026-11-26 review, `docs/MISSING.md`)
+- Crashes where a value was kept in a range whose ends had crossed (`clamp` panics then): effects on a file at a low sample rate (De-Esser, Multiband Compressor, Guitar Suite, Center Channel Extractor, Scientific Filter), the spectral selection's gain knob in a short spectral lane, dragging a Graphic Phase Shifter point between two very close neighbours, and the rack's drop line in a tiny rack. They use `audio::fit`, a clamp that never panics. (0.19.2 review, 2026-12-02, `docs/MISSING.md`)
+- The MCP access token's preview cut the text at byte 8 (a panic inside a character). (0.19.2 review, 2026-12-02, `docs/MISSING.md`)
+- Removed: the unused older Effects Rack panel (`effects_rack_simple`), `cmenu`'s classic (non-craft) rows with `theme::menu_button` / `check_item` / `radio_item`, and the effect category list only that panel used. The `egui::Id::new` sweep and the unused `[patch]` entries noted earlier were already done (the build gives no warning for either). (0.19.2 review, 2026-12-02, `docs/MISSING.md`)
+
+## Checked on real hardware (3)
+
+- Multichannel outputs: the default output joined by "Voicemeeter In 1" gives 4 outputs; the extra device plays its channels (about 30 ms behind the main device) — the ignored test `real_extra_output`. (2026-11-27, on this machine; `docs/MISSING.md`)
+- Multichannel inputs: the default input joined by "Voicemeeter Out A1" records a 4-channel take, every channel the same length — `real_extra_input`. (2026-11-27, on this machine; `docs/MISSING.md`)
+- Real video: a 1280×720 30 fps H.264 MP4 made by the bundled FFmpeg opens and shows its pictures in the Video panel; Export Video with Mix writes MP4 (H.264) and MOV files whose picture is the original and whose sound is the mix (the test `a_video_exports_with_the_mix_as_its_sound` checks size, length and the new sound). A cut (from 1 s to 3 s of a 4 s video) comes out 2 s long with the mix as its sound (`a_video_exports_a_cut_with_the_mix`). (2026-11-27, on this machine; `docs/MISSING.md`)
