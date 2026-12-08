@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 47 open issues** (0 High, 18 Medium, 29 Low; 46 open, 1 fixed in part).
+**On 2026-12-08: 57 open issues** (0 High, 21 Medium, 36 Low; 56 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -20,6 +20,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 354 | Security and network | Low | A silent program on the recorded port can hold startup for 6 to 12 s | Open | 2026-12-08 |  |
+| 376 | Security and network | Medium | Export can run an ffmpeg found through a relative decoder folder | Open | 2026-12-08 |  |
+| 377 | Security and network | Medium | Video import still takes PATH's ffmpeg without checking it runs or can be trusted | Open | 2026-12-08 |  |
+| 378 | Security and network | Medium | A version probe can still hang the interface after its 5 s limit | Open | 2026-12-08 |  |
+| 379 | Security and network | Low | A hand-over can drop some of its files without a word | Open | 2026-12-08 |  |
+| 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
+| 381 | Security and network | Low | `instance.json` can name a listener that never answers | Open | 2026-12-08 |  |
+| 382 | Security and network | Low | A connection thread that panics never gives back its slot | Open | 2026-12-08 |  |
+| 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
+| 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
+| 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Open | 2026-12-08 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Open | 2026-12-08 |  |
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
@@ -132,7 +142,34 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** set `in_probe` only when the spawn worked, or clear it on Disconnected. **Test:** a Disconnected probe is asked again.
 
-## Security and network (2: 2 Low)
+## Security and network (12: 3 Medium, 9 Low)
+
+### - [ ] 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:322` (`find`) searches `chosen_folders()` (the folder text from Preferences > Video, set as given by `set_chosen_folders`, `:332`) with `exe_below` and never checks that a folder is absolute or, on Unix, that what it finds is `trusted()`; item 197 fixed this only for the selected exe. With a relative folder such as `bin` kept in the preferences, AudioCraft started from a downloaded folder holding `bin/ffmpeg.exe` runs that program on an MP3 export.
+
+**Fix:** keep only absolute chosen folders (here and in `video::detect_decoder_in`), and on Unix apply `trusted()` to what they find. **Test:** a relative chosen folder holding an ffmpeg is not used.
+
+### - [ ] 377. Video import still takes PATH's ffmpeg without checking it runs or can be trusted (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:449`-`:456` (`installed`) appends `on_path()` with no `usable()` or `trusted()` check, and `video::detect_decoder` takes `installed().first()`. With no bundled or downloaded build, a stub or broken `ffmpeg` on PATH (or one in a group-writable folder on Linux), which export refuses since item 300, is used by import: a confusing decoder error, or a program `trusted()` would refuse.
+
+**Fix:** filter the PATH entry with `usable` (and `trusted` on Unix) in `installed()`, or make `detect_decoder` use `find()`'s order. **Test:** a stub ffmpeg on PATH is not offered to import.
+
+### - [ ] 378. A version probe can still hang the interface after its 5 s limit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:242` (`probe_version`): on the success path `reader.join()` waits for the stdout reader, which ends only when every holder of the pipe has closed it. A wrapper `ffmpeg` that prints its version, exits 0 and leaves a helper holding stdout blocks it as long as the helper lives; Test Selected and Detect in Preferences > Video run it on the interface thread.
+
+**Fix:** get the output over a channel with `recv_timeout(limit - elapsed)` and give up (or keep the partial text) when it runs out. **Test:** a child that exits but leaves the pipe open: the probe returns within the limit.
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -151,6 +188,69 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/instance.rs:106`-`:118` (`ask`) always waits `ANSWER` (6 s) for an answer, whatever `wait` it was given, so `alive()` (`:168`, meant as a 500 ms ping) can wait 6 s; `claim()` calls it during startup after `hand_over` already waited on the same port. If AudioCraft crashed and another local program now listens on its port without answering, the window appears 12 s late.
 
 **Fix:** use `wait` (or a short limit) as the read timeout for pings, and skip `alive()` in `claim` when `hand_over` just failed against the same record. **Test:** a listener that accepts and never answers: `alive` returns within about a second.
+
+### - [ ] 379. A hand-over can drop some of its files without a word (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/instance.rs:86`-`:95` (`parse`) leaves out entries that are not absolute but answers ok when any path is left, and the new start then exits; the sender (`:155`) passes a path it could not make absolute (`unwrap_or_else(|_| p.clone())`) as it is. A start with `["C:\a.wav", ""]` opens a.wav only, and nothing says the other was dropped.
+
+**Fix:** refuse the whole request when any entry is dropped, and have `hand_over_to` return false when `absolute()` fails. **Test:** a request with one bad path is answered "no".
+
+### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/instance.rs:191` refuses a connection when `MAX_CONNECTIONS` (4) are active; connecting needs no token, so any local program (another account's too) can hold four connections that trickle a byte and reconnect after the 2 s deadline. Every double-click then gets "no" and opens a full second AudioCraft.
+
+**Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
+
+### - [ ] 381. `instance.json` can name a listener that never answers (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/instance.rs:296`-`:305` (`start_at`) writes the record (`claim`) before spawning the serve thread and ignores a failed spawn; the bound listener then takes connections into its backlog and never replies, so every later start waits the full 6 s in `hand_over` and again in `claim`.
+
+**Fix:** spawn the thread first and claim only when it started, or forget the record when the spawn fails. **Test:** a failed spawn leaves no record.
+
+### - [ ] 382. A connection thread that panics never gives back its slot (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/instance.rs:214`: `mine.fetch_sub` runs only when the closure ends normally. A panic in `parse`, `same_secret` or `wake()` (egui's `request_repaint` on a context being torn down) leaves `active` up; after four, every hand-over is answered "no" for the rest of the session.
+
+**Fix:** decrement in a drop guard made at the start of the closure. **Test:** a panicking connection handler leaves the count where it was.
+
+### - [ ] 383. Two AudioCraft windows downloading the same build at once overwrite each other's files (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:536`-`:537` (`download_with`) uses fixed names (`.<id>.zip`, `.<id>.sha256`, `.staging/<id>`) and `install_checked` starts with `remove_dir_all(&stage)`. Two windows (possible: the hand-over covers only files opened from outside) clicking Download together share them: a checksum fails, or one deletes the other's staging folder while tar unpacks into it.
+
+**Fix:** add the process id or a random suffix to the temporary names. **Test:** two downloads with stand-in fetches use different names.
+
+### - [ ] 384. A decoder download has no size or total-time limit (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:559` (`fetch`) passes neither `--max-filesize` nor `--max-time`; `--speed-limit 1024 --speed-time 60` stops only a transfer slower than 1 KB/s. A redirect target or a misbehaving proxy can stream without end into the decoders folder until the disk is full.
+
+**Fix:** add `--max-filesize` (e.g. 1 GB) and a generous `--max-time`. **Test:** the curl arguments hold both limits.
+
+### - [ ] 385. A hash-only line in a checksum list is taken for any file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+
+`src/ffmpeg.rs:591`-`:602` (`listed_sha256`) accepts a hash with no file name after it for whatever `name` was asked, meant for gyan.dev's single-hash file but applied inside multi-line lists too. A bare hash line ahead of BtbN's entries would be returned for every archive: a good download refused, or another file's hash accepted.
+
+**Fix:** accept a hash-only line only when the list holds exactly one non-empty line. **Test:** a list with a bare hash and a named entry returns the named one.
 
 ## Files: open, import, export (10: 7 Medium, 3 Low)
 
