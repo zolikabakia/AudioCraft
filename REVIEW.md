@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(145).md](ISSUES(145).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(152).md](ISSUES(152).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -121,7 +121,9 @@ Every part's prompt starts with the same opening, then its checklist:
 **Reviews of the fix rounds** (the change only, medium `/code-review`, 2026-12-08): fifth
 round `daa8dfc6` (0.23.13-0.25.3): items 350-357; sixth round `6557d8fc` (0.25.4-0.25.8): items
 358-366; 0.25.9-0.29.0 `c0c11aec`: items 340-349. Every finding was checked in the code first; one
-of the fifth round's (a Click Remover copy per block) was already gone.
+of the fifth round's (a Click Remover copy per block) was already gone. The uncommitted 0.29.1 layout fixes (working tree,
+2026-12-08): items 474-480; their tests catch 7 of 8 fixes undone (the two EQ name fixes only
+together), and Amplify's slider, which no test covers, was checked by screenshot.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

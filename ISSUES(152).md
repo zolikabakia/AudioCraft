@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 145 open issues** (1 High, 48 Medium, 96 Low; 144 open, 1 fixed in part).
+**On 2026-12-08: 152 open issues** (1 High, 49 Medium, 102 Low; 151 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -84,6 +84,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 422 | Effects and plug-ins | Low | `change_speed` has no ratio limit (hardening) | Open | 2026-12-08 |  |
 | 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Open | 2026-12-08 |  |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Open | 2026-12-08 |  |
+| 474 | Effects and plug-ins | Medium | With the low-pass on, the Parametric EQ's H handle can't be grabbed (and L with the high-pass on) | Open | 2026-12-08 |  |
+| 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
+| 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
 | 343 | Interface | Medium | Reset All Shortcuts empties the named shortcut set in use | Open | 2026-12-08 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -115,6 +118,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 459 | Interface | Low | Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved | Open | 2026-12-08 |  |
 | 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
+| 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Open | 2026-12-08 |  |
+| 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Open | 2026-12-08 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
@@ -135,6 +140,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 471 | Tests and startup | Low | item107's test never runs Save Selection As | Open | 2026-12-08 |  |
 | 472 | Tests and startup | Low | EnvGuard restores a key listed twice to the test's value | Open | 2026-12-08 |  |
 | 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Open | 2026-12-08 |  |
+| 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
 | 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
 | 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
@@ -148,6 +154,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Open | 2026-12-08 |  |
 | 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Open | 2026-12-08 |  |
 | 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Open | 2026-12-08 |  |
+| 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -686,7 +693,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** use `std::thread::Builder::new().spawn()` and treat a refusal as an error or no stream. **Test:** none (grep: no `thread::spawn` left outside tests).
 
-## Effects and plug-ins (16: 7 Medium, 9 Low)
+## Effects and plug-ins (19: 8 Medium, 11 Low)
 
 ### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
@@ -750,6 +757,15 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/rack.rs:529` (`rack_set`): an old uid missing from the new list falls back to its position when the lengths are equal, so `rack_insert` into the same slot (`:568`) or a same-size preset keeps `fx.k.*` lanes (against item 119, "an effect gone takes its lanes along"). A Delay's `fx.0.mix` lane goes on driving the Reverb chosen for slot 0.
 
 **Fix:** drop lanes whose uid is no longer in the rack; remap by uid only. **Test:** replace slot 0's effect: its lanes are gone.
+
+### - [ ] 474. With the low-pass on, the Parametric EQ's H handle can't be grabbed (and L with the high-pass on) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/equi.rs:549` (0.29.1): the drag hit test now gives a tie to the high-pass or low-pass band. At their defaults (`standard_bands`) LP and H both sit at 18 kHz on the 0 dB line, HP and L at 40 Hz, so a click there always takes LP (HP). Before 0.29.1, H won over LP, but HP already won over L. The handles are now both visible but one of each pair still can't be reached until the other is moved or turned off. Example: switch LP on and drag H up to boost the treble: the low-pass cutoff moves instead.
+
+**Fix:** on a tie, give the click to the band not chosen last time (repeated clicks cycle), or to the shelf on a vertical drag; or draw the pass handles a little off the shared spot. **Test:** with LP on at its default, a press on the spot can reach H (e.g. a second press, or a vertical drag moves H's gain).
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -832,7 +848,25 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** `phase = phase.fract()` (or `rem_euclid(1.0)`), and limit vibrato and intonation. **Test:** f0 above the internal rate keeps phase in 0..1.
 
-## Interface (31: 10 Medium, 21 Low)
+### - [ ] 476. The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/equi.rs:182` (0.29.1): the old rule showed every label below 100 Hz (`|| fr < 100.0`); the new `wanted` closure (`matches!(m, 2 | 3 | 4 | 5 | 7)`) drops 60, 80 and 90 before `fit_labels` decides what fits. A wide Parametric EQ shows 20, 30, 40, 50, 70 only.
+
+**Fix:** let `wanted` keep every multiple below 100 Hz (or all of them) and leave the choice to `fit_labels`. **Test:** a wide EQ graph shows 60 and 80 Hz.
+
+### - [ ] 477. A guide name moved left of its line can run past the graph's left edge (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/fx_ui.rs:440` (0.29.1): when a marker's name would pass the right edge, it moves to `x - 3 - w` with no check against `r.left()`; on a narrow graph a long name ("Threshold") near the right edge runs into the panel at the left.
+
+**Fix:** keep `left` within `r.left() + 2` and `r.right() - 2 - w` (with min/max, the bounds can cross). **Test:** a narrow graph's guide names stay inside the plot.
+
+## Interface (33: 10 Medium, 23 Low)
 
 ### - [ ] 343. Reset All Shortcuts empties the named shortcut set in use (Medium)
 
@@ -1113,7 +1147,25 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
 
-## Tests and startup (20: 2 Medium, 18 Low)
+### - [ ] 475. A Rack Effect window taller than the screen can no longer be shrunk (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/rack.rs:841` (0.29.1) makes the window `.resizable(false)`, but its effect area is a ScrollArea capped at 520 pt (`:918`) with the presets row, readings, Mix slider and footer below it. On a short screen (1366x768 at 125%, about 560 pt free) a tall effect such as the Parametric EQ or Multiband Compressor pushes the Mix slider and footer off-screen, and the user can no longer resize the window to reach them.
+
+**Fix:** cap the ScrollArea at the screen's free height minus the window's other rows. **Test:** a rack window opened on a 560 pt high screen fits on it.
+
+### - [ ] 478. A clip name with leading spaces can be shortened to a bare "…" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/ui_multi.rs:859` (`fit_end`, 0.29.1): the longest start that fits is trimmed with `trim_end()` after the `lo > 0` check, so a name " X long name" with room for one character shows only "…".
+
+**Fix:** check for an empty start after trimming (return None), or trim the name before the search. **Test:** `fit_end` never returns "…" alone.
+
+## Tests and startup (21: 2 Medium, 19 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1313,6 +1365,15 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** add a negative-length clip and assert the load drops it, or remove the claim and the dead lines. **Test:** a `sanitize_loaded` that keeps the clip fails the test.
 
+### - [ ] 480. The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/tests_review.rs:4225` (`clip_header_texts_never_overlap`, 0.29.1): at views (0, 60) and (0, 400) it only checks that the texts it found don't overlap, so a header that draws nothing passes; the positive checks run only for the narrowest view and depend on the demo's first clip. `effect_windows_have_no_overlapping_text` (`:4194`) leaves a `println!("OVERLAPS ...")` in.
+
+**Fix:** assert the name (whole or cut) is drawn in every view, working out what fits from the clip's width on screen; remove the println. **Test:** a header that draws no name when zoomed out fails the test.
+
 ## Build and release (5: 5 Low)
 
 ### - [ ] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
@@ -1380,7 +1441,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** link to `blob/$GITHUB_SHA/` instead of main. **Test:** the link uses the commit.
 
-## Code quality (6: 6 Low)
+## Code quality (7: 7 Low)
 
 ### - [ ] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
@@ -1431,6 +1492,15 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 `scripts/build-macos.sh:4` says `.github/workflows/build-macos.yml` runs it; the macOS jobs are in `.github/workflows/build.yml`.
 
 **Fix:** name build.yml in the comment. **Test:** none (a comment).
+
+### - [ ] 479. Every clip header with a long name lays its name out several times each frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+
+`src/ui_multi.rs:842` (`fit_end`, 0.29.1) searches by halving and builds a String and a galley at each step, for every visible clip whose name doesn't fit, on every repaint (about log2(length)+2 layouts per clip). egui caches galleys, so the cost is hashing and allocation, but a zoomed-out session with hundreds of clips pays it each frame (REVIEW.md part 6: slow work every frame).
+
+**Fix:** remember the shortened name per clip keyed by (name, width rounded) in `ui.data`. **Test:** none (performance).
 
 ## Checks on real hardware and software (7: 7 Low)
 
