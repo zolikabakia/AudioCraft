@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 96 open issues** (1 High, 37 Medium, 58 Low; 95 open, 1 fixed in part).
+**On 2026-12-08: 104 open issues** (1 High, 40 Medium, 63 Low; 103 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -91,6 +91,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Open | 2026-12-08 |  |
 | 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Open | 2026-12-08 |  |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Open | 2026-12-08 |  |
+| 425 | Interface | Medium | Deleting tracks picked by their headers skips the routing clean-up | Open | 2026-12-08 |  |
+| 426 | Interface | Medium | Undo after Convert Sample Type keeps the new bit depth | Open | 2026-12-08 |  |
+| 427 | Interface | Low | The Media Browser hides most session files | Open | 2026-12-08 |  |
+| 428 | Interface | Low | Rename Track and Rename Marker apply to whatever is at the old index | Open | 2026-12-08 |  |
+| 429 | Interface | Medium | Waveform marker moves, deletes and renames make no undo step | Open | 2026-12-08 |  |
+| 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
+| 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
+| 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
@@ -783,7 +791,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** `phase = phase.fract()` (or `rem_euclid(1.0)`), and limit vibrato and intonation. **Test:** f0 above the internal rate keeps phase in 0..1.
 
-## Interface (7: 1 Medium, 6 Low)
+## Interface (15: 4 Medium, 11 Low)
 
 ### - [ ] 343. Reset All Shortcuts empties the named shortcut set in use (Medium)
 
@@ -793,6 +801,33 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/extras.rs:1327` (`apply_keys`, #323's fix) copies every configuration it applies into the set in use, and `reset_all_shortcuts` (`:1470`) calls `apply_keys(KeyConfig::default())` while `prefs.shortcut_set` still names that set. Example: save set "Mine" with 30 custom keys, click Reset All Shortcuts: "Mine" is saved with no changes, and choosing it again gives AudioCraft's own shortcuts; the 30 keys are gone.
 
 **Fix:** Reset All switches to AudioCraft Default first (`use_shortcut_set(DEFAULT_SET)`), leaving the named set as it was; or never write a default configuration into a named set. **Test:** a named set survives Reset All Shortcuts and can be chosen again with its keys.
+
+### - [ ] 425. Deleting tracks picked by their headers skips the routing clean-up (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/ui_multi.rs:389` (`delete_picked_tracks`, Delete or Backspace) removes tracks with `s.tracks.retain(..)` instead of `Session::delete_track`, and never calls `forget_track_windows()` (the clean-up item 153 gave the other delete paths, `src/commands.rs:2052`-`:2057`). Deleting a picked bus leaves the tracks that output or send to it pointing at nothing (silent or mis-routed), and an open Effects Rack on `RackTarget::Track(2)` then edits another track.
+
+**Fix:** delete each picked track through `Session::delete_track` (highest index first) and call `forget_track_windows()` afterwards. **Test:** pick a bus with sends to it and press Delete: the sends and outputs are cleared.
+
+### - [ ] 426. Undo after Convert Sample Type keeps the new bit depth (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/dialogs.rs:2711`: `f.bits` and `f.float` change outside the history (it holds only the label and the audio), so `goto_history` never puts them back. A 24-bit WAV converted to 16-bit and undone has its samples back but `bits` stays 16, and Save writes 16 bits without a word.
+
+**Fix:** keep bits and float with each history step (or in a list like `marker_hist`) and restore them in `goto_history`. **Test:** convert 24 to 16 bit, Undo: bits is 24 again.
+
+### - [ ] 429. Waveform marker moves, deletes and renames make no undo step (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/ui_wave.rs:962`: dragging a marker's flag or removing it with a right-click (and Rename Marker and `marker.delete` in Waveform, `src/commands.rs:1737`, `src/dialogs.rs:2322`) makes no history step and doesn't mark the file changed; the next Undo of an audio edit brings back the markers from `marker_hist` as they were, losing later marker changes without notice.
+
+**Fix:** record a history step (or at least a `marker_hist` update and a changed flag) when a Waveform marker is moved, renamed or deleted. **Test:** delete a marker, Undo: the marker is back and the edit before stays.
 
 ### - [ ] 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
 
@@ -847,6 +882,51 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/commands.rs:635`, `:641`, `:737`-`:755`: `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects`, `rack.remove_effects`, `diagnostics.scan` and `diagnostics.repair_all` have empty shortcuts and no menu runs them; the rack and Diagnostics buttons call the helpers directly. AGENTS.md: every command is wired to a menu or shortcut.
 
 **Fix:** add them to the Effects Rack and Diagnostics menus, and let the panel buttons run them through `exec`. **Test:** a test that each command is reachable from a menu or a shortcut.
+
+### - [ ] 427. The Media Browser hides most session files (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/panels.rs:663` keeps only the extension `acsession` exactly (case-sensitive), so `.sesx`, `.audiocraft` and `.ACSESSION` never appear, though `library::is_session_file` accepts them; opening a session from the browser also switches to Waveform first.
+
+**Fix:** filter with `crate::library::is_session_file`, and don't force Waveform for a session. **Test:** a folder with Mix.sesx lists it.
+
+### - [ ] 428. Rename Track and Rename Marker apply to whatever is at the old index (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/dialogs.rs:2326`: the new name goes to the index saved when the dialog opened; tracks removed or reordered, a file switched, an Undo or an MCP edit meanwhile make it rename another track (as one undo step) or file B's marker. Track Color beside it uses the track id.
+
+**Fix:** keep the track id (and the file id with the marker's time or name) and look the item up again on OK. **Test:** open Rename Track, remove an earlier track, OK: the right track is renamed.
+
+### - [ ] 430. Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/ui_multi.rs:2923`: the row loop stops halfway, and `lane_rects`, `clip_rects` and `auto_rects` are only truncated, so the deleted row's rect stays at its old index and later tracks have none for that frame; a click or drop landing then goes to the wrong track.
+
+**Fix:** after a removal, keep drawing the remaining rows (re-reading the count), or skip the clip and drop handling for the frame and repaint. **Test:** delete a track from its menu, then a drop in the same frame goes to the right track.
+
+### - [ ] 431. The Media Browser reads folders on the interface thread and never retries a failed one (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/panels.rs:653`: `read_dir` and an `is_dir()` per entry run inside the draw (an offline share freezes the window until its timeout), and a failed read caches an empty list under `media_loaded` until the folder changes.
+
+**Fix:** list the folder on a worker and show Loading...; on an error keep it unloaded or show the error with Retry. **Test:** a folder that fails to read is read again next time.
+
+### - [ ] 432. Dragging keyframes past one another scrambles their curve handles (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+
+`src/keys.rs:944`: after the drag `env.sort_by(..)` reorders the points, but the handles from `env_mut` aren't reordered with them, so each handle ends up on another keyframe: a mild curve turns into a steep overshoot that is heard.
+
+**Fix:** sort the (point, handle) pairs together, or drop the sort (the bounds already keep the order). **Test:** two keyframes swapped by a drag keep their own handles.
 
 ## Tests and startup (3: 1 Medium, 2 Low)
 
