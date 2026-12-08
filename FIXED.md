@@ -1,27 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(11).md](ISSUES(11).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-07: 336 fixed**: 308 numbered issues (23 High, 134 Medium, 151 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-08: 356 fixed**: 328 numbered issues (23 High, 137 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 17 | 24 | 48 |
-| Security and network | 2 | 13 | 14 | 29 |
+| Audio engine | 7 | 18 | 24 | 49 |
+| Security and network | 2 | 13 | 15 | 30 |
 | MCP | 1 | 21 | 15 | 37 |
-| Files: open, import, export | 7 | 39 | 33 | 79 |
-| Effects and plug-ins | 5 | 20 | 24 | 49 |
-| Interface | 0 | 14 | 15 | 29 |
-| Tests and startup | 0 | 4 | 14 | 18 |
+| Files: open, import, export | 7 | 40 | 35 | 82 |
+| Effects and plug-ins | 5 | 20 | 26 | 51 |
+| Interface | 0 | 14 | 20 | 34 |
+| Tests and startup | 0 | 4 | 16 | 20 |
 | Build and release | 0 | 5 | 6 | 11 |
 | CI | 1 | 1 | 1 | 3 |
 | Code quality | 0 | 0 | 4 | 4 |
 | Dependencies | 0 | 0 | 1 | 1 |
-| **All numbered** | **23** | **134** | **151** | **308** |
+| Missing features | 0 | 1 | 5 | 6 |
+| **All numbered** | **23** | **137** | **168** | **328** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (48: 7 High, 17 Medium, 24 Low)
+## Audio engine (49: 7 High, 18 Medium, 24 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -175,6 +176,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
 
+### 2. The audio callbacks wait on the interface's lock (Medium)
+
+- **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): the input callbacks wait for the engine's lock no longer than the output's (`lock_for_input`: `block_wait`, then the block is given up on and owed to the take as silence, written before the next samples, so the take keeps its timing and says it lost samples); the slow work moved out of the lock: `Engine::flush_effects` takes the chains out under a short lock (playback paused meanwhile), rebuilds the built-in effects and feeds plug-ins their silence with the lock free, and puts them back (Stop, Play from another spot, Play with pre-roll, the start of a scrub, Stretch and Pitch's seeks); `stop_recording` already joined the take outside it. Test: `engine::tests::an_input_block_never_waits_long_and_the_take_keeps_its_timing`, `engine::tests::effects_are_flushed_outside_the_engine_lock`
+- **Verified:** 2026-12-08: both tests fail without the fix: `engine::multichannel_tests::an_input_block_never_waits_long_and_the_take_keeps_its_timing` (input lock waited 1 s: "waited 1.0s"; owed silence not written: "the take says it lost samples") and `effects_are_flushed_outside_the_engine_lock` (work run under the lock: "WouldBlock")
+
 ### 18. Monitored input piles up with no output stream (Low)
 
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
@@ -323,7 +330,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-07, commit `6557d8fc`: the output callback's comment says three quarters of the buffer (`block_wait`), one note for items 2, 303 and 315. Test: none (comment only; read)
 - **Verified:** 2026-12-07, commit `1f49d571` (verification round)
 
-## Security and network (29: 2 High, 13 Medium, 14 Low)
+## Security and network (30: 2 High, 13 Medium, 15 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -504,6 +511,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 - **Fixed:** 2026-12-05, commit `8617e7b0`: `trusted_by` walks a link chain one hop at a time and checks each link's owner and folders. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 72. The newest instance takes and then clears the hand-over record (Low)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 2, network)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the start listens and writes `instance.json` right after its own hand-over check, before the window is made (`instance::listen_early` in `main`); files handed over before the window exists wait in its channel, and `listen` (once the window is there) takes that listener and wakes the window for them. Test: `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` (files taken with no window, delivered after it arrives; a second start leaves the record to it)
+- **Verified:** 2026-12-08: code review: `main` calls `instance::listen_early` right after the hand-over check and before the window is built, and `listen` takes its listener once the window exists; the start itself can't run under `cfg(test)`, and `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` passes (files taken with no window, delivered later)
 
 ## MCP (37: 1 High, 21 Medium, 15 Low)
 
@@ -731,7 +744,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (79: 7 High, 39 Medium, 33 Low)
+## Files: open, import, export (82: 7 High, 40 Medium, 35 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1030,6 +1043,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
 
+### 97. Video audio import doubles memory unchecked (Medium)
+
+- **Found:** 2026-12-03, commit `60a7cea5` (`/code-review` of part 4, files)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): the rest of it was #317, fixed in the same change: long videos decode their parts straight into the joined channels. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels`
+- **Verified:** 2026-12-08: through #317's test (the rest of this issue was #317)
+
 ### 8. Recent files and workspaces are not written atomically (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1229,7 +1248,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: `find()` takes the bundled and downloaded builds (`own_builds`), and the system's on PATH only when it runs. Test: `tests_review::item300_a_stub_ffmpeg_on_path_is_not_used`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Effects and plug-ins (49: 5 High, 20 Medium, 24 Low)
+### 231. Open Append freezes and can run out of memory (Low)
+
+- **Found:** 2026-12-04, commit `35c0fe88` (round 2, `/code-review` of part 4, files)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): Open Append reads its files on a worker (`App::start_open_append`, `filecmds::append_work`, one decode slot per file): the command returns at once and `tick_append` finishes it on a later frame, onto the file it was asked for as one undoable edit (its memory checked again there) or into a new file joined on the worker; files that can't be read are skipped and named. Test: `tests_review::issue231_open_append_reads_on_a_worker`
+- **Verified:** 2026-12-08: `tests_review::issue231_open_append_reads_on_a_worker` fails when the append is finished on the interface thread ("the files are read in the background")
+
+### 317. Long videos still hold their sound twice while the parts are joined (Low)
+
+- **Found:** 2026-12-07, commit `1f49d571` (code review while verifying item 97)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): `video::decode_in_parts` makes the channels once; every part but the last decodes straight into its own range of them (`stream_sound` hands each frame over as it comes; a short part leaves silence, a long one is cut, so the joins stay sample-accurate), and the open-ended last part is decoded on its own and appended into room kept for it: only that part is ever held beside the joined sound. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels` (stand-in parts: each writes in place, by pointer; the last part's append moves nothing; a failed part fails the whole; wild lengths don't panic)
+- **Verified:** 2026-12-08: `tests_review::issue317_video_parts_decode_into_the_joined_channels` fails without the room kept for the last part ("part 0, channel 0 wrote in place")
+
+## Effects and plug-ins (51: 5 High, 20 Medium, 26 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -1532,7 +1563,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-05, commit `8617e7b0`: renders read the editors' states into a copy (`session_for_render`, `with_states`); Apply into the applied slots only; no rack or changed mark is touched. Test: `tests_review::item279_a_mixdown_takes_the_open_editors_state`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Interface (29: 14 Medium, 15 Low)
+### 38. Some effects allocate on the audio thread every block (Low)
+
+- **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): craft-libs effects on more than two channels hand the channels over in a list on the stack (up to 64 channels; more still take a short list). Test: `tests_review::issue38_effects_on_six_channels_allocate_nothing_while_playing` (every built-in effect and built-in plug-in on 6 channels: 0 allocations; 188 per effect without the fix)
+- **Verified:** 2026-12-08: `tests_review::issue38_effects_on_six_channels_allocate_nothing_while_playing` fails without the list on the stack (188 allocations per effect)
+
+### 133. Open editors clone racks and lock the engine every frame (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 5, effects)
+- **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): an open editor looks for its playing instance (`live_addr`, which takes the engine's lock) only when something that decides it changed (`LiveKey`: the plug-in instances built so far, `dsp::plugin_era`, bumped by `Effect::make` for every plug-in; the mode, the open file, a preview, its slot); otherwise a frame takes no lock for it. Test: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` (with the lock held elsewhere a frame with nothing changed does not wait; after a new plug-in instance it looks again)
+- **Verified:** 2026-12-08: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` fails when every frame looks ("waited 1.5s for the lock")
+
+## Interface (34: 14 Medium, 20 Low)
 
 ### 70. Decoder probes can hang the window (Medium)
 
@@ -1710,7 +1753,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Fixed:** 2026-12-05, commit `8617e7b0`: `number` snaps to its step first and limits after (`fx_ui::snap_number`). Test: `tests_review::item266_a_stepped_number_stays_below_its_maximum`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Tests and startup (18: 4 Medium, 14 Low)
+### 318. Coloured fixed colours don't follow the theme's accent (Low)
+
+- **Found:** 2026-11-22, `docs/REVIEW.md` ("Still to look at"; moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.26.0 (see CHANGELOG): every theme has its own status colours (`Palette::danger`, `success`, `warn`, `info`; the craft themes' value blue comes from their accent, AudioCraft's own two keep theirs): mute and solo light in them (`ui_multi::mute_on`, `solo_on`), the record icon is the theme's red, effect windows' values, curves and knob arcs and the pan lane use its value blue (`fx_ui::value_col` and the like), and craft-ui is given the same status colours; selections already came from the accent. Test: `tests_review::issue318_status_colours_follow_the_theme`
+- **Verified:** 2026-12-08: `tests_review::issue318_status_colours_follow_the_theme` fails with the old fixed blue; mute, solo and the value colours read in the drawing code
+
+### 319. Meters stay dark in light themes (Low)
+
+- **Found:** 2026-11-22, `docs/REVIEW.md` ("Still to look at"; moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.26.0 (see CHANGELOG): the meters' wells and unlit clip lights take the theme's colours (`theme::meter_well`, `clip_off`): a light theme gets a light meter, AudioCraft's own theme keeps its near-black. Test: `tests_review::issue319_meters_are_light_in_light_themes`
+- **Verified:** 2026-12-08: `tests_review::issue319_meters_are_light_in_light_themes` fails with the old near-black well; `hmeter` and `vmeter` draw with `meter_well`
+
+### 320. Grouped clips show no group mark, and trimming one doesn't trim the others (Low)
+
+- **Found:** 2026-11-22, `docs/REVIEW.md` ("Still to look at"; moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.26.0 (see CHANGELOG): a grouped clip shows its group's number (G1, G2...) before its name, and trimming its start or end trims every other clip of its group by the same amount, each within its own audio (`Session::trim_group_start`, `trim_group_end`, `Clip::trim_start_to`, `trim_end_to`); the drag is one undo step. Test: `tests_review::issue320_trimming_a_grouped_clip_trims_its_group`
+- **Verified:** 2026-12-08: `tests_review::issue320_trimming_a_grouped_clip_trims_its_group` fails when the group's other clips are not trimmed; the group mark and the trim drags read in `ui_multi.rs`
+
+### 336. Preferences > Video: choosing "Other:" snaps back and does nothing (Low)
+
+- **Found:** 2026-12-07, commit `54a3b8fa` (re-checking the fixes of the 2026-11-22 review)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): Preferences > Video keeps "Other:" chosen (`extra.video_other`, set by the radio, cleared by Automatic, a found decoder or Browse) and puts the cursor in the path box; the choice is worked out by `prefs_ui::decoder_choice` and applied by `decoder_pick`. Test: `tests_review::issue336_choosing_other_decoder_stays_chosen`
+- **Verified:** 2026-12-08: `tests_review::issue336_choosing_other_decoder_stays_chosen` fails when "Other" is not kept ("other && focus")
+
+### 337. The Help window's command list stands centred in its column (Low)
+
+- **Found:** 2026-12-07, branch `review/verify-older` (the `--shot-dialog help` screenshot while fixing #326)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the Help window's commands are full-width rows with the text at the left (`cw::list_row`). Test: screenshot `--shot-dialog help` checked by eye
+- **Verified:** 2026-12-08: screenshot `--shot-dialog help`: full-width rows, names at the left
+
+## Tests and startup (20: 4 Medium, 16 Low)
 
 ### 4. CI never ran the tests, and 4 fail on Linux (Medium)
 
@@ -1820,6 +1893,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Found:** 2026-12-06, commit `8617e7b0` (second `/code-review` pass over the fourth fix batch, `ed255fa2..8617e7b0`)
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the item 36 test uses a stand-in decoder that writes part of the file and fails, so it runs everywhere, CI too. Test: the test itself (it checks the stand-in ran)
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+### 173. Some tests cannot fail on the systems CI runs (Low)
+
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): `recent_json_keeps_one_entry_per_session` checks every system: one entry on Windows and macOS (rule P1 folds case there, as docs/PATHS-AND-RECENT.md already says), both spellings kept on Linux; the rule's own test `p1_case_and_slashes_are_one_entry` checks the folding on each system too. Test: `tests_app::recent_json_keeps_one_entry_per_session`, `tests_rules::p1_case_and_slashes_are_one_entry`
+- **Verified:** 2026-12-08: code review: `recent_json_keeps_one_entry_per_session` asserts one entry on Windows and macOS and both spellings on Linux (only the Windows branch runs here); the test passes
+
+### 335. Relink Media's Browse and Locate open the system dialog directly (Low)
+
+- **Found:** 2026-12-07, commit `54a3b8fa` (re-checking the fixes of the 2026-11-22 review)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): Relink Media's Browse and Locate ask through `sysui::Ask` (`ask_folder`, `ask_file`), answered "cancel" in tests. Test: `tests_review::issue335_only_sysui_opens_file_dialogs` (no source file but sysui.rs calls `pick_*` or `save_file`)
+- **Verified:** 2026-12-08: `tests_review::issue335_only_sysui_opens_file_dialogs` fails with `pick_folder` back in `relink.rs` ("relink.rs:612")
 
 ## Build and release (11: 5 Medium, 6 Low)
 
@@ -1947,6 +2032,44 @@ Every issue that was fixed and checked. Open issues are in [ISSUES.md](ISSUES.md
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Fixed:** 2026-12-05, commit `8617e7b0`: `url` is 2.5.9 and `pin-project-lite` 0.2.19 (no longer yanked); the unmaintained ones stay on watch. Test: cargo audit in CI
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
+
+## Missing features (6: 1 Medium, 5 Low)
+
+### 321. Running a newer installer installs again instead of updating (Medium)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.28.0 (see CHANGELOG): the installer finds the copy Settings > Apps lists (`InstallLocation`, `DisplayVersion` read with `reg query`) and updates it where it is, asking "Update AudioCraft x to y?" or saying the same or a newer one is there (`update_question`, `compare_versions`); a first install offers to choose another folder (Windows' folder dialog); it waits for a running AudioCraft to be closed (`in_use`); an update keeps the desktop shortcut as the person left it; every file is written beside its place first and put in place only once all are written, with the replaced ones kept aside and put back if any fails (`write_files`), so a failed update leaves the old version working; files the new version no longer ships are removed (`stale_files`); settings in %APPDATA% were never touched; README's installer section says so; not run as a real install here. Test: installer `tests::an_update_reads_the_installed_copy_and_asks`, `tests::an_update_replaces_all_files_or_none` (CI's Windows job runs the installer's tests)
+- **Verified:** 2026-12-08: the installer's `an_update_replaces_all_files_or_none` fails without the put-back of replaced files and `an_update_reads_the_installed_copy_and_asks` with the version compare reversed; code review of the update flow (the uninstaller removes only the files it listed, the folder only when empty; stale files only inside the folder); not run as a real install
+
+### 322. No more than two columns a side or one row above the editor (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.28.0 (see CHANGELOG): the workspace holds more columns a side (up to 4: `Layout::more_left`, `more_right`) and more rows above the editor (up to 3: `more_top`), each nearer the editor, drawn as their own resizable panels; a tab dropped on an editor edge or beside a group opens one, a full side stacks in its innermost column; regions `LeftN`, `RightN`, `TopN`; layouts saved before read as they were; a column left empty goes on the next frame. Test: `tests_review::issue322_more_columns_and_rows_above_the_editor`
+- **Verified:** 2026-12-08: `tests_review::issue322_more_columns_and_rows_above_the_editor` fails with `MAX_COLUMNS` 2 ("past the two fixed columns")
+
+### 323. No named shortcut sets (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.27.0 (see CHANGELOG): named shortcut sets: Edit > Keyboard Shortcuts picks the set in use (AudioCraft Default first), keeps the shortcuts in use under a name (Save Set As), deletes a set; changes made while a set is in use are kept in it; Edit > Export Shortcut Set... and Import Shortcut Set... (new commands) write a set to a JSON file and read it back under a free name, leaving out commands and keys this AudioCraft doesn't know (`shortcuts::KeySet`, `store_set`, `export_set`, `import_set`; `Prefs::shortcut_sets`, `shortcut_set`); importing other editors' own shortcut files is not done. Test: `tests_review::issue323_named_shortcut_sets`; the dialog checked by screenshot (`--shot-dialog shortcuts`)
+- **Verified:** 2026-12-08: `tests_review::issue323_named_shortcut_sets` fails when an exported set can't be read back
+
+### 324. MIDI in/out activity lights are not wired to a device (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.29.0 (see CHANGELOG): MIDI devices: `midir` 0.11 (MIT) and its platform crates vendored (from AbleCraft's vendor, unchanged, 23 crates); `src/midi.rs` opens the MIDI input chosen in Preferences > Audio Hardware (one port, or every input) and the MIDI output, the way AbleCraft's `midi_in.rs`/`midi_out.rs` do (MIT, credited in README); nothing opens until chosen; the choices switch at once and are kept (`Prefs::midi_input`, `midi_output`); the status bar shows MIDI In / Out lights (the old note's lights were no longer in the code) that flash for `LIT_MS` on each message, its tooltip naming the ports and the messages so far; Edit > MIDI > Send Test Note to MIDI Out and Rescan MIDI Devices (new commands, also buttons on the page); tests and `AUDIOCRAFT_NO_MIDI=1` never touch a device; a real-device check is #339. Test: `tests_review::issue324_midi_devices_and_lights` (timing of the lights, port choice, message sizes and notes, both commands with nothing chosen, the page painting the MIDI choices)
+- **Verified:** 2026-12-08: `tests_review::issue324_midi_devices_and_lights` fails without the lights' time limit; a real MIDI device is #339
+
+### 325. No vertical craft slider: the Graphic EQ's bands stay egui sliders (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-08, in 0.27.0 (see CHANGELOG): `cw::vslider`, a vertical slider in AudioCraft's craft look (theme colours, drag or click, Up/Down keys, double-click back to its default, only its room in a measuring run), takes the Graphic EQ's bands; the egui-based `theme::RSlider` it replaced is gone. Test: `tests_review::issue325_the_vertical_slider_drags_and_resets` (value mapping, a drag and a double-click through egui input); the Graphic Equalizer checked by screenshot (`--fxshot "Graphic Equalizer"`)
+- **Verified:** 2026-12-08: `tests_review::issue325_the_vertical_slider_drags_and_resets` fails without the double-click reset; screenshot `--fxshot "Graphic Equalizer"`
+
+### 326. No screenshot hooks for the Command Palette and Help windows (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): `--shot-dialog palette` (the Command Palette) and `--shot-dialog manual` (the AudioCraft Help window) join `help` (Help's search) and are listed in `--help`; the palette's first picture showed its first result alone in the middle of the list (`cw::command_row` took all the height left), fixed: each row is one row high. Test: screenshots `--shot-dialog palette`, `manual` and `help` checked by eye
+- **Verified:** 2026-12-08: screenshots `--shot-dialog palette` (one command per row) and `--shot-dialog manual`
 
 ## Before the numbered list (25)
 

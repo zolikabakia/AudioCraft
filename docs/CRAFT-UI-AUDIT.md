@@ -41,7 +41,7 @@ The toolchain is not the obstacle. craft-libs needs Rust 1.95 or newer, and this
 | AudioCraft | craft-libs counterpart | Fit |
 |---|---|---|
 | `dock.rs`, `layout.rs`, `workspace.rs`: Audition-style panel groups, workspaces, drag-to-dock, panels that stay usable at any width | `craft-ui-panels::docking`, `rails`, `sections` | A different docking model and look. AudioCraft's workspaces (Default, Edit Audio to Video, Radio Production) and the saved layouts would need rewriting. |
-| `theme.rs`: the colours, many colour themes, `RSlider`, `icon_button`, `dialog_button`, Lucide icons drawn in code | `craft-ui-widgets` with `craft-theme` tokens | Every control would change look and size. AudioCraft matches the reference picture with its own widgets. |
+| `theme.rs`: the colours, many colour themes, `icon_button`, `dialog_button`, Lucide icons drawn in code | `craft-ui-widgets` with `craft-theme` tokens | Every control would change look and size. AudioCraft matches the reference picture with its own widgets. |
 | `ui_multi.rs`, `ui_wave.rs`, `spectral.rs`: timeline, clips, envelopes and keyframes, waveform and spectral views, snapping, the pre-render gauge | `craft-ui-canvas` | An image canvas (raster, crop, rotate, rulers), not a timeline. Only small parts touch: rulers, scrollbars, snapping, a navigator. The audio views are AudioCraft's own and stay. |
 | `menus.rs`, `menus_more.rs`, `commands.rs` | `craft-menu`, `craft-keymap` | Discussed in step 3: needs the missing crates, and AudioCraft's commands and shortcuts are already one registry. |
 | `prefs_ui.rs`, `dialogs.rs` | `craft-ui-panels::dialog`, widgets `form` | Possible later for single dialogs, once the crates build. |

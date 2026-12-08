@@ -39,6 +39,14 @@ pub struct Prefs {
     // chords, and default chords taken from the command that had them
     pub shortcut_overrides: Vec<(String, Vec<String>)>,
     pub shortcut_removed: Vec<String>,
+    // Named shortcut sets (Edit > Keyboard Shortcuts), and the one in use ("" or "AudioCraft
+    // Default": AudioCraft's own, or changes not kept as a set)
+    pub shortcut_sets: Vec<crate::shortcuts::KeySet>,
+    pub shortcut_set: String,
+    // MIDI devices (Audio Hardware): the input ("" none, "*" every one, or a port's name) and the
+    // output port's name ("" none)
+    pub midi_input: String,
+    pub midi_output: String,
     // General
     pub show_tooltips: bool,
     pub zoom_factor: f32,
@@ -204,6 +212,10 @@ impl Default for Prefs {
             extra_inputs: Vec::new(),
             shortcut_overrides: Vec::new(),
             shortcut_removed: Vec::new(),
+            shortcut_sets: Vec::new(),
+            shortcut_set: String::new(),
+            midi_input: String::new(),
+            midi_output: String::new(),
             show_tooltips: true,
             zoom_factor: 1.0,
             auto_scroll_mode: 0,

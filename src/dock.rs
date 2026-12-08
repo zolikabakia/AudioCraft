@@ -25,6 +25,11 @@ pub enum Region {
     Float(usize),
     /// A panel group floating over the main window (index into `Layout::floats`).
     Over(usize),
+    /// One more column left of the editor, right of it, or row above it (index into
+    /// `Layout::more_left`, `more_right`, `more_top`; ISSUES.md #322).
+    LeftN(usize),
+    RightN(usize),
+    TopN(usize),
 }
 
 impl Region {
@@ -38,6 +43,9 @@ impl Region {
             4 => Region::Top,
             5 => Region::Bottom,
             6 => Region::Bottom2,
+            k if k >= 500 => Region::TopN(k - 500),
+            k if k >= 400 => Region::RightN(k - 400),
+            k if k >= 300 => Region::LeftN(k - 300),
             k if k >= 200 => Region::Over(k - 200),
             k if k >= 100 => Region::Float(k - 100),
             _ => return None,
@@ -53,8 +61,11 @@ impl Region {
             Region::Top => 4,
             Region::Bottom => 5,
             Region::Bottom2 => 6,
-            Region::Float(i) => 100 + i,
-            Region::Over(i) => 200 + i,
+            Region::Float(i) => 100 + i.min(99),
+            Region::Over(i) => 200 + i.min(99),
+            Region::LeftN(i) => 300 + i.min(99),
+            Region::RightN(i) => 400 + i.min(99),
+            Region::TopN(i) => 500 + i,
         }
     }
 }
@@ -109,7 +120,7 @@ impl Region {
     /// Whether the region's groups stack top to bottom (the side columns and windows) rather
     /// than sit side by side (the rows above and under the editor).
     fn stacks(self) -> bool {
-        !matches!(self, Region::Top | Region::Bottom | Region::Bottom2)
+        !matches!(self, Region::Top | Region::Bottom | Region::Bottom2 | Region::TopN(_))
     }
 }
 
@@ -259,27 +270,87 @@ impl craft_ui::runtime::drag::DropTarget<TabDrag> for EditorTarget {
     }
 }
 
-/// The columns on one side of the editor, outermost first (empty ones left out), with widths.
+/// The columns on one side of the editor, outermost first (empty ones left out), with widths:
+/// the two fixed ones, then the side's more (ISSUES.md #322).
 fn take_side(l: &mut Layout, left: bool) -> Vec<(Vec<Group>, f32)> {
-    let cols = if left {
+    let mut cols = if left {
         vec![(std::mem::take(&mut l.left), l.left_w), (std::mem::take(&mut l.left2), l.left2_w)]
     } else {
         vec![(std::mem::take(&mut l.right2), l.right2_w), (std::mem::take(&mut l.right), l.right_w)]
     };
+    let more = if left { &mut l.more_left } else { &mut l.more_right };
+    cols.extend(std::mem::take(more).into_iter().map(|c| (c.groups, c.size)));
     cols.into_iter().filter(|c| !c.0.is_empty()).collect()
 }
 
-/// Puts a side's columns (outermost first, at most two) back.
-fn put_side(l: &mut Layout, left: bool, mut cols: Vec<(Vec<Group>, f32)>) {
+/// Puts a side's columns (outermost first) back: the first two in the fixed places, the rest
+/// as the side's more columns.
+fn put_side(l: &mut Layout, left: bool, cols: Vec<(Vec<Group>, f32)>) {
     let w = |x: f32| if x < 120.0 { 280.0 } else { x };
-    let inner = if cols.len() > 1 { cols.pop() } else { None };
-    let outer = cols.pop();
-    let (o, i) = (outer.unwrap_or_default(), inner.unwrap_or_default());
+    let mut it = cols.into_iter();
+    let (o, i) = (it.next().unwrap_or_default(), it.next().unwrap_or_default());
+    let rest: Vec<crate::workspace::Column> = it.map(|(groups, size)| crate::workspace::Column { groups, size: w(size) }).collect();
     if left {
         (l.left, l.left_w, l.left2, l.left2_w) = (o.0, w(o.1), i.0, w(i.1));
+        l.more_left = rest;
     } else {
         (l.right2, l.right2_w, l.right, l.right_w) = (o.0, w(o.1), i.0, w(i.1));
+        l.more_right = rest;
     }
+}
+
+/// The rows above the editor, top first (empty ones left out), with heights.
+fn take_top(l: &mut Layout) -> Vec<(Vec<Group>, f32)> {
+    let mut rows = vec![(std::mem::take(&mut l.top), l.top_h)];
+    rows.extend(std::mem::take(&mut l.more_top).into_iter().map(|c| (c.groups, c.size)));
+    rows.into_iter().filter(|c| !c.0.is_empty()).collect()
+}
+
+fn put_top(l: &mut Layout, rows: Vec<(Vec<Group>, f32)>) {
+    let h = |x: f32| if x < 60.0 { 220.0 } else { x };
+    let mut it = rows.into_iter();
+    let first = it.next().unwrap_or_default();
+    (l.top, l.top_h) = (first.0, h(first.1));
+    l.more_top = it.map(|(groups, size)| crate::workspace::Column { groups, size: h(size) }).collect();
+}
+
+/// The regions on the editor's sides that hold panel groups in place (not windows or floats).
+fn docked_regions(l: &Layout) -> Vec<Region> {
+    let mut v = vec![Region::Left, Region::Left2, Region::Right, Region::Right2, Region::Top, Region::Bottom, Region::Bottom2];
+    v.extend((0..l.more_left.len()).map(Region::LeftN));
+    v.extend((0..l.more_right.len()).map(Region::RightN));
+    v.extend((0..l.more_top.len()).map(Region::TopN));
+    v
+}
+
+/// Which set of columns (rows) a region belongs to, and its place among that set's non-empty
+/// ones (outermost first; the rows top first).
+fn line_of(l: &Layout, r: Region) -> Option<(Line, usize)> {
+    let (line, order): (Line, Vec<Region>) = match r {
+        Region::Left | Region::Left2 | Region::LeftN(_) => {
+            (Line::Left, [Region::Left, Region::Left2].into_iter().chain((0..l.more_left.len()).map(Region::LeftN)).collect())
+        }
+        Region::Right | Region::Right2 | Region::RightN(_) => {
+            (Line::Right, [Region::Right2, Region::Right].into_iter().chain((0..l.more_right.len()).map(Region::RightN)).collect())
+        }
+        Region::Top | Region::TopN(_) => (Line::Above, std::iter::once(Region::Top).chain((0..l.more_top.len()).map(Region::TopN)).collect()),
+        Region::Bottom | Region::Bottom2 => (Line::Below, vec![Region::Bottom, Region::Bottom2]),
+        _ => return None,
+    };
+    let filled: Vec<Region> = order.into_iter().filter(|x| !groups(l, *x).is_empty()).collect();
+    Some((line, filled.iter().position(|x| *x == r).unwrap_or(0)))
+}
+
+/// The innermost non-empty region of a set (the one nearest the editor; the last row below).
+fn innermost(l: &Layout, line: Line) -> Region {
+    let order: Vec<Region> = match line {
+        Line::Left => [Region::Left, Region::Left2].into_iter().chain((0..l.more_left.len()).map(Region::LeftN)).collect(),
+        Line::Right => [Region::Right2, Region::Right].into_iter().chain((0..l.more_right.len()).map(Region::RightN)).collect(),
+        Line::Above => std::iter::once(Region::Top).chain((0..l.more_top.len()).map(Region::TopN)).collect(),
+        Line::Below => vec![Region::Bottom, Region::Bottom2],
+    };
+    let fallback = order[0];
+    order.into_iter().rev().find(|r| !groups(l, *r).is_empty()).unwrap_or(fallback)
 }
 
 /// The rows under the editor, top first (empty ones left out), with heights.
@@ -305,9 +376,15 @@ fn insert_line(l: &mut Layout, which: Line, at: usize, p: PanelId) -> bool {
     let mut lines = match which {
         Line::Left => take_side(l, true),
         Line::Right => take_side(l, false),
+        Line::Above => take_top(l),
         Line::Below => take_rows(l),
     };
-    let fits = lines.len() < 2;
+    let most = match which {
+        Line::Left | Line::Right => crate::workspace::MAX_COLUMNS,
+        Line::Above => crate::workspace::MAX_TOP_ROWS,
+        Line::Below => 2,
+    };
+    let fits = lines.len() < most;
     if fits {
         let at = at.min(lines.len());
         lines.insert(at, (vec![group], 0.0));
@@ -315,6 +392,7 @@ fn insert_line(l: &mut Layout, which: Line, at: usize, p: PanelId) -> bool {
     match which {
         Line::Left => put_side(l, true, lines),
         Line::Right => put_side(l, false, lines),
+        Line::Above => put_top(l, lines),
         Line::Below => put_rows(l, lines),
     }
     fits
@@ -325,20 +403,13 @@ fn insert_line(l: &mut Layout, which: Line, at: usize, p: PanelId) -> bool {
 enum Line {
     Left,
     Right,
+    Above,
     Below,
 }
 
 /// Where `p` sits now: its region and its group's index there.
 fn find_panel(l: &Layout, p: PanelId) -> Option<(Region, usize)> {
-    let mut regions = vec![
-        Region::Left,
-        Region::Left2,
-        Region::Right,
-        Region::Right2,
-        Region::Top,
-        Region::Bottom,
-        Region::Bottom2,
-    ];
+    let mut regions = docked_regions(l);
     regions.extend((0..l.windows.len()).map(Region::Float));
     regions.extend((0..l.floats.len()).map(Region::Over));
     regions.into_iter().find_map(|r| groups(l, r).iter().position(|g| g.tabs.contains(&p)).map(|i| (r, i)))
@@ -355,6 +426,9 @@ fn groups(l: &Layout, r: Region) -> &Vec<Group> {
         Region::Top => &l.top,
         Region::Bottom => &l.bottom,
         Region::Bottom2 => &l.bottom2,
+        Region::LeftN(i) => l.more_left.get(i).map(|c| &c.groups).unwrap_or(&NO_GROUPS),
+        Region::RightN(i) => l.more_right.get(i).map(|c| &c.groups).unwrap_or(&NO_GROUPS),
+        Region::TopN(i) => l.more_top.get(i).map(|c| &c.groups).unwrap_or(&NO_GROUPS),
     }
 }
 
@@ -385,6 +459,18 @@ fn groups_mut(l: &mut Layout, r: Region) -> &mut Vec<Group> {
         Region::Top => &mut l.top,
         Region::Bottom => &mut l.bottom,
         Region::Bottom2 => &mut l.bottom2,
+        Region::LeftN(i) | Region::RightN(i) | Region::TopN(i) => {
+            let more = match r {
+                Region::LeftN(_) => &mut l.more_left,
+                Region::RightN(_) => &mut l.more_right,
+                _ => &mut l.more_top,
+            };
+            // no such column: an empty one, dropped again when the layout is tidied
+            if i >= more.len() {
+                more.resize_with(i + 1, Default::default);
+            }
+            &mut more[i].groups
+        }
     }
 }
 
@@ -464,18 +550,13 @@ pub fn skip_headers(ctx: &egui::Context) -> bool {
 impl App {
     /// Lay out the workspace's panels; the editor takes what is left (drawn by the caller).
     pub fn dock(&mut self, ui: &mut egui::Ui) {
+        // more columns and rows that lost their last panel go (between frames, so a drop never
+        // finds its region renumbered)
+        self.ws.layout.tidy_more();
         let lay = self.ws.layout.clone();
         // every group, named by its panels, for the panel menus' Move Panel To
         let mut named: Vec<(usize, usize, String)> = Vec::new();
-        let mut regions = vec![
-            Region::Left,
-            Region::Left2,
-            Region::Right,
-            Region::Right2,
-            Region::Top,
-            Region::Bottom,
-            Region::Bottom2,
-        ];
+        let mut regions = docked_regions(&lay);
         regions.extend((0..lay.windows.len()).map(Region::Float));
         regions.extend((0..lay.floats.len()).map(Region::Over));
         for r in regions {
@@ -511,6 +592,15 @@ impl App {
                 .size_range(90.0..=600.0)
                 .frame(fill)
                 .show(ui, |ui| self.dock_column(ui, Region::Left2));
+        }
+        // the more columns, each nearer the editor (ISSUES.md #322)
+        for (i, c) in lay.more_left.iter().enumerate().filter(|(_, c)| !c.groups.is_empty()) {
+            egui::Panel::left(egui::Id::unique(("ws_ln", &key, i)))
+                .resizable(true)
+                .default_size(c.size)
+                .size_range(90.0..=900.0)
+                .frame(fill)
+                .show(ui, |ui| self.dock_column(ui, Region::LeftN(i)));
         }
         // a plug-in editor that just opened widens its column once to fit (the person can
         // still drag the border afterwards); the editor in the middle keeps 600 points
@@ -551,6 +641,14 @@ impl App {
             }
             p.show(ui, |ui| self.dock_column(ui, Region::Right));
         }
+        for (i, c) in lay.more_right.iter().enumerate().filter(|(_, c)| !c.groups.is_empty()) {
+            egui::Panel::right(egui::Id::unique(("ws_rn", &key, i)))
+                .resizable(true)
+                .default_size(c.size)
+                .size_range(90.0..=1600.0)
+                .frame(fill)
+                .show(ui, |ui| self.dock_column(ui, Region::RightN(i)));
+        }
         if !lay.bottom.is_empty() {
             // a stopper: with Selection/View in the bottom row, the row can't be dragged
             // smaller than that panel's format dropdown and its two rows of times
@@ -577,6 +675,14 @@ impl App {
                 .size_range(80.0..=800.0)
                 .frame(fill)
                 .show(ui, |ui| self.dock_row(ui, Region::Top));
+        }
+        for (i, c) in lay.more_top.iter().enumerate().filter(|(_, c)| !c.groups.is_empty()) {
+            egui::Panel::top(egui::Id::unique(("ws_tn", &key, i)))
+                .resizable(true)
+                .default_size(c.size)
+                .size_range(60.0..=800.0)
+                .frame(fill)
+                .show(ui, |ui| self.dock_row(ui, Region::TopN(i)));
         }
     }
 
@@ -962,25 +1068,22 @@ impl App {
             let group = Group { tabs: vec![d.panel], active: 0, weight: 1.0 };
             let placed = match edge {
                 // the innermost place on that side, next to the editor
-                EditorEdge::Left => insert_line(lay, Line::Left, 2, d.panel),
-                EditorEdge::Right => insert_line(lay, Line::Right, 2, d.panel),
+                EditorEdge::Left => insert_line(lay, Line::Left, usize::MAX, d.panel),
+                EditorEdge::Right => insert_line(lay, Line::Right, usize::MAX, d.panel),
                 EditorEdge::Bottom => insert_line(lay, Line::Below, 0, d.panel),
-                EditorEdge::Top => {
-                    lay.top.push(group.clone());
-                    if lay.top_h < 60.0 {
-                        lay.top_h = 220.0;
-                    }
-                    true
-                }
+                // a row of its own above the editor, nearest it (ISSUES.md #322)
+                EditorEdge::Top => insert_line(lay, Line::Above, usize::MAX, d.panel),
             };
             if !placed {
                 // that side is full: the panel joins its innermost column (or the upper row)
-                let col = match edge {
-                    EditorEdge::Left => if lay.left2.is_empty() { &mut lay.left } else { &mut lay.left2 },
-                    EditorEdge::Right => if lay.right.is_empty() { &mut lay.right2 } else { &mut lay.right },
-                    _ => &mut lay.bottom,
+                let line = match edge {
+                    EditorEdge::Left => Line::Left,
+                    EditorEdge::Right => Line::Right,
+                    EditorEdge::Top => Line::Above,
+                    EditorEdge::Bottom => Line::Below,
                 };
-                col.push(group);
+                let r = if line == Line::Below { Region::Bottom } else { innermost(lay, line) };
+                groups_mut(lay, r).push(group);
             }
             return;
         }
@@ -998,24 +1101,12 @@ impl App {
         if let DropSide::Beside(before) = d.side {
             // a column (row) of its own beside the group's
             if let Some((region, _)) = find_panel(lay, anchor) {
-                let line = match region {
-                    Region::Left | Region::Left2 => Some(Line::Left),
-                    Region::Right | Region::Right2 => Some(Line::Right),
-                    Region::Bottom | Region::Bottom2 => Some(Line::Below),
-                    _ => None,
-                };
-                if let Some(line) = line {
-                    // the anchor's column among the side's columns (outermost first) or rows
-                    let c = match region {
-                        Region::Left2 if !lay.left.is_empty() => 1,
-                        Region::Right if !lay.right2.is_empty() => 1,
-                        Region::Bottom2 if !lay.bottom.is_empty() => 1,
-                        _ => 0,
-                    };
+                // the anchor's column among the side's columns (outermost first) or rows
+                if let Some((line, c)) = line_of(lay, region) {
                     // the left side's columns run outward-in left to right, the right side's
                     // right to left, the rows top to bottom
                     let at = match (line, before) {
-                        (Line::Right, true) | (Line::Left, false) | (Line::Below, false) => c + 1,
+                        (Line::Right, true) | (Line::Left, false) | (Line::Below, false) | (Line::Above, false) => c + 1,
                         _ => c,
                     };
                     if insert_line(lay, line, at, d.panel) {

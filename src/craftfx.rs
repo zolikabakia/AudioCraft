@@ -195,7 +195,9 @@ impl Plugin for CraftPlugin {
         let Some(fx) = &mut self.fx else {
             return;
         };
-        // mono and stereo without allocating; more channels take a short list of slices
+        // mono and stereo without allocating; up to 64 channels in a list on the stack (a list
+        // made per block allocated on the audio thread, REVIEW item 38); more take a short Vec
+        const STACK: usize = 64;
         match io {
             [a] => {
                 let n = frames.min(a.len());
@@ -204,6 +206,15 @@ impl Plugin for CraftPlugin {
             [a, b] => {
                 let n = frames.min(a.len()).min(b.len());
                 fx.process(&mut [&mut a[..n], &mut b[..n]]);
+            }
+            _ if io.len() <= STACK => {
+                let k = io.len();
+                let mut chans: [&mut [f32]; STACK] = std::array::from_fn(|_| <&mut [f32]>::default());
+                for (slot, c) in chans.iter_mut().zip(io.iter_mut()) {
+                    let n = frames.min(c.len());
+                    *slot = &mut c[..n];
+                }
+                fx.process(&mut chans[..k]);
             }
             _ => {
                 let mut chans: Vec<&mut [f32]> = io

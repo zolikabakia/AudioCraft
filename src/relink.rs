@@ -8,6 +8,7 @@
 
 use crate::app::App;
 use crate::library::{self, Detect};
+use crate::sysui::Ask as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -607,7 +608,8 @@ impl App {
             if Path::new(&start).is_dir() {
                 dlg = dlg.set_directory(&start);
             }
-            if let Some(d) = dlg.pick_folder()
+            // through sysui: answered "cancel" in tests (ISSUES.md #335)
+            if let Some(d) = dlg.ask_folder()
                 && let Some(st) = self.relink.as_mut() {
                     st.folder = d.display().to_string();
                 }
@@ -630,7 +632,7 @@ impl App {
                 if let Some(d) = row.expected.parent().filter(|d| d.is_dir()) {
                     dlg = dlg.set_directory(d);
                 }
-                if let Some(p) = dlg.pick_file() {
+                if let Some(p) = dlg.ask_file() {
                     let check = self.relink.as_ref().map(|s| s.check_length).unwrap_or(true);
                     let note = match self.relink_file(row.file_id, &p, check) {
                         Ok(()) => "Relinking...".to_string(),

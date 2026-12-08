@@ -6,7 +6,10 @@ use crate::audio::db;
 use crate::dsp::{Biquad, EqBand, FilterKind};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
-const CURVE: Color32 = Color32::from_rgb(92, 112, 255);
+/// The curve colour: the theme's value blue, a little deeper (ISSUES.md #318).
+fn curve_col() -> Color32 {
+    crate::theme::lerp_color(crate::theme::info(), Color32::from_rgb(70, 40, 255), 0.35)
+}
 #[allow(non_snake_case)]
 fn GRID() -> Color32 {
     crate::theme::gray(52)
@@ -19,7 +22,10 @@ fn GRID_MAJOR() -> Color32 {
 fn LABEL() -> Color32 {
     crate::theme::gray(150)
 }
-const VALUE: Color32 = Color32::from_rgb(78, 168, 255);
+/// Values: the theme's value blue (ISSUES.md #318).
+fn value_col() -> Color32 {
+    crate::theme::info()
+}
 
 /// The nine-band layout: HP, low shelf, five peaks, high shelf, LP.
 pub fn standard_bands() -> Vec<EqBand> {
@@ -198,7 +204,7 @@ pub fn response_view(
     draw_axes(&p, &ax, outer);
     p.add(egui::Shape::line(
         response_points(&ax, filters, rate, gain_db),
-        Stroke::new(2.0, CURVE),
+        Stroke::new(2.0, curve_col()),
     ));
 }
 
@@ -371,7 +377,7 @@ pub fn phase_curve_editor(
         .iter()
         .map(|(f, d)| pos2(x_of(*f), y_of(*d)))
         .collect();
-    p.add(egui::Shape::line(line.clone(), Stroke::new(2.0, CURVE)));
+    p.add(egui::Shape::line(line.clone(), Stroke::new(2.0, curve_col())));
     for q in line {
         p.rect_filled(
             Rect::from_center_size(q, vec2(6.0, 6.0)),
@@ -480,7 +486,7 @@ pub fn parametric(
             Align2::CENTER_BOTTOM,
             format!("{:.0} dB", master_db),
             FontId::proportional(12.0),
-            VALUE,
+            value_col(),
         );
     }
     // response curve
@@ -491,7 +497,7 @@ pub fn parametric(
         .collect();
     p.add(egui::Shape::line(
         response_points(&ax, &filters, rate, *master_db),
-        Stroke::new(2.0, CURVE),
+        Stroke::new(2.0, curve_col()),
     ));
     // band handles: squares on the curve's own band line, labelled above
     let handle_pos = |b: &EqBand| {

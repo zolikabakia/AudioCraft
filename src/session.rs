@@ -305,6 +305,42 @@ pub fn fit_fades(fade_in: f64, fade_out: f64, len: f64) -> (f64, f64) {
 }
 
 impl Clip {
+    /// Trim the start to timeline time `t`, never before the audio's start nor past the end;
+    /// returns how far the start moved.
+    pub fn trim_start_to(&mut self, t: f64) -> f64 {
+        let end = self.end();
+        // the audio's start, in timeline time (offset is in source time)
+        let min_start = (self.start - self.offset / self.speed.max(1e-6)).max(0.0);
+        let ns = t.min(end - 0.01).max(min_start);
+        let d = ns - self.start;
+        if !d.is_finite() {
+            return 0.0;
+        }
+        self.start = ns;
+        self.offset += d * self.speed;
+        self.len -= d;
+        self.shift_env(d);
+        // the trimmed side's fade gives way first; together they fit the clip
+        self.fade_out = self.fade_out.min(self.len);
+        self.fade_in = self.fade_in.min(self.len - self.fade_out).max(0.0);
+        d
+    }
+
+    /// Trim the end to timeline time `t`, never past the audio's end (`file_len`, its source's
+    /// length in seconds, when known) nor before the start; returns how far the end moved.
+    pub fn trim_end_to(&mut self, t: f64, file_len: Option<f64>) -> f64 {
+        let old = self.end();
+        let max_end = self.start + (file_len.unwrap_or(self.offset + self.len * self.speed) - self.offset) / self.speed.max(1e-6);
+        let ne = t.min(max_end).max(self.start + 0.01);
+        if !ne.is_finite() {
+            return 0.0;
+        }
+        self.len = ne - self.start;
+        self.fade_in = self.fade_in.min(self.len);
+        self.fade_out = self.fade_out.min(self.len - self.fade_in).max(0.0);
+        self.end() - old
+    }
+
     pub fn end(&self) -> f64 {
         self.start + self.len
     }
@@ -1271,6 +1307,53 @@ impl Session {
     pub fn clip_mut(&mut self, id: u64) -> Option<&mut Clip> {
         let (t, c) = self.find_clip(id)?;
         Some(&mut self.tracks[t].clips[c])
+    }
+
+    /// The other clips in clip `id`'s group (none when it is in no group).
+    pub fn group_peers(&self, id: u64) -> Vec<u64> {
+        let Some(g) = self.groups.get(&id) else { return vec![] };
+        self.groups.iter().filter(|(c, x)| **c != id && *x == g).map(|(c, _)| *c).collect()
+    }
+
+    /// Each clip group's number on screen (1, 2, ... in the order of the group ids).
+    pub fn group_numbers(&self) -> std::collections::BTreeMap<u64, usize> {
+        let mut ids: Vec<u64> = self.groups.values().copied().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter().enumerate().map(|(i, g)| (g, i + 1)).collect()
+    }
+
+    /// Trim clip `id`'s start to `t`, and every other clip of its group by the same amount
+    /// (each within its own audio; ISSUES.md #320). `file_len` gives a file's length.
+    pub fn trim_group_start(&mut self, id: u64, t: f64) {
+        let Some(d) = self.clip_mut(id).map(|c| c.trim_start_to(t)) else { return };
+        if d.abs() < 1e-12 {
+            return;
+        }
+        for p in self.group_peers(id) {
+            if let Some(c) = self.clip_mut(p) {
+                let ns = c.start + d;
+                c.trim_start_to(ns);
+            }
+        }
+    }
+
+    /// Trim clip `id`'s end to `t`, and every other clip of its group by the same amount (each
+    /// within its own audio, `file_len` by file id).
+    pub fn trim_group_end(&mut self, id: u64, t: f64, file_len: impl Fn(u64) -> Option<f64>) {
+        let Some(fid) = self.find_clip(id).map(|(a, b)| self.tracks[a].clips[b].file_id) else { return };
+        let Some(d) = self.clip_mut(id).map(|c| c.trim_end_to(t, file_len(fid))) else { return };
+        if d.abs() < 1e-12 {
+            return;
+        }
+        for p in self.group_peers(id) {
+            let Some(pf) = self.find_clip(p).map(|(a, b)| self.tracks[a].clips[b].file_id) else { continue };
+            let len = file_len(pf);
+            if let Some(c) = self.clip_mut(p) {
+                let ne = c.end() + d;
+                c.trim_end_to(ne, len);
+            }
+        }
     }
 
     /// Split a clip at time t. Returns the id of the new right-hand clip.

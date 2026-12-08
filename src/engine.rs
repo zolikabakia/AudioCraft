@@ -256,7 +256,9 @@ impl Shared {
 
     /// Silence everything the effects still hold (tails of reverbs, delays...). Called when
     /// playback stops and when the playhead is moved while stopped, so the sound that was
-    /// playing can't come back out at the new spot. UI thread only.
+    /// playing can't come back out at the new spot. UI thread only. The app flushes through
+    /// `Engine::flush_effects`, outside the lock (REVIEW item 2); this in-place one is for tests.
+    #[cfg(test)]
     pub fn flush_effects(&mut self) {
         self.rack.flush();
         self.cache.flush();
@@ -937,6 +939,32 @@ pub(crate) fn lock_within(shared: &Mutex<Shared>, limit: std::time::Duration) ->
     }
 }
 
+/// The engine's lock for an input block of `frames` frames on the take's channels
+/// `first..first + chans`, waited for like an output block (`block_wait`). When it is not had
+/// in time the block is counted in `owed` and given up on, so a long hold by the interface
+/// never stalls the input device; the next block that gets the lock writes what is owed into
+/// the take as silence, so the take keeps its timing and says it lost samples (REVIEW item 2).
+pub(crate) fn lock_for_input<'a>(
+    shared: &'a Mutex<Shared>,
+    frames: usize,
+    rate: f64,
+    first: usize,
+    chans: usize,
+    owed: &mut usize,
+) -> Option<std::sync::MutexGuard<'a, Shared>> {
+    let Some(mut s) = lock_within(shared, block_wait(frames, rate)) else {
+        *owed = owed.saturating_add(frames);
+        return None;
+    };
+    if *owed > 0 {
+        if s.recording {
+            s.rec.owe(first, chans, *owed);
+        }
+        *owed = 0;
+    }
+    Some(s)
+}
+
 /// The channel count a device stream is split by: never 0, since a driver reporting no
 /// channels made `chunks_exact(0)` panic the audio thread (REVIEW item 60).
 pub(crate) fn device_channels(n: u16) -> usize {
@@ -1192,6 +1220,18 @@ impl RecBuf {
         adv
     }
 
+    /// Owe `frames` of silence on channels `first..first + n` (an input block that was given
+    /// up on): written before the next samples, or at the end. Marks the take as having lost
+    /// samples.
+    pub fn owe(&mut self, first: usize, n: usize, frames: usize) {
+        for ch in self.chans.iter_mut().skip(first).take(n) {
+            ch.missed = ch.missed.saturating_add(frames);
+        }
+        if frames > 0 {
+            self.overrun = true;
+        }
+    }
+
     /// Append one sample to channel `c` (from an input callback: never allocates). Samples that
     /// found no room before are written first, as silence.
     pub fn push(&mut self, c: usize, v: f32) {
@@ -1314,6 +1354,32 @@ impl Engine {
             extra_out_note: vec![],
             extra_in_note: vec![],
         }
+    }
+
+    /// Silence everything the effects still hold, with the slow part outside the engine's lock
+    /// (REVIEW item 2: built-in effects are rebuilt and plug-ins fed up to 4 s of silence, and
+    /// the audio callbacks waited on the lock all that time). The chains are taken out under a
+    /// short lock (playback pauses meanwhile), emptied here, and put back.
+    pub fn flush_effects(&self) {
+        self.flush_outside(|rack, cache| {
+            rack.flush();
+            cache.flush();
+        });
+    }
+
+    /// `flush_effects` with the work given (tests look at the lock while it runs).
+    pub(crate) fn flush_outside(&self, work: impl FnOnce(&mut Chain, &mut ChainCache)) {
+        let (mut rack, mut cache, playing) = {
+            let mut s = self.lock();
+            s.preview_chain = None;
+            let playing = std::mem::replace(&mut s.playing, false);
+            (std::mem::take(&mut s.rack), std::mem::replace(&mut s.cache, ChainCache::live()), playing)
+        };
+        work(&mut rack, &mut cache);
+        let mut s = self.lock();
+        s.rack = rack;
+        s.cache = cache;
+        s.playing = playing || s.playing;
     }
 
     /// For tests: the extra inputs opened again with none listed (no device is touched).
@@ -1949,13 +2015,16 @@ impl Engine {
         let lost = self.lost_in.clone();
         let era = lost.token();
         let chans = device_channels(config.channels);
+        let rate = config.sample_rate.max(1) as f64;
+        // frames of blocks given up on (the lock not had in time), owed to the take
+        let mut owed = 0usize;
         device
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    let mut s = match shared.lock() {
-                        Ok(g) => g,
-                        Err(p) => p.into_inner(),
+                    // never waits on the interface longer than the block lasts (REVIEW item 2)
+                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, first, chans, &mut owed) else {
+                        return;
                     };
                     if s.in_peaks.len() < first + chans {
                         s.in_peaks.resize(first + chans, 0.0);
@@ -2001,13 +2070,16 @@ impl Engine {
         let era = lost.token();
         let chans = config.channels.max(1) as usize;
         let wake = self.wake.clone();
+        let rate = config.sample_rate.max(1) as f64;
+        // frames of blocks given up on (the lock not had in time), owed to the take
+        let mut owed = 0usize;
         device
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    let mut s = match shared.lock() {
-                        Ok(g) => g,
-                        Err(p) => p.into_inner(),
+                    // never waits on the interface longer than the block lasts (REVIEW item 2)
+                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, 0, chans, &mut owed) else {
+                        return;
                     };
                     let mut pk = [0.0f32; 2];
                     // the extra devices' inputs follow this device's: keep their meters
@@ -2224,6 +2296,77 @@ mod multichannel_tests {
         println!("take: {} channels, {} frames", take.ch.len(), take.frames());
         assert!(take.ch.len() == n && n > 1);
         assert!(take.ch.iter().all(|c| c.len() == take.ch[0].len()));
+    }
+
+    #[test]
+    fn effects_are_flushed_outside_the_engine_lock() {
+        // ISSUES.md #2: the slow part of a flush runs with the engine's lock free, on the
+        // chains themselves, and they are back (with playback) afterwards
+        let e = Engine::new();
+        let rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Delay { time_ms: 100.0, feedback: 0.5, mix: 0.5 })];
+        {
+            let mut s = e.lock();
+            s.set_rack(&rack, 0.0, 0.0, 1.0, true);
+            s.playing = true;
+        }
+        let had = e.lock().rack.is_empty();
+        assert!(!had, "the rack is built");
+        let mut ran = false;
+        e.flush_outside(|r, _| {
+            ran = true;
+            assert!(!r.is_empty(), "the real rack is flushed");
+            let s = e.shared.try_lock().expect("the lock is free while flushing");
+            assert!(!s.playing, "paused meanwhile");
+        });
+        assert!(ran);
+        let s = e.lock();
+        assert!(!s.rack.is_empty(), "the rack is put back");
+        assert!(s.playing, "and playback goes on");
+        drop(s);
+        e.flush_effects();
+        assert!(!e.lock().rack.is_empty());
+    }
+
+    #[test]
+    fn an_input_block_never_waits_long_and_the_take_keeps_its_timing() {
+        // ISSUES.md #2: an input block whose lock is held too long is given up on in about the
+        // block's time; the next block writes it into the take as silence
+        let m = Mutex::new(Shared::new());
+        {
+            let mut s = m.lock().unwrap();
+            s.rec = RecBuf::new(2, 48000).expect("a take");
+            s.recording = true;
+        }
+        let mut owed = 0usize;
+        let held = m.lock().unwrap();
+        let t = std::time::Instant::now();
+        assert!(lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed).is_none(), "given up on");
+        assert!(t.elapsed() < std::time::Duration::from_millis(200), "waited {:?}", t.elapsed());
+        assert_eq!(owed, 480);
+        drop(held);
+        {
+            let mut s = lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed).expect("the lock");
+            assert_eq!(owed, 0, "paid");
+            for i in 0..10 {
+                s.rec.push(0, 1.0 + i as f32);
+                s.rec.push(1, -1.0);
+            }
+        }
+        let mut s = m.lock().unwrap();
+        assert!(s.rec.overrun, "the take says it lost samples");
+        let ch = std::mem::take(&mut s.rec).take();
+        assert_eq!(ch[0].len(), 490, "the missed block is silence, the timing kept");
+        assert_eq!(ch[1].len(), 490);
+        assert!(ch[0][..480].iter().all(|v| *v == 0.0));
+        assert_eq!(ch[0][480], 1.0);
+        // not recording: nothing owed to a take
+        drop(s);
+        m.lock().unwrap().recording = false;
+        let held = m.lock().unwrap();
+        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed).is_none());
+        drop(held);
+        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed).is_some());
+        assert_eq!(owed, 0);
     }
 
     #[test]

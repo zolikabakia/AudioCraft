@@ -115,6 +115,102 @@ pub struct KeyConfig {
     pub removed: Vec<String>,
 }
 
+/// A named set of shortcuts (ISSUES.md #323): the changes it makes to AudioCraft's own, kept in
+/// the preferences, switched to in Edit > Keyboard Shortcuts, and written to or read from a file.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct KeySet {
+    pub name: String,
+    pub overrides: Vec<(String, Vec<String>)>,
+    pub removed: Vec<String>,
+}
+
+/// The name of AudioCraft's own shortcuts (no changes), always there and never stored.
+pub const DEFAULT_SET: &str = "AudioCraft Default";
+
+impl KeySet {
+    /// The shortcuts this set gives.
+    pub fn config(&self) -> KeyConfig {
+        KeyConfig { overrides: self.overrides.clone(), removed: self.removed.clone() }
+    }
+}
+
+/// Keep `cfg` as set `name` in `sets` (a set of that name, in any letter case, is replaced).
+/// Returns the name kept; refuses an empty name and the default's.
+pub fn store_set(sets: &mut Vec<KeySet>, name: &str, cfg: &KeyConfig) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the shortcut set a name.".into());
+    }
+    if name.eq_ignore_ascii_case(DEFAULT_SET) {
+        return Err(format!("\u{201c}{DEFAULT_SET}\u{201d} is AudioCraft's own set; pick another name."));
+    }
+    let set = KeySet { name: name.to_string(), overrides: cfg.overrides.clone(), removed: cfg.removed.clone() };
+    match sets.iter_mut().find(|s| s.name.eq_ignore_ascii_case(name)) {
+        Some(s) => *s = set,
+        None => sets.push(set),
+    }
+    Ok(name.to_string())
+}
+
+/// A set as a file: JSON with a schema name, its name, its changes.
+pub fn export_set(set: &KeySet) -> String {
+    let v = serde_json::json!({
+        "schema": "audiocraft-shortcuts",
+        "version": 1,
+        "name": set.name,
+        "overrides": set.overrides,
+        "removed": set.removed,
+    });
+    serde_json::to_string_pretty(&v).unwrap_or_default()
+}
+
+/// Read a set written by `export_set` into `sets` (under a free name if its own is taken).
+/// Commands this AudioCraft doesn't have and keys it can't read are left out; Ok holds the
+/// name it took and how many entries were left out.
+pub fn import_set(text: &str, sets: &mut Vec<KeySet>) -> Result<(String, usize), String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| "That file is no AudioCraft shortcut set.".to_string())?;
+    if v.get("schema").and_then(|s| s.as_str()) != Some("audiocraft-shortcuts") {
+        return Err("That file is no AudioCraft shortcut set.".into());
+    }
+    let mut left = 0usize;
+    let mut overrides: Vec<(String, Vec<String>)> = vec![];
+    for row in v.get("overrides").and_then(|o| o.as_array()).cloned().unwrap_or_default() {
+        let id = row.get(0).and_then(|x| x.as_str()).unwrap_or("");
+        let Some(cmd) = crate::commands::find(id) else {
+            left += 1;
+            continue;
+        };
+        let mut keys = vec![];
+        for k in row.get(1).and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+            match k.as_str().and_then(canon) {
+                Some(c) => keys.push(c),
+                None => left += 1,
+            }
+        }
+        if !overrides.iter().any(|(c, _)| c == cmd.id) {
+            overrides.push((cmd.id.to_string(), keys));
+        }
+    }
+    let mut removed = vec![];
+    for k in v.get("removed").and_then(|o| o.as_array()).cloned().unwrap_or_default() {
+        match k.as_str().and_then(canon) {
+            Some(c) => removed.push(c),
+            None => left += 1,
+        }
+    }
+    let base = v.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Imported");
+    let taken = |n: &str| n.eq_ignore_ascii_case(DEFAULT_SET) || sets.iter().any(|s| s.name.eq_ignore_ascii_case(n));
+    let mut name = base.to_string();
+    let mut i = 2;
+    while taken(&name) {
+        name = format!("{base} ({i})");
+        i += 1;
+    }
+    sets.push(KeySet { name: name.clone(), overrides, removed });
+    Ok((name, left))
+}
+
 struct Live {
     config: KeyConfig,
     bindings: Vec<(String, String)>,

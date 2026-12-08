@@ -407,8 +407,13 @@ gyan.dev) under their own LGPL/GPL licences and are installed beside, not into, 
 **Windows.** The setup program (its source is in `installer/`) carries AudioCraft, its FFmpeg
 and the licences, compressed.
 
-- It installs for your user only, so no administrator rights are needed, into `%LOCALAPPDATA%\Programs\AudioCraft`.
+- It installs for your user only, so no administrator rights are needed, into `%LOCALAPPDATA%\Programs\AudioCraft`
+  or a folder you choose.
 - It adds a Start menu entry and a desktop shortcut.
+- Run where AudioCraft is installed already, it updates that copy where it is (it asks first, and
+  says so when the same or a newer version is there). It asks you to close AudioCraft if it is
+  open, keeps your desktop shortcut choice, and replaces the files only once all of them are
+  written, so a failed update leaves the old version working.
 - It lists AudioCraft under Settings > Apps, where Uninstall removes it again.
 - Your settings and audio files stay when you uninstall.
 - `--quiet` installs without questions, and `--dir PATH` installs elsewhere.
@@ -435,6 +440,9 @@ source and SHA-256 in `tools/appimage/SOURCE.md` (checked before every build). T
 becomes the start of every AudioCraft AppImage and carries its parts: the AppImage runtime (MIT),
 libfuse (LGPL 2.1), squashfuse (BSD-2-Clause), zstd (BSD), zlib (zlib licence) and musl (MIT);
 the AppImage holds that list as `APPIMAGE-RUNTIME.md`. All icons are drawn in code; no image assets are bundled.
+MIDI devices (Edit > Preferences > Audio Hardware, the MIDI In / Out lights) are opened with the
+**midir** crate (MIT); the way AudioCraft opens and reads them is adapted from **AbleCraft**'s
+`midi_in.rs` and `midi_out.rs` (MIT, © 2026 AbleCraft contributors).
 The extra colour themes take their colour values from **PhotoCraft** (© 2026 ArtCraft Team and the
 PhotoCraft contributors) and **VectorCraft** 0.24.1 (© 2026 ArtCraft Team and the VectorCraft
 contributors), both licensed MIT OR Apache-2.0; PhotoCraft's Solarized Dark uses Ethan Schoonover's

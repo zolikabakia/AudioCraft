@@ -757,9 +757,9 @@ impl App {
         self.extra.stretch_shown = None;
         if let Some(f) = self.cur() {
             let data = f.data.clone();
+            self.engine.lock().source = crate::engine::Source::File(data.clone());
+            self.engine.flush_effects();
             let mut s = self.engine.lock();
-            s.source = crate::engine::Source::File(data.clone());
-            s.flush_effects();
             s.pos = t.clamp(0.0, data.duration());
             s.end = data.duration();
             s.loop_start = 0.0;
@@ -795,7 +795,7 @@ impl App {
         match self.stretch_part_at(t) {
             Some(part) => {
                 self.swap_stretch(&part, t);
-                self.engine.lock().flush_effects();
+                self.engine.flush_effects();
             }
             None => self.play_original_at(t),
         }
@@ -2012,7 +2012,32 @@ impl App {
                     rows.dedup_by(|a, b| a.0 == b.0);
                     let mut filter = self.extra.key_filter.clone();
                     let (mut change, mut reset, mut reset_all, mut use_here, mut keep) = (None::<String>, None::<String>, false, false, false);
+                    // named shortcut sets (ISSUES.md #323): AudioCraft's own first, then the kept ones
+                    let set_names: Vec<String> = std::iter::once(crate::shortcuts::DEFAULT_SET.to_string())
+                        .chain(self.prefs.shortcut_sets.iter().map(|s| s.name.clone()))
+                        .collect();
+                    let set_now = self.current_set_name();
+                    let set_at = set_names.iter().position(|n| *n == set_now).unwrap_or(0);
+                    let mut set_pick = set_at;
+                    let mut set_name = self.extra.key_set_name.clone();
+                    let (mut save_set, mut delete_set) = (false, false);
                     craft_form(ui, &title, Footer::only("Close"), &mut done, &mut close, |ui| {
+                        ui.horizontal(|ui| {
+                            crate::cw::label(ui, "Shortcut set:");
+                            let entries: Vec<Entry<usize>> = set_names.iter().enumerate().map(|(i, n)| Entry::new(i, n.clone())).collect();
+                            craft_ui::pickers::Select::new("Shortcut set".to_owned(), Bind::bound(&mut set_pick), &entries)
+                                .sizing(craft_ui::contract::Sizing::Content)
+                                .show(ui);
+                            if set_at > 0 && crate::cw::small_button(ui, "Delete Set").on_hover_text("Forget this set; the shortcuts in use stay").clicked() {
+                                delete_set = true;
+                            }
+                            // with the set it acts on (at the list's foot it was cut off)
+                            reset_all |= crate::cw::small_button(ui, "Reset All Shortcuts").on_hover_text("Back to AudioCraft's own shortcuts").clicked();
+                        });
+                        ui.horizontal(|ui| {
+                            crate::cw::text_field(ui, &mut set_name, "Name for a new set", 200.0);
+                            save_set |= crate::cw::small_button(ui, "Save Set As").on_hover_text("Keep the shortcuts in use now under this name").clicked();
+                        });
                         crate::cw::text_field(ui, &mut filter, "Search commands", 320.0);
                         if let Some(id) = &recording {
                             let t = crate::commands::find(id).map(|c| c.title).unwrap_or("");
@@ -2028,7 +2053,7 @@ impl App {
                         }
                         // wide enough for the name, the keys and both buttons (a narrower list
                         // cut the buttons off)
-                        egui::ScrollArea::vertical().max_height(400.0).auto_shrink([false, true]).min_scrolled_width(470.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().max_height(330.0).auto_shrink([false, true]).min_scrolled_width(470.0).show(ui, |ui| {
                             ui.set_min_width(470.0);
                             for (id, t, k) in &rows {
                                 ui.horizontal(|ui| {
@@ -2052,9 +2077,24 @@ impl App {
                                 });
                             }
                         });
-                        reset_all |= crate::cw::small_button(ui, "Reset All Shortcuts").clicked();
                     });
                     self.extra.key_filter = filter;
+                    if set_pick != set_at
+                        && let Some(n) = set_names.get(set_pick)
+                        && let Err(e) = self.use_shortcut_set(n)
+                    {
+                        self.status = e;
+                    }
+                    if delete_set {
+                        self.delete_shortcut_set(&set_now);
+                    }
+                    if save_set {
+                        match self.save_shortcut_set(&set_name) {
+                            Ok(()) => set_name.clear(),
+                            Err(e) => self.status = e,
+                        }
+                    }
+                    self.extra.key_set_name = set_name;
                     if let Some(id) = change {
                         self.extra.key_conflict = None;
                         self.extra.key_recording = Some(id);

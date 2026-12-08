@@ -19,7 +19,10 @@ fn GRID() -> Color32 {
 fn LABEL() -> Color32 {
     crate::theme::gray(150)
 }
-const VALUE: Color32 = Color32::from_rgb(78, 168, 255);
+/// Values: the theme's value blue (ISSUES.md #318).
+fn value_col() -> Color32 {
+    crate::theme::info()
+}
 
 pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
     // the tract seen from the side: glottis at the left, lips at the right, nose above
@@ -185,7 +188,7 @@ fn pad(
         }
         let px = r.left() + ((*xv - x0) / (x1 - x0)).clamp(0.0, 1.0) * r.width();
         let py = r.bottom() - ((*yv - y0) / (y1 - y0)).clamp(0.0, 1.0) * r.height();
-        painter.circle_filled(pos2(px, py), 6.0, VALUE);
+        painter.circle_filled(pos2(px, py), 6.0, value_col());
         painter.text(
             r.right_bottom() - vec2(4.0, 2.0),
             Align2::RIGHT_BOTTOM,

@@ -9,6 +9,79 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.29.0 (2026-12-08)
+
+### Added (ISSUES.md)
+- **MIDI devices:** choose a MIDI input (one device, or every one) and a MIDI output in Edit >
+  Preferences > Audio Hardware; the status bar's MIDI In and MIDI Out lights flash as messages
+  pass. Edit > MIDI > Send Test Note to MIDI Out checks the output, and Rescan MIDI Devices finds
+  a device plugged in later. Nothing is opened until you choose a device (324).
+- Built with the **midir** crate (MIT), its MIDI handling adapted from AbleCraft (MIT).
+
+## 0.28.0 (2026-12-08)
+
+### Added (ISSUES.md)
+- **Installer updates:** running a newer installer updates the installed AudioCraft where it is
+  (it asks first), waits for AudioCraft to be closed, keeps your desktop shortcut choice, and
+  replaces the files only once all of them are written, so a failed update leaves the old
+  version working; files the new version no longer has are removed. A first install can go into
+  a folder you choose (321).
+- **More panel columns:** up to four columns of panels on each side of the editor and three rows
+  above it: drop a panel's tab on the editor's edge, or beside a group (322).
+
+### Tests
+- The save test that failed once in a parallel run now says what it found when it fails (338).
+
+## 0.27.0 (2026-12-08)
+
+### Added (ISSUES.md)
+- **Shortcut sets:** Edit > Keyboard Shortcuts keeps your shortcuts as named sets to switch
+  between, and Edit > Export / Import Shortcut Set... writes a set to a file and reads it back
+  (323).
+- **Graphic Equalizer:** the band sliders are AudioCraft's own vertical sliders in the theme's
+  colours; double-click one to put it back flat (325).
+
+## 0.26.0 (2026-12-08)
+
+### Added (ISSUES.md)
+- **Clip groups:** a grouped clip shows its group's number before its name, and trimming one
+  clip of a group trims the others by the same amount (320).
+- **Theme colours:** mute, solo, record and the blue of effect values, curves and the pan lane
+  now come from the theme (the blue from its accent), and light themes get light meters
+  (318, 319).
+
+## 0.25.10 (2026-12-07)
+
+### Fixed (ISSUES.md)
+- **Double-clicking files while AudioCraft starts:** the starting AudioCraft takes files from
+  the moment it begins, not only once its window is open, so a second double-click no longer
+  starts a second AudioCraft (72).
+- **Preferences > Video:** choosing "Other:" for the video decoder stays chosen and puts the
+  cursor in the path box (336).
+- **Relink Media:** Browse and Locate go through AudioCraft's own dialog wrapper (335).
+- **Command Palette:** the commands are listed one per row again; the first one stood alone in
+  the middle of the list (326).
+- **Help window:** its command list is full-width rows with the names at the left (337).
+- **Screenshots:** `--shot-dialog palette` and `--shot-dialog manual` draw the Command Palette
+  and the Help text window (326).
+- **Tests:** the Open Recent duplicates test checks macOS and Linux too (173).
+
+## 0.25.9 (2026-12-07)
+
+### Fixed (ISSUES.md)
+- **Recording and playback while the interface is busy:** the input callbacks no longer wait
+  on the interface; a block they can't hand over in time is kept as silence of the same length,
+  so a take stays in time. Clearing the effects' tails (Stop, Play from elsewhere, scrubbing)
+  now runs outside the audio engine's lock (2).
+- **Long videos:** a video's sound longer than two minutes is decoded straight into place
+  instead of being held twice while its parts are joined (97, 317).
+- **Open Append:** the files are read in the background; the window no longer freezes while
+  long files load (231).
+- **Plug-in windows:** open plug-in editors no longer take the audio engine's lock on every
+  frame to find their playing instance (133).
+- **Effects on more than two channels:** the craft-libs effects no longer ask for memory on
+  every block on multichannel audio (38).
+
 ## 0.25.8 (2026-12-07)
 
 ### Fixed (REVIEW items)

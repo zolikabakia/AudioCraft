@@ -155,10 +155,98 @@ pub fn selectable(ui: &mut egui::Ui, on: bool, text: impl Into<String>) -> egui:
         .response
 }
 
+/// A row of a list of choices: `selectable` across the list's width with its text at the left
+/// (the Help window's command list stood centred in its column, ISSUES.md #337).
+pub fn list_row(ui: &mut egui::Ui, on: bool, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
+    craft_ui::buttons::Button::new(t)
+        .variant(craft_theme::variant::Variant::GHOST)
+        .selected(on)
+        .enabled(ui.is_enabled())
+        .sizing(craft_ui::contract::Sizing::FillWidth)
+        .align(craft_ui::primitives::HAlign::Start)
+        .show(ui)
+        .response
+}
+
+/// The value a vertical slider over `range` means at height `y` in a track from `top` to
+/// `bottom` (the top is the range's end); never outside the range.
+pub fn vslider_value(range: std::ops::RangeInclusive<f32>, top: f32, bottom: f32, y: f32) -> f32 {
+    let (lo, hi) = (*range.start(), *range.end());
+    let span = bottom - top;
+    // (a NaN span or range fails these too)
+    if span.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || !y.is_finite() || hi.partial_cmp(&lo) != Some(std::cmp::Ordering::Greater) {
+        return lo;
+    }
+    let t = ((bottom - y) / span).clamp(0.0, 1.0);
+    lo + (hi - lo) * t
+}
+
+/// A vertical slider in AudioCraft's craft look (ISSUES.md #325: craft-ui has none, and the
+/// Graphic EQ's bands were egui sliders): a thin track in the control colour, the part from
+/// `zero` to the value in the accent, a round knob. Drag it or click on the track; Up and Down
+/// (Shift: finer) move it once it has the focus; a double-click puts it back to `default`. In a
+/// craft container's measuring run it only takes its room. Marked changed when the value moved.
+pub fn vslider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, zero: f32, default: f32, height: f32) -> egui::Response {
+    let size = egui::vec2(22.0, height.max(40.0));
+    if !ui.is_visible() {
+        return ui.allocate_exact_size(size, egui::Sense::hover()).1;
+    }
+    let (rect, mut r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let (lo, hi) = (*range.start(), *range.end());
+    let before = *value;
+    let (top, bottom) = (rect.top() + 7.0, rect.bottom() - 7.0);
+    if (r.dragged() || r.drag_started() || r.clicked())
+        && let Some(p) = r.interact_pointer_pos()
+    {
+        *value = vslider_value(range.clone(), top, bottom, p.y);
+    }
+    if r.double_clicked() {
+        *value = default;
+    }
+    if r.has_focus() {
+        let step = (hi - lo) / if ui.input(|i| i.modifiers.shift) { 400.0 } else { 40.0 };
+        let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
+        if up {
+            *value += step;
+        }
+        if down {
+            *value -= step;
+        }
+    }
+    if !value.is_finite() {
+        *value = default;
+    }
+    *value = value.clamp(lo.min(hi), hi.max(lo));
+    if (*value - before).abs() > f32::EPSILON {
+        r.mark_changed();
+    }
+    let y_of = |v: f32| {
+        let t = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+        bottom - t * (bottom - top)
+    };
+    let p = ui.painter();
+    let x = rect.center().x;
+    let track = egui::Rect::from_min_max(egui::pos2(x - 2.0, top), egui::pos2(x + 2.0, bottom));
+    p.rect_filled(track, 2.0, crate::theme::control());
+    p.rect_stroke(track, 2.0, egui::Stroke::new(1.0, crate::theme::menu_edge()), egui::StrokeKind::Inside);
+    let (yz, yv) = (y_of(zero), y_of(*value));
+    let fill = egui::Rect::from_min_max(egui::pos2(x - 2.0, yz.min(yv)), egui::pos2(x + 2.0, yz.max(yv)));
+    p.rect_filled(fill, 2.0, crate::theme::accent());
+    p.line_segment([egui::pos2(x - 5.0, yz), egui::pos2(x + 5.0, yz)], egui::Stroke::new(1.0, crate::theme::text_dim()));
+    let hot = r.hovered() || r.dragged() || r.has_focus();
+    p.circle_filled(egui::pos2(x, yv), if hot { 7.0 } else { 6.0 }, crate::theme::primary());
+    p.circle_stroke(egui::pos2(x, yv), if hot { 7.0 } else { 6.0 }, egui::Stroke::new(1.5, crate::theme::text()));
+    r
+}
+
 /// A list row that runs a command: its title on a craft ghost button across the row, its
 /// shortcut at the end in the accent colour (the command palette and Help's results).
 pub fn command_row(ui: &mut egui::Ui, title: &str, shortcut: &str) -> egui::Response {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    // one row's height: `with_layout` gave the first row all the height left in the list, so
+    // it stood alone in the middle of it (seen with `--shot-dialog palette`, ISSUES.md #326)
+    let h = ui.spacing().interact_size.y.max(24.0);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), h), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if !shortcut.is_empty() {
             ui.add_space(6.0);
             text_as(ui, shortcut, Look::new().tone(Tone::Accent));

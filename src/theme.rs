@@ -41,6 +41,14 @@ pub struct Palette {
     pub menu_pressed: Color32,
     pub menu_open: Color32,
     pub primary: Color32,
+    /// Record, failures: the theme's red.
+    pub danger: Color32,
+    /// Mute and other "on" lights: the theme's green.
+    pub success: Color32,
+    /// Solo, cautions: the theme's yellow.
+    pub warn: Color32,
+    /// Values and curves in effect windows, the pan lane: a blue from the theme's accent.
+    pub info: Color32,
 }
 
 const LIGHT: Palette = Palette {
@@ -76,6 +84,10 @@ const LIGHT: Palette = Palette {
     menu_pressed: Color32::from_rgb(54, 54, 54),
     menu_open: Color32::from_rgb(70, 70, 70),
     primary: Color32::from_rgb(52, 108, 240),
+    danger: Color32::from_rgb(220, 60, 60),
+    success: Color32::from_rgb(49, 173, 137),
+    warn: Color32::from_rgb(230, 200, 60),
+    info: Color32::from_rgb(78, 168, 255),
 };
 
 /// A deeper charcoal version of the same layout, sampled from the supplied Audition picture:
@@ -113,6 +125,10 @@ const DARK: Palette = Palette {
     menu_pressed: Color32::from_rgb(46, 46, 46),
     menu_open: Color32::from_rgb(60, 60, 60),
     primary: Color32::from_rgb(44, 96, 210),
+    danger: Color32::from_rgb(220, 60, 60),
+    success: Color32::from_rgb(49, 173, 137),
+    warn: Color32::from_rgb(230, 200, 60),
+    info: Color32::from_rgb(78, 168, 255),
 };
 
 /// The surface colours a Craft-suite theme (PhotoCraft, VectorCraft; MIT OR Apache-2.0) is drawn
@@ -206,6 +222,12 @@ fn craft_palette(c: &Craft) -> Palette {
         menu_pressed: rgb(c.pressed),
         menu_open: rgb(c.pressed),
         primary: accent,
+        // status colours that read on this theme's surfaces; the blue follows its accent
+        // (ISSUES.md #318: they were AudioCraft's own in every theme)
+        danger: if c.dark { Color32::from_rgb(235, 72, 80) } else { Color32::from_rgb(196, 40, 48) },
+        success: if c.dark { Color32::from_rgb(49, 173, 137) } else { Color32::from_rgb(22, 128, 94) },
+        warn: if c.dark { Color32::from_rgb(230, 200, 60) } else { Color32::from_rgb(170, 124, 0) },
+        info: if c.dark { toward(accent, Color32::WHITE, 0.3) } else { toward(accent, Color32::BLACK, 0.1) },
     }
 }
 
@@ -1016,6 +1038,10 @@ fn adjusted(base: &Palette, b: f32, s: f32) -> Palette {
         &mut p.menu_pressed,
         &mut p.menu_open,
         &mut p.primary,
+        &mut p.danger,
+        &mut p.success,
+        &mut p.warn,
+        &mut p.info,
     ] {
         *c = saturate(*c, s);
     }
@@ -1099,6 +1125,22 @@ pub fn text_dim() -> Color32 {
 }
 pub fn accent() -> Color32 {
     palette().accent
+}
+/// The theme's red (record, failures).
+pub fn danger() -> Color32 {
+    palette().danger
+}
+/// The theme's green (mute and other "on" lights).
+pub fn success() -> Color32 {
+    palette().success
+}
+/// The theme's yellow (solo, cautions).
+pub fn warn() -> Color32 {
+    palette().warn
+}
+/// The theme's value blue, from its accent (effect values and curves, the pan lane).
+pub fn info() -> Color32 {
+    palette().info
 }
 pub fn wave_bg() -> Color32 {
     palette().wave_bg
@@ -1495,12 +1537,16 @@ pub fn craft_theme_json() -> String {
         "{{\n  \"schema\": \"craft-design-theme\",\n  \"schema_version\": 1,\n  \"id\": \"{id}\",\n  \
          \"name\": \"AudioCraft\",\n  \"version\": 1,\n  \"variants\": \"{mode}\",\n  \
          \"contrast_intent\": \"standard\",\n  \"seeds\": {{\n    \"accent\": \"{accent}\",\n    \
-         \"neutral\": \"{neutral}\",\n    \"status\": {{ \"bad\": \"#eb4050\", \"good\": \"#2b9170\", \
-         \"info\": \"#4ea8ff\", \"warn\": \"#f0c846\" }}\n  }},\n  \"shape\": {{\n    \"edge\": \"flat\",\n    \
+         \"neutral\": \"{neutral}\",\n    \"status\": {{ \"bad\": \"{bad}\", \"good\": \"{good}\", \
+         \"info\": \"{info}\", \"warn\": \"{warn}\" }}\n  }},\n  \"shape\": {{\n    \"edge\": \"flat\",\n    \
          \"radius\": {{ \"button\": {r}, \"control\": {r}, \"panel\": 0.0, \"surface\": {p}, \"window\": {w} }},\n    \
          \"wells\": \"round\"\n  }},\n  \"{mode}\": {{\n{roles}\n  }}\n}}\n",
         accent = hex_rgb(primary()),
         neutral = hex_rgb(menu_fill()),
+        bad = hex_rgb(danger()),
+        good = hex_rgb(success()),
+        info = hex_rgb(info()),
+        warn = hex_rgb(warn()),
         r = ROUND as f32,
         p = POPUP_ROUND as f32,
         w = WINDOW_ROUND as f32,
@@ -1749,7 +1795,7 @@ pub fn paint_icon(p: &egui::Painter, r: Rect, icon: Icon, col: Color32) {
             }
         }
         Icon::Record => {
-            p.circle_filled(c, s * 0.6, Color32::from_rgb(220, 60, 60));
+            p.circle_filled(c, s * 0.6, danger());
         }
         Icon::Loop => {
             let rr = Rect::from_center_size(c, vec2(s * 1.5, s * 1.0));
@@ -2375,7 +2421,7 @@ pub fn dialog_button(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Resp
     resp
 }
 
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgba_unmultiplied(
@@ -2933,6 +2979,21 @@ pub fn is_over(level: f32) -> bool {
     level.is_finite() && level > 1.0 + 1e-5
 }
 
+/// The meters' well: AudioCraft's near-black in its own theme, a step below the lanes in any
+/// other, so a light theme gets a light meter (ISSUES.md #319). `v` is the grey it plays in
+/// AudioCraft's dark scale.
+pub fn meter_well(v: u8) -> Color32 {
+    gray(v)
+}
+
+/// A clip light that is off: the theme's red sunk into the meter's well.
+pub fn clip_off() -> Color32 {
+    if theme_kind() == 0 && !adjusting() {
+        return Color32::from_rgb(50, 22, 22);
+    }
+    lerp_color(danger(), meter_well(12), 0.78)
+}
+
 pub fn meter_color(dbv: f32) -> Color32 {
     if dbv > -3.0 {
         Color32::from_rgb(235, 60, 60)
@@ -2977,12 +3038,12 @@ pub fn hmeter(p: &egui::Painter, r: Rect, levels: &[f32], holds: &[f32], clipped
     p.rect_filled(
         Rect::from_min_max(pos2(left - 1.0, top - 1.0), pos2(right + 1.0, bars_bottom)),
         0.0,
-        Color32::from_rgb(12, 12, 12),
+        meter_well(12),
     );
     for (i, l) in levels.iter().take(n).enumerate() {
         let y0 = top + i as f32 * (bar_h + 2.0);
         let br = Rect::from_min_max(pos2(left, y0), pos2(right, y0 + bar_h));
-        p.rect_filled(br, 0.0, Color32::from_rgb(28, 28, 28));
+        p.rect_filled(br, 0.0, meter_well(28));
         let xe = x_of(crate::audio::db(*l));
         // continuous gradient, drawn in 1 dB steps
         let mut d = min_db;
@@ -3018,7 +3079,7 @@ pub fn hmeter(p: &egui::Painter, r: Rect, levels: &[f32], holds: &[f32], clipped
             if on {
                 Color32::from_rgb(235, 40, 30)
             } else {
-                Color32::from_rgb(50, 22, 22)
+                clip_off()
             },
         );
     }
@@ -3062,7 +3123,7 @@ pub fn hmeter(p: &egui::Painter, r: Rect, levels: &[f32], holds: &[f32], clipped
 /// Vertical meter (used by the mixer).
 pub fn vmeter(p: &egui::Painter, r: Rect, levels: &[f32]) {
     let min_db = -60.0f32;
-    p.rect_filled(r, 0.0, Color32::from_rgb(20, 20, 20));
+    p.rect_filled(r, 0.0, meter_well(20));
     let n = levels.len().max(1);
     let bw = r.width() / n as f32;
     let y_of = |d: f32| r.bottom() - ((d - min_db) / (0.0 - min_db)).clamp(0.0, 1.0) * r.height();
@@ -3189,87 +3250,6 @@ pub fn sync_title_bar(hwnd: isize) {
     let k = theme_kind() as u16;
     if hwnd != 0 && TITLE_THEME.swap(k, Ordering::Relaxed) != k {
         apply_title_bar(hwnd);
-    }
-}
-
-/// egui's slider with one addition: double-click the slider or its name to put the value back
-/// to its default: the value the slider had the first time it was shown (normally the setting's
-/// default).
-pub struct RSlider<'a, N: egui::emath::Numeric> {
-    cell: &'a std::cell::Cell<N>,
-    inner: egui::Slider<'a>,
-    default: Option<N>,
-    vertical: bool,
-}
-
-impl<'a, N: egui::emath::Numeric> RSlider<'a, N> {
-    pub fn new(value: &'a mut N, range: std::ops::RangeInclusive<N>) -> Self {
-        let cell = std::cell::Cell::from_mut(value);
-        let r = range.start().to_f64()..=range.end().to_f64();
-        let inner = egui::Slider::from_get_set(r, move |v: Option<f64>| {
-            if let Some(v) = v {
-                cell.set(N::from_f64(v));
-            }
-            cell.get().to_f64()
-        });
-        let inner = if N::INTEGRAL { inner.integer() } else { inner };
-        RSlider {
-            cell,
-            inner,
-            default: None,
-            vertical: false,
-        }
-    }
-    pub fn show_value(mut self, on: bool) -> Self {
-        self.inner = self.inner.show_value(on);
-        self
-    }
-    pub fn vertical(mut self) -> Self {
-        self.inner = self.inner.vertical();
-        self.vertical = true;
-        self
-    }
-}
-
-impl<N: egui::emath::Numeric> egui::Widget for RSlider<'_, N> {
-    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
-        let RSlider {
-            cell,
-            inner,
-            default,
-            vertical,
-        } = self;
-        let before = cell.get();
-        // a craft container's measuring run (invisible) only takes the room: two runs
-        // registering one slider left it undraggable
-        if !ui.is_visible() {
-            let (w, h) = (ui.spacing().slider_width, ui.spacing().interact_size.y);
-            let size = if vertical { vec2(h, w) } else { vec2(w, h) };
-            return ui.allocate_exact_size(size, Sense::hover()).1;
-        }
-        let body = |ui: &mut egui::Ui| {
-            let mut r = ui.add(inner);
-            let key = egui::Id::unique(("rslider_default", r.id));
-            let first: Option<f64> = ui.data(|d| d.get_temp(key));
-            if first.is_none() {
-                ui.data_mut(|d| d.insert_temp(key, before.to_f64()));
-            }
-            let reset_to = default
-                .map(|d| d.to_f64())
-                .or(first)
-                .unwrap_or(before.to_f64());
-            let wants = r.double_clicked();
-            if wants && (cell.get().to_f64() - reset_to).abs() > f64::EPSILON {
-                cell.set(N::from_f64(reset_to));
-                r.mark_changed();
-            }
-            r
-        };
-        if vertical {
-            ui.vertical(body).inner
-        } else {
-            ui.horizontal(body).inner
-        }
     }
 }
 

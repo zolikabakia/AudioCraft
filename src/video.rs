@@ -738,38 +738,86 @@ fn stream_audio(
             .map(|ch| AudioData { rate, ch });
     }
     let seg = duration / parts as f64;
-    let pieces: Vec<Option<Vec<Vec<f32>>>> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..parts)
-            .map(|i| {
-                let len = if i + 1 == parts { None } else { Some(seg) };
-                s.spawn(move || {
-                    stream_audio_part(exe, path, rate, channels, seg * i as f64, len, cancel)
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().ok().flatten()).collect()
-    });
-    let mut ch: Vec<Vec<f32>> = (0..channels)
-        .map(|_| Vec::with_capacity((duration * rate as f64) as usize + rate as usize))
-        .collect();
-    for (i, p) in pieces.into_iter().enumerate() {
-        let p = p?;
-        // every part but the last is cut to its exact length so the joins stay sample-accurate
-        let want =
-            ((seg * (i + 1) as f64 * rate as f64).round() as usize).saturating_sub(ch[0].len());
-        for (c, v) in p.into_iter().enumerate().take(channels) {
-            let n = if i + 1 == parts {
-                v.len()
-            } else {
-                v.len().min(want)
-            };
-            ch[c].extend_from_slice(&v[..n]);
-            if i + 1 < parts && n < want {
-                let l = ch[c].len();
-                ch[c].resize(l + want - n, 0.0);
+    let fill = |i: usize, out: &mut [&mut [f32]]| -> bool {
+        let mut k = 0usize;
+        let ok = stream_sound(exe, path, rate, channels, seg * i as f64, Some(seg), cancel, |f| {
+            for (c, o) in out.iter_mut().enumerate() {
+                if let Some(x) = o.get_mut(k) {
+                    *x = f.get(c).copied().unwrap_or(0.0);
+                }
             }
+            k += 1;
+        });
+        ok.is_some_and(|ok| ok || k > 0)
+    };
+    let tail = || stream_audio_part(exe, path, rate, channels, seg * (parts - 1) as f64, None, cancel);
+    let ch = decode_in_parts(parts, seg, rate, channels, duration, fill, tail)?;
+    Some(AudioData { rate, ch })
+}
+
+/// Decode a long sound in `parts` parts at once straight into one set of channels (REVIEW item
+/// 317): the channels are made once, every part but the last writes into its own range of them
+/// (`fill`; cut or left as silence at its exact length, so the joins stay sample-accurate), and
+/// the open-ended last part (`tail`) is decoded on its own and appended into room kept for it.
+/// Only that last part is ever held beside the joined sound (all the parts were, before: twice
+/// the sound at the join). None when memory is short, a part fails or nothing was decoded.
+pub(crate) fn decode_in_parts(
+    parts: usize,
+    seg: f64,
+    rate: u32,
+    channels: usize,
+    duration: f64,
+    fill: impl Fn(usize, &mut [&mut [f32]]) -> bool + Sync,
+    tail: impl FnOnce() -> Option<Vec<Vec<f32>>> + Send,
+) -> Option<Vec<Vec<f32>>> {
+    let (parts, channels) = (parts.max(1), channels.max(1));
+    let bound = |i: usize| {
+        let b = (seg * i as f64 * rate as f64).round();
+        if b.is_finite() && b > 0.0 { b as usize } else { 0 }
+    };
+    let known = bound(parts - 1);
+    let rest_secs = duration - seg * (parts - 1) as f64;
+    let rest = if rest_secs.is_finite() && rest_secs > 0.0 { (rest_secs.min(MAX_VIDEO_SECONDS) * rate as f64) as usize } else { 0 } + rate as usize;
+    let mut ch: Vec<Vec<f32>> = Vec::with_capacity(channels);
+    for _ in 0..channels {
+        let mut v: Vec<f32> = Vec::new();
+        v.try_reserve_exact(known.checked_add(rest)?).ok()?;
+        v.resize(known, 0.0);
+        ch.push(v);
+    }
+    let mut ranges: Vec<Vec<&mut [f32]>> = (0..parts - 1).map(|_| Vec::with_capacity(channels)).collect();
+    for v in ch.iter_mut() {
+        let mut left: &mut [f32] = v.as_mut_slice();
+        for (i, r) in ranges.iter_mut().enumerate() {
+            let n = bound(i + 1).saturating_sub(bound(i)).min(left.len());
+            let (a, b) = std::mem::take(&mut left).split_at_mut(n);
+            r.push(a);
+            left = b;
         }
     }
+    let (ok, last) = std::thread::scope(|s| {
+        let fill = &fill;
+        let hs: Vec<_> = ranges
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut r)| s.spawn(move || fill(i, &mut r)))
+            .collect();
+        let last = s.spawn(tail);
+        // every part joined (none left running), then all must have worked
+        let oks: Vec<bool> = hs.into_iter().map(|h| h.join().unwrap_or(false)).collect();
+        let ok = oks.iter().all(|b| *b);
+        (ok, last.join().ok().flatten())
+    });
+    if !ok {
+        return None;
+    }
+    let last = last?;
+    for (c, v) in ch.iter_mut().enumerate() {
+        if let Some(t) = last.get(c) {
+            v.extend_from_slice(t);
+        }
+    }
+    drop(last);
     let frames = ch.iter().map(|v| v.len()).min().unwrap_or(0);
     if frames == 0 {
         return None;
@@ -777,7 +825,7 @@ fn stream_audio(
     for v in &mut ch {
         v.truncate(frames);
     }
-    Some(AudioData { rate, ch })
+    Some(ch)
 }
 
 fn stream_audio_part(
@@ -789,6 +837,34 @@ fn stream_audio_part(
     len: Option<f64>,
     cancel: &AtomicBool,
 ) -> Option<Vec<Vec<f32>>> {
+    let channels = channels.max(1);
+    let mut ch: Vec<Vec<f32>> = (0..channels).map(|_| Vec::new()).collect();
+    let ok = stream_sound(exe, path, rate, channels, start, len, cancel, |f| {
+        for (v, x) in ch.iter_mut().zip(f) {
+            v.push(*x);
+        }
+    })?;
+    let frames = ch.first().map(|v| v.len()).unwrap_or(0);
+    if !ok && frames == 0 {
+        return None;
+    }
+    Some(ch)
+}
+
+/// Run the decoder on the sound from `start` (for `len` seconds) and hand every frame to `put`
+/// as it comes, never all the bytes at once (REVIEW item 97). Some(whether the decoder ended
+/// well); None when it could not start or was cancelled.
+#[allow(clippy::too_many_arguments)]
+fn stream_sound(
+    exe: &Path,
+    path: &Path,
+    rate: u32,
+    channels: usize,
+    start: f64,
+    len: Option<f64>,
+    cancel: &AtomicBool,
+    mut put: impl FnMut(&[f32]),
+) -> Option<bool> {
     let channels = channels.max(1);
     let mut cmd = crate::ffmpeg::command(exe);
     cmd.args(["-hide_banner", "-loglevel", "error"]);
@@ -823,7 +899,7 @@ fn stream_audio_part(
     // straight into the channels as it comes: never all the bytes and all the samples at
     // once (twice the memory; REVIEW item 97)
     let frame = 4 * channels;
-    let mut ch: Vec<Vec<f32>> = (0..channels).map(|_| Vec::new()).collect();
+    let mut one = vec![0f32; channels];
     let mut buf = vec![0u8; 1 << 20];
     let mut carry: Vec<u8> = Vec::with_capacity(frame);
     loop {
@@ -843,28 +919,25 @@ fn stream_audio_part(
             carry.extend_from_slice(&data[..take]);
             data = &data[take..];
             if carry.len() == frame {
-                for (c, v) in ch.iter_mut().enumerate() {
+                for (c, x) in one.iter_mut().enumerate() {
                     let o = c * 4;
-                    v.push(f32::from_le_bytes([carry[o], carry[o + 1], carry[o + 2], carry[o + 3]]));
+                    *x = f32::from_le_bytes([carry[o], carry[o + 1], carry[o + 2], carry[o + 3]]);
                 }
+                put(&one);
                 carry.clear();
             }
         }
         let whole = data.len() / frame * frame;
         for f in data[..whole].chunks_exact(frame) {
-            for (c, v) in ch.iter_mut().enumerate() {
+            for (c, x) in one.iter_mut().enumerate() {
                 let o = c * 4;
-                v.push(f32::from_le_bytes([f[o], f[o + 1], f[o + 2], f[o + 3]]));
+                *x = f32::from_le_bytes([f[o], f[o + 1], f[o + 2], f[o + 3]]);
             }
+            put(&one);
         }
         carry.extend_from_slice(&data[whole..]);
     }
-    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-    let frames = ch.first().map(|v| v.len()).unwrap_or(0);
-    if !ok && frames == 0 {
-        return None;
-    }
-    Some(ch)
+    Some(child.wait().map(|s| s.success()).unwrap_or(false))
 }
 
 /// Pad audio to the length of the picture and build its peak pyramid here, on the worker.

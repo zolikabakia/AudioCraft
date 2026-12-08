@@ -7,8 +7,9 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES.md](ISSUES.md):** every open issue (code review findings, unfinished fixes, missing
-  features, checks still to make on real hardware), grouped by category and priority, each in full.
+- **[ISSUES(11).md](ISSUES(11).md):** every open issue (code review findings, unfinished fixes, missing
+  features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
+  how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
   test.
 
@@ -52,17 +53,17 @@ Each part below runs as its own background review:
 - **Reviewed:** AudioCraft's own code: `src/`, `build.rs`, `installer/`, `scripts/`, `tools/`
   (committed files only), `.github/`. **Not reviewed:** `vendor/` (CraftLibs, SoundCraft, the
   crates), except to check what AudioCraft's code relies on.
-- **Two lists:** ISSUES.md (open) and FIXED.md (fixed); beside them, the issue "Automated
+- **Two lists:** ISSUES(N).md (open) and FIXED.md (fixed); beside them, the issue "Automated
   review: fix list (<branch>)" for each branch (clippy and cargo audit, rewritten on every push).
-- **Existing findings:** a review skips what ISSUES.md or FIXED.md already holds (search both for
+- **Existing findings:** a review skips what ISSUES(N).md or FIXED.md already holds (search both for
   the file and line), but says whether each open one it meets is still present (that is its
   re-check, see below). A fixed one that is back is a new finding.
 - **Keep this file short.** Reviews read only the first 150 KB of a file, so write-ups go in
-  ISSUES.md, never here, and FIXED.md keeps only a short entry per issue.
+  ISSUES(N).md, never here, and FIXED.md keeps only a short entry per issue.
 
-**How a finding is tracked.** Every finding gets the next number after the highest in ISSUES.md
-and FIXED.md (numbers are never reused), a row in ISSUES.md's overview, and a section under its
-category in ISSUES.md (AGENTS.md: every crash fix ships with a regression test), in this form:
+**How a finding is tracked.** Every finding gets the next number after the highest in ISSUES(N).md
+and FIXED.md (numbers are never reused), a row in ISSUES(N).md's overview, and a section under its
+category in ISSUES(N).md (AGENTS.md: every crash fix ships with a regression test), in this form:
 
 ```
 ### - [ ] N. What goes wrong, in a few words (Priority)
@@ -101,7 +102,7 @@ Every part's prompt starts with the same opening, then its checklist:
 
 > Full-file review, not a diff: read every line of these files as they are on `main`. Follow a
 > call into another file when it decides whether something is a bug (which thread runs it, what
-> a caller guarantees). Skip findings already in ISSUES.md or FIXED.md, but say for
+> a caller guarantees). Skip findings already in ISSUES(N).md or FIXED.md, but say for
 > each open one you meet whether it is still present. Check the rules in AGENTS.md (never crash: no `unwrap` on outside data, no
 > `clamp` whose bounds can cross; atomic writes; paths per docs/PATHS-AND-RECENT.md). For each
 > finding give: file and line, what happens and when (the input or state that causes it), a
@@ -117,27 +118,27 @@ Every part's prompt starts with the same opening, then its checklist:
 | 6 | Interface | `app.rs`, `commands.rs`, `keys.rs`, `shortcuts.rs`, `menus.rs`, `menus_more.rs`, `dialogs.rs`, `panels.rs`, `layout.rs`, `dock.rs`, `ui_wave.rs`, `ui_multi.rs`, `prefs.rs`, `prefs_ui.rs`, `theme.rs`, `fx_ui.rs`, `tract_ui.rs`, `cmenu.rs`, `cw.rs`, `sysui.rs`, `icon.rs`, `lucide.rs`, `workflows.rs`, `extras.rs`, `procs.rs`, `sysinfo.rs`, `bench.rs` | Crashes from stale selections and ids after deletes, non-ASCII text, `clamp` in layout; NaN in drawing; loops sized by user data; slow work every frame (disk, decoding on the UI thread); edits that skip Undo or don't restore exactly; commands missing from `commands.rs` or the docs | Scanned 2026-12-03 (items 39-40); `/code-review` 2026-12-04 at `60a7cea5`: items 136-157 added, items 8, 11, 14, 36, 39, 40 re-checked (still present); items 32, 70 not re-checked. Read lightly (worth a second pass): most of `theme.rs` and `dialogs.rs`, `lucide.rs`, `icon.rs`, the clip drawing in `ui_multi.rs`; round 2 `/code-review` 2026-12-04 at `2477a1ac`: items 258-267 added (second pass given to `icon.rs`, `lucide.rs`, the knobs and meters in `theme.rs`, the risky parts of `dialogs.rs`, the clip drawing in `ui_multi.rs`; the rest searched, not read line by line); interface side of `e1bd92e8` checked: 143 complete, 117's fix closes files the user is editing (259); items 40, 138, 142, 144, 145, 151 re-checked (still present); 70, 136, 141, 146, 147, 153-157 not re-checked |
 | 7 | Tests, build and startup | `tests*.rs`, `main.rs`, `build.rs`, `installer/`, `scripts/`, `tools/` (committed), `.github/` | Tests that can't fail or fail at random; missing tests for the worst findings; startup and command-line bugs; the build, packaging and CI scripts (what they download, sign or publish) | `/code-review` 2026-12-04 at `60a7cea5`: items 158-181 added, items 4, 12, 26 re-checked (still present); items 63, 77, 89 not re-checked. Read lightly: `tests.rs`, `tests_app.rs`, `tests_rules.rs` (harness and risky parts read, the rest searched). To confirm by running: items 160 (uninstall quoting) and 164 (macOS opens) |
 
-When a part's `/code-review` has run and its findings are in ISSUES.md, write its date and
+When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
 
-### After every review: into ISSUES.md
+### After every review: into ISSUES(N).md
 
-A review is not done until what it found is written in ISSUES.md, so it can be worked on later.
+A review is not done until what it found is written in ISSUES(N).md, so it can be worked on later.
 The reviewer only reports; whoever ran it (Claude, or a person) writes it down, before the next
 part starts:
 
 1. **Each finding the review reports**, confirmed or not (a review's "plausible" ones too, marked
-   "(unconfirmed)" in the title), goes into ISSUES.md:
+   "(unconfirmed)" in the title), goes into ISSUES(N).md:
    - **Already listed:** don't add it again. Update the **Re-checked** line in its section; if
      the review says it is gone, move it to FIXED.md with status Gone.
    - **New:** the next number; an overview row (by category, then priority) with its priority,
      one line, status **Open** and today's **Found** date; and a section under its category, in
      the form above. A category that does not exist yet gets a heading of its own. The counts at
-     the top of ISSUES.md and in the category heading are updated.
+     the top of ISSUES(N).md and in the category heading are updated.
    - **Priority** from what it does, not from the reviewer's label: `important` and
      `pre_existing` are High or Medium by the rules above; `nit` is Low.
 2. **The part's Status** in the parts table: the date it ran and the item numbers it added.
-3. **One commit for the part** (REVIEW.md and ISSUES.md) on a branch (never on `main`), message
+3. **One commit for the part** (REVIEW.md and ISSUES(N).md) on a branch (never on `main`), message
    "REVIEW.md: <part> findings N-M", pushed, with a pull request to `main`. A review that found nothing new is
    written down too (the part's Status, the re-checked dates).
 
@@ -146,7 +147,7 @@ made when it is asked for, following AGENTS.md (tests, CHANGELOG, version). The 
 to **Fixed** with the date, its commit and its test in the item's section (box ticked) and its
 overview row. Once the fix is shown to be in the code and proven (a test that fails without the
 fix; for a comment, a read; where no test can reach it, such as timing, hardware, panels or CI, a
-code review of the fix), the issue moves to FIXED.md: its row and section leave ISSUES.md, a short
+code review of the fix), the issue moves to FIXED.md: its row and section leave ISSUES(N).md, a short
 entry (found, fixed, verified and how) goes under its category in FIXED.md, and both files' counts
-are updated. A fix found to be partial stays in ISSUES.md as "Fixed in part, see #N" with a new
+are updated. A fix found to be partial stays in ISSUES(N).md as "Fixed in part, see #N" with a new
 issue N for the rest.

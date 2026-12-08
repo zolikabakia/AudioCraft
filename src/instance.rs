@@ -261,25 +261,64 @@ fn claim(path: &Path, info: &serde_json::Value) -> bool {
     crate::audio::write_private(path, info.to_string().as_bytes()).is_ok()
 }
 
-/// The running AudioCraft's side: listen, write `instance.json`, and pass every path handed
-/// over to `tx` (then wake the window). Returns None when it cannot listen, or another
-/// AudioCraft already takes the files (it then simply runs on its own, as before).
+/// The window this AudioCraft wakes when files are handed over: none until it exists.
+type WakeSlot = Arc<std::sync::Mutex<Option<egui::Context>>>;
+
+/// The listener started before the window (`listen_early`): its paths and its wake-up slot,
+/// waiting for the app to take them.
+static EARLY: std::sync::Mutex<Option<(Receiver<Vec<PathBuf>>, WakeSlot)>> = std::sync::Mutex::new(None);
+
+/// A wake-up that repaints the window in `slot` once there is one.
+fn wake_from(slot: WakeSlot) -> Arc<dyn Fn() + Send + Sync> {
+    Arc::new(move || {
+        if let Some(c) = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+            c.request_repaint();
+        }
+    })
+}
+
+/// Listen and write `instance.json` at start, before the window is made (ISSUES.md #72: the
+/// window takes a while to open, and a second double-click meanwhile started a second
+/// AudioCraft). Files handed over before the window exists wait for it (`listen` takes them).
+pub fn listen_early() {
+    if cfg!(test) {
+        return;
+    }
+    let slot: WakeSlot = Arc::new(std::sync::Mutex::new(None));
+    let Some(path) = info_path() else { return };
+    if let Some(rx) = start_at(&path, wake_from(slot.clone())) {
+        *EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((rx, slot));
+    }
+}
+
+/// Listen on this computer, record this AudioCraft in `path` (unless another running one is
+/// recorded there) and pass every path handed over to the returned receiver, calling `wake`.
+fn start_at(path: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Option<Receiver<Vec<PathBuf>>> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    let (token, proof) = (crate::mcp::new_token(), crate::mcp::new_token());
+    let info = serde_json::json!({ "port": port, "token": token, "proof": proof, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
+    if !claim(path, &info) {
+        return None;
+    }
+    let (tx, rx): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || serve(listener, token, proof, tx, wake));
+    Some(rx)
+}
+
+/// The running AudioCraft's side, once its window exists: the listener `listen_early` started
+/// (its waiting files now wake this window), or a new one. Returns None when it cannot listen,
+/// or another AudioCraft already takes the files (it then simply runs on its own, as before).
 pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
     if cfg!(test) {
         return None;
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
-    let port = listener.local_addr().ok()?.port();
-    let (token, proof) = (crate::mcp::new_token(), crate::mcp::new_token());
-    let path = info_path()?;
-    let info = serde_json::json!({ "port": port, "token": token, "proof": proof, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
-    if !claim(&path, &info) {
-        return None;
+    if let Some((rx, slot)) = EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
+        ctx.request_repaint();
+        return Some(rx);
     }
-    let (tx, rx): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = std::sync::mpsc::channel();
-    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || ctx.request_repaint());
-    let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || serve(listener, token, proof, tx, wake));
-    Some(rx)
+    start_at(&info_path()?, Arc::new(move || ctx.request_repaint()))
 }
 
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
@@ -305,6 +344,32 @@ fn forget_at(p: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listening_before_the_window_takes_files_and_wakes_it_later() {
+        // ISSUES.md #72: the record is written and files are taken before any window exists;
+        // they wait for it, and a second start leaves the record to this one
+        let dir = crate::tests::TestDir::new("instance-early");
+        let _ = std::fs::create_dir_all(&*dir);
+        let p = dir.join("instance.json");
+        let slot: WakeSlot = Arc::new(std::sync::Mutex::new(None));
+        let rx = start_at(&p, wake_from(slot.clone())).expect("listening");
+        let info: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        let file = std::path::absolute(dir.join("a.wav")).unwrap();
+        assert!(hand_over_to(&info, std::slice::from_ref(&file)), "taken with no window yet (the wake-up has nowhere to go)");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).ok(), Some(vec![file.clone()]), "the files wait for the window");
+        // the window arrives: later hand-overs wake it
+        *slot.lock().unwrap() = Some(egui::Context::default());
+        assert!(hand_over_to(&info, std::slice::from_ref(&file)));
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        // a second start (another process: the record's pid is not this one) finds this one
+        // running and answering: it leaves the record alone
+        let mut other = info.clone();
+        other["pid"] = serde_json::json!(1);
+        std::fs::write(&p, other.to_string()).unwrap();
+        assert!(start_at(&p, wake_from(Arc::new(std::sync::Mutex::new(None)))).is_none());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), other.to_string());
+    }
 
     #[test]
     fn a_hand_over_needs_the_token_and_brings_its_paths() {

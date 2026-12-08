@@ -1354,7 +1354,7 @@ impl App {
                     if *on {
                         Color32::from_rgb(235, 40, 30)
                     } else {
-                        Color32::from_rgb(50, 22, 22)
+                        theme::clip_off()
                     },
                 );
             }

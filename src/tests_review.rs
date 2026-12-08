@@ -527,6 +527,7 @@ fn fake_window(t: crate::rack::RackTarget, slot: usize, uid: u64, track: Option<
         host: 0,
         live: 0,
         shield: 0,
+        looked: None,
     }
 }
 
@@ -3522,4 +3523,587 @@ fn item2_a_long_hold_is_given_up_on_in_time() {
     assert!(!got, "the lock was not free");
     assert!(took >= limit, "waited its limit first ({took:?} < {limit:?})");
     assert!(took < std::time::Duration::from_secs(1), "gave up in time, not when the hold ended ({took:?})");
+}
+
+/// ISSUES.md #317: a long video's sound is decoded in parts straight into the final channels:
+/// every part but the last writes into its own range of them (cut or left silent at its exact
+/// length), the last is appended into room kept for it (nothing moves), and a failed part
+/// fails the whole.
+#[test]
+fn issue317_video_parts_decode_into_the_joined_channels() {
+    use std::sync::Mutex;
+    let seen: Mutex<Vec<(usize, usize, usize, usize)>> = Mutex::new(vec![]);
+    let fill = |i: usize, out: &mut [&mut [f32]]| -> bool {
+        for (c, o) in out.iter_mut().enumerate() {
+            seen.lock().unwrap().push((i, c, o.as_ptr() as usize, o.len()));
+            // part 0 fills its range; part 1 decodes only half of it (the rest stays silence)
+            let n = if i == 1 { o.len() / 2 } else { o.len() };
+            for (k, x) in o.iter_mut().take(n).enumerate() {
+                *x = (i * 100 + k) as f32 + c as f32 * 0.5;
+            }
+        }
+        true
+    };
+    let tail = || Some(vec![(0..7).map(|k| 900.0 + k as f32).collect::<Vec<f32>>(), (0..7).map(|k| 900.5 + k as f32).collect()]);
+    let ch = crate::video::decode_in_parts(3, 1.0, 10, 2, 3.0, fill, tail).expect("the sound");
+    assert_eq!(ch.len(), 2);
+    assert_eq!(ch[0].len(), 27, "10 + 10 + the last part's 7");
+    let want: Vec<f32> = (0..10).map(|k| k as f32).chain((100..105).map(|k| k as f32)).chain([0.0; 5]).chain((900..907).map(|k| k as f32)).collect();
+    assert_eq!(ch[0], want);
+    assert_eq!(ch[1][0], 0.5);
+    assert_eq!(ch[1][26], 906.5);
+    // the parts wrote into the joined channels themselves, and the last part's append moved
+    // nothing (no second copy of the sound)
+    let seen = seen.into_inner().unwrap();
+    assert_eq!(seen.len(), 4, "two parts in ranges, two channels each");
+    for (i, c, ptr, len) in seen {
+        let base = ch[c].as_ptr() as usize;
+        assert_eq!(len, 10);
+        assert_eq!(ptr, base + i * 10 * 4, "part {i}, channel {c} wrote in place");
+    }
+    // a part that fails fails the whole; so does a missing last part
+    assert!(crate::video::decode_in_parts(3, 1.0, 10, 2, 3.0, |i, _| i != 1, || Some(vec![vec![1.0], vec![1.0]])).is_none());
+    assert!(crate::video::decode_in_parts(2, 1.0, 10, 1, 2.0, |_, _| true, || None).is_none());
+    // wild lengths never panic
+    let _ = crate::video::decode_in_parts(4, f64::NAN, 48000, 2, f64::INFINITY, |_, _| true, || Some(vec![vec![0.0; 4]; 2]));
+    let _ = crate::video::decode_in_parts(0, -1.0, 48000, 0, -5.0, |_, _| true, || Some(vec![]));
+}
+
+/// ISSUES.md #231: Open Append reads its files on a worker: starting it returns before any file
+/// is read, the frames after it finish it, onto the file as one undoable edit or into a new
+/// file; a file that can't be read is skipped and named.
+#[test]
+fn issue231_open_append_reads_on_a_worker() {
+    let dir = crate::tests::TestDir::new("issue231");
+    let _ = std::fs::create_dir_all(&*dir);
+    let tone = |hz: f32| crate::dsp::gen_tone(8000, 2, 0.5, hz, crate::dsp::Wave::Sine, -12.0);
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    crate::audio::save_wav(&a, &tone(440.0), 16, false).unwrap();
+    crate::audio::save_wav(&b, &tone(880.0), 16, false).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.app.add_file("base.wav".into(), None, tone(220.0), 16, false, "test");
+    h.app.current = Some(id);
+    let base = h.app.file(id).unwrap().data.frames();
+    let steps = h.app.file(id).unwrap().history.len();
+    // onto the open file
+    h.app.start_open_append(vec![a.clone(), dir.join("missing.wav"), b.clone()], true).expect("started");
+    assert!(h.app.extra.append_job.is_some(), "the files are read in the background");
+    assert_eq!(h.app.file(id).unwrap().data.frames(), base, "nothing joined on the interface thread yet");
+    assert!(h.app.start_open_append(vec![a.clone()], true).is_err(), "one Open Append at a time");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.append_job.is_none());
+    assert_eq!(h.app.file(id).unwrap().data.frames(), base + 8000, "both files joined on");
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps + 1, "one undoable edit");
+    assert!(h.app.status.contains("missing.wav"), "the skipped file is named: {}", h.app.status);
+    h.app.undo();
+    assert_eq!(h.app.file(id).unwrap().data.frames(), base, "undo takes it off again");
+    // into a new file
+    let files = h.app.files.len();
+    h.app.start_open_append(vec![a.clone(), b.clone()], false).expect("started");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.append_job.is_none());
+    assert_eq!(h.app.files.len(), files + 1);
+    let new = h.app.files.last().unwrap();
+    assert!(new.name.starts_with("a (appended)"), "{}", new.name);
+    assert_eq!(new.data.frames(), 8000);
+    // nothing readable: said, nothing added
+    h.app.start_open_append(vec![dir.join("none.wav")], false).expect("started");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.append_job.is_none());
+    assert_eq!(h.app.files.len(), files + 1);
+    assert!(h.app.status.contains("None of those files"), "{}", h.app.status);
+    // the worker's part on its own: the memory for the whole result is checked
+    let huge = crate::filecmds::append_work(std::slice::from_ref(&a), Some((1 << 40, 2, 8000)), |p| crate::audio::load(p).map_err(|e| e.to_string()));
+    assert!(huge.result.is_err(), "far past any memory");
+}
+
+/// ISSUES.md #133: an open editor looks for its playing instance (which takes the engine's
+/// lock) only when something that decides it changed: a plug-in instance was built, the mode,
+/// the open file or a preview. With the lock held elsewhere, a frame with nothing changed does
+/// not wait for it; after a new instance it looks again.
+#[test]
+fn issue133_editors_look_for_their_instance_only_after_a_change() {
+    use crate::rack::RackTarget;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let a = plug_slot("vst:Q");
+    let ua = a.uid;
+    h.app.file_mut(id).unwrap().rack = vec![a];
+    h.app.current = Some(id);
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.plug_dock.wins.push(fake_window(RackTarget::File(id), 0, ua, None, b"s"));
+    h.app.plug_reattach();
+    let key = h.app.live_key(RackTarget::File(id), 0);
+    assert_eq!(h.app.plug_dock.wins[0].looked, Some(key), "it looked once");
+    // the engine's lock held by another thread for a while
+    let shared = h.app.engine.shared.clone();
+    let hold = |ms: u64| {
+        let sh = shared.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let t = std::thread::spawn(move || {
+            let g = sh.lock().unwrap();
+            let _ = tx.send(());
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            drop(g);
+        });
+        rx.recv().unwrap();
+        t
+    };
+    let t = hold(1500);
+    let start = std::time::Instant::now();
+    h.app.plug_reattach();
+    assert!(start.elapsed() < std::time::Duration::from_millis(700), "a frame with nothing changed waited {:?} for the lock", start.elapsed());
+    t.join().unwrap();
+    // a plug-in instance is built somewhere: it looks again (and so waits for the lock)
+    let _ = crate::dsp::Effect::Plugin { id: "vst:Q".into(), name: "Q".into(), params: vec![], state: None }.make(48000.0);
+    assert_ne!(h.app.live_key(RackTarget::File(id), 0), key);
+    let t = hold(600);
+    let start = std::time::Instant::now();
+    h.app.plug_reattach();
+    assert!(start.elapsed() >= std::time::Duration::from_millis(300), "it looked again after a new instance");
+    t.join().unwrap();
+    assert_eq!(h.app.plug_dock.wins[0].looked, Some(h.app.live_key(RackTarget::File(id), 0)));
+}
+
+/// ISSUES.md #38 (the rest): no built-in effect asks for memory while playing on more than two
+/// channels either (craft-libs effects made a list of channel slices every block).
+#[test]
+fn issue38_effects_on_six_channels_allocate_nothing_while_playing() {
+    use crate::dsp::Effect;
+    let tone = crate::dsp::gen_tone(48000, 6, 3.0, 330.0, crate::dsp::Wave::Sine, -12.0);
+    let mut found: Vec<String> = vec![];
+    // every built-in effect, and every built-in plug-in (craft-libs and SoundCraft effects)
+    let builtins: Vec<Effect> = crate::plugins::builtin_list().iter().map(crate::plugins::effect_for).collect();
+    assert!(!builtins.is_empty(), "the built-in plug-ins are listed");
+    for e in Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })).chain(builtins) {
+        let mut p = e.make(48000.0);
+        let block = 512;
+        let mut k = 0;
+        while k + block <= 96000 {
+            let mut b: Vec<Vec<f32>> = tone.ch.iter().map(|c| c[k..k + block].to_vec()).collect();
+            p.process(&mut b);
+            k += block;
+        }
+        let mut bufs: Vec<Vec<Vec<f32>>> = vec![];
+        let mut j = k;
+        while j + block <= tone.frames() {
+            bufs.push(tone.ch.iter().map(|c| c[j..j + block].to_vec()).collect());
+            j += block;
+        }
+        let (_, n) = crate::alloc_count::count(|| {
+            for b in bufs.iter_mut() {
+                p.process(b);
+            }
+        });
+        if n > 0 {
+            found.push(format!("{} ({n})", e.name()));
+        }
+    }
+    assert!(found.is_empty(), "allocate while playing on 6 channels: {}", found.join(", "));
+}
+
+/// ISSUES.md #335: no code outside `sysui.rs` opens a native file dialog itself (a test that
+/// reached one would hang); they all go through `sysui::Ask`, answered "cancel" in tests.
+#[test]
+fn issue335_only_sysui_opens_file_dialogs() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let calls = [".pick_file()", ".pick_files()", ".pick_folder()", ".pick_folders()", ".save_file()"];
+    let mut found = vec![];
+    let mut seen = 0;
+    for e in std::fs::read_dir(&src).expect("the sources").flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        if !name.ends_with(".rs") || name == "sysui.rs" || name.starts_with("tests") {
+            continue;
+        }
+        seen += 1;
+        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        for (i, line) in text.lines().enumerate() {
+            if calls.iter().any(|c| line.contains(c)) {
+                found.push(format!("{name}:{}", i + 1));
+            }
+        }
+    }
+    assert!(seen > 20, "the sources were read ({seen})");
+    assert!(found.is_empty(), "native dialogs opened outside sysui: {found:?}");
+}
+
+/// ISSUES.md #336: choosing "Other:" for the video decoder stays chosen (with an empty path or
+/// a found decoder's path) and puts the cursor in the path box; Automatic and a found decoder
+/// set the path and end it.
+#[test]
+fn issue336_choosing_other_decoder_stays_chosen() {
+    use crate::prefs_ui::{decoder_choice, decoder_pick};
+    let found = vec![std::path::PathBuf::from("C:/ff/ffmpeg.exe")];
+    let mut path = String::new();
+    assert_eq!(decoder_choice(&path, &found, false), "auto");
+    // Other chosen with an empty path: it stays Other next frame, and the box takes the cursor
+    let (other, focus) = decoder_pick("other", &mut path);
+    assert!(other && focus);
+    assert_eq!(path, "", "the path is kept as it was");
+    assert_eq!(decoder_choice(&path, &found, other), "other", "it snapped back to Automatic");
+    // and with a found decoder's path in the box
+    let mut path = "C:/ff/ffmpeg.exe".to_string();
+    assert_eq!(decoder_choice(&path, &found, false), "C:/ff/ffmpeg.exe");
+    let (other, _) = decoder_pick("other", &mut path);
+    assert_eq!(decoder_choice(&path, &found, other), "other");
+    // Automatic and a found decoder end it
+    let (other, focus) = decoder_pick("auto", &mut path);
+    assert!(!other && !focus && path.is_empty());
+    assert_eq!(decoder_choice(&path, &found, other), "auto");
+    let (other, _) = decoder_pick("C:/ff/ffmpeg.exe", &mut path);
+    assert_eq!(decoder_choice(&path, &found, other), "C:/ff/ffmpeg.exe");
+    // a typed path no list holds shows as Other on its own
+    assert_eq!(decoder_choice("D:/mine/ffmpeg.exe", &found, false), "other");
+}
+
+/// ISSUES.md #320: trimming a grouped clip trims the others of its group by the same amount,
+/// each within its own audio; a clip outside the group is left alone; undo takes it back.
+#[test]
+fn issue320_trimming_a_grouped_clip_trims_its_group() {
+    let clip = |id: u64, start: f64, offset: f64, len: f64| crate::session::Clip {
+        id,
+        file_id: 1,
+        name: format!("c{id}"),
+        start,
+        offset,
+        len,
+        gain_db: 0.0,
+        muted: false,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        env: vec![],
+        pan_env: vec![],
+        rack: vec![],
+        speed: 1.0,
+        fx: Default::default(),
+        auto_in: true,
+        auto_out: true,
+        curves: Default::default(),
+    };
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 3);
+    s.tracks[0].clips.push(clip(1, 2.0, 1.0, 4.0));
+    s.tracks[1].clips.push(clip(2, 2.0, 0.2, 4.0));
+    s.tracks[2].clips.push(clip(3, 2.0, 1.0, 4.0));
+    s.groups.insert(1, 7);
+    s.groups.insert(2, 7);
+    h.app.session = Some(s);
+    h.app.session_push("Start");
+    let s = h.app.session.as_mut().unwrap();
+    assert_eq!(s.group_peers(1), vec![2]);
+    assert_eq!(s.group_numbers().get(&7), Some(&1));
+    // the start of clip 1 trimmed in by 0.5 s: clip 2 too; clip 3 (no group) stays
+    s.trim_group_start(1, 2.5);
+    let at = |s: &crate::session::Session, id: u64| s.tracks.iter().flat_map(|t| &t.clips).find(|c| c.id == id).map(|c| (c.start, c.offset, c.len)).unwrap();
+    assert_eq!(at(s, 1), (2.5, 1.5, 3.5));
+    assert_eq!(at(s, 2), (2.5, 0.7, 3.5));
+    assert_eq!(at(s, 3), (2.0, 1.0, 4.0));
+    // out by 1 s: clip 1 has the audio for it, clip 2 only 0.7 s before its start
+    s.trim_group_start(1, 1.5);
+    assert_eq!(at(s, 1).0, 1.5);
+    assert!((at(s, 2).0 - 1.8).abs() < 1e-9 && at(s, 2).1.abs() < 1e-9, "stops at its audio's start: {:?}", at(s, 2));
+    // the end: clip 2 is trimmed by the same amount
+    s.trim_group_end(2, at(s, 2).0 + 2.0, |_| Some(100.0));
+    let e1 = at(s, 1).0 + at(s, 1).2;
+    let e2 = at(s, 2).0 + at(s, 2).2;
+    assert!((e2 - 3.8).abs() < 1e-9, "{e2}");
+    assert!((e1 - (6.0 - 2.2)).abs() < 1e-9, "clip 1's end moved as much: {e1}");
+    h.app.session_push("Trim Clip");
+    h.app.undo();
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(at(s, 1), (2.0, 1.0, 4.0), "undo puts the group back");
+    assert_eq!(at(s, 2), (2.0, 0.2, 4.0));
+}
+
+/// ISSUES.md #318: the status colours come from the theme: its value blue follows its accent
+/// (two themes with different accents give different blues), mute and solo light in its green
+/// and yellow, and craft-ui is given the same colours.
+#[test]
+fn issue318_status_colours_follow_the_theme() {
+    use crate::theme;
+    let was = theme::theme_kind();
+    let mut seen: Vec<(egui::Color32, egui::Color32)> = vec![];
+    for i in 0..theme::theme_count() {
+        theme::set_theme(i as u8);
+        let (accent, info) = (theme::accent(), theme::info());
+        // the blue leans to the accent: nearer to it than to AudioCraft's old fixed blue, unless
+        // the accent is that blue itself
+        let d = |a: egui::Color32, b: egui::Color32| (a.r() as i32 - b.r() as i32).abs() + (a.g() as i32 - b.g() as i32).abs() + (a.b() as i32 - b.b() as i32).abs();
+        let old = egui::Color32::from_rgb(78, 168, 255);
+        assert!(d(info, accent) <= d(info, old) + 120, "theme {i}: {info:?} for accent {accent:?}");
+        assert_eq!(crate::ui_multi::mute_on(), theme::success());
+        assert_eq!(crate::ui_multi::solo_on(), theme::warn());
+        assert_eq!(crate::fx_ui::value_col(), info);
+        let json = theme::craft_theme_json();
+        let hex = |c: egui::Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+        for c in [theme::danger(), theme::success(), info, theme::warn()] {
+            assert!(json.to_lowercase().contains(&hex(c)), "theme {i}: craft-ui gets {}", hex(c));
+        }
+        seen.push((accent, info));
+    }
+    // a theme with another accent gives another blue (the craft themes; AudioCraft's own two,
+    // 0 and 1, keep its blue)
+    let (a0, i0) = seen[2];
+    let other = seen[2..].iter().find(|(a, _)| *a != a0).expect("themes with other accents");
+    assert_ne!(other.1, i0);
+    theme::set_theme(was);
+}
+
+/// ISSUES.md #319: the meters' well follows the theme: AudioCraft's own theme keeps its
+/// near-black, every light theme gets a light well (and a clip light that is off sinks into it).
+#[test]
+fn issue319_meters_are_light_in_light_themes() {
+    use crate::theme;
+    let was = theme::theme_kind();
+    let lum = |c: egui::Color32| 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
+    theme::set_theme(0);
+    assert_eq!(theme::meter_well(12), egui::Color32::from_gray(12));
+    assert_eq!(theme::clip_off(), egui::Color32::from_rgb(50, 22, 22));
+    let mut light = 0;
+    for i in 0..theme::theme_count() {
+        if theme::theme_is_dark(i) {
+            continue;
+        }
+        light += 1;
+        theme::set_theme(i as u8);
+        // a step below the theme's own (light) lanes, never AudioCraft's near-black
+        let (well, lane) = (theme::meter_well(12), theme::gray(26));
+        assert!(lum(well) > 60.0 && lum(well) >= 0.7 * lum(lane), "theme {i}: a light well, got {well:?} on lanes {lane:?}");
+        assert!(lum(theme::meter_well(28)) >= 0.7 * lum(lane));
+        assert!((lum(theme::clip_off()) - lum(well)).abs() < 90.0, "theme {i}: the clip light that is off sits in the well");
+    }
+    assert!(light > 0, "there are light themes");
+    theme::set_theme(was);
+}
+
+/// ISSUES.md #323: named shortcut sets: the shortcuts in use kept under a name, switched back
+/// and forth with AudioCraft's own, changes to the set in use kept in it, written to a file and
+/// read back under a free name (unknown commands and keys left out), deleted.
+#[test]
+fn issue323_named_shortcut_sets() {
+    use crate::shortcuts::{DEFAULT_SET, chords_of};
+    let dir = crate::tests::TestDir::new("issue323");
+    let _ = std::fs::create_dir_all(&*dir);
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.reset_all_shortcuts();
+    let undo_default = chords_of("edit.undo");
+    h.app.set_shortcut("edit.undo", Some("Ctrl+Alt+U".into()));
+    assert_eq!(chords_of("edit.undo"), vec!["Cmd+Alt+U".to_string()]);
+    h.app.save_shortcut_set("Mine").expect("kept");
+    assert_eq!(h.app.current_set_name(), "Mine");
+    assert!(h.app.save_shortcut_set("  ").is_err(), "a set needs a name");
+    assert!(h.app.save_shortcut_set(DEFAULT_SET).is_err(), "AudioCraft's own name is taken");
+    // AudioCraft's own, then back
+    h.app.use_shortcut_set(DEFAULT_SET).unwrap();
+    assert_eq!(chords_of("edit.undo"), undo_default);
+    assert_eq!(h.app.current_set_name(), DEFAULT_SET);
+    h.app.use_shortcut_set("Mine").unwrap();
+    assert_eq!(chords_of("edit.undo"), vec!["Cmd+Alt+U".to_string()]);
+    assert!(h.app.use_shortcut_set("Nobody's").is_err());
+    // a change made while a set is in use is kept in it
+    h.app.set_shortcut("edit.redo", Some("Ctrl+Alt+R".into()));
+    h.app.use_shortcut_set(DEFAULT_SET).unwrap();
+    h.app.use_shortcut_set("Mine").unwrap();
+    assert_eq!(chords_of("edit.redo"), vec!["Cmd+Alt+R".to_string()]);
+    // to a file and back: a free name, and it is used
+    let p = dir.join("mine.json");
+    h.app.export_shortcut_set_to(&p, "Mine").unwrap();
+    h.app.use_shortcut_set(DEFAULT_SET).unwrap();
+    h.app.import_shortcut_set_from(&p).unwrap();
+    assert_eq!(h.app.current_set_name(), "Mine (2)");
+    assert_eq!(chords_of("edit.undo"), vec!["Cmd+Alt+U".to_string()]);
+    // a file with a command and a key this AudioCraft doesn't know: those are left out
+    let odd = dir.join("odd.json");
+    std::fs::write(&odd, r#"{"schema":"audiocraft-shortcuts","name":"Odd","overrides":[["no.such.command",["Ctrl+Q"]],["edit.undo",["Ctrl+Nope+Q","Ctrl+Alt+Z"]]],"removed":[]}"#).unwrap();
+    h.app.import_shortcut_set_from(&odd).unwrap();
+    assert_eq!(h.app.current_set_name(), "Odd");
+    assert_eq!(chords_of("edit.undo"), vec!["Cmd+Alt+Z".to_string()]);
+    assert!(h.app.status.contains("left out"), "{}", h.app.status);
+    std::fs::write(&odd, "{\"name\": \"x\"}").unwrap();
+    assert!(h.app.import_shortcut_set_from(&odd).is_err(), "not a shortcut set");
+    // deleting the set in use leaves the shortcuts as they are
+    h.app.delete_shortcut_set("Odd");
+    assert_eq!(h.app.current_set_name(), DEFAULT_SET);
+    assert_eq!(chords_of("edit.undo"), vec!["Cmd+Alt+Z".to_string()]);
+    assert!(!h.app.prefs.shortcut_sets.iter().any(|s| s.name == "Odd"));
+    h.app.reset_all_shortcuts();
+    h.app.prefs.shortcut_sets.clear();
+}
+
+/// ISSUES.md #325: the craft vertical slider (the Graphic EQ's bands): the height maps to the
+/// value inside its range, a drag to the top gives the top of the range, a double-click puts the
+/// default back, and wild input never leaves the range.
+#[test]
+fn issue325_the_vertical_slider_drags_and_resets() {
+    use crate::cw::vslider_value;
+    use egui::{Event, PointerButton, RawInput, Rect, pos2, vec2};
+    assert_eq!(vslider_value(-20.0..=20.0, 0.0, 100.0, 100.0), -20.0);
+    assert_eq!(vslider_value(-20.0..=20.0, 0.0, 100.0, 0.0), 20.0);
+    assert_eq!(vslider_value(-20.0..=20.0, 0.0, 100.0, 50.0), 0.0);
+    assert_eq!(vslider_value(-20.0..=20.0, 0.0, 100.0, -500.0), 20.0, "past the top: the top");
+    assert_eq!(vslider_value(-20.0..=20.0, 0.0, 100.0, f32::NAN), -20.0);
+    assert_eq!(vslider_value(-20.0..=20.0, 50.0, 50.0, 50.0), -20.0, "no track: never a division by zero");
+    let ctx = egui::Context::default();
+    let mut v = 0.0f32;
+    let mut at = Rect::NOTHING;
+    let mut t = 0.0f64;
+    let frame = |ctx: &egui::Context, events: Vec<Event>, v: &mut f32, at: &mut Rect, t: &mut f64| {
+        *t += 0.05;
+        let input = RawInput { events, time: Some(*t), screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0))), ..Default::default() };
+        let out = ctx.run_ui(input, |ui| {
+            *at = crate::cw::vslider(ui, v, -20.0..=20.0, 0.0, 0.0, 120.0).rect;
+        });
+        out.drop_without_applying_deltas();
+    };
+    frame(&ctx, vec![], &mut v, &mut at, &mut t);
+    assert!(at.height() >= 120.0);
+    let press = |p: egui::Pos2, down: bool| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    let c = at.center();
+    frame(&ctx, vec![Event::PointerMoved(c), press(c, true)], &mut v, &mut at, &mut t);
+    for y in [c.y - 20.0, c.y - 60.0, at.top() - 40.0] {
+        frame(&ctx, vec![Event::PointerMoved(pos2(c.x, y))], &mut v, &mut at, &mut t);
+    }
+    frame(&ctx, vec![press(pos2(c.x, at.top() - 40.0), false)], &mut v, &mut at, &mut t);
+    assert_eq!(v, 20.0, "dragged to the top");
+    // a double-click: back to the default
+    let k = pos2(c.x, at.top() + 10.0);
+    frame(&ctx, vec![Event::PointerMoved(k), press(k, true), press(k, false)], &mut v, &mut at, &mut t);
+    frame(&ctx, vec![press(k, true), press(k, false)], &mut v, &mut at, &mut t);
+    frame(&ctx, vec![], &mut v, &mut at, &mut t);
+    assert_eq!(v, 0.0, "a double-click puts it back flat");
+}
+
+/// ISSUES.md #322: panels dropped on the editor's edges open more columns a side than two (up to
+/// `MAX_COLUMNS`) and more rows above it than one (up to `MAX_TOP_ROWS`), then join the innermost;
+/// the frames draw them, nothing is lost or doubled, a layout saved without them still reads,
+/// and an emptied extra column goes.
+#[test]
+fn issue322_more_columns_and_rows_above_the_editor() {
+    use crate::dock::{DropSide, EditorEdge, Region, TabDrop};
+    use crate::workspace::{Layout, MAX_COLUMNS, MAX_TOP_ROWS, PanelId};
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.clock = Some(10.0);
+    // every panel where it usually lives, so there are enough to move
+    for p in PanelId::ALL {
+        h.app.ws.layout.show(p);
+    }
+    h.frames(2);
+    let all = |h: &crate::tests_app::Harness| {
+        let mut v: Vec<PanelId> = PanelId::ALL.iter().copied().filter(|p| h.app.ws.layout.contains(*p)).collect();
+        v.sort_by_key(|p| p.title());
+        v
+    };
+    let before = all(&h);
+    let lefts = |l: &Layout| [&l.left, &l.left2].iter().filter(|c| !c.is_empty()).count() + l.more_left.iter().filter(|c| !c.groups.is_empty()).count();
+    let tops = |l: &Layout| usize::from(!l.top.is_empty()) + l.more_top.iter().filter(|c| !c.groups.is_empty()).count();
+    let drop = |h: &mut crate::tests_app::Harness, p: PanelId, edge: EditorEdge| {
+        h.app.extra.tab_drop = Some(TabDrop { panel: p, region: Region::Left, gi: 0, side: DropSide::Editor(edge) });
+        h.frames(2);
+    };
+    // panels from the right and the bottom go to the editor's left, each a column of its own
+    let movers: Vec<PanelId> = before.iter().copied().filter(|p| !h.app.ws.layout.left.iter().chain(&h.app.ws.layout.left2).any(|g| g.tabs.contains(p))).collect();
+    assert!(movers.len() > MAX_COLUMNS + MAX_TOP_ROWS, "enough panels to move: {movers:?}");
+    let mut it = movers.into_iter();
+    while lefts(&h.app.ws.layout) < MAX_COLUMNS {
+        let n = lefts(&h.app.ws.layout);
+        let p = it.next().unwrap();
+        drop(&mut h, p, EditorEdge::Left);
+        assert_eq!(lefts(&h.app.ws.layout), n + 1, "{p:?} opened a column of its own");
+        assert!(h.app.ws.layout.contains(p));
+    }
+    assert!(!h.app.ws.layout.more_left.is_empty(), "past the two fixed columns");
+    // the side is full: the next joins the innermost column
+    let p = it.next().unwrap();
+    drop(&mut h, p, EditorEdge::Left);
+    assert_eq!(lefts(&h.app.ws.layout), MAX_COLUMNS);
+    let inner = &h.app.ws.layout.more_left.last().unwrap().groups;
+    assert!(inner.iter().any(|g| g.tabs.contains(&p)), "{p:?} is in the innermost column");
+    // rows above the editor
+    while tops(&h.app.ws.layout) < MAX_TOP_ROWS {
+        let n = tops(&h.app.ws.layout);
+        // one not above the editor already (moving a row's only panel just moves the row)
+        let l = h.app.ws.layout.clone();
+        let p = it.by_ref().find(|p| !l.top.iter().chain(l.more_top.iter().flat_map(|c| &c.groups)).any(|g| g.tabs.contains(p))).unwrap();
+        drop(&mut h, p, EditorEdge::Top);
+        assert_eq!(tops(&h.app.ws.layout), n + 1, "{p:?} opened a row of its own above the editor");
+    }
+    assert_eq!(all(&h), before, "nothing lost or doubled");
+    // saved and read back; a layout saved before these existed still reads
+    let text = serde_json::to_string(&h.app.ws.layout).unwrap();
+    let back: Layout = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, h.app.ws.layout);
+    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for k in ["more_left", "more_right", "more_top"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    let old: Layout = serde_json::from_value(old).unwrap();
+    assert!(old.more_left.is_empty() && old.more_top.is_empty());
+    // a column whose panels all left goes on the next frame
+    let last: Vec<PanelId> = h.app.ws.layout.more_left.last().unwrap().groups.iter().flat_map(|g| g.tabs.clone()).collect();
+    for p in &last {
+        drop(&mut h, *p, EditorEdge::Right);
+    }
+    h.frames(1);
+    assert!(h.app.ws.layout.more_left.iter().all(|c| !c.groups.is_empty()));
+    assert_eq!(lefts(&h.app.ws.layout), MAX_COLUMNS - 1);
+    assert_eq!(all(&h), before);
+}
+
+/// ISSUES.md #324: MIDI devices: the lights' timing, which ports a choice takes, the message
+/// sizes and notes (as AbleCraft's), no device touched in tests, the commands with nothing
+/// chosen, and the MIDI choices in Preferences > Audio Hardware.
+#[test]
+fn issue324_midi_devices_and_lights() {
+    use crate::midi::*;
+    assert!(disabled(), "tests never open MIDI devices");
+    assert!(input_names().is_empty() && output_names().is_empty());
+    assert!(MidiIn::open(ALL_INPUTS, None).ports.is_empty());
+    assert!(MidiOut::open("Any Synth").is_none());
+    // a light stays lit for a moment
+    assert!(!lit(0, 1000), "never lit");
+    assert!(lit(1000, 1000 + LIT_MS - 1));
+    assert!(!lit(1000, 1000 + LIT_MS));
+    note_in();
+    assert!(lights().0, "a message lights MIDI In");
+    // which ports a choice opens
+    assert!(wants(ALL_INPUTS, "Keys") && wants("Keys", "Keys"));
+    assert!(!wants("", "Keys") && !wants("Pads", "Keys"));
+    // clock ticks and active sensing don't flash the light
+    assert!(shows(0x90) && shows(0xFA) && !shows(0xF8) && !shows(0xFE));
+    assert_eq!(note_msg(0, true, 60, 100), [0x90, 60, 100]);
+    assert_eq!(note_msg(9, false, 36, 0), [0x89, 36, 0]);
+    assert_eq!(note_msg(2, true, 60, 0), [0x92, 60, 1], "a note on never has velocity 0");
+    assert_eq!((msg_len(0xC0), msg_len(0x90), msg_len(0xF8), msg_len(0xF2)), (2, 3, 1, 3));
+    // the commands with nothing chosen
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let e = h.app.exec("midi.test_note", &ctx).expect_err("no output");
+    assert!(e.contains("Choose a MIDI output"), "{e}");
+    h.app.exec("midi.rescan", &ctx).expect("rescanned");
+    assert_eq!(h.app.status, "MIDI In: none; MIDI Out: none");
+    h.app.prefs.midi_input = ALL_INPUTS.into();
+    h.app.prefs.midi_output = "Any Synth".into();
+    assert!(h.app.midi_status().contains("could not be opened"), "{}", h.app.midi_status());
+    h.app.prefs.midi_input.clear();
+    h.app.prefs.midi_output.clear();
+    // Preferences > Audio Hardware paints the MIDI choices
+    h.app.open_prefs("Audio Hardware");
+    h.frames(4);
+    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let mut texts: Vec<String> = vec![];
+    for cs in &out.shapes {
+        let mut stack = vec![cs.shape.clone()];
+        while let Some(s) = stack.pop() {
+            match s {
+                egui::Shape::Vec(v) => stack.extend(v),
+                egui::Shape::Text(t) => texts.push(t.galley.text().to_string()),
+                _ => {}
+            }
+        }
+    }
+    out.drop_without_applying_deltas();
+    for want in ["MIDI In", "MIDI Out", "Rescan MIDI Devices"] {
+        assert!(texts.iter().any(|t| t == want), "Audio Hardware shows {want:?}");
+    }
 }

@@ -28,9 +28,18 @@ fn LABEL() -> Color32 {
 fn KNOB() -> Color32 {
     crate::theme::gray(70)
 }
-const ARC: Color32 = Color32::from_rgb(96, 158, 210);
-pub const VALUE: Color32 = Color32::from_rgb(78, 168, 255);
-const CURVE: Color32 = Color32::from_rgb(92, 112, 255);
+/// A knob's arc: the theme's value blue, softer (ISSUES.md #318).
+fn arc_col() -> Color32 {
+    crate::theme::lerp_color(crate::theme::info(), crate::theme::gray(160), 0.25)
+}
+/// Values: the theme's value blue (ISSUES.md #318).
+pub fn value_col() -> Color32 {
+    crate::theme::info()
+}
+/// The curve colour: the theme's value blue, a little deeper.
+fn curve_col() -> Color32 {
+    crate::theme::lerp_color(crate::theme::info(), Color32::from_rgb(70, 40, 255), 0.35)
+}
 
 /// Map a value onto 0..1, optionally on a logarithmic scale. Degenerate ranges return 0 instead
 /// of panicking, so a bad saved preset can never take the window down.
@@ -138,7 +147,7 @@ pub fn knob(
         Stroke::new(3.0, crate::theme::gray(46)),
     ));
     if t > 0.0 {
-        p.add(egui::Shape::line(arc(t, radius), Stroke::new(3.0, ARC)));
+        p.add(egui::Shape::line(arc(t, radius), Stroke::new(3.0, arc_col())));
     }
     p.circle_filled(c, radius - 5.0, KNOB());
     p.circle_stroke(c, radius - 5.0, Stroke::new(1.0, crate::theme::gray(104)));
@@ -153,7 +162,7 @@ pub fn knob(
         Align2::CENTER_CENTER,
         format_value(*v, suffix),
         FontId::proportional(11.0),
-        VALUE,
+        value_col(),
     );
     p.text(
         pos2(c.x, r.bottom() - 3.0),
@@ -430,7 +439,7 @@ pub fn graph(
             pts.push(pos2(x_of(x), y_of(y)));
         }
     }
-    p.add(egui::Shape::line(pts, Stroke::new(2.0, CURVE)));
+    p.add(egui::Shape::line(pts, Stroke::new(2.0, curve_col())));
 }
 
 #[cfg(test)]

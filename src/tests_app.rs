@@ -11,8 +11,8 @@ use std::path::PathBuf;
 pub struct Harness {
     pub ctx: egui::Context,
     pub app: App,
-    frame: eframe::Frame,
-    size: egui::Vec2,
+    pub(crate) frame: eframe::Frame,
+    pub(crate) size: egui::Vec2,
     /// When set, each frame is 1/60 s after the last (pointer speed is then real).
     pub clock: Option<f64>,
 }
@@ -7692,6 +7692,8 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
             }
         }
         assert!(found, "the dialog painted {want:?}");
+        // this frame's output is only looked at: its texture changes (new glyphs) are let go
+        out.drop_without_applying_deltas();
         let key = |pressed| egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,
@@ -9633,7 +9635,13 @@ fn a_source_that_cannot_be_put_in_place_fails_the_save() {
     h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
     h.app.save_session(false);
     drop(hold);
-    assert!(!dir.join("s.acsession").exists(), "the session was not written");
+    // what happened, for a failure that shows only now and then (ISSUES.md #338)
+    let seen: Vec<String> = std::fs::read_dir(&dir).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+    let said = match &h.app.dialog {
+        Some(crate::app::Dialog::Message(t, b)) => format!("{t}: {b}"),
+        _ => String::new(),
+    };
+    assert!(!dir.join("s.acsession").exists(), "the session was not written; files {seen:?}, status {:?}, message {said:?}", h.app.status);
     assert!(h.app.session.as_ref().unwrap().unsaved(), "the session is not marked saved");
     assert_eq!(std::fs::read(&own).unwrap(), before, "the source's WAV is as it was");
     assert!(h.app.file(id).unwrap().dirty());
@@ -9853,8 +9861,12 @@ fn recent_json_keeps_one_entry_per_session() {
     h.app.save_recent();
     let loaded = crate::app::load_recent();
     h.app.screenshot = shot;
-    if cfg!(windows) {
+    // rule P1 folds letter case where the file system ignores it (Windows and macOS); on Linux
+    // the two spellings are two files and both stay (ISSUES.md #173: this checked only Windows)
+    if cfg!(any(windows, target_os = "macos")) {
         assert_eq!(loaded, vec![a.clone()], "one entry per session");
+    } else {
+        assert_eq!(loaded, vec![a.clone(), b.clone()], "two files on a case-sensitive system");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

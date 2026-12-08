@@ -134,6 +134,26 @@ fn status_text(ui: &mut egui::Ui, text: &str, tone: Option<craft_theme::variant:
     t.show(ui)
 }
 
+/// The MIDI lights in the status bar: "MIDI", then an In and an Out light (None: that device is
+/// not open, the light is left out), lit in the theme's green while a message passes.
+fn midi_lights(ui: &mut egui::Ui, inp: Option<bool>, out: Option<bool>) -> egui::Response {
+    // (the bar runs right to left: Out first, so it shows at the right)
+    let resp = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        for (label, on) in [("Out", out), ("In", inp)] {
+            let Some(on) = on else { continue };
+            let (r, _) = ui.allocate_exact_size(egui::vec2(9.0, 16.0), egui::Sense::hover());
+            let c = r.center();
+            let col = if on { crate::theme::success() } else { crate::theme::gray(60) };
+            ui.painter().circle_filled(c, 3.5, col);
+            ui.painter().circle_stroke(c, 3.5, egui::Stroke::new(1.0, crate::theme::gray(90)));
+            status_text(ui, label, None, true);
+        }
+        status_text(ui, "MIDI", None, true);
+    });
+    resp.response.interact(egui::Sense::hover())
+}
+
 pub fn sub_panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     Frame::new()
         .fill(theme::panel())
@@ -280,6 +300,7 @@ impl eframe::App for App {
         }
         self.screenshot_tick(&ctx);
         self.tick_imports(&ctx);
+        self.tick_append(&ctx);
         self.tick_video_import(&ctx);
         self.tick_live_take();
         self.sync_input();
@@ -1544,6 +1565,12 @@ impl App {
                     "edit.keyboard_shortcuts",
                     &ctx,
                 );
+                this.menu_cmd(ui, true, "Export Shortcut Set...", "edit.export_shortcut_set", &ctx);
+                this.menu_cmd(ui, true, "Import Shortcut Set...", "edit.import_shortcut_set", &ctx);
+                crate::cmenu::submenu(ui, "MIDI", |ui| {
+                    this.menu_cmd(ui, true, "Send Test Note to MIDI Out", "midi.test_note", &ctx);
+                    this.menu_cmd(ui, true, "Rescan MIDI Devices", "midi.rescan", &ctx);
+                });
                 crate::cmenu::submenu(ui, "Preferences", |ui| {
                     for (i, c) in crate::prefs::CATEGORIES.iter().enumerate() {
                         if mi(
@@ -2318,6 +2345,16 @@ impl App {
                     let gb = b as f64 / 1_073_741_824.0;
                     if gb >= 1.0 { format!("{gb:.2} GB") } else { format!("{:.2} MB", b as f64 / 1_048_576.0) }
                 };
+                // the MIDI lights, once a MIDI device is open (ISSUES.md #324)
+                if self.extra.midi_in.is_some() || self.extra.midi_out.is_some() {
+                    let (i, o) = crate::midi::lights();
+                    let r = midi_lights(ui, self.extra.midi_in.is_some().then_some(i), self.extra.midi_out.is_some().then_some(o));
+                    r.on_hover_text(self.midi_status());
+                    if i || o {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(crate::midi::LIT_MS + 10));
+                    }
+                    sep(ui);
+                }
                 if on[6] {
                     status_text(ui, &format!("Output: {}", self.engine.out_device_name), None, true);
                     sep(ui);

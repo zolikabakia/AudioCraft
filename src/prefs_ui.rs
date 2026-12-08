@@ -24,6 +24,8 @@ const SEARCH: &[(&str, &str)] = &[
     ("Audio Channel Mapping", "Right channel"),
     ("Audio Hardware", "Default Output"),
     ("Audio Hardware", "Default Input"),
+    ("Audio Hardware", "MIDI In"),
+    ("Audio Hardware", "MIDI Out"),
     ("Auto Save", "Automatically save backup copies"),
     ("Control Surface", "Device class"),
     ("Data", "Dither"),
@@ -79,7 +81,7 @@ const SEARCH: &[(&str, &str)] = &[
 
 /// Settings shown on a page that nothing reads yet (kept so a later version can pick them up).
 const NOT_CONNECTED: &[(&str, &str)] = &[
-    ("Control Surface", "Device class (a control surface needs MIDI hardware support, which this version has not)"),
+    ("Control Surface", "Device class (MIDI devices open in Audio Hardware, but no control surface protocol is supported yet)"),
     ("Effects", "parallel effects"),
 ];
 
@@ -228,6 +230,38 @@ fn pick<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui, label: 
 
 /// A craft text field over a preference; `hint` shows while it is empty, `rows` > 1 makes it
 /// several lines tall. Returns the field's response.
+/// Which Video decoder choice shows: "other" while the person chose it (`other`), else worked
+/// out from the path ("auto" when empty, a found decoder's path, or "other").
+pub(crate) fn decoder_choice(path: &str, list: &[std::path::PathBuf], other: bool) -> String {
+    let path = path.trim();
+    if other {
+        "other".into()
+    } else if path.is_empty() {
+        "auto".into()
+    } else if list.iter().any(|d| std::path::Path::new(path) == d) {
+        path.to_string()
+    } else {
+        "other".into()
+    }
+}
+
+/// A Video decoder choice made: the path it sets, and (whether "Other" is now chosen, whether
+/// the path box takes the cursor). "Other" keeps the path and puts the cursor there: it
+/// snapped back to the old choice and did nothing (ISSUES.md #336).
+pub(crate) fn decoder_pick(choice: &str, path: &mut String) -> (bool, bool) {
+    match choice {
+        "auto" => {
+            path.clear();
+            (false, false)
+        }
+        "other" => (true, true),
+        p => {
+            *path = p.to_string();
+            (false, false)
+        }
+    }
+}
+
 fn text_field(ui: &mut egui::Ui, v: &mut String, hint: &str, width: f32, rows: usize) -> egui::Response {
     let mut f = craft_ui::text::TextField::new("Text", Bind::bound(&mut *v));
     if !hint.is_empty() {
@@ -448,6 +482,9 @@ impl App {
         p.audio_input = self.engine.in_choice.clone().unwrap_or_default();
         p.extra_outputs = self.engine.extra_outs.clone();
         p.extra_inputs = self.engine.extra_ins.clone();
+        // so do the MIDI devices
+        p.midi_input = self.prefs.midi_input.clone();
+        p.midi_output = self.prefs.midi_output.clone();
         let theme_changed = p.color_theme != theme::theme_kind()
             || p.brightness != self.prefs.brightness
             || p.saturation != self.prefs.saturation;
@@ -1189,20 +1226,11 @@ impl App {
                     self.extra.decoder_list = Some(crate::ffmpeg::installed());
                 }
                 let list = self.extra.decoder_list.clone().unwrap_or_default();
-                let auto = p.video_decoder_exe.trim().is_empty();
-                let custom = !auto
-                    && !list
-                        .iter()
-                        .any(|d| std::path::Path::new(p.video_decoder_exe.trim()) == d.path);
-                let current = if auto {
-                    "auto".to_string()
-                } else if custom {
-                    "other".to_string()
-                } else {
-                    p.video_decoder_exe.trim().to_string()
-                };
+                let paths: Vec<std::path::PathBuf> = list.iter().map(|d| d.path.clone()).collect();
+                let current = decoder_choice(&p.video_decoder_exe, &paths, self.extra.video_other);
                 let mut choice = current.clone();
                 let mut browse = false;
+                let mut field = None;
                 craft_ui::choice::RadioGroup::new("Video decoder", Bind::bound(&mut choice)).show(ui, |ui, _| {
                     ui.vertical(|ui| {
                         craft_ui::choice::Radio::new("auto".to_string())
@@ -1216,22 +1244,22 @@ impl App {
                         }
                         ui.horizontal(|ui| {
                             craft_ui::choice::Radio::new("other".to_string()).label("Other:").show(ui);
-                            text_field(ui, &mut p.video_decoder_exe, "path to ffmpeg", 250.0, 1);
+                            field = Some(text_field(ui, &mut p.video_decoder_exe, "path to ffmpeg", 250.0, 1).id);
                             browse |= craft_ui::buttons::Button::new("Browse…").show(ui).clicked();
                         });
                     });
                 });
                 if choice != current {
-                    match choice.as_str() {
-                        "auto" => p.video_decoder_exe.clear(),
-                        // "Other": the path box is where the person types; keep what it holds
-                        "other" => {}
-                        path => p.video_decoder_exe = path.to_string(),
+                    let (other, focus) = decoder_pick(&choice, &mut p.video_decoder_exe);
+                    self.extra.video_other = other;
+                    if let (true, Some(id)) = (focus, field) {
+                        ui.memory_mut(|m| m.request_focus(id));
                     }
                 }
                 if browse
                     && let Some(f) = rfd::FileDialog::new().add_filter("FFmpeg", &["exe", ""]).ask_file() {
                         p.video_decoder_exe = f.to_string_lossy().to_string();
+                        self.extra.video_other = false;
                     }
                 ui.horizontal(|ui| {
                     if craft_ui::buttons::Button::new("Test Selected").tooltip("Run the chosen decoder once and show its version").show(ui).clicked() {
@@ -1404,6 +1432,61 @@ impl App {
         }
     }
 
+    /// The MIDI input and output (ISSUES.md #324): they switch at once, like the audio devices,
+    /// and are kept for next time. None is chosen until the person picks one (on Windows a port
+    /// opened here is closed to other programs).
+    fn midi_devices(&mut self, ui: &mut egui::Ui, p: &mut Prefs) {
+        section(ui, "MIDI");
+        if self.extra.midi_lists.is_none() {
+            self.extra.midi_lists = Some((crate::midi::input_names(), crate::midi::output_names()));
+        }
+        let (ins, outs) = self.extra.midi_lists.clone().unwrap_or_default();
+        let (mut inp, mut out) = (self.prefs.midi_input.clone(), self.prefs.midi_output.clone());
+        let mut rescan = false;
+        egui::Grid::new("midi_devices").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            pref_text(ui, "MIDI In");
+            let mut e = vec![Entry::new(String::new(), "None".to_string()), Entry::new(crate::midi::ALL_INPUTS.to_string(), "Every input".to_string())];
+            e.extend(ins.iter().map(|n| Entry::new(n.clone(), n.clone())));
+            // a device chosen before that is not plugged in now still shows
+            if !inp.is_empty() && inp != crate::midi::ALL_INPUTS && !ins.contains(&inp) {
+                e.push(Entry::new(inp.clone(), format!("{inp} (not found)")));
+            }
+            pick(ui, "midi_in", &mut inp, e);
+            ui.end_row();
+            pref_text(ui, "MIDI Out");
+            let mut e = vec![Entry::new(String::new(), "None".to_string())];
+            e.extend(outs.iter().map(|n| Entry::new(n.clone(), n.clone())));
+            if !out.is_empty() && !outs.contains(&out) {
+                e.push(Entry::new(out.clone(), format!("{out} (not found)")));
+            }
+            pick(ui, "midi_out", &mut out, e);
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            rescan = craft_ui::buttons::Button::new("Rescan MIDI Devices").tooltip("For a MIDI device plugged in after AudioCraft started").show(ui).clicked();
+            let test = craft_ui::buttons::Button::new("Send Test Note").enabled(self.extra.midi_out.is_some()).tooltip("A short middle C on the MIDI output").show(ui).clicked();
+            if test {
+                let ctx = ui.ctx().clone();
+                if let Err(e) = self.exec("midi.test_note", &ctx) {
+                    self.status = e;
+                }
+            }
+        });
+        crate::cw::text_as(ui, "The MIDI In and Out lights in the status bar flash when a message comes in or goes out.", crate::cw::Look::new().caption().muted());
+        if !self.prefs.midi_input.is_empty() || !self.prefs.midi_output.is_empty() {
+            crate::cw::text_as(ui, self.midi_status(), crate::cw::Look::new().caption().muted());
+        }
+        if rescan {
+            self.extra.midi_lists = None;
+        }
+        if rescan || inp != self.prefs.midi_input || out != self.prefs.midi_output {
+            (self.prefs.midi_input, self.prefs.midi_output) = (inp.clone(), out.clone());
+            (p.midi_input, p.midi_output) = (inp, out);
+            self.open_midi();
+            crate::prefs::save(&self.prefs);
+        }
+    }
+
     /// More devices for more inputs and outputs: an interface that shows up as several stereo
     /// devices (Out 1-2, Out 3-4...) or a second interface joins the main device, its channels
     /// numbered after the main device's. True when the choice changed.
@@ -1470,6 +1553,7 @@ impl App {
     /// Audio devices: these switch at once (not on OK), like the original's Audio Hardware page.
     fn prefs_audio_hardware(&mut self, ui: &mut egui::Ui, p: &mut Prefs) {
         self.audio_device_grid(ui);
+        self.midi_devices(ui, p);
         section(ui, "Playback");
         check(ui, &mut p.return_on_stop, "Return playhead to start position on stop");
         check(ui, &mut self.auto_scroll, "Auto-scroll during playback");

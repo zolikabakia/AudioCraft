@@ -4,6 +4,7 @@
 mod app;
 mod assoc;
 mod instance;
+mod midi;
 mod audio;
 mod bench;
 mod cmenu;
@@ -107,7 +108,7 @@ Usage:
   audiocraft --batch IN --do STEP [--do STEP...] [--out OUT.wav]
                                              process a file without opening a window
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
-                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat] [--autoshot]
+                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual] [--autoshot]
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot
 
@@ -431,6 +432,11 @@ fn main() -> eframe::Result<()> {
     // opens them at once, instead of a whole second AudioCraft starting for them
     if screenshot.is_none() && !demo && instance::hand_over(&files) {
         return Ok(());
+    }
+    // this start takes the files from now on, before its window opens (a second double-click
+    // while it opened started another AudioCraft; ISSUES.md #72)
+    if screenshot.is_none() && !demo {
+        instance::listen_early();
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AudioCraft")

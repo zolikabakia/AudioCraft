@@ -41,6 +41,21 @@ pub struct PlugWin {
     pub live: usize,
     /// The dark cover shown over the editor while playing (0 = none yet).
     pub shield: isize,
+    /// What was true when it last looked for its playing instance: until something here
+    /// changes it does not look again (looking takes the engine's lock; REVIEW item 133).
+    pub looked: Option<LiveKey>,
+}
+
+/// What decides which instance plays an editor's slot: the plug-in instances built so far
+/// (`dsp::plugin_era`), the editor mode, the open file, a running preview, and the slot.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct LiveKey {
+    pub era: u64,
+    pub mode: crate::app::Mode,
+    pub current: Option<u64>,
+    pub preview: bool,
+    pub target: RackTarget,
+    pub slot: usize,
 }
 
 /// The open editors and where the front one goes this frame.
@@ -360,16 +375,23 @@ impl App {
 
     /// Editors whose playing instance was replaced, or that drive a separate copy while the
     /// effect now runs: reopen them on the instance that plays (their settings carry over).
-    fn plug_reattach(&mut self) {
+    pub(crate) fn plug_reattach(&mut self) {
         let mut redo: Vec<(usize, RackTarget, usize)> = vec![];
         for i in 0..self.plug_dock.wins.len() {
-            let (t, slot, was) = {
+            let (t, slot, was, looked) = {
                 let w = &self.plug_dock.wins[i];
-                (w.target, w.slot, w.live)
+                (w.target, w.slot, w.live, w.looked)
             };
+            // nothing that decides the playing instance changed: no need to look (and lock)
+            let key = self.live_key(t, slot);
+            if looked == Some(key) {
+                continue;
+            }
             let now = self.live_addr(t, slot);
             if now != 0 && now != was {
                 redo.push((i, t, slot));
+            } else {
+                self.plug_dock.wins[i].looked = Some(key);
             }
         }
         if redo.is_empty() {
@@ -385,6 +407,18 @@ impl App {
             }
         }
         self.plug_dock.keep_front(front);
+    }
+
+    /// What decides which instance plays rack slot `slot` of `t` now (see `LiveKey`).
+    pub fn live_key(&self, t: RackTarget, slot: usize) -> LiveKey {
+        LiveKey {
+            era: crate::dsp::plugin_era(),
+            mode: self.mode,
+            current: self.current,
+            preview: self.preview_audio.is_some(),
+            target: t,
+            slot,
+        }
     }
 
     /// Open a hosted plug-in's own editor: docked in the Plug-ins panel (shown if it was
@@ -458,6 +492,7 @@ impl App {
             host,
             live,
             shield: 0,
+            looked: None,
         });
         self.plug_dock.active = self.plug_dock.wins.len() - 1;
         if docked {

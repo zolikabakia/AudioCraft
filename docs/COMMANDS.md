@@ -270,6 +270,10 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `help.search` | Search Help |  | Search every command by name and description; pick one to run it or read its help. |
 | `transport.record_ready` | Record (Ready) | Shift+Space | Get recording ready on the armed tracks (or the open file); recording starts when you press Play. Pressing it while playing punches in at once. |
 | `video.decoders` | Video Decoders... |  | Choose which installed video decoder is used, or download a free one (Edit > Preferences > Video). |
+| `midi.test_note` | Send Test Note to MIDI Out |  | Play a short middle C on the MIDI output chosen in Preferences > Audio Hardware, to check it is connected (the MIDI Out light flashes). |
+| `midi.rescan` | Rescan MIDI Devices |  | Close the MIDI input and output and open them again: for a MIDI device plugged in after AudioCraft started. |
+| `edit.export_shortcut_set` | Export Shortcut Set... |  | Write the shortcuts in use now to a file, as a named set, to use on another computer or share. |
+| `edit.import_shortcut_set` | Import Shortcut Set... |  | Read a shortcut set exported from AudioCraft and switch to it; it is kept with your other sets. |
 | `video.convert_color` | Convert Video Preview to Rec.709 |  | Re-decode the video's preview frames converted from wide-gamut / HDR colour to standard Rec.709. |
 | `edit.clipboard_1` | Set Current Clipboard 1 |  | Use clipboard 1 for Cut, Copy and Paste (each of the five clipboards keeps its own audio). |
 | `edit.clipboard_2` | Set Current Clipboard 2 |  | Use clipboard 2 for Cut, Copy and Paste. |

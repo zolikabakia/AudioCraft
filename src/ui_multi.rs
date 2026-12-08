@@ -537,7 +537,10 @@ pub fn auto_db_at(r: Rect, y: f32) -> f32 {
 
 /// Clip volume line colour and pan line colour (the original's yellow and blue).
 pub const VOL_COL: Color32 = Color32::from_rgb(235, 205, 60);
-pub const PAN_COL: Color32 = Color32::from_rgb(90, 165, 255);
+/// The pan lane: the theme's value blue (ISSUES.md #318).
+pub fn pan_col() -> Color32 {
+    crate::theme::info()
+}
 
 /// Screen points of an envelope's line across `r` (curves followed), held flat at both ends.
 fn env_line(
@@ -622,7 +625,7 @@ fn paint_auto_env(
     if !r.is_positive() {
         return vec![];
     }
-    let base = if pan { PAN_COL } else { VOL_COL };
+    let base = if pan { pan_col() } else { VOL_COL };
     let col = if !read {
         crate::theme::gray(120)
     } else if editing {
@@ -815,9 +818,13 @@ fn snap_split_button(
 /// Width of the coloured strip at the left of each track header.
 pub const COLOR_STRIP_W: f32 = 10.0;
 
-/// Mute lights green, Solo yellow (like the original).
-pub const MUTE_ON: Color32 = Color32::from_rgb(49, 173, 137);
-pub const SOLO_ON: Color32 = Color32::from_rgb(230, 200, 60);
+/// Mute lights the theme's green, Solo its yellow (ISSUES.md #318).
+pub fn mute_on() -> Color32 {
+    crate::theme::success()
+}
+pub fn solo_on() -> Color32 {
+    crate::theme::warn()
+}
 
 /// Dim small text in a header.
 fn ui_dim(ui: &mut egui::Ui, t: &str) {
@@ -1885,7 +1892,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     crate::cw::label(ui, "\u{25b3}  Metronome");
                     ui.add_space((ui.available_width() - 70.0).max(0.0));
-                    if letter_toggle(ui, &mut m.mute, "M", MUTE_ON, "Mute the metronome") {
+                    if letter_toggle(ui, &mut m.mute, "M", mute_on(), "Mute the metronome") {
                         touched = true;
                     }
                     let tip = format!("Tempo {:.0} BPM, {}/4 (drag)", m.bpm, m.beats);
@@ -2268,11 +2275,11 @@ impl App {
                     touched = true;
                 }
                 // Mute is green, Solo is yellow
-                if letter_toggle(ui, &mut tr.mute, "M", MUTE_ON, "Mute") {
+                if letter_toggle(ui, &mut tr.mute, "M", mute_on(), "Mute") {
                     touched = true;
                     hist = Some("Mute Track");
                 }
-                if letter_toggle(ui, &mut tr.solo, "S", SOLO_ON, "Solo") {
+                if letter_toggle(ui, &mut tr.solo, "S", solo_on(), "Solo") {
                     touched = true;
                     hist = Some("Solo Track");
                 }
@@ -3098,8 +3105,18 @@ impl App {
                     cp.rect_filled(cr, 0.0, body_col);
                     let hb = Rect::from_min_max(cr.min, pos2(cr.right(), cr.top() + 15.0));
                     cp.rect_filled(hb, 0.0, if sel { lighter(headc, 0.22) } else { headc });
+                    // a grouped clip shows its group's number before its name (ISSUES.md #320)
+                    let mut name_x = cr.left() + 5.0;
+                    if let Some(n) = s.groups.get(&c.id).and_then(|g| s.group_numbers().get(g).copied()) {
+                        let label = format!("G{n}");
+                        let w = 8.0 + 6.0 * label.len() as f32;
+                        let badge = Rect::from_min_size(pos2(cr.left() + 3.0, hb.top() + 2.0), egui::vec2(w, hb.height() - 4.0));
+                        cp.rect_filled(badge, 3.0, Color32::from_black_alpha(110));
+                        cp.text(badge.center(), egui::Align2::CENTER_CENTER, label, FontId::proportional(9.0), Color32::WHITE);
+                        name_x = badge.right() + 4.0;
+                    }
                     cp.text(
-                        pos2(cr.left() + 5.0, hb.center().y),
+                        pos2(name_x, hb.center().y),
                         egui::Align2::LEFT_CENTER,
                         &c.name,
                         FontId::proportional(10.5),
@@ -3425,7 +3442,7 @@ impl App {
                             voff: 0.0,
                             tmin: 0.0,
                             tmax: c.len,
-                            col: PAN_COL,
+                            col: pan_col(),
                             xl: kv_xl,
                             v0: kv_v0,
                             pps: kv_pps,
@@ -3555,7 +3572,7 @@ impl App {
                         voff: 0.0,
                         tmin: 0.0,
                         tmax: f64::MAX / 4.0,
-                        col: if pan { PAN_COL } else { VOL_COL },
+                        col: if pan { pan_col() } else { VOL_COL },
                         xl: kv_xl,
                         v0: kv_v0,
                         pps: kv_pps,
@@ -4469,40 +4486,19 @@ impl App {
                             self.multi_drag.changed = true;
                         }
                     }
+                    // a grouped clip's trim trims the rest of its group by the same amount
+                    // (ISSUES.md #320)
                     MDrag::TrimL { id } => {
-                        if let Some(c) = s.clip_mut(id) {
-                            let end = c.end();
-                            // the audio's start, in timeline time (offset is in source time)
-                            let min_start = (c.start - c.offset / c.speed.max(1e-6)).max(0.0);
-                            let ns = t.min(end - 0.01).max(min_start);
-                            let d = ns - c.start;
-                            c.start = ns;
-                            c.offset += d * c.speed;
-                            c.len -= d;
-                            c.shift_env(d);
-                            // the trimmed side's fade gives way first; together they fit the clip
-                            c.fade_out = c.fade_out.min(c.len);
-                            c.fade_in = c.fade_in.min(c.len - c.fade_out).max(0.0);
+                        if s.find_clip(id).is_some() {
+                            s.trim_group_start(id, t);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
                     }
                     MDrag::TrimR { id } => {
-                        let file_len = s.find_clip(id).and_then(|(a, b)| {
-                            let fid = s.tracks[a].clips[b].file_id;
-                            self.files
-                                .iter()
-                                .find(|f| f.id == fid)
-                                .map(|f| f.data.duration())
-                        });
-                        if let Some(c) = s.clip_mut(id) {
-                            let max_end = c.start
-                                + (file_len.unwrap_or(c.offset + c.len * c.speed) - c.offset)
-                                    / c.speed.max(1e-6);
-                            let ne = t.min(max_end).max(c.start + 0.01);
-                            c.len = ne - c.start;
-                            c.fade_in = c.fade_in.min(c.len);
-                            c.fade_out = c.fade_out.min(c.len - c.fade_in).max(0.0);
+                        if s.find_clip(id).is_some() {
+                            let files = &self.files;
+                            s.trim_group_end(id, t, |fid| files.iter().find(|f| f.id == fid).map(|f| f.data.duration()));
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -5163,10 +5159,10 @@ impl App {
                 ui.add_space(18.0);
                 ui.label(egui::RichText::new("Master").strong());
                 ui.add_space((ui.available_width() - 2.0 * 23.0).max(0.0));
-                if letter_toggle(ui, &mut s.master.mute, "M", MUTE_ON, "Mute the Master") {
+                if letter_toggle(ui, &mut s.master.mute, "M", mute_on(), "Mute the Master") {
                     touched = true;
                 }
-                if letter_toggle(ui, &mut s.master.solo, "S", SOLO_ON, "Solo safe") {
+                if letter_toggle(ui, &mut s.master.solo, "S", solo_on(), "Solo safe") {
                     touched = true;
                 }
             });
@@ -5732,8 +5728,8 @@ fn strip(
         sui.horizontal(|ui| {
             ui.add_space(6.0);
             ui.spacing_mut().item_spacing.x = 3.0;
-            *touched |= letter_toggle(ui, m, "M", MUTE_ON, "Mute");
-            *touched |= letter_toggle(ui, s, "S", SOLO_ON, "Solo");
+            *touched |= letter_toggle(ui, m, "M", mute_on(), "Mute");
+            *touched |= letter_toggle(ui, s, "S", solo_on(), "Solo");
             *touched |= letter_toggle(ui, r, "R", Color32::from_rgb(230, 80, 80), "Arm for Record");
         });
     } else {

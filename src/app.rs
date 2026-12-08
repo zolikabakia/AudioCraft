@@ -1316,6 +1316,9 @@ impl App {
         crate::theme::set_theme(app.prefs.color_theme);
         // the Master plays on the outputs chosen in Preferences > Audio Channel Mapping
         app.apply_out_map();
+        // the MIDI devices chosen in Audio Hardware (none unless chosen)
+        app.engine.ctx.get_or_insert_with(|| cc.egui_ctx.clone());
+        app.open_midi();
         // Preferences > Effects > plug-ins at start-up: the list from the last scan, read from
         // disk without loading any plug-in (loading them all made opening and closing slow);
         // each plug-in loads when it is first used, and Rescan looks for new ones
@@ -1532,6 +1535,12 @@ impl App {
                 Some("help") => {
                     app.extra.help_query = "fade".into();
                     app.extra.help_topic = Some("help.search");
+                }
+                // the Command Palette with a search typed, and the AudioCraft Help window
+                // (ISSUES.md #326)
+                Some("palette") => app.palette = Some(String::new()),
+                Some("manual") => {
+                    let _ = app.exec("help.manual", &cc.egui_ctx);
                 }
                 Some("window") => {
                     app.ws.layout.undock(crate::workspace::PanelId::Markers);
@@ -3563,13 +3572,14 @@ impl App {
         if t.is_some() {
             self.engine.ensure_output();
         }
-        let mut s = self.engine.lock();
-        if let (None, Some(t)) = (s.scrub, t) {
-            // a new spot: nothing from before (effect tails) may sound here
-            s.pos = t;
-            s.flush_effects();
+        let fresh = self.engine.lock().scrub.is_none();
+        if let (true, Some(t)) = (fresh, t) {
+            // a new spot: nothing from before (effect tails) may sound here (flushed outside
+            // the engine's lock, REVIEW item 2)
+            self.engine.flush_effects();
+            self.engine.lock().pos = t;
         }
-        s.scrub = t;
+        self.engine.lock().scrub = t;
     }
 
     /// Start from clean level readings: a new take must not inherit a previous file's peak.
@@ -3619,12 +3629,16 @@ impl App {
                     f.rack_mix,
                     f.rack_power,
                 );
-                let mut s = self.engine.lock();
-                s.source = Source::File(data);
-                s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
-                if (s.pos - start).abs() > 0.01 {
-                    s.flush_effects();
+                let far = {
+                    let mut s = self.engine.lock();
+                    s.source = Source::File(data);
+                    s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
+                    (s.pos - start).abs() > 0.01
+                };
+                if far {
+                    self.engine.flush_effects();
                 }
+                let mut s = self.engine.lock();
                 s.pos = start;
                 s.end = end;
                 s.hold_end = false;
@@ -3663,10 +3677,10 @@ impl App {
                 };
                 let stop_after = (self.prefs.stop_at_end && !looping && !recording && end > 1e8)
                     .then_some(len);
-                let mut s = self.engine.lock();
-                if (s.pos - start).abs() > 0.01 {
-                    s.flush_effects();
+                if (self.engine.lock().pos - start).abs() > 0.01 {
+                    self.engine.flush_effects();
                 }
+                let mut s = self.engine.lock();
                 s.pos = start;
                 s.end = end;
                 s.hold_end = false;
@@ -3702,9 +3716,11 @@ impl App {
         };
         let end = if self.mode == Mode::Waveform { end.min(len) } else { end };
         self.play();
+        if self.engine.lock().playing {
+            self.engine.flush_effects();
+        }
         let mut s = self.engine.lock();
         if s.playing {
-            s.flush_effects();
             s.pos = start;
             s.end = end;
             // the post-roll's end stays where it is, whatever the mix does meanwhile
@@ -3727,10 +3743,11 @@ impl App {
             s.playing = false;
             s.preview = None;
             s.scrub = None;
-            // the effects' tails belong to the audio that was playing: drop them
-            s.flush_effects();
             was
         };
+        // the effects' tails belong to the audio that was playing: drop them (outside the
+        // engine's lock, REVIEW item 2)
+        self.engine.flush_effects();
         self.reset_level_meters();
         if was && self.return_on_stop {
             let o = self.play_origin;

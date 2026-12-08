@@ -25,6 +25,9 @@ fn p1_case_and_slashes_are_one_entry() {
     if cfg!(windows) {
         assert!(same_path(Path::new(r"F:\Music\Song.sesx"), Path::new("f:/music/song.sesx")));
     }
+    // letter case is folded on Windows and macOS, kept on Linux (case-sensitive folders)
+    let folded = same_path(Path::new("/Music/Song.sesx"), Path::new("/music/song.sesx"));
+    assert_eq!(folded, cfg!(any(windows, target_os = "macos")));
     assert!(!same_path(Path::new("a/b.sesx"), Path::new("a/c.sesx")));
 }
 

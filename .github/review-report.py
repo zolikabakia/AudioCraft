@@ -5,9 +5,11 @@ fix list for this project's own code (vendor/ is skipped).
     python review-report.py clippy.json [audit.json] > report.md
 """
 import collections
+import glob
 import json
 import os
 import sys
+from urllib.parse import quote
 
 LIMIT = 60000
 # lints that point at likely bugs or dead code rather than style: listed first
@@ -86,14 +88,22 @@ def audit(path):
     return out
 
 
+def open_list():
+    """The open issues list: ISSUES(N).md, N being the number of open issues."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    found = sorted(os.path.basename(p) for p in glob.glob(os.path.join(here, "ISSUES(*).md")))
+    return found[0] if found else "ISSUES(N).md"
+
+
 def main():
     items, ran = clippy(sys.argv[1])
     adv = audit(sys.argv[2]) if len(sys.argv) > 2 else None
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
+    issues = open_list()
     out = ["<!-- automated review -->", "# Automated review: fix list", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}. "
-               f"Manual review findings are in [ISSUES.md](https://github.com/{repo}/blob/main/ISSUES.md) (open) and [FIXED.md](https://github.com/{repo}/blob/main/FIXED.md) (fixed)." if repo else "Manual review findings are in ISSUES.md (open) and FIXED.md (fixed).")
+               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/main/{quote(issues)}) (open) and [FIXED.md](https://github.com/{repo}/blob/main/FIXED.md) (fixed)." if repo else f"Manual review findings are in {issues} (open) and FIXED.md (fixed).")
     out.append("")
     lint = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
             if ran else "**clippy did not run** (cargo stopped before compiling: see the Clippy step's log); ")

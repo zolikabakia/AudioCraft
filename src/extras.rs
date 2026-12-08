@@ -41,6 +41,30 @@ pub const EXTRA_COMMANDS: &[Cmd] = &[
         doc: "Choose which installed video decoder is used, or download a free one (Edit > Preferences > Video).",
     },
     Cmd {
+        id: "midi.test_note",
+        title: "Send Test Note to MIDI Out",
+        shortcut: "",
+        doc: "Play a short middle C on the MIDI output chosen in Preferences > Audio Hardware, to check it is connected (the MIDI Out light flashes).",
+    },
+    Cmd {
+        id: "midi.rescan",
+        title: "Rescan MIDI Devices",
+        shortcut: "",
+        doc: "Close the MIDI input and output and open them again: for a MIDI device plugged in after AudioCraft started.",
+    },
+    Cmd {
+        id: "edit.export_shortcut_set",
+        title: "Export Shortcut Set...",
+        shortcut: "",
+        doc: "Write the shortcuts in use now to a file, as a named set, to use on another computer or share.",
+    },
+    Cmd {
+        id: "edit.import_shortcut_set",
+        title: "Import Shortcut Set...",
+        shortcut: "",
+        doc: "Read a shortcut set exported from AudioCraft and switch to it; it is kept with your other sets.",
+    },
+    Cmd {
         id: "video.convert_color",
         title: "Convert Video Preview to Rec.709",
         shortcut: "",
@@ -127,6 +151,8 @@ pub struct Extras {
     /// Files a session brought in when it opened (not ones the person opened themselves):
     /// only these close with it (REVIEW item 259).
     pub session_brought: std::collections::HashSet<u64>,
+    /// Open Append reading its files (REVIEW item 231).
+    pub append_job: Option<crate::filecmds::AppendJob>,
     /// Effects copied from a rack (Ctrl+C there), with every setting: Ctrl+V in a rack inserts
     /// them at the picked slot.
     pub fx_clipboard: Vec<crate::dsp::EffectSlot>,
@@ -144,6 +170,13 @@ pub struct Extras {
     pub key_conflict: Option<(String, String, String, String)>,
     /// The Keyboard Shortcuts dialog's search.
     pub key_filter: String,
+    /// Keyboard Shortcuts: the name typed for a new shortcut set.
+    pub key_set_name: String,
+    /// The MIDI devices open now (Preferences > Audio Hardware; ISSUES.md #324).
+    pub midi_in: Option<crate::midi::MidiIn>,
+    pub midi_out: Option<crate::midi::MidiOut>,
+    /// The MIDI ports found (inputs, outputs), listed when Audio Hardware first shows.
+    pub midi_lists: Option<(Vec<String>, Vec<String>)>,
     /// The Mixer was asked for with no session: show it once the New Session dialog made one.
     pub mixer_after_session: bool,
     /// A video being written with the mix (File > Export > Video with Mix): its answer.
@@ -189,6 +222,9 @@ pub struct Extras {
     pub color_asked: Option<PathBuf>,
     /// Decoders found for Preferences > Video (refreshed on demand).
     pub decoder_list: Option<Vec<crate::ffmpeg::Installed>>,
+    /// Preferences > Video: "Other:" was chosen (kept while the path box is still empty or
+    /// holds a found decoder; ISSUES.md #336).
+    pub video_other: bool,
     /// The Generate Speech preview is playing (on the separate preview player).
     pub speech_previewing: bool,
     /// A Save All under way: it waits while a save's question or message is on screen.
@@ -257,6 +293,7 @@ impl Default for Extras {
             rack_window_track: None,
             session_media: Default::default(),
             session_brought: Default::default(),
+            append_job: None,
             fx_clipboard: Vec::new(),
             stretch_settings: None,
             stretch_shown: None,
@@ -265,6 +302,10 @@ impl Default for Extras {
             key_recording: None,
             key_conflict: None,
             key_filter: String::new(),
+            key_set_name: String::new(),
+            midi_in: None,
+            midi_out: None,
+            midi_lists: None,
             splitters: Vec::new(),
             help_topic: None,
             download: None,
@@ -273,6 +314,7 @@ impl Default for Extras {
             download_cancel: Default::default(),
             color_asked: None,
             decoder_list: None,
+            video_other: false,
             speech_previewing: false,
             save_all: None,
             session_target: None,
@@ -341,6 +383,33 @@ impl App {
             "transport.record_ready" => self.toggle_record(),
             "video.decoders" => self.open_prefs("Video"),
             "video.convert_color" => self.convert_video_color()?,
+            "midi.test_note" => {
+                let out = self.extra.midi_out.as_ref().ok_or("Choose a MIDI output first (Edit > Preferences > Audio Hardware).")?;
+                if !out.send(crate::midi::note_msg(0, true, 60, 100)) {
+                    return Err(format!("{} is busy: the note was not sent.", out.port));
+                }
+                out.send_later(crate::midi::note_msg(0, false, 60, 0), std::time::Duration::from_millis(400));
+                self.status = format!("Middle C sent to {}", out.port);
+            }
+            "midi.rescan" => {
+                self.open_midi();
+                self.status = self.midi_status();
+            }
+            "edit.export_shortcut_set" => {
+                use crate::sysui::Ask as _;
+                let name = self.current_set_name();
+                let Some(p) = rfd::FileDialog::new().add_filter("AudioCraft shortcuts", &["json"]).set_file_name(format!("{name}.json")).ask_save() else {
+                    return Ok(true);
+                };
+                self.export_shortcut_set_to(&p, &name)?;
+            }
+            "edit.import_shortcut_set" => {
+                use crate::sysui::Ask as _;
+                let Some(p) = rfd::FileDialog::new().add_filter("AudioCraft shortcuts", &["json"]).ask_file() else {
+                    return Ok(true);
+                };
+                self.import_shortcut_set_from(&p)?;
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -749,7 +818,7 @@ impl App {
                 let hits = if self.extra.help_query.trim().is_empty() { crate::commands::all().collect::<Vec<_>>() } else { App::help_matches(&self.extra.help_query) };
                 egui::ScrollArea::vertical().id_salt("help_list").max_height(380.0).show(&mut cols[0], |ui| {
                     for c in hits {
-                        if crate::cw::selectable(ui, c.id == topic, c.title).clicked() {
+                        if crate::cw::list_row(ui, c.id == topic, c.title).clicked() {
                             pick = Some(c.id);
                         }
                     }
@@ -1258,8 +1327,108 @@ impl App {
     fn apply_keys(&mut self, cfg: crate::shortcuts::KeyConfig) {
         self.prefs.shortcut_overrides = cfg.overrides.clone();
         self.prefs.shortcut_removed = cfg.removed.clone();
+        // the set in use keeps the changes made to it
+        let name = self.prefs.shortcut_set.clone();
+        if let Some(s) = self.prefs.shortcut_sets.iter_mut().find(|s| s.name == name) {
+            s.overrides = cfg.overrides.clone();
+            s.removed = cfg.removed.clone();
+        }
         crate::shortcuts::configure(cfg);
         crate::prefs::save(&self.prefs);
+    }
+
+    /// Open the MIDI devices the preferences choose (closing any open first: on Windows a port
+    /// opens only once). ISSUES.md #324.
+    pub fn open_midi(&mut self) {
+        self.extra.midi_in = None;
+        self.extra.midi_out = None;
+        if crate::midi::disabled() || self.screenshot.is_some() {
+            return;
+        }
+        if !self.prefs.midi_input.is_empty() {
+            self.extra.midi_in = Some(crate::midi::MidiIn::open(&self.prefs.midi_input, self.engine.ctx.clone()));
+        }
+        self.extra.midi_out = crate::midi::MidiOut::open(&self.prefs.midi_output);
+    }
+
+    /// What is open, for the status line (and what could not be).
+    pub fn midi_status(&self) -> String {
+        let inp = match (&self.extra.midi_in, self.prefs.midi_input.as_str()) {
+            (_, "") => "none".to_string(),
+            (Some(m), _) if !m.ports.is_empty() => format!("{} ({} messages so far)", m.ports.join(", "), m.count.load(std::sync::atomic::Ordering::Relaxed)),
+            _ => format!("{} could not be opened (another program may have it)", if self.prefs.midi_input == crate::midi::ALL_INPUTS { "no input" } else { self.prefs.midi_input.as_str() }),
+        };
+        let out = match (&self.extra.midi_out, self.prefs.midi_output.as_str()) {
+            (_, "") => "none".to_string(),
+            (Some(o), _) => o.port.clone(),
+            (None, n) => format!("{n} could not be opened (another program may have it)"),
+        };
+        format!("MIDI In: {inp}; MIDI Out: {out}")
+    }
+
+    /// The shortcut set in use (AudioCraft's own when none is chosen).
+    pub fn current_set_name(&self) -> String {
+        let n = &self.prefs.shortcut_set;
+        if n.is_empty() || !self.prefs.shortcut_sets.iter().any(|s| &s.name == n) {
+            crate::shortcuts::DEFAULT_SET.to_string()
+        } else {
+            n.clone()
+        }
+    }
+
+    /// Keep the shortcuts in use as set `name` and use that set from now on (ISSUES.md #323).
+    pub fn save_shortcut_set(&mut self, name: &str) -> Result<(), String> {
+        let name = crate::shortcuts::store_set(&mut self.prefs.shortcut_sets, name, &crate::shortcuts::config())?;
+        self.prefs.shortcut_set = name.clone();
+        crate::prefs::save(&self.prefs);
+        self.status = format!("Shortcuts kept as \u{201c}{name}\u{201d}");
+        Ok(())
+    }
+
+    /// Switch to shortcut set `name` (the default: AudioCraft's own shortcuts).
+    pub fn use_shortcut_set(&mut self, name: &str) -> Result<(), String> {
+        let cfg = if name == crate::shortcuts::DEFAULT_SET {
+            crate::shortcuts::KeyConfig::default()
+        } else {
+            self.prefs.shortcut_sets.iter().find(|s| s.name == name).map(|s| s.config()).ok_or_else(|| format!("There is no shortcut set \u{201c}{name}\u{201d}."))?
+        };
+        self.prefs.shortcut_set = if name == crate::shortcuts::DEFAULT_SET { String::new() } else { name.to_string() };
+        self.apply_keys(cfg);
+        self.status = format!("Using the shortcut set \u{201c}{name}\u{201d}");
+        Ok(())
+    }
+
+    /// Delete shortcut set `name`; the shortcuts in use stay as they are.
+    pub fn delete_shortcut_set(&mut self, name: &str) {
+        self.prefs.shortcut_sets.retain(|s| s.name != name);
+        if self.prefs.shortcut_set == name {
+            self.prefs.shortcut_set.clear();
+        }
+        crate::prefs::save(&self.prefs);
+    }
+
+    /// Write the shortcuts in use, named `name`, to `p`.
+    pub fn export_shortcut_set_to(&mut self, p: &std::path::Path, name: &str) -> Result<(), String> {
+        let cfg = crate::shortcuts::config();
+        let set = crate::shortcuts::KeySet { name: name.to_string(), overrides: cfg.overrides, removed: cfg.removed };
+        crate::audio::write_atomic(p, crate::shortcuts::export_set(&set).as_bytes()).map_err(|e| format!("Could not write {}: {e}", p.display()))?;
+        self.status = format!("Shortcut set \u{201c}{name}\u{201d} written to {}", p.display());
+        Ok(())
+    }
+
+    /// Read the shortcut set in `p`, keep it, and switch to it.
+    pub fn import_shortcut_set_from(&mut self, p: &std::path::Path) -> Result<(), String> {
+        let meta = std::fs::metadata(p).map_err(|e| format!("Could not read {}: {e}", p.display()))?;
+        if meta.len() > 4 << 20 {
+            return Err("That file is far too big for a shortcut set.".into());
+        }
+        let text = std::fs::read_to_string(p).map_err(|e| format!("Could not read {}: {e}", p.display()))?;
+        let (name, left) = crate::shortcuts::import_set(&text, &mut self.prefs.shortcut_sets)?;
+        self.use_shortcut_set(&name)?;
+        if left > 0 {
+            self.status = format!("Using the shortcut set \u{201c}{name}\u{201d} ({left} entries this AudioCraft doesn't know were left out)");
+        }
+        Ok(())
     }
 
     /// Gives command `id` the shortcut `chord` (none: no shortcut). A chord another command had

@@ -1659,7 +1659,7 @@ impl Effect {
                 ];
                 let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
                 let marks = vec![
-                    (tm.min(1000.0), "1st".into(), crate::fx_ui::VALUE),
+                    (tm.min(1000.0), "1st".into(), crate::fx_ui::value_col()),
                     (
                         (tm * 2.0).min(1000.0),
                         "2nd".into(),
@@ -2093,7 +2093,7 @@ impl Effect {
                     },
                     &ticks,
                     &yticks,
-                    &[(tm.min(1000.0), "Delay".into(), crate::fx_ui::VALUE)],
+                    &[(tm.min(1000.0), "Delay".into(), crate::fx_ui::value_col())],
                     false,
                 );
                 ch |= crate::fx_ui::bank(ui, "Delay", |ui| {
@@ -2177,7 +2177,7 @@ impl Effect {
                     &ticks,
                     &yticks,
                     &[
-                        (lt.min(1000.0), "L".into(), crate::fx_ui::VALUE),
+                        (lt.min(1000.0), "L".into(), crate::fx_ui::value_col()),
                         (rt.min(1000.0), "R".into(), crate::theme::time_blue()),
                     ],
                     false,
@@ -2332,7 +2332,7 @@ impl Effect {
                     &ticks,
                     &[
                         (t1, "Low".into(), crate::theme::time_blue()),
-                        (t2, "Mid".into(), crate::fx_ui::VALUE),
+                        (t2, "Mid".into(), crate::fx_ui::value_col()),
                         (t3, "High".into(), egui::Color32::from_rgb(230, 180, 70)),
                     ],
                     true,
@@ -2450,7 +2450,7 @@ impl Effect {
                     &ticks,
                     &[
                         (g, "Gate".into(), crate::theme::time_blue()),
-                        (c, "Comp".into(), crate::fx_ui::VALUE),
+                        (c, "Comp".into(), crate::fx_ui::value_col()),
                         (lim, "Limit".into(), egui::Color32::from_rgb(230, 180, 70)),
                     ],
                     true,
@@ -2629,7 +2629,7 @@ impl Effect {
                     &ticks,
                     &[
                         (gate, "Gate".into(), crate::theme::time_blue()),
-                        (target, "Target".into(), crate::fx_ui::VALUE),
+                        (target, "Target".into(), crate::fx_ui::value_col()),
                     ],
                     false,
                 );
@@ -2759,13 +2759,8 @@ impl Effect {
                         ui.horizontal(|ui| {
                             for (g, f) in gains.iter_mut().zip(freqs.iter()) {
                                 ui.vertical(|ui| {
-                                    ch |= ui
-                                        .add(
-                                            crate::theme::RSlider::new(g, -20.0..=20.0)
-                                                .vertical()
-                                                .show_value(false),
-                                        )
-                                        .changed();
+                                    // a craft vertical slider (ISSUES.md #325); double-click: flat
+                                    ch |= crate::cw::vslider(ui, g, -20.0..=20.0, 0.0, 0.0, ui.spacing().slider_width.max(120.0)).changed();
                                     let l = if *f >= 1000.0 {
                                         format!("{:.0}k", f / 1000.0)
                                     } else {
@@ -2881,7 +2876,7 @@ impl Effect {
                     &ticks,
                     &[
                         (g, "Gate".into(), crate::theme::time_blue()),
-                        (c, "Comp".into(), crate::fx_ui::VALUE),
+                        (c, "Comp".into(), crate::fx_ui::value_col()),
                         (lim, "Limit".into(), egui::Color32::from_rgb(230, 180, 70)),
                     ],
                     true,
@@ -3766,6 +3761,10 @@ impl Effect {
     pub fn make(&self, rate: f32) -> Box<dyn Processor> {
         #[cfg(test)]
         MAKES.with(|m| m.set(m.get() + 1));
+        if matches!(self, Effect::Plugin { .. }) {
+            // a new plug-in instance: open editors look again for the one that plays
+            PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         match self.clone() {
             Effect::Amplify { gain_db } => Box::new(Gain { g: undb(gain_db) }),
             Effect::ParametricEq { bands, master_db } => {
@@ -4566,6 +4565,16 @@ impl EffectSlot {
     pub fn fresh_copy(&self) -> Self {
         Self { uid: next_slot_uid(), ..self.clone() }
     }
+}
+
+/// Counts the plug-in instances built for playing chains (`Effect::make`): while it holds
+/// still, no open editor's playing instance can have been replaced, so the editors need not
+/// take the engine's lock to look (REVIEW item 133).
+static PLUGIN_ERA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// See `PLUGIN_ERA`.
+pub fn plugin_era() -> u64 {
+    PLUGIN_ERA.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A chain of processors built from slots.

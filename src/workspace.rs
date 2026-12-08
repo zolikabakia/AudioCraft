@@ -168,6 +168,14 @@ pub struct Layout {
     /// A row across the whole window at the bottom.
     pub bottom2: Vec<Group>,
     pub bottom2_h: f32,
+    /// More columns beside the editor than the two fixed ones a side, and more rows above it
+    /// than the one (ISSUES.md #322), each nearer the editor than the ones before it.
+    #[serde(default)]
+    pub more_left: Vec<Column>,
+    #[serde(default)]
+    pub more_right: Vec<Column>,
+    #[serde(default)]
+    pub more_top: Vec<Column>,
     /// Panels in windows of their own (Window > New Window, Undock Panel, the dual-monitor
     /// workspace's second screen).
     #[serde(default)]
@@ -176,6 +184,17 @@ pub struct Layout {
     #[serde(default)]
     pub floats: Vec<FloatPanel>,
 }
+
+/// One more column (or row) of panel groups, and its width (height) in points.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub struct Column {
+    pub groups: Vec<Group>,
+    pub size: f32,
+}
+
+/// The most columns a side of the editor holds, and rows above it.
+pub const MAX_COLUMNS: usize = 4;
+pub const MAX_TOP_ROWS: usize = 3;
 
 /// A panel group floating over the main window: where it stands and how big it is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -215,6 +234,9 @@ impl Layout {
             &mut self.bottom,
             &mut self.bottom2,
         ];
+        for c in self.more_left.iter_mut().chain(self.more_right.iter_mut()).chain(self.more_top.iter_mut()) {
+            v.push(&mut c.groups);
+        }
         for w in self.windows.iter_mut() {
             v.push(&mut w.groups);
         }
@@ -222,6 +244,13 @@ impl Layout {
             v.push(&mut f.groups);
         }
         v
+    }
+
+    /// Drop the more columns and rows above the editor that hold no panel any more.
+    pub fn tidy_more(&mut self) {
+        for more in [&mut self.more_left, &mut self.more_right, &mut self.more_top] {
+            more.retain(|c| !c.groups.is_empty());
+        }
     }
 
     /// Float a panel over the main window at `pos` (points); returns the float's id.
@@ -261,6 +290,7 @@ impl Layout {
             &self.bottom2,
         ]
         .into_iter()
+        .chain(self.more_left.iter().chain(&self.more_right).chain(&self.more_top).map(|c| &c.groups))
         .chain(self.windows.iter().map(|w| &w.groups))
         .chain(self.floats.iter().map(|f| &f.groups))
         .any(|c| c.iter().any(|g| g.tabs.contains(&p)))

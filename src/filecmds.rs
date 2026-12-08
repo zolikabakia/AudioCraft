@@ -447,6 +447,64 @@ pub fn append_all(first: &AudioData, parts: &[&AudioData]) -> AudioData {
     out
 }
 
+/// Open Append reading its files on a worker (REVIEW item 231: they were decoded on the
+/// interface thread, which froze while ten long files were read).
+pub struct AppendJob {
+    /// The file the audio goes onto (None: a new file).
+    pub onto: Option<u64>,
+    /// The first file's name (a new file is named after it).
+    pub stem: String,
+    pub rx: std::sync::mpsc::Receiver<AppendDone>,
+}
+
+/// What the worker read: the files it could not read, and the parts (or the new file).
+pub struct AppendDone {
+    pub skipped: Vec<String>,
+    pub result: Result<AppendResult, String>,
+}
+
+pub enum AppendResult {
+    /// Audio to join onto the file (on the interface thread, as one undoable edit).
+    Onto(Vec<AudioData>),
+    /// A new file, joined on the worker.
+    New { data: AudioData, bits: u16, float: bool },
+}
+
+/// Open Append's work (the worker's part): read every file with `load`, check the memory the
+/// whole result takes, and join a new file. `onto` is the frames, channels and rate of the file
+/// the audio goes onto.
+pub fn append_work(
+    paths: &[PathBuf],
+    onto: Option<(usize, usize, u32)>,
+    load: impl Fn(&std::path::Path) -> Result<audio::LoadedFile, String>,
+) -> AppendDone {
+    let mut skipped = vec![];
+    let mut parts = vec![];
+    for p in paths {
+        match load(p) {
+            Ok(lf) => parts.push(lf),
+            Err(e) => skipped.push(format!("{}: {e}", p.display())),
+        }
+    }
+    let result = (|| {
+        if parts.is_empty() {
+            return Err("None of those files could be opened.".to_string());
+        }
+        // the memory for the whole result is checked first, and the result is built once
+        if let Some((frames, chs, rate)) = onto {
+            let refs: Vec<&AudioData> = parts.iter().map(|p| &p.data).collect();
+            audio::ensure_room(append_bytes(frames, chs, rate, &refs))?;
+            return Ok(AppendResult::Onto(parts.into_iter().map(|p| p.data).collect()));
+        }
+        let (bits, float) = (parts[0].bits, parts[0].float);
+        let first = &parts[0].data;
+        let refs: Vec<&AudioData> = parts[1..].iter().map(|p| &p.data).collect();
+        audio::ensure_room(append_bytes(first.frames(), first.channels(), first.rate, &refs))?;
+        Ok(AppendResult::New { data: append_all(first, &refs), bits, float })
+    })();
+    AppendDone { skipped, result }
+}
+
 /// Move a track's automation with the audio: points inside `a..b` go, points after it move left
 /// by the same amount. Handle offsets travel with their keyframe (they are relative to it), so
 /// only points that disappear need their parallel handle entries removed.
@@ -931,6 +989,95 @@ impl App {
         }
     }
 
+    /// Open Append: the files are read (and a new file joined) on a worker; `tick_append`
+    /// finishes it (REVIEW item 231).
+    pub fn start_open_append(&mut self, paths: Vec<PathBuf>, to_current: bool) -> Result<(), String> {
+        if self.extra.append_job.is_some() {
+            return Err("Open Append is still reading the last files.".into());
+        }
+        let onto = if to_current {
+            let f = self.cur().ok_or("Open a file first: the audio is added to the end of it.")?;
+            Some((self.current, (f.data.frames(), f.data.channels(), f.data.rate)))
+        } else {
+            None
+        };
+        let stem = paths
+            .first()
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Appended".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = self.engine.ctx.clone();
+        let dims = onto.map(|(_, d)| d);
+        let n = paths.len();
+        std::thread::Builder::new()
+            .name("open-append".into())
+            .spawn(move || {
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    append_work(&paths, dims, |p| {
+                        let _slot = crate::imports::DecodeSlot::take();
+                        audio::load(p).map_err(|e| e.to_string())
+                    })
+                }))
+                .unwrap_or_else(|_| AppendDone { skipped: vec![], result: Err("Reading the files stopped with an internal error.".into()) });
+                let _ = tx.send(done);
+                if let Some(ctx) = ctx {
+                    ctx.request_repaint();
+                }
+            })
+            .map_err(|e| format!("Could not start reading the files: {e}"))?;
+        self.extra.append_job = Some(AppendJob { onto: onto.and_then(|(id, _)| id), stem, rx });
+        self.status = format!("Reading {n} files to append...");
+        Ok(())
+    }
+
+    /// Finish an Open Append whose files are read.
+    pub fn tick_append(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.extra.append_job else { return };
+        let done = match job.rx.try_recv() {
+            Ok(d) => d,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(40));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => AppendDone { skipped: vec![], result: Err("Reading the files stopped.".into()) },
+        };
+        let Some(job) = self.extra.append_job.take() else { return };
+        let skipped = if done.skipped.is_empty() { String::new() } else { format!(" (skipped {})", done.skipped.join("; ")) };
+        match done.result {
+            Err(e) => self.status = format!("Open Append: {e}{skipped}"),
+            Ok(AppendResult::New { data, bits, float }) => {
+                self.add_file(format!("{} (appended).wav", job.stem), None, data, bits, float, "Open Append");
+                self.switch_mode(Mode::Waveform);
+                self.status = format!("Appended into a new file{skipped}");
+            }
+            Ok(AppendResult::Onto(parts)) => {
+                // onto the file it was asked for, if it is still open; its length may have
+                // changed meanwhile, so the memory is checked again
+                let Some(id) = job.onto.filter(|id| self.file(*id).is_some()) else {
+                    self.status = "Open Append: the file was closed before its audio was read.".into();
+                    return;
+                };
+                let room = self.file(id).map(|f| {
+                    let refs: Vec<&AudioData> = parts.iter().collect();
+                    audio::ensure_room(append_bytes(f.data.frames(), f.data.channels(), f.data.rate, &refs))
+                });
+                if let Some(Err(e)) = room {
+                    self.status = format!("Open Append: {e}");
+                    return;
+                }
+                let n = parts.len();
+                self.current = Some(id);
+                self.transform("Open Append", move |d, _, _| {
+                    let refs: Vec<&AudioData> = parts.iter().collect();
+                    append_all(d, &refs)
+                });
+                self.switch_mode(Mode::Waveform);
+                self.status = format!("Appended {n} files{skipped}");
+            }
+        }
+    }
+
     /// Run one of `MORE_COMMANDS`. `Ok(false)` = not one of these.
     pub fn exec_more(&mut self, id: &str, ctx: &egui::Context) -> Result<bool, String> {
         match id {
@@ -943,49 +1090,7 @@ impl App {
                 let Some(paths) = self.pick_audio_files() else {
                     return Ok(true);
                 };
-                let mut parts = Vec::new();
-                for p in &paths {
-                    match audio::load(p) {
-                        Ok(lf) => parts.push(lf),
-                        Err(e) => self.status = format!("Skipped {}: {e}", p.display()),
-                    }
-                }
-                if parts.is_empty() {
-                    return Err("None of those files could be opened.".into());
-                }
-                // the memory for the whole result is checked first, and the result is built
-                // once (REVIEW item 231)
-                if to_current {
-                    let n = parts.len();
-                    let (frames, chs, rate) = self.cur().map(|f| (f.data.frames(), f.data.channels(), f.data.rate)).unwrap_or((0, 1, 48000));
-                    let refs: Vec<&AudioData> = parts.iter().map(|p| &p.data).collect();
-                    audio::ensure_room(append_bytes(frames, chs, rate, &refs))?;
-                    self.transform("Open Append", move |d, _, _| {
-                        let refs: Vec<&AudioData> = parts.iter().map(|p| &p.data).collect();
-                        append_all(d, &refs)
-                    });
-                    self.switch_mode(Mode::Waveform);
-                    self.status = format!("Appended {n} files");
-                } else {
-                    let (bits, float) = (parts[0].bits, parts[0].float);
-                    let first = &parts[0].data;
-                    let refs: Vec<&AudioData> = parts[1..].iter().map(|p| &p.data).collect();
-                    audio::ensure_room(append_bytes(first.frames(), first.channels(), first.rate, &refs))?;
-                    let all = append_all(first, &refs);
-                    let stem = paths[0]
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "Appended".into());
-                    self.add_file(
-                        format!("{stem} (appended).wav"),
-                        None,
-                        all,
-                        bits,
-                        float,
-                        "Open Append",
-                    );
-                    self.switch_mode(Mode::Waveform);
-                }
+                self.start_open_append(paths, to_current)?;
             }
             "file.open_selected" => {
                 let Some(id) = self.selected_file.or(self.current) else {
