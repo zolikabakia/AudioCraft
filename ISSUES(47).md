@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 38 open issues** (0 High, 12 Medium, 26 Low; 37 open, 1 fixed in part).
+**On 2026-12-08: 47 open issues** (0 High, 18 Medium, 29 Low; 46 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -14,6 +14,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 341 | Audio engine | Medium | Flushing effects pauses playback while a take records, and can let old audio into the cleared effects | Open | 2026-12-08 |  |
 | 350 | Audio engine | Medium | Blocks missed while stopped are skipped from the start of the next Play | Open | 2026-12-08 |  |
 | 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Open | 2026-12-08 |  |
+| 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Open | 2026-12-08 |  |
+| 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Open | 2026-12-08 |  |
+| 372 | Audio engine | Medium | A zero-length or reversed loop in Waveform outputs a constant value | Open | 2026-12-08 |  |
+| 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 354 | Security and network | Low | A silent program on the recorded port can hold startup for 6 to 12 s | Open | 2026-12-08 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
@@ -21,6 +25,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
 | 359 | Files: open, import, export | Medium | A downloaded decoder that doesn't run still replaces a working one | Open | 2026-12-08 |  |
 | 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
+| 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Open | 2026-12-08 |  |
+| 370 | Files: open, import, export | Medium | Saving a 32-bit integer file as AIFF or FLAC writes it at 16 bits | Open | 2026-12-08 |  |
+| 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Open | 2026-12-08 |  |
+| 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Open | 2026-12-08 |  |
+| 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Open | 2026-12-08 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -49,7 +58,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (4: 4 Medium)
+## Audio engine (8: 7 Medium, 1 Low)
 
 ### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
@@ -87,6 +96,42 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** send at most one request per slot at a time (then the latest values), and put an effect that comes back stale into `spares[i]` instead of dropping it. **Test:** a ramping band-gain lane over many blocks: no allocation on the audio thread after the first.
 
+### - [ ] 367. Input blocks missed before Record are written into the new take as silence (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/engine.rs:947`-`:966` (`lock_for_input`): every input block that misses the lock is added to `owed`, recording or not; the next block that gets the lock writes all of it into whatever take is recording by then. Example: monitoring on, nothing recording, the interface holds the lock while setting up a rack, `owed` grows to 512; the person presses Record and the new take starts with 512 frames of silence, late against the timeline, and says it lost samples.
+
+**Fix:** count `owed` only while recording and for the take it belongs to; drop it when another take, or none, is recording when the lock comes back. **Test:** blocks missed while not recording, then Record: the take starts with real input.
+
+### - [ ] 368. Extra output devices still wait on the engine lock without a limit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/engine.rs:1571` (`build_extra_out`'s callback) calls `shared.lock()` and blocks until it is free, while the main output and the inputs wait a bounded time (#2's fix). A long hold (a VST3 made under the lock in `set_rack` or `sync_mix_chains`) makes a second device miss its deadlines: dropouts, and on WASAPI or CoreAudio the stream can be invalidated and reported lost.
+
+**Fix:** use `lock_within(&shared, block_wait(frames, rate))` there and write silence or a fade when it is not had in time. **Test:** with the lock held, the extra output's block returns within its time.
+
+### - [ ] 372. A zero-length or reversed loop in Waveform outputs a constant value (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/engine.rs:440` (`render`, File source) sets `t = self.loop_start` whenever `t >= self.end`; with `loop_start >= end` that happens on every sample, so the output is `sample_at(d, c, loop_start)` over and over (DC at the speakers) and the playhead never moves. The Multitrack branch guards this case (item 20); the File branch doesn't.
+
+**Fix:** when looping and `end - loop_start < dt`, render silence (or play without the loop), as the Mix branch does. **Test:** a loop with end <= start renders silence and moves on.
+
+### - [ ] 375. If the input probe thread can't start, the input count stays at 2 for the session (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/engine.rs:1768`-`:1771` (`probe_input_channels`) stores `in_probe = Some(rx)` before spawning and ignores a failed spawn; every later call returns early because `in_probe` is set, and `try_recv` keeps saying Disconnected. An 8-input interface shows 2 inputs until another device is chosen.
+
+**Fix:** set `in_probe` only when the spawn worked, or clear it on Disconnected. **Test:** a Disconnected probe is asked again.
+
 ## Security and network (2: 2 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
@@ -107,7 +152,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** use `wait` (or a short limit) as the read timeout for pings, and skip `alive()` in `claim` when `hand_over` just failed against the same record. **Test:** a listener that accepts and never answers: `alive` returns within about a second.
 
-## Files: open, import, export (5: 4 Medium, 1 Low)
+## Files: open, import, export (10: 7 Medium, 3 Low)
 
 ### - [ ] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
 
@@ -145,6 +190,33 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** check `usable` on the staged build in `install_checked`, before the swap, and keep the old build when it fails. **Test:** a staged build that doesn't run: the old build stays.
 
+### - [ ] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/audio.rs:457`-`:461` (`Peaks::build`) starts one scoped thread per 1M samples of each channel with no cap, ignoring `par::threads()` and the Preferences thread limit; a 3-hour 48 kHz stereo file starts about 494 per channel. `scope`'s `spawn` panics when the system refuses a thread (AGENTS.md: never crash), and a worker that panics becomes an empty part (`unwrap_or_default`), shifting all later peaks.
+
+**Fix:** run it through `crate::par::map_min` over the chunk indices, or cap the parts at `par::threads()`. **Test:** a long input builds with at most `par::threads()` threads.
+
+### - [ ] 370. Saving a 32-bit integer file as AIFF or FLAC writes it at 16 bits (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/audio.rs:912`-`:919` (`aiff_bytes`: any depth but 24 or 8 becomes 16) and `:964`-`:967` (`flac_bytes`: anything but 24 becomes 16); `save_encoded` passes the file's own `bits` through. A 32-bit integer WAV saved as `.aif` or `.flac` loses 16 bits of resolution without a word.
+
+**Fix:** map 32-bit integer to 24, or refuse with a message. **Test:** a 32-bit integer file saved as AIFF and FLAC reads back at 24 bits.
+
+### - [ ] 371. A file that fails partway through decoding opens as if complete (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/audio.rs:370`-`:379` (`load`): once some audio is decoded, a decode error (`Err(_) => break`) or the 65th read error ends the loop and `load` returns Ok with no flag. A FLAC on a network share that drops 10 minutes into 60 opens as 10 minutes; Save writes that back over the original and the last 50 minutes are gone.
+
+**Fix:** return a partial-read flag or warning with `LoadedFile`, shown by the interface, and keep Save from writing over the original without asking. **Test:** a stream that fails halfway loads with the flag set.
+
 ### - [ ] 362. A BtbN rebuild during a download looks like a tampered download (Low)
 
 - **Status:** Open
@@ -153,6 +225,24 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/ffmpeg.rs:538`-`:539` fetches the archive (about 100 MB) before the checksum list. BtbN's `latest` release is rebuilt often; if it changes between the two fetches the hashes differ and the person reads "does not match its published checksum".
 
 **Fix:** fetch the checksum list first, and on a mismatch for a `latest` URL retry once or say the release changed. **Test:** none (network).
+
+### - [ ] 373. Cached peaks ignore the "clip float files on open" setting (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/peakcache.rs:20`-`:32`: the cache key is the path, size and modification time, but the decoded data also depends on Preferences > Data "clip float files on open" (`src/audio.rs:399`); `decode` checks only frame and channel counts. A float WAV peaking at +6 dBFS cached with clipping off still shows ±2.0 after the setting is turned on.
+
+**Fix:** put the clip setting (or a decode-options hash) into the key. **Test:** the same file under both settings gives two cache entries.
+
+### - [ ] 374. A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+
+`src/audio.rs:1222`: `std::fs::write(&tmp, ...)?` returns on an error without removing `tmp` (up to several GB in the temp folder, e.g. a nearly full disk). The 24-bit intermediate also refuses anything over 4 GB (about 6.5 hours of 48 kHz stereo) with "save it as 32-bit float or split it", which makes no sense for an MP3.
+
+**Fix:** remove `tmp` on every path (a guard that deletes it when dropped); use a float or RF64 intermediate, or an MP3-specific message. **Test:** a write that fails leaves no temporary file.
 
 ## Effects and plug-ins (5: 2 Medium, 3 Low)
 
@@ -343,7 +433,7 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 - **Status:** Open
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
-`src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
+`src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
 
 **Fix:** move each comment back above its function. **Test:** none (comments).
 
