@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 85 open issues** (1 High, 32 Medium, 52 Low; 84 open, 1 fixed in part).
+**On 2026-12-08: 96 open issues** (1 High, 37 Medium, 58 Low; 95 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -73,6 +73,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
+| 414 | Effects and plug-ins | Medium | Guitar Suite's Mix knob does nothing | Open | 2026-12-08 |  |
+| 415 | Effects and plug-ins | Medium | Generated tones get noisier the longer they are | Open | 2026-12-08 |  |
+| 416 | Effects and plug-ins | Medium | Automating a delay time resizes delay lines on the audio thread | Open | 2026-12-08 |  |
+| 417 | Effects and plug-ins | Medium | Effects added while playing build their big buffers on the audio thread | Open | 2026-12-08 |  |
+| 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Open | 2026-12-08 |  |
+| 419 | Effects and plug-ins | Medium | Replacing a track's rack effect keeps the old effect's automation lanes | Open | 2026-12-08 |  |
+| 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Open | 2026-12-08 |  |
+| 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Open | 2026-12-08 |  |
+| 422 | Effects and plug-ins | Low | `change_speed` has no ratio limit (hardening) | Open | 2026-12-08 |  |
+| 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Open | 2026-12-08 |  |
+| 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Open | 2026-12-08 |  |
 | 343 | Interface | Medium | Reset All Shortcuts empties the named shortcut set in use | Open | 2026-12-08 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -626,7 +637,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** use `std::thread::Builder::new().spawn()` and treat a refusal as an error or no stream. **Test:** none (grep: no `thread::spawn` left outside tests).
 
-## Effects and plug-ins (5: 2 Medium, 3 Low)
+## Effects and plug-ins (16: 7 Medium, 9 Low)
 
 ### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
@@ -645,6 +656,51 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/plugins.rs:355`-`:367` (`locate_vst3`) loads a bundle from any path in plugin-list.json; the only check is `in_removed_folder`, which covers folders removed during this run. `AUDIOCRAFT_PLUGIN_PATH` (which AGENTS.md says replaces the standard folders) and folders removed in an earlier run are ignored: a plug-in kept out that way is still loaded when a session uses it.
 
 **Fix:** load a remembered bundle only when its path is inside a folder in use now (the override or the standard folders, plus the person's folders); otherwise scan. **Test:** with the override set, a listed bundle outside it is not loaded.
+
+### - [ ] 414. Guitar Suite's Mix knob does nothing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:4078` (`Effect::make`): `let _ = mix;` throws the value away and the `Series` is returned fully wet, while the window shows a Mix knob and `auto_params`/`num_mut` offer it for automation. Mix 0.3 sounds the same as 1.0.
+
+**Fix:** blend the dry input with the Series output by `mix` (a dry/wet wrapper). **Test:** Guitar Suite at mix 0 passes the input through unchanged.
+
+### - [ ] 415. Generated tones get noisier the longer they are (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:5991` (`gen_tone`) works the phase out as `(i as f32 * freq / rate as f32).fract()` in f32; after thousands of cycles little precision is left for the fraction. A 1 kHz sine at 48 kHz has a phase error of about 0.007 cycles a sample after 60 s (noise around -27 dBc) and about 0.07 at 600 s (the dialog's limit): an audible buzz.
+
+**Fix:** compute the phase in f64, or keep a running phase that wraps. **Test:** a 600 s tone's last second has a clean spectrum (noise floor below -90 dBc).
+
+### - [ ] 416. Automating a delay time resizes delay lines on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:5315` (`DelayFx::retune`, `l.resize(self.len, 0.0)`), `:5498` (`ModDelay::retune`) and `src/fx2.rs:152` (`AnalogDelay::retune`) grow the lines with `Vec::resize`, run in `Chain::take_built` on the audio thread: a lane sweeping time_ms from 100 to 2000 ms reallocates up to 5 s x rate x 4 B per channel (3.8 MB at 192 kHz) inside the callback, and playback drops out.
+
+**Fix:** make each line its largest size (the 5 s `safe_value` limit) when the processor is built, and change only the read length in `retune`. **Test:** a time sweep under the counting allocator: no allocation while playing.
+
+### - [ ] 417. Effects added while playing build their big buffers on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+The first `process` sizes large buffers: the Convolver's frequency delay line (`src/fx2.rs:1394`, `if self.ch.len() != nc`, several MB for the 6 s cathedral), Spectral's channels (`src/fx2.rs:1637`), Automatic Pitch Correction's line (`src/fx3.rs:485`), the Delay / Chorus / Flanger lines (`src/dsp.rs:5323`, `:5506`); again whenever the channel count changes. Adding a cathedral Convolution Reverb while playing drops out as it comes in.
+
+**Fix:** size these when the processor is built (`make` runs on the builder thread) for the expected channels; keep the lazy path as a fallback. **Test:** each of these processors' first block under the counting allocator: no allocation.
+
+### - [ ] 419. Replacing a track's rack effect keeps the old effect's automation lanes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/rack.rs:529` (`rack_set`): an old uid missing from the new list falls back to its position when the lengths are equal, so `rack_insert` into the same slot (`:568`) or a same-size preset keeps `fx.k.*` lanes (against item 119, "an effect gone takes its lanes along"). A Delay's `fx.0.mix` lane goes on driving the Reverb chosen for slot 0.
+
+**Fix:** drop lanes whose uid is no longer in the rack; remap by uid only. **Test:** replace slot 0's effect: its lanes are gone.
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -672,6 +728,60 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/dialogs.rs:1372` sets `show_readings(...)` but, unlike `src/rack.rs:920`, never sets it back to None after drawing, so the thread-local keeps the last preview meter's readings after the dialog closes; a later effect drawn without setting them shows stale values.
 
 **Fix:** call `crate::fx3::show_readings(None)` after the form. **Test:** after the dialog is drawn, no readings are left set.
+
+### - [ ] 418. Chorus/Flanger, Analog Delay and Phaser tails sink into denormals (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:5520` (`ModDelay` writes `x + delayed * self.fb` unflushed), `src/fx2.rs:175` (AnalogDelay's feedback and low-pass state) and `src/fx2.rs:87` (the Phaser's `*last * self.fb` and all-pass state); item 50's `flush_denormal` went only into `DelayFx`, `Comb` and `Allpass`, and the audio thread sets no FTZ/DAZ. After a Flanger at 0.9 feedback goes quiet, every sample can run 10-100x slower.
+
+**Fix:** run these feedback writes and filter states through `flush_denormal`. **Test:** after a long silence, the states hold no subnormal values.
+
+### - [ ] 420. At low sample rates the Phaser goes unstable and silences the chain after it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/fx2.rs:70`-`:84`: the sweep runs between fixed 200 and 4000 Hz; past Nyquist `tan(PI*f/rate)` turns negative, the all-pass coefficient passes ±1 and the state blows up to inf/NaN. `Chain::process` turns NaN into silence, but the Phaser's state stays NaN: the default Phaser on a 6 kHz file silences the rest of the selection. `every_effect_runs_at_low_sample_rates` passes only because NaN becomes 0.
+
+**Fix:** limit `hi` and `lo` to below about 0.45 x rate in `Phaser::new`, as `Biquad::new` does with `fit`. **Test:** the Phaser at 6 kHz gives finite, non-silent output.
+
+### - [ ] 421. An extreme EQ gain makes a band go silent for good (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:63` (`safe_value`) leaves every `*_db` field unlimited, and `Biquad::new` computes `a = 10^(gain_db/40)`, which underflows to 0 or overflows: a Parametric EQ band at `gain_db: -2000` from a session or preset gets NaN coefficients and the track plays silence.
+
+**Fix:** limit `gain_db` (and similar dB settings) to a sane range in `safe_value` or `Biquad::new`. **Test:** a band at -2000 dB gives finite output.
+
+### - [ ] 422. `change_speed` has no ratio limit (hardening) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/dsp.rs:5704`: unlike `stretch_range` and `pitch_range` (item 127), a ratio near 0 or NaN makes the virtual rate 1 Hz, and `resample` asks for frames x rate samples (about 23 billion for 10 s at 48 kHz): an allocation failure and abort. Today only the dialog's 10-1000 % slider reaches it.
+
+**Fix:** limit `ratio` to `1/STRETCH_MAX..=1/STRETCH_MIN`, 1.0 when not finite. **Test:** `stretch_and_pitch` with ratio 1e-6 and NaN returns at a bounded length.
+
+### - [ ] 423. The Multiband Compressor leaves channels past the 8th unprocessed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/fx2.rs:373`: `bands` is a fixed `[[f32; 3]; 8]` and both loops take `nc.min(8)`, so channels 9 and up pass through while 1-8 are compressed and get makeup gain: a 10-channel file with +6 dB makeup comes out unbalanced.
+
+**Fix:** keep band values for every channel (a scratch Vec sized once), or apply the gains to all. **Test:** a 10-channel file: channels 9 and 10 change like the others.
+
+### - [ ] 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+
+`src/tract.rs:810`: the phase wraps once per sample (`if phase >= 1.0 { phase -= 1.0 }`), so when strong vibrato or intonation makes `f0 * dt` reach 1 or more it stays above 1, `lf.at` stays on its decay branch, and the voice becomes a DC-like hum.
+
+**Fix:** `phase = phase.fract()` (or `rem_euclid(1.0)`), and limit vibrato and intonation. **Test:** f0 above the internal rate keeps phase in 0..1.
 
 ## Interface (7: 1 Medium, 6 Low)
 
