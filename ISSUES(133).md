@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 117 open issues** (1 High, 41 Medium, 75 Low; 116 open, 1 fixed in part).
+**On 2026-12-08: 133 open issues** (1 High, 47 Medium, 85 Low; 132 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -99,6 +99,22 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
+| 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
+| 447 | Interface | Medium | Preferences changes you Cancel are already saved and come back at the next start | Open | 2026-12-08 |  |
+| 448 | Interface | Medium | The Match Loudness panel measures every open file on every frame | Open | 2026-12-08 |  |
+| 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Open | 2026-12-08 |  |
+| 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Open | 2026-12-08 |  |
+| 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Open | 2026-12-08 |  |
+| 452 | Interface | Medium | Saving a workspace while a group is maximised saves the one-panel layout | Open | 2026-12-08 |  |
+| 453 | Interface | Low | A docked Mixer panel's menu can't close, undock or move it | Open | 2026-12-08 |  |
+| 454 | Interface | Low | Space and Enter releases are dropped even when their press wasn't taken | Open | 2026-12-08 |  |
+| 455 | Interface | Low | Save All in the Save Changes question closes nothing outside quitting or Close | Open | 2026-12-08 |  |
+| 456 | Interface | Low | A time display picked from the Selection/View panel menu doesn't stick | Open | 2026-12-08 |  |
+| 457 | Interface | Low | Zoom Out (Amplitude) stops at different limits depending on where it's clicked | Open | 2026-12-08 |  |
+| 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Open | 2026-12-08 |  |
+| 459 | Interface | Low | Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved | Open | 2026-12-08 |  |
+| 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Open | 2026-12-08 |  |
+| 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
@@ -804,7 +820,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** `phase = phase.fract()` (or `rem_euclid(1.0)`), and limit vibrato and intonation. **Test:** f0 above the internal rate keeps phase in 0..1.
 
-## Interface (15: 4 Medium, 11 Low)
+## Interface (31: 10 Medium, 21 Low)
 
 ### - [ ] 343. Reset All Shortcuts empties the named shortcut set in use (Medium)
 
@@ -841,6 +857,60 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/ui_wave.rs:962`: dragging a marker's flag or removing it with a right-click (and Rename Marker and `marker.delete` in Waveform, `src/commands.rs:1737`, `src/dialogs.rs:2322`) makes no history step and doesn't mark the file changed; the next Undo of an audio edit brings back the markers from `marker_hist` as they were, losing later marker changes without notice.
 
 **Fix:** record a history step (or at least a `marker_hist` update and a changed flag) when a Waveform marker is moved, renamed or deleted. **Test:** delete a marker, Undo: the marker is back and the edit before stays.
+
+### - [ ] 447. Preferences changes you Cancel are already saved and come back at the next start (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/prefs_ui.rs:1431` (`audio_device_grid`) and `:1486` (`midi_devices`) call `prefs::save(&self.prefs)` while the window is open, and `self.prefs` then holds the unconfirmed live preview (`apply_prefs_live`, `:519`). Pick another theme, then another output device, then Cancel: the look reverts on screen, but after a restart the cancelled theme is back.
+
+**Fix:** save only the device and MIDI fields into the saved copy (`prefs_before`, or a fresh load), not the whole live prefs. **Test:** change the theme and a device, Cancel: prefs.json keeps the old theme.
+
+### - [ ] 448. The Match Loudness panel measures every open file on every frame (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/dock.rs:2087` (`match_loudness_panel`) calls `measure(&f.data)` for each open file on each frame, reading every sample on the interface thread: two 60-minute stereo files (about 690 M samples) make each repaint take hundreds of milliseconds while the panel shows.
+
+**Fix:** cache the measurement per file id and data pointer, as the Diagnostics panel does. **Test:** two frames with no change measure each file once.
+
+### - [ ] 449. Dragging a splitter can crash on a damaged workspace weight (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/dock.rs:494`-`:497` (`resize_pair`): `(sa + d).clamp(MIN, total - MIN)` panics when a bound is NaN, and the `total < 2.0 * MIN` guard is false for NaN. The sizes come from `split`, NaN when a weight is infinite: a weight of 1e39 in workspaces.json reads as inf, and `wa + wb` (`:502`) can overflow too (AGENTS.md: never crash, no clamp whose bounds can cross).
+
+**Fix:** return early unless `sa`, `sb` and `total` are finite, and keep weights finite on load and here. **Test:** `resize_pair` with an infinite weight doesn't panic.
+
+### - [ ] 450. With Brightness or Saturation moved, every colour lookup rebuilds the whole palette (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/theme.rs:1088`-`:1098` (`palette`) calls `adjusted` on every call when the adjustment isn't neutral (about 55 blends and five contrast searches with `powf`), and every colour getter calls it, thousands of times a frame; `craft_theme_json()` also rebuilds its string from about 30 of them each pass. The interface stutters during playback.
+
+**Fix:** cache the adjusted palette keyed on (theme, brightness bits, saturation bits) and rebuild it only when one changes. **Test:** two lookups with the same settings build the palette once.
+
+### - [ ] 451. Esc anywhere in Preferences cancels the whole window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/prefs_ui.rs:430`: any Escape press of the frame (or `escape_mods`) is taken as Cancel, even when a control used it (clearing the search field, closing a list): after several changes, Esc to clear "dither" from the search closes Preferences and reverts everything.
+
+**Fix:** cancel on Esc only when no popup, list or text field in the window took the key. **Test:** Esc in the search field clears it and keeps the window and its changes.
+
+### - [ ] 452. Saving a workspace while a group is maximised saves the one-panel layout (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/layout.rs:812`: the `panel.max` handler swaps `self.ws.layout` for the maximised one, but `Workspaces::save_current` (`src/workspace.rs:834`; from the Workspace menus and `window.workspace_save`) saves `self.layout`, not `self.maximized`; Reset to Saved Layout or a reset start then brings back a workspace with only that panel. Maximising also keeps only the one panel, not its group as the comment says.
+
+**Fix:** have `save_current` use the layout kept in `maximized` when set (as `remember_current` does), or end the maximised state first. **Test:** maximise, save, reset: the full layout comes back.
 
 ### - [ ] 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
 
@@ -940,6 +1010,96 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/keys.rs:944`: after the drag `env.sort_by(..)` reorders the points, but the handles from `env_mut` aren't reordered with them, so each handle ends up on another keyframe: a mild curve turns into a steep overshoot that is heard.
 
 **Fix:** sort the (point, handle) pairs together, or drop the sort (the bounds already keep the order). **Test:** two keyframes swapped by a drag keep their own handles.
+
+### - [ ] 446. A panel dragged from a one-panel float onto a later float lands in its default spot (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/dock.rs:1100`-`:1128` (`place_tab_drop`): `lay.remove(d.panel)` drops the emptied float and renumbers the rest, then `groups_mut(lay, Region::Over(i))` uses the old index, makes an empty float or points at the wrong one, the anchor isn't found and `lay.show(d.panel)` runs. Markers alone in float A dragged onto float B goes to the left column. Move Panel To takes the same path.
+
+**Fix:** look the target float up by its id (or the anchor via `find_panel`) after the remove. **Test:** drag the only panel of float 0 onto float 1: it joins float 1.
+
+### - [ ] 453. A docked Mixer panel's menu can't close, undock or move it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/theme.rs:2782` (`panel_menu`) keys on the active tab's title, and the check meant for the centre Editor/Mixer tabs (`matches!(key, "Editor" | "Mixer")`) also matches the docked Mixer panel: its ≡ menu greys out Close, Undock, Float, Dock and Move Panel To and lists the Editor's view items.
+
+**Fix:** give the centre tabs their own key or an `is_center` flag. **Test:** a docked Mixer's menu has the panel items.
+
+### - [ ] 454. Space and Enter releases are dropped even when their press wasn't taken (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/layout.rs:477` (`claim_button_keys`) removes every Space or Enter release from the input, including those whose press passed through unbound, so a focused craft button that fires on release never sees it (Ctrl+Enter with no binding).
+
+**Fix:** remember which presses were taken (key and modifiers) and drop only their releases. **Test:** an unbound Ctrl+Enter keeps its release.
+
+### - [ ] 455. Save All in the Save Changes question closes nothing outside quitting or Close (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/dock.rs:2950`: Save and Don't Save Any call `discard_item` when not quitting; the Save All branch doesn't, and `close_also` is filled only while `close_after` is set, so files queued that way are saved but left open.
+
+**Fix:** after Save All, call `discard_item` for each item now saved when not quitting. **Test:** the --screenshot close scenario with Save All closes both files.
+
+### - [ ] 456. A time display picked from the Selection/View panel menu doesn't stick (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/layout.rs:834`-`:836`: the `panel.time_*` requests set `self.time_format` directly, while View > Time Display goes through `set_time_format`, which saves `prefs.time_format`; `apply_prefs_live` then resets it, and a restart forgets it.
+
+**Fix:** call `self.set_time_format(index)` for these requests. **Test:** pick Samples from the panel menu, apply prefs: still Samples.
+
+### - [ ] 457. Zoom Out (Amplitude) stops at different limits depending on where it's clicked (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/layout.rs:2617`: the transport button floors `amp_zoom` at 1.0, the Zoom panel (`src/dock.rs:2372`) and `view.zoom_out_amp` (`src/filecmds.rs:1516`) at 0.25: zoomed out to 0.25 from the panel, the transport's Zoom Out jumps up to 1.0.
+
+**Fix:** use one floor, ideally by having the buttons run the commands. **Test:** the button and the command give the same result.
+
+### - [ ] 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/theme.rs:3248` (`sync_title_bar`) repaints only when `theme_kind()` changes, but brightness and saturation change the header, text and edge colours and even `is_dark()`: at Brightness +1 on a dark theme the panels turn light while the title bar stays dark.
+
+**Fix:** include the brightness and saturation bits in the stored key. **Test:** a brightness change asks for a title bar repaint.
+
+### - [ ] 459. Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/prefs_ui.rs:1559` binds the box to the app's `self.auto_scroll`, not the edited preferences, so Cancel doesn't undo it and a restart forgets it; General has a different setting of the same name (`p.auto_scroll_mode`).
+
+**Fix:** drop the duplicate or bind it to General's preference. **Test:** untick it and Cancel: it is on again.
+
+### - [ ] 460. Some panel layout changes aren't kept across a restart (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/dock.rs:890`: a panel window docked back (Dock Back or its close box) is docked without `self.ws.persist()` (floats persist, `:760`), and the panel-menu close, undock, undock group, close others and maximise (`src/layout.rs:757`-`:826`) change the layout without persisting, while float and dock do: quit after closing a panel from its menu and it is back at the next start.
+
+**Fix:** call `self.ws.persist()` after each of these changes. **Test:** close a panel from its menu: the workspace file no longer lists it.
+
+### - [ ] 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+
+`src/theme.rs:2784`: Undock Panel, Undock Panel Group, Move Panel To, Float Panel, Dock Panel, Close Panel, Close Other Panels in Group and Maximize Panel Group exist only as `panel.*` strings in `handle_panel_request`, missing from `commands.rs`, docs/COMMANDS.md and the palette (AGENTS.md: every feature is a command), and the ` shown for Maximize is bound to nothing.
+
+**Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
 
 ## Tests and startup (8: 1 Medium, 7 Low)
 
