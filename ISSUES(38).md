@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 21 open issues** (0 High, 5 Medium, 16 Low; 20 open, 1 fixed in part).
+**On 2026-12-08: 38 open issues** (0 High, 12 Medium, 26 Low; 37 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -12,18 +12,35 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 |---|---|---|---|---|---|---|
 | 340 | Audio engine | Medium | Under heavy load the input callbacks give up and write silence into the take | Open | 2026-12-08 |  |
 | 341 | Audio engine | Medium | Flushing effects pauses playback while a take records, and can let old audio into the cleared effects | Open | 2026-12-08 |  |
+| 350 | Audio engine | Medium | Blocks missed while stopped are skipped from the start of the next Play | Open | 2026-12-08 |  |
+| 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Open | 2026-12-08 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
+| 354 | Security and network | Low | A silent program on the recorded port can hold startup for 6 to 12 s | Open | 2026-12-08 |  |
+| 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
+| 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Open | 2026-12-08 |  |
+| 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
+| 359 | Files: open, import, export | Medium | A downloaded decoder that doesn't run still replaces a working one | Open | 2026-12-08 |  |
+| 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
+| 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
+| 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
+| 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
+| 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
 | 343 | Interface | Medium | Reset All Shortcuts empties the named shortcut set in use | Open | 2026-12-08 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 347 | Interface | Low | Preferences > Video shows "Other:" after a Cancel while the decoder is automatic | Open | 2026-12-08 |  |
 | 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Open | 2026-12-08 |  |
+| 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Open | 2026-12-08 |  |
+| 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Open | 2026-12-08 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
+| 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
 | 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Open | 2026-12-08 |  |
+| 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Open | 2026-12-08 |  |
+| 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Open | 2026-12-08 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -32,7 +49,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (2: 2 Medium)
+## Audio engine (4: 4 Medium)
 
 ### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
@@ -52,7 +69,25 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** let `flush_outside` take a closure that sets `pos`/`end` under the lock that puts the chains back; while playing or recording, count the paused frames the way `missed`/`skip_frames` does so playback keeps time with the input. **Test:** a flush during recording leaves the take and playback in step; no block at the old position reaches the flushed chain.
 
-## Security and network (1: 1 Low)
+### - [ ] 350. Blocks missed while stopped are skipped from the start of the next Play (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/engine.rs:1627`-`:1653`: when the output callback can't get the engine's lock in time it adds the block to `missed`, whether or not anything plays, and the next block that gets the lock moves `pos` on by that much (`skip_frames`, `:652`). A hold while Play sets things up (the rack built, the source set) is counted, and once `pos = start` and `playing` are set the first block skips it from the new start: the first part of the audio is never heard. In Multitrack while recording the same count goes into `rec_wait`, and `cut_lead` then cuts that much real audio from the start of the take.
+
+**Fix:** count missed blocks only while the same play run is going (clear `missed` when the interface sets a new position or starts playback, e.g. a play epoch `skip_frames` checks). **Test:** a long hold while stopped, then Play: the first block plays from the start.
+
+### - [ ] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/dsp.rs:4824`-`:4850` (`request_rebuild`, item 295's fix): the slot's spare goes to the builder with the first request; while that build is out, every block where the lane moved finds no spare and runs `e.clone()` (the EQ's bands, curve points) on the audio thread, each with a new sequence number. The answer to the first request then fails `asked == seq` in `take_built` (`:4687`) and is dropped, so the spare never comes back and every later rebuild allocates.
+
+**Fix:** send at most one request per slot at a time (then the latest values), and put an effect that comes back stale into `spares[i]` instead of dropping it. **Test:** a ramping band-gain lane over many blocks: no allocation on the audio thread after the first.
+
+## Security and network (2: 2 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -63,7 +98,63 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call `instance::forget()` in `main` once `run_native` returns (always, or on an error), and say which files were not opened. **Test:** hard to reach in a test; a code review of `main`'s ending.
 
-## Effects and plug-ins (1: 1 Medium)
+### - [ ] 354. A silent program on the recorded port can hold startup for 6 to 12 s (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/instance.rs:106`-`:118` (`ask`) always waits `ANSWER` (6 s) for an answer, whatever `wait` it was given, so `alive()` (`:168`, meant as a 500 ms ping) can wait 6 s; `claim()` calls it during startup after `hand_over` already waited on the same port. If AudioCraft crashed and another local program now listens on its port without answering, the window appears 12 s late.
+
+**Fix:** use `wait` (or a short limit) as the read timeout for pings, and skip `alive()` in `claim` when `hand_over` just failed against the same record. **Test:** a listener that accepts and never answers: `alive` returns within about a second.
+
+## Files: open, import, export (5: 4 Medium, 1 Low)
+
+### - [ ] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/ffmpeg.rs:141`-`:158` (`trusted`) refuses any decoder with a group- or world-writable folder above it, and `builds_in` keeps only trusted paths; `private_dir` (`:510`) makes only the decoders folder and the build's folder 0700, while what `tar` unpacks gets the user's umask, 002 on Ubuntu and other systems with per-user groups (folders and `ffmpeg` 0775). The download succeeds, then `find()` finds no decoder, and downloading again changes nothing.
+
+**Fix:** after unpacking, take group and world write off everything under the build's folder (or trust only up to the private root AudioCraft made). **Test:** unpack with umask 002 (a stand-in archive): the build is found.
+
+### - [ ] 353. Relinking to a file that is already open makes no undo step (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/relink.rs:291`-`:308`: when the new path is open already as another file, the session's clips are pointed from `id` to `other`, the placeholder `id` is closed, and no undo step is made; the session history still holds snapshots whose clips name `id`, a file no longer open. Undo of an earlier edit brings back clips that play silence and can't be relinked. The rate check that adding a clip makes is skipped too.
+
+**Fix:** record an undo step (`session_push("Relink Media")`) after pointing the clips at `other`, or keep the file id and swap its audio as the normal relink does; check `other`'s rate against the session. **Test:** relink to an open file, then undo an earlier edit: every clip names an open file.
+
+### - [ ] 358. A decoder download that can't be put in place deletes the build already there (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/ffmpeg.rs:637`-`:639` (`install_checked`) ignores the result of `remove_dir_all(dest)` and only then renames the staging folder. If the rename fails (an `ffmpeg.exe` of that build still running, the folder locked), the old build is partly or wholly gone and `.staging/<id>` stays behind, against the function's own promise that the build already there stays.
+
+**Fix:** move the old folder aside first, move the new one in, delete the old one only once that worked; on a failure put the old one back and remove the staging folder. **Test:** a locked file in the old build: the install fails and the old build is whole.
+
+### - [ ] 359. A downloaded decoder that doesn't run still replaces a working one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/ffmpeg.rs:543`-`:548` (`download_with`) checks `usable(&exe)` only after `install_checked` has deleted the old build and moved the new one in. A build whose checksum matches but needs a newer CPU, a missing library or a newer glibc leaves the person with no decoder and the message that it "was installed but does not run on this computer".
+
+**Fix:** check `usable` on the staged build in `install_checked`, before the swap, and keep the old build when it fails. **Test:** a staged build that doesn't run: the old build stays.
+
+### - [ ] 362. A BtbN rebuild during a download looks like a tampered download (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/ffmpeg.rs:538`-`:539` fetches the archive (about 100 MB) before the checksum list. BtbN's `latest` release is rebuilt often; if it changes between the two fetches the hashes differ and the person reads "does not match its published checksum".
+
+**Fix:** fetch the checksum list first, and on a mismatch for a `latest` URL retry once or say the release changed. **Test:** none (network).
+
+## Effects and plug-ins (5: 2 Medium, 3 Low)
 
 ### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
@@ -74,7 +165,43 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** raise the era where the new processor goes into a live chain (`take_built` / `update_slots` replacing `procs[i]`), not in `make`. **Test:** with the era raised only at the swap, a reattach between build and swap looks again after the swap.
 
-## Interface (5: 1 Medium, 4 Low)
+### - [ ] 360. A remembered VST3 is loaded from folders no longer in use (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/plugins.rs:355`-`:367` (`locate_vst3`) loads a bundle from any path in plugin-list.json; the only check is `in_removed_folder`, which covers folders removed during this run. `AUDIOCRAFT_PLUGIN_PATH` (which AGENTS.md says replaces the standard folders) and folders removed in an earlier run are ignored: a plug-in kept out that way is still loaded when a session uses it.
+
+**Fix:** load a remembered bundle only when its path is inside a folder in use now (the override or the standard folders, plus the person's folders); otherwise scan. **Test:** with the override set, a listed bundle outside it is not loaded.
+
+### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/plugdock.rs:1608` (`is_text_field`, item 131's fix) knows only Win32 Edit/RichEdit/WinForms fields or `DLGC_HASSETSEL`; JUCE plug-ins (many VST3s) draw their text boxes inside one window of their own, so typing a preset name with a space starts or stops playback and the space never arrives.
+
+**Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
+
+### - [ ] 364. Rack effect windows copy the slot and take the engine lock every frame for every effect (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/rack.rs:913` calls `with_live_proc` for every effect shown, to find a meter's readings (item 130); it clones the slot (a Convolution Reverb's impulse response with it) and takes the engine's lock each frame, though only the Loudness Meter and Automatic Pitch Correction have readings.
+
+**Fix:** call it only for effects that have readings. **Test:** a Convolution Reverb window: no lock taken per frame.
+
+### - [ ] 365. The Effect dialog never clears the readings it shows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/dialogs.rs:1372` sets `show_readings(...)` but, unlike `src/rack.rs:920`, never sets it back to None after drawing, so the thread-local keeps the last preview meter's readings after the dialog closes; a later effect drawn without setting them shows stale values.
+
+**Fix:** call `crate::fx3::show_readings(None)` after the form. **Test:** after the dialog is drawn, no readings are left set.
+
+## Interface (7: 1 Medium, 6 Low)
 
 ### - [ ] 343. Reset All Shortcuts empties the named shortcut set in use (Medium)
 
@@ -121,7 +248,25 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** skip an override whose key list became empty because its keys could not be read (keep it only when the file's own list was empty). **Test:** importing a row with only unreadable keys leaves the command's default shortcut.
 
-## Tests and startup (2: 1 Medium, 1 Low)
+### - [ ] 355. Diagnostics' Mark Audio adds markers Undo can't take away (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/dock.rs:2160`-`:2172` (`diag_repair_all`, kind 3) pushes the markers into `f.markers` with no undo step, while the other kinds use `f.push`; the `diagnostics.repair_all` command lets the palette and assistants run it too. Ctrl+Z undoes the edit before and leaves all the markers.
+
+**Fix:** record a marker undo step, as Add Marker does. **Test:** Mark Audio, then Undo: the markers are gone.
+
+### - [ ] 356. Six new commands are on no menu and have no shortcut (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/commands.rs:635`, `:641`, `:737`-`:755`: `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects`, `rack.remove_effects`, `diagnostics.scan` and `diagnostics.repair_all` have empty shortcuts and no menu runs them; the rack and Diagnostics buttons call the helpers directly. AGENTS.md: every command is wired to a menu or shortcut.
+
+**Fix:** add them to the Effects Rack and Diagnostics menus, and let the panel buttons run them through `exec`. **Test:** a test that each command is reachable from a menu or a shortcut.
+
+## Tests and startup (3: 1 Medium, 2 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -159,7 +304,16 @@ state.
 test hold the file the way the save looks at it, or make the save fail the same way every time.
 **Test:** the test passes 20 parallel runs in a row.
 
-## Code quality (3: 3 Low)
+### - [ ] 361. Two FFmpeg tests fail on a fresh Windows clone (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/tests.rs:1993` and `src/tests_app.rs:2031` now `expect` the bundled FFmpeg on Windows (chosen in #173's fix so the tests can't pass without running), but `vendor/ffmpeg/bin` is in .gitignore and only the Windows CI build downloads it, so `cargo test` fails on a developer's fresh clone with nothing wrong in the code.
+
+**Fix:** skip with a message when FFmpeg is missing outside CI (e.g. expect it only when `CI` is set), or fetch it in the test setup. **Test:** a run without vendor/ffmpeg/bin passes locally and still fails in CI.
+
+## Code quality (5: 5 Low)
 
 ### - [ ] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
@@ -183,6 +337,24 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 `src/prefs_ui.rs:231`-`:235` (#336's fix): `decoder_choice` and `decoder_pick` were put between `text_field`'s doc comment and `text_field`, so `decoder_choice` starts "A craft text field over a preference..." and `text_field` has no doc.
 
 **Fix:** move the two new functions above `text_field`'s doc comment. **Test:** none (a comment).
+
+### - [ ] 357. Doc comments sit on the wrong items in audio.rs and mcp.rs (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+
+`src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
+
+**Fix:** move each comment back above its function. **Test:** none (comments).
+
+### - [ ] 366. Test helpers' doc comments still say 5 s (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+
+`src/tests_app.rs:3471` (`wait_relinks`) and `src/tests_rules.rs:352` (`wait_clear_missing`) say "at most 5 s" but wait `WAIT_DEADLINE` (60 s); `wait_for` (`src/tests_app.rs:8898`) has its old doc line left above the new one. One failing wait now takes half of AGENTS.md's 120 s limit.
+
+**Fix:** fix the comments; consider a shorter deadline. **Test:** none (comments).
 
 ## Checks on real hardware and software (7: 7 Low)
 
