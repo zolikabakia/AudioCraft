@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 70 open issues** (0 High, 27 Medium, 43 Low; 69 open, 1 fixed in part).
+**On 2026-12-08: 85 open issues** (1 High, 32 Medium, 52 Low; 84 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -43,6 +43,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Open | 2026-12-08 |  |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
 | 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
+| 399 | Files: open, import, export | High | A damaged workspaces.json crashes AudioCraft on start | Open | 2026-12-08 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Open | 2026-12-08 |  |
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
@@ -53,6 +54,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Open | 2026-12-08 |  |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Open | 2026-12-08 |  |
 | 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Open | 2026-12-08 |  |
+| 400 | Files: open, import, export | Medium | Imported settings choose which program AudioCraft runs as the video decoder | Open | 2026-12-08 |  |
+| 401 | Files: open, import, export | Medium | A pan of ±1 % reopens from .sesx as hard right or left | Open | 2026-12-08 |  |
+| 402 | Files: open, import, export | Medium | Volumes above +12 dB come back at the wrong level from .sesx | Open | 2026-12-08 |  |
+| 403 | Files: open, import, export | Low | A group id near u64::MAX in a session gives every new track and clip the same id | Open | 2026-12-08 |  |
+| 404 | Files: open, import, export | Medium | Relinking a file can throw away edits made while its audio is read | Open | 2026-12-08 |  |
+| 405 | Files: open, import, export | Low | After a split, each part keeps a fade that can be longer than itself | Open | 2026-12-08 |  |
+| 406 | Files: open, import, export | Low | A video whose sound runs far past its claimed length fills memory | Open | 2026-12-08 |  |
+| 407 | Files: open, import, export | Medium | The suggested export name can put the file outside the chosen folder | Open | 2026-12-08 |  |
+| 408 | Files: open, import, export | Low | A .sesx save lowers envelope volumes above +6 dB without a word | Open | 2026-12-08 |  |
+| 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Open | 2026-12-08 |  |
+| 410 | Files: open, import, export | Low | An import can stay "loading" for ever when reading its metadata panics | Open | 2026-12-08 |  |
+| 411 | Files: open, import, export | Low | On Unix, opening a session that is a FIFO or device never finishes | Open | 2026-12-08 |  |
+| 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Open | 2026-12-08 |  |
+| 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Open | 2026-12-08 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -384,7 +399,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** remember the time of the last attempt and wait 250 ms (or longer, growing) before the next. **Test:** with the port taken, attempts are at least 250 ms apart.
 
-## Files: open, import, export (10: 7 Medium, 3 Low)
+## Files: open, import, export (25: 1 High, 12 Medium, 12 Low)
+
+### - [ ] 399. A damaged workspaces.json crashes AudioCraft on start (High)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/workspace.rs:754` (`parse_lenient`): when workspaces.json is valid JSON but not an object (`[1]`, `5`, `true`), the Workspaces read fails and `v["layout"] = l` panics (serde_json's IndexMut panics on anything but an object or null). The same comes from Import Application Settings with `{"files":{"workspaces.json":[1]}}` (AGENTS.md: never crash).
+
+**Fix:** return `(Workspaces::default(), true)` unless `v` is an object, as `prefs::parse_lenient` does. **Test:** `parse_lenient` of `[1]`, `5`, `true` and `"x"` returns the default.
 
 ### - [ ] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
 
@@ -449,6 +473,51 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** return a partial-read flag or warning with `LoadedFile`, shown by the interface, and keep Save from writing over the original without asking. **Test:** a stream that fails halfway loads with the flag set.
 
+### - [ ] 400. Imported settings choose which program AudioCraft runs as the video decoder (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/export.rs:300` (Import Application Settings) writes the other preferences.json as it is, `video_decoder_exe`, `video_decoder_folder` and `video_decoder_repos` with it; `video::ensure_decoder` (`src/video.rs:376`-`:379`) runs `video_decoder_exe` with no trust check whenever it is an absolute path to an existing file. A settings file someone sends can name `C:\Users\Public\x.exe` (or a share path), run at the next video import. It also turns the MCP server on at any level with confirmation off (`mcp_enabled`, `mcp_level`, `mcp_confirm`).
+
+**Fix:** keep this computer's decoder paths and MCP fields on import (as for `mcp_token`), or ask before taking them. **Test:** an imported bundle naming a decoder and MCP on leaves both as they were.
+
+### - [ ] 401. A pan of ±1 % reopens from .sesx as hard right or left (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/sesx.rs:86` (`pan_norm`) reads any |v| <= 1 as the -1..1 scale, but export writes pan as a whole percent (`(t.pan * 100.0).round()`, `:1146`, `:1166`, `:1168`): a saved `1` comes back as 1.0, so a track at 1 R plays 100 % right; -0.006 rounds to -1 and comes back hard left. Track pan, clip pan keyframes and track pan automation are all affected.
+
+**Fix:** read AudioCraft's own values always as percent (mark its own files), or write a scale that can't be mistaken. **Test:** pan 0.01 and -0.006 survive a save and reopen.
+
+### - [ ] 402. Volumes above +12 dB come back at the wrong level from .sesx (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/sesx.rs:58` (`volume_db`) reads any value above 4.0 as decibels, but export writes linear gain (`lin(db)`, `:1123`, `:1160`, `:1178`) and tracks go to +15 dB (clips to +48 dB): a track at +14 dB is written 5.01 and reopens at +5.01 dB, 9 dB quieter.
+
+**Fix:** read AudioCraft's own linear values as linear across the whole range, or write values that can be told apart. **Test:** +14 dB track and +40 dB clip survive a save and reopen.
+
+### - [ ] 404. Relinking a file can throw away edits made while its audio is read (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/relink.rs:329` (`finish_relink`) replaces `data` and `history` and sets `saved_pos = Some(0)` without checking `dirty()` again; `relink_file` refused a file with changes only when the relink was asked for. Amplify applied while a long WAV is decoded is overwritten by the disk audio and the history reset to the single step "Relink", without a prompt.
+
+**Fix:** in `finish_relink`, refuse (noted in the row) when the file is no longer offline and is dirty, or when its `hist_pos` or `version` changed since the request. **Test:** an edit between the request and the answer survives.
+
+### - [ ] 407. The suggested export name can put the file outside the chosen folder (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/export.rs:67` (`ExportOpts::path`) joins the name as given; the default mixdown name is `format!("{}_mixdown", s.name)` with `s.name` from the session file. A .sesx with `<name>..\..\Startup\x</name>` prefills `..\..\Startup\x_mixdown`, and OK writes there. Item 229 fixed the same only for backups.
+
+**Fix:** run the name through `library::safe_file_stem` (or refuse separators) before joining. **Test:** a name with `..` and separators stays inside the folder.
+
 ### - [ ] 362. A BtbN rebuild during a download looks like a tampered download (Low)
 
 - **Status:** Open
@@ -475,6 +544,87 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:1222`: `std::fs::write(&tmp, ...)?` returns on an error without removing `tmp` (up to several GB in the temp folder, e.g. a nearly full disk). The 24-bit intermediate also refuses anything over 4 GB (about 6.5 hours of 48 kHz stereo) with "save it as 32-bit float or split it", which makes no sense for an MP3.
 
 **Fix:** remove `tmp` on every path (a guard that deletes it when dropped); use a float or RF64 intermediate, or an MP3-specific message. **Test:** a write that fails leaves no temporary file.
+
+### - [ ] 403. A group id near u64::MAX in a session gives every new track and clip the same id (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/sesx.rs:912`: `next_id` is `max(group ids).saturating_add(1)`, u64::MAX for such an id, and `Session::id()` keeps returning it; the .acsession loader (`src/app.rs:5446`) is the same, `check_session_parts` (item 93) bounding track and clip ids but not `groups`. After two splits both new clips share u64::MAX; `find_clip` finds the first, and deleting either removes both.
+
+**Fix:** refuse or renumber group ids above `MAX_ID` (2^53) in both loaders. **Test:** a session with a huge group id opens with ids below MAX_ID.
+
+### - [ ] 405. After a split, each part keeps a fade that can be longer than itself (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/session.rs:1373`: the left part keeps `fade_in`, the right `fade_out`, with no `keep_fades_apart`; Ripple Delete splits through `split_clip` too. A 10 s clip with an 8 s fade-in split at 1 s leaves a 1 s clip with an 8 s fade-in, never above 1/8 gain, and a .sesx save writes a fade longer than the clip.
+
+**Fix:** call `keep_fades_apart()` on both halves after setting their lengths. **Test:** split inside a long fade: both parts' fades fit them.
+
+### - [ ] 406. A video whose sound runs far past its claimed length fills memory (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/video.rs:842` (`stream_audio_part`, single part and the open-ended last part): `ensure_room` is checked against the claimed duration only, no `-t` is passed and `push` grows without limit; an .mp4 claiming 10 s but holding 12 h of audio streams about 16 GB until the allocation fails and AudioCraft aborts.
+
+**Fix:** stop at the claimed frames plus a margin, or pass `-t` for the claimed duration. **Test:** a stand-in stream longer than claimed is cut at the margin.
+
+### - [ ] 408. A .sesx save lowers envelope volumes above +6 dB without a word (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/sesx.rs:82` (`env_key_value`) clamps at 1.0 (+6.02 dB), but clip envelopes are written as env + gain_db (`:1134`, gain up to +48 dB) and volume automation allows +15 dB; `compat::issues` doesn't list it. A clip at +10 dB with an envelope at 0 dB reopens 4 dB quieter.
+
+**Fix:** list it in `compat::issues`, or move the excess into the clip or track gain on export. **Test:** a +10 dB clip with an envelope survives, or the compatibility window names it.
+
+### - [ ] 409. A video export can write over the source video it is reading (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/video.rs:1111`: the partial file is `<stem>.partial.<ext>` beside the output, and the decoder runs with `-y`. With the source named `Take.partial.mp4` and the export going to `Take.mp4`, ffmpeg truncates its own input and the cleanup deletes it.
+
+**Fix:** use a unique temporary name (process id and a serial) and refuse when it is the same file as the source. **Test:** an export whose partial name equals the source refuses.
+
+### - [ ] 410. An import can stay "loading" for ever when reading its metadata panics (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/imports.rs:147`: `has_bext`, `read_wav_meta` and `library::file_id` run outside the `catch_unwind` item 102 added, so a panic there ends the worker before it sends its event; `pending` keeps the id and its placements wait for ever.
+
+**Fix:** move the metadata reads inside the caught closure, or catch them separately and send `wav_meta: None`. **Test:** a panicking metadata read still ends the import.
+
+### - [ ] 411. On Unix, opening a session that is a FIFO or device never finishes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/library.rs:546` (`read_session_bytes`) checks `metadata().len()`, 0 for a FIFO or `/dev/zero`, then `std::fs::read`s with no cap on the interface thread: `x.sesx` linked to /dev/zero grows memory without end.
+
+**Fix:** refuse anything that isn't a regular file, and read with `take(MAX_SESSION_BYTES + 1)`. **Test:** opening a FIFO path returns an error.
+
+### - [ ] 412. Revert to Saved keeps the old sample type and markers, and decodes on the interface thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/filecmds.rs:1204`: only `data` is pushed while `saved_pos` is set; `bits`, `float` and the markers stay as they were. A 16-bit file converted to 32-bit float, then reverted, looks saved but the next Save writes float.
+
+**Fix:** take `bits`, `float` and the markers from the reload too, and decode through the import queue. **Test:** convert, revert: the file's type is the disk's.
+
+### - [ ] 413. Video playback and export threads still panic when the system refuses a thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+
+`src/video.rs:1451` (`PlayStream::launch`), `:1288` (`FrameSeeker::new`) and `:1201` (the stderr reader in `mux_audio_with`) use `std::thread::spawn`, which panics on the interface thread when no thread can be made (item 237 changed the others to `Builder::spawn`).
+
+**Fix:** use `std::thread::Builder::new().spawn()` and treat a refusal as an error or no stream. **Test:** none (grep: no `thread::spawn` left outside tests).
 
 ## Effects and plug-ins (5: 2 Medium, 3 Low)
 
