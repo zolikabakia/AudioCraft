@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 133 open issues** (1 High, 47 Medium, 85 Low; 132 open, 1 fixed in part).
+**On 2026-12-08: 145 open issues** (1 High, 48 Medium, 96 Low; 144 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -123,6 +123,18 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
 | 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
+| 462 | Tests and startup | Medium | The tests for items 92 and 93 pass for the wrong reason | Open | 2026-12-08 |  |
+| 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
+| 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
+| 465 | Tests and startup | Low | The "request while Preferences is open" check passes when the Allow button never appears | Open | 2026-12-08 |  |
+| 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Open | 2026-12-08 |  |
+| 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Open | 2026-12-08 |  |
+| 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Open | 2026-12-08 |  |
+| 469 | Tests and startup | Low | item303's lock test has about 20 ms of margin | Open | 2026-12-08 |  |
+| 470 | Tests and startup | Low | p2_write_guards_find_a_file_another_program_replaced can pass without a kept identity | Open | 2026-12-08 |  |
+| 471 | Tests and startup | Low | item107's test never runs Save Selection As | Open | 2026-12-08 |  |
+| 472 | Tests and startup | Low | EnvGuard restores a key listed twice to the test's value | Open | 2026-12-08 |  |
+| 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Open | 2026-12-08 |  |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
 | 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
 | 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
@@ -1101,7 +1113,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
 
-## Tests and startup (8: 1 Medium, 7 Low)
+## Tests and startup (20: 2 Medium, 18 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1118,6 +1130,15 @@ not checked). Open With > AudioCraft opens an empty editor, and nothing happens 
 **Fix:** handle the open-files event and pass the paths to the same opener as argv and
 `instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
 into the open queue, plus a manual check on macOS.
+
+### - [ ] 462. The tests for items 92 and 93 pass for the wrong reason (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:304`: the track JSON `{ "id": u64::MAX, "name": "T" }` lacks required Track fields, so `check_session_parts` fails on a parse error before the item 93 check (huge ids refused) runs; item 92's test (`:103`) has the same mistake, its future-effect track missing `id` and `volume_db`, and `e.contains("tracks")` matches either way. Removing the MAX_ID check (`src/app.rs:249`-`:258`) or letting unknown effects parse leaves both green.
+
+**Fix:** build the track from a real saved session (`v["tracks"][0]`) changing only the id or the effect, and assert the exact reason. **Test:** each test fails with its check removed.
 
 ### - [ ] 338. A save test failed once in a parallel run (Low)
 
@@ -1192,6 +1213,105 @@ test hold the file the way the save looks at it, or make the save fail the same 
 `src/tests_review.rs:2382`: the test changes the process's current folder and restores it only at the end; a panic in between leaves later tests in the same run resolving relative paths against the temporary folder.
 
 **Fix:** restore the folder in a drop guard, as `EnvGuard` does for variables. **Test:** none (test hygiene).
+
+### - [ ] 463. The reverb settings check can't fail if its JSON stops parsing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:926` (items 184, 185, 243): the assertions sit inside `if let Ok(e) = serde_json::from_value::<Effect>(wild)`, the mistake of #441 at a place it doesn't name; renaming the Reverb variant or `damping` skips them.
+
+**Fix:** `.expect` the parse and keep the assertions unconditional. **Test:** renaming the field fails the test.
+
+### - [ ] 464. Many tests still wait a fixed number of frames instead of WAIT_DEADLINE (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+Item 170 (fixed) left these: imports waited 200 frames with no sleep (`src/tests_app.rs:284`, `:336`, `:442`, `:473`, `:590`), relink searches 200 x 5 ms (`:3423`, `:3433`), background save 3000 x 2 ms (`:3150`), export 2000 x 2 ms (`:3188`, `:3210`), MCP holds 400 x 5 ms (`:5089`, `:5100`, `:5162`, `:5181`, `:5304`, `:9081`). On a loaded machine an import takes longer than 200 fast frames and the test fails at random.
+
+**Fix:** use `wait_for` or a loop timed by `WAIT_DEADLINE` wherever a worker is awaited. **Test:** none (test hygiene); a slowed import still passes.
+
+### - [ ] 465. The "request while Preferences is open" check passes when the Allow button never appears (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_app.rs:4650`: `if let Some(r) = find_named(..)` skips the press, and only `seen.is_empty()` is asserted, so the confirm window not drawing over Preferences goes unnoticed; the hover loop at `:4599` is the same.
+
+**Fix:** `.expect` the button and assert `allow_all` or the pending state afterwards. **Test:** hiding the confirm window fails the test.
+
+### - [ ] 466. Test folders named only by process id are still left behind on a failure (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:11`), `tests_review::temp` (`:9`) and dozens of folders in tests.rs and tests_app.rs (e.g. `src/tests.rs:537`, `:2200`; `src/tests_app.rs:260`, `:3128`, `:5665`) are removed only by a line at the end, and `sweep_old_test_folders` (`src/prefs.rs:644`) doesn't know prefixes such as `ac-rules-`, `ac_save_bg_`, `audiocraft-item98-`, `ac-sesx-`: every failing run leaves its folder in %TEMP%.
+
+**Fix:** use `tests::TestDir` there, or add the prefixes to the sweep. **Test:** a panicking test leaves no folder.
+
+### - [ ] 467. EnvGuard is unsafe in the parallel runs the project itself makes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_app.rs:626`: `EnvGuard` relies on one thread ("SAFETY: the tests run on one thread"), but rebuild_check runs `cargo test` with several (see #338); `PATH=""` from `dropping_a_video_without_decoder_is_refused_cleanly` is then seen by tests starting processes, and `set_var` beside `var_os` in other threads is undefined behaviour.
+
+**Fix:** hold a global Mutex for the guard's lifetime and take it in tests that read PATH or start processes, or run such tests serially. **Test:** none (test hygiene).
+
+### - [ ] 468. item129 leaves VST3 host state changed and depends on test order (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:3455` (`item129_first_vst3_use_scans_nothing`): `set_search_paths` stays pointing at a deleted TestDir, the remembered stand-in stays findable, a panic before `register_folders(&[])` leaves user folders set, and its `!is_scanned()` and `scan_count() == before + 1` depend on no earlier test having scanned.
+
+**Fix:** save and restore search paths, user folders and remembered descriptors in a drop guard; compare scan counts only from this test's work. **Test:** none (test hygiene).
+
+### - [ ] 469. item303's lock test has about 20 ms of margin (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:1815` (`item303_a_short_hold_still_renders_the_block`): the other thread holds the lock 50 ms plus scheduling delay while `lock_within` gives up at `block_wait` (asserted only >= 70 ms); a holder woken late on a busy runner fails it without a bug.
+
+**Fix:** hold a small fraction of the limit (e.g. a quarter), or check the lock is had once the holder releases. **Test:** none (test timing).
+
+### - [ ] 470. p2_write_guards_find_a_file_another_program_replaced can pass without a kept identity (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_rules.rs:270`: when `refresh_disk_identity` keeps nothing, `kept` is None and `assert_ne!(file_id(&p), kept)` passes trivially, so item 289's replaced-file case goes untested.
+
+**Fix:** `.expect` the kept identity before the rename. **Test:** a `refresh_disk_identity` that stores nothing fails the test.
+
+### - [ ] 471. item107's test never runs Save Selection As (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:175` (`item107_save_selection_never_writes_over_an_open_file`) only calls `file_at`, already covered by `p2_finds_the_open_file_by_identity`; removing the check from Save Selection As leaves it green.
+
+**Fix:** drive `save_selection_as` through the save-path hook with the open file's path and assert the refusal and the file unchanged. **Test:** removing the check fails the test.
+
+### - [ ] 472. EnvGuard restores a key listed twice to the test's value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_app.rs:630`-`:636`: `drop` restores in the order the keys were set; with one key twice, the first override is written back last and stays for every later test.
+
+**Fix:** restore in reverse order, or ignore repeated keys in `set`. **Test:** a guard setting PATH twice restores the original.
+
+### - [ ] 473. item104's test claims to check negative-length clips but doesn't (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+
+`src/tests_review.rs:290`-`:296`: `let mut c = Session::new(..); let _ = &mut c;` is never used, and under "a clip of negative length is left out by the load" the test checks a track height; `sanitize_loaded` could stop dropping such clips (item 143) unnoticed.
+
+**Fix:** add a negative-length clip and assert the load drops it, or remove the claim and the dead lines. **Test:** a `sanitize_loaded` that keeps the clip fails the test.
 
 ## Build and release (5: 5 Low)
 
