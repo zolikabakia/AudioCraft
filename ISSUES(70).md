@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 57 open issues** (0 High, 21 Medium, 36 Low; 56 open, 1 fixed in part).
+**On 2026-12-08: 70 open issues** (0 High, 27 Medium, 43 Low; 69 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -30,6 +30,19 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
 | 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Open | 2026-12-08 |  |
+| 386 | MCP | Medium | After Allow, a change can land on another clip, effect or keyframe than the one shown | Open | 2026-12-08 |  |
+| 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Open | 2026-12-08 |  |
+| 388 | MCP | Medium | The Allow window can hide part of a change | Open | 2026-12-08 |  |
+| 389 | MCP | Medium | A change can run after the assistant was told 504 and retried | Open | 2026-12-08 |  |
+| 390 | MCP | Medium | set_automation can panic on a plug-in parameter with a NaN range | Open | 2026-12-08 |  |
+| 391 | MCP | Low | get_changes misses edits once a file's history is full | Open | 2026-12-08 |  |
+| 392 | MCP | Low | At "Navigate & play" the assistant can change the saved session through the metronome | Open | 2026-12-08 |  |
+| 393 | MCP | Low | The Allow window promises Ctrl+Z for commands that have no undo | Open | 2026-12-08 |  |
+| 394 | MCP | Medium | get_changes reports opening another session as an Undo | Open | 2026-12-08 |  |
+| 395 | MCP | Low | get_changes can drop changes without saying so | Open | 2026-12-08 |  |
+| 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Open | 2026-12-08 |  |
+| 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
+| 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Open | 2026-12-08 |  |
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
@@ -251,6 +264,125 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/ffmpeg.rs:591`-`:602` (`listed_sha256`) accepts a hash with no file name after it for whatever `name` was asked, meant for gyan.dev's single-hash file but applied inside multi-line lists too. A bare hash line ahead of BtbN's entries would be returned for every archive: a good download refused, or another file's hash accepted.
 
 **Fix:** accept a hash-only line only when the list holds exactly one non-empty line. **Test:** a list with a bare hash and a named entry returns the named one.
+
+## MCP (13: 6 Medium, 7 Low)
+
+### - [ ] 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1202`-`:1208` (`mcp_run_allowed`) checks only that the description text is unchanged, and that text holds indices (clip, slot, keyframe) and the track name only. The assistant asks remove_clip {track:0, clip:2}; while it waits the person deletes clip 1; the text is the same, so Allow deletes what was clip 3, which nobody approved. The same for set_clip, remove/move/set_effect after slots shift, and set_curve after keyframes change.
+
+**Fix:** put the clip id or name, the effect name and the keyframe time into `mcp_describe`, or record the target ids when the change is queued and refuse if they changed. **Test:** queue remove_clip, delete an earlier clip, Allow: refused.
+
+### - [ ] 387. The assistant can change the selection while its command waits for Allow (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1426`: a waiting run_command acts on whatever is selected when it finally runs, and set_selection and set_playhead are level 1, run at once while a level-2 command waits. The person selects 0.2 s; the assistant asks edit.delete (shown as 'run "Delete"'), then sends set_selection 0-600 s; Allow deletes 10 minutes.
+
+**Fix:** put the selection or playhead the command will use into the Allow text and refuse if it changed, or hold the assistant's level-1 calls while one of its changes waits. **Test:** queue edit.delete, change the selection through MCP, Allow: refused.
+
+### - [ ] 388. The Allow window can hide part of a change (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2807`-`:2810` (`describe_call`) cuts the arguments to 80 characters, and serde_json sorts keys alphabetically, so a long early argument pushes later ones out of view: set_clip {name: 64 harmless characters, stretch_percent: 1000} shows as a rename while the clip is also stretched 10x. set_routing and set_automation can hide arguments the same way.
+
+**Fix:** describe each known argument in full, or list every argument on its own line in the Allow window. **Test:** a set_clip with a long name: every argument is in the text.
+
+### - [ ] 389. A change can run after the assistant was told 504 and retried (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1063`: the 60 s Allow timeout counts from when the change was queued (`McpPending.at`), not from when it arrived, and `mcp_run_allowed` never checks `REPLY_WAIT` (item 80 only filters `ready`). A request held by a blocking dialog and a drag, then queued, gets 504 at 75 s; the client retries; Allow at 80 s runs the first copy, then the retry runs too: the track or clip is added twice.
+
+**Fix:** carry `arrived` into `McpPending`, expire at min(at + CONFIRM_TIMEOUT, arrived + REPLY_WAIT), and refuse in `mcp_run_allowed` once REPLY_WAIT has passed. **Test:** a pending change past REPLY_WAIT is refused on Allow.
+
+### - [ ] 390. set_automation can panic on a plug-in parameter with a NaN range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2585` (`env_target`) takes lo/hi with min/max, and `f32::min(NaN, NaN)` is NaN, so `build_env`'s `clamp(e.lo, e.hi)` (`:2643`) panics (AGENTS.md: no clamp whose bounds can cross). set_effect was protected for item 214; this path wasn't.
+
+**Fix:** use `crate::audio::fit`, or refuse when lo or hi isn't finite, also in `automatable`/`env_target`. **Test:** set_automation on a parameter with a NaN range returns an error.
+
+### - [ ] 394. get_changes reports opening another session as an Undo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2061`-`:2067` (`note_changes`) treats two snapshots that both have a session as one session's history; opening or making a session resets its history to one step, so `pos < ppos` is logged as "Multitrack: Undo" (or nothing, if the old one was at its first step with the same label). The assistant keeps using session A's track and clip indices and edits session B's by mistake.
+
+**Fix:** put the session's identity (path, or a counter raised when its history is reset) into the snapshot and report "a session was opened" when it changes. **Test:** open another session: get_changes says so.
+
+### - [ ] 391. get_changes misses edits once a file's history is full (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:2061`-`:2084` (`note_changes`) compares only `hist_pos` and the history length for a file; when `push()` drops the oldest step (undo limit or the memory budget, which long files reach quickly) both stay the same and the edit is never listed. In Multitrack the label check saves it, unless two steps in a row have the same name.
+
+**Fix:** compare the step's label or a step counter in the file branch too, and a counter that only grows (`session.revision`) for the session. **Test:** an edit at a full history is listed.
+
+### - [ ] 392. At "Navigate & play" the assistant can change the saved session through the metronome (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:727` (`command_level`) gives every `view.*` command level 1, but `view.toggle_metronome` flips `session.metronome.on`, which is saved in the session and its history, and calls `touch()`: the session becomes dirty and is saved with the metronome on, without the Allow window.
+
+**Fix:** list `view.toggle_metronome` with `view.theme_toggle` and `view.spectral_log` as level 2. **Test:** `command_level("view.toggle_metronome") == Some(2)`.
+
+### - [ ] 393. The Allow window promises Ctrl+Z for commands that have no undo (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1330`-`:1343` (`mcp_undoable`) treats only `file.*`, the file rack and Waveform markers as not undoable; `transport.record`, `transport.record_ready`, `window.workspace_save`, `window.workspace_reset`, `view.theme_toggle` and `view.spectral_log` (level 2 for that very reason, items 31 and 86) are shown "It can be undone with Ctrl+Z".
+
+**Fix:** return false for those commands too. **Test:** `mcp_undoable` is false for each of them.
+
+### - [ ] 395. get_changes can drop changes without saying so (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:1503`: with more than 100 changes after `since`, only the newest 100 are returned while `latest` moves past the rest; once the 500-entry list wraps, or after a restart resets the count to 1, a `since` from before returns nothing until that many new changes have happened.
+
+**Fix:** return the oldest change number still kept, or a `missed` flag, and treat a `since` above `latest` as a restart. **Test:** 150 changes after `since`: the answer says some were missed.
+
+### - [ ] 396. add_clip can make a 257th track, and moving or removing a clip ignores its group (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs` (`add_clip`) does not check the 256-track limit that `add_track` checks (`:1514`, `:1829`); `move_clip` and `remove_clip` move or delete one clip of a group. Reported by part 3's review as minor and not written up in full.
+
+**Fix:** check the limit in `add_clip`; move or remove the clip's group as the interface does, or say it is grouped. **Test:** add_clip at 256 tracks fails; move_clip on a grouped clip moves the group.
+
+### - [ ] 397. The MCP server accepts `Origin: null` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:374` lets a request with `Origin: null` through (sandboxed frames and `file:` pages send it). The bearer token still guards every call, so this is defence in depth only.
+
+**Fix:** refuse `Origin: null` like any other foreign origin. **Test:** a request with Origin null gets 403.
+
+### - [ ] 398. A failed MCP server start is retried every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+
+`src/mcp.rs:958`-`:991`: when the server can't start (the port taken), the start is tried again on every frame, not every 250 ms as the comment says.
+
+**Fix:** remember the time of the last attempt and wait 250 ms (or longer, growing) before the next. **Test:** with the port taken, attempts are at least 250 ms apart.
 
 ## Files: open, import, export (10: 7 Medium, 3 Low)
 
