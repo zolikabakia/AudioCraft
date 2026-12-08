@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 104 open issues** (1 High, 40 Medium, 63 Low; 103 open, 1 fixed in part).
+**On 2026-12-08: 117 open issues** (1 High, 41 Medium, 75 Low; 116 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -102,11 +102,24 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
+| 434 | Tests and startup | Low | On Windows `audiocraft --bench` prints nothing | Open | 2026-12-08 |  |
+| 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Open | 2026-12-08 |  |
+| 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
+| 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
+| 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
+| 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
+| 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
+| 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
+| 439 | Build and release | Low | Uninstall removes nothing when audiocraft.exe is already gone, and says it did | Open | 2026-12-08 |  |
+| 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Open | 2026-12-08 |  |
+| 433 | CI | Medium | A push while a release publishes can leave that release missing downloads for good | Open | 2026-12-08 |  |
+| 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Open | 2026-12-08 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
 | 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Open | 2026-12-08 |  |
 | 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Open | 2026-12-08 |  |
 | 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Open | 2026-12-08 |  |
+| 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Open | 2026-12-08 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -928,7 +941,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** sort the (point, handle) pairs together, or drop the sort (the bounds already keep the order). **Test:** two keyframes swapped by a drag keep their own handles.
 
-## Tests and startup (3: 1 Medium, 2 Low)
+## Tests and startup (8: 1 Medium, 7 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -975,7 +988,119 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** skip with a message when FFmpeg is missing outside CI (e.g. expect it only when `CI` is set), or fetch it in the test setup. **Test:** a run without vendor/ffmpeg/bin passes locally and still fails in CI.
 
-## Code quality (5: 5 Low)
+### - [ ] 434. On Windows `audiocraft --bench` prints nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:120`: `--bench` is missing from `CONSOLE_OPTIONS`, so `attach_console_for_output` never attaches the console, and the results (`:294`) and any error (`:296`) go nowhere; a failure exits with code 2 and no message.
+
+**Fix:** add "--bench" to `CONSOLE_OPTIONS`. **Test:** `CONSOLE_OPTIONS` holds every option that prints.
+
+### - [ ] 435. `--bench` takes the next option as its output name (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`src/main.rs:292`: `check_args` (`:195`) treats a following word starting with `--` as another option, but `main` always takes the next word: `audiocraft --bench --demo` writes `--demo.md` and `--demo.tsv` into the current folder.
+
+**Fix:** in `main`, take the next word only when it exists and doesn't start with "--", as `check_args` does. **Test:** the parse of `--bench --demo` gives no output name.
+
+### - [ ] 440. Two relink race tests can pass without the race happening (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`src/tests_rules.rs:828` (`an_older_import_never_overwrites_a_newer_relink`) and `:867` (`relink_belongs_to_its_session`) wait a fixed 50 frames of 5 ms and then check; on a loaded machine the stale import finishes later, so a regression where it overwrites the relink would not be caught.
+
+**Fix:** wait until the stale import has finished before asserting. **Test:** the tests fail with the guard removed, also under load.
+
+### - [ ] 441. `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`src/tests_review.rs:242`: both checks sit inside `if let Ok(e) = serde_json::from_value::<Effect>(...)`, so a renamed field or variant skips them silently and items 34 and 122 are no longer tested.
+
+**Fix:** `.expect` the parse and keep the assertions unconditional. **Test:** renaming the field makes the test fail.
+
+### - [ ] 442. `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`src/tests_review.rs:2382`: the test changes the process's current folder and restores it only at the end; a panic in between leaves later tests in the same run resolving relative paths against the temporary folder.
+
+**Fix:** restore the folder in a drop guard, as `EnvGuard` does for variables. **Test:** none (test hygiene).
+
+## Build and release (5: 5 Low)
+
+### - [ ] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`build.rs:91` chooses `ffmpeg.exe` or `ffmpeg` with `cfg!(windows)`, which in a build script describes the machine doing the build: `scripts/build-linux-cross.py` on Windows copies `ffmpeg.exe` into the Linux release folder.
+
+**Fix:** choose the name from `CARGO_CFG_TARGET_OS`, as `icons()` does (`:41`). **Test:** none (build script); a cross build's folder holds `ffmpeg`.
+
+### - [ ] 437. The installer opens AudioCraft on a relative file path that no longer points anywhere (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`installer/src/main.rs:566`-`:570` (and `:629` after a fresh install): `is_file()` checks the path against the caller's folder, then AudioCraft starts with `.current_dir(&dir)` (the install folder), so `setup.exe song.wav` in C:\Music opens a missing file.
+
+**Fix:** make the path absolute before passing it on. **Test:** the argument passed is absolute.
+
+### - [ ] 438. Uninstalling one copy removes another copy's Settings > Apps entry (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`installer/src/main.rs:375` (`uninstall`) deletes the single `UNINSTALL_KEY` without checking that its InstallLocation is the folder being removed; a copy installed with `--dir` also overwrote the first copy's entry (`:351`-`:362`). Uninstalling D:\Portable removes the only entry, and the default copy can no longer be uninstalled from Settings.
+
+**Fix:** delete the key only when its InstallLocation is `dir`; warn (or keep both) when installing to another folder while one is installed. **Test:** uninstall of a folder that isn't the registered one leaves the key.
+
+### - [ ] 439. Uninstall removes nothing when audiocraft.exe is already gone, and says it did (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`installer/src/main.rs:376`: the early `return Ok(())` skips `remove_installed` and the cleanup of uninstall.exe and the folder, and the caller shows "AudioCraft was removed." With audiocraft.exe quarantined by an antivirus, the shortcuts and entry go but ffmpeg.exe, the licences, uninstall.exe and the folder stay.
+
+**Fix:** decide from the installed-files list or uninstall.exe, and still remove the listed files. **Test:** uninstall of a folder without audiocraft.exe removes the listed files.
+
+### - [ ] 444. The packaging check doesn't look at the Python build scripts (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`scripts/check-build-files.py:193` scans only `scripts/*.sh`; `build-windows-installer.py` and `build-linux-cross.py` read `docs/COMMANDS.md`, `packaging/linux/*.sh` and `vendor/ffmpeg`, so a folder only they need is never flagged (AGENTS.md: such folders go into build-files.txt).
+
+**Fix:** include `scripts/*.py` in the scan. **Test:** a folder read only by a .py script and missing from build-files.txt makes the check fail.
+
+## CI (2: 1 Medium, 1 Low)
+
+### - [ ] 433. A push while a release publishes can leave that release missing downloads for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`.github/workflows/build.yml:8`: the workflow-wide `concurrency: build` with `cancel-in-progress: true` also cancels the `release` job partway through `gh release create v$V out/*`; the next run finds v$V and exits as "already released" (`:222`). Two pushes close together can leave a release with the macOS images but without the Windows installer and the AppImage.
+
+**Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or check every expected file is attached before treating the version as released. **Test:** none (CI); a read of the workflow.
+
+### - [ ] 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`.github/review-report.py:106` takes the name from the branch's checkout (`ISSUES(N).md`) but links to `blob/main/`; a branch whose count differs gives a 404 until it is merged.
+
+**Fix:** link to `blob/$GITHUB_SHA/` instead of main. **Test:** the link uses the commit.
+
+## Code quality (6: 6 Low)
 
 ### - [ ] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
@@ -1017,6 +1142,15 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 `src/tests_app.rs:3471` (`wait_relinks`) and `src/tests_rules.rs:352` (`wait_clear_missing`) say "at most 5 s" but wait `WAIT_DEADLINE` (60 s); `wait_for` (`src/tests_app.rs:8898`) has its old doc line left above the new one. One failing wait now takes half of AGENTS.md's 120 s limit.
 
 **Fix:** fix the comments; consider a shorter deadline. **Test:** none (comments).
+
+### - [ ] 443. build-macos.sh names a workflow that doesn't exist (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+
+`scripts/build-macos.sh:4` says `.github/workflows/build-macos.yml` runs it; the macOS jobs are in `.github/workflows/build.yml`.
+
+**Fix:** name build.yml in the comment. **Test:** none (a comment).
 
 ## Checks on real hardware and software (7: 7 Low)
 
