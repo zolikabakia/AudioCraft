@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 197 open issues** (1 High, 74 Medium, 122 Low; 196 open, 1 fixed in part).
+**On 2026-12-08: 208 open issues** (1 High, 77 Medium, 130 Low; 207 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -132,6 +132,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 474 | Effects and plug-ins | Medium | With the low-pass on, the Parametric EQ's H handle can't be grabbed (and L with the high-pass on) | Open | 2026-12-08 |  |
 | 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
 | 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
+| 526 | Effects and plug-ins | Medium | Apply on a file rack whose effects are all switched off deletes them, without undo | Open | 2026-12-08 |  |
+| 527 | Effects and plug-ins | Medium | Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz | Open | 2026-12-08 |  |
+| 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Open | 2026-12-08 |  |
+| 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Open | 2026-12-08 |  |
+| 530 | Effects and plug-ins | Low | With "Smooth curves through fade points" off, fades with points still curve | Open | 2026-12-08 |  |
+| 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-08 |  |
+| 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Open | 2026-12-08 |  |
+| 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Open | 2026-12-08 |  |
+| 534 | Effects and plug-ins | Low | Bypassing a plug-in from the Plug-ins panel can't be undone | Open | 2026-12-08 |  |
+| 535 | Effects and plug-ins | Low | Vocal Tract says "igh" words as "ei" | Open | 2026-12-08 |  |
+| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Open | 2026-12-08 |  |
 | 343 | Interface | Medium | Reset All Shortcuts empties the named shortcut set in use | Open | 2026-12-08 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -1143,7 +1154,7 @@ Beyond item 413's lines: `std::thread::scope` spawns in `import_stream` (`src/vi
 
 **Fix:** use `Builder::spawn_scoped`/`Builder::spawn` and treat a refusal as an error; wrap the import worker in catch_unwind that sends `Done(Err)`. **Test:** none (thread limits); code review.
 
-## Effects and plug-ins (19: 8 Medium, 11 Low)
+## Effects and plug-ins (30: 11 Medium, 19 Low)
 
 ### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
@@ -1216,6 +1227,33 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/equi.rs:549` (0.29.1): the drag hit test now gives a tie to the high-pass or low-pass band. At their defaults (`standard_bands`) LP and H both sit at 18 kHz on the 0 dB line, HP and L at 40 Hz, so a click there always takes LP (HP). Before 0.29.1, H won over LP, but HP already won over L. The handles are now both visible but one of each pair still can't be reached until the other is moved or turned off. Example: switch LP on and drag H up to boost the treble: the low-pass cutoff moves instead.
 
 **Fix:** on a tie, give the click to the band not chosen last time (repeated clicks cycle), or to the shelf on a vertical drag; or draw the pass handles a little off the shared spot. **Test:** with LP on at its default, a press on the spot can reach H (e.g. a second press, or a vertical drag moves H's gain).
+
+### - [ ] 526. Apply on a file rack whose effects are all switched off deletes them, without undo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/rack.rs:1531` and `:1548`: after a successful Apply the panel clears its copy (`slots.clear()`); `apply_rack` keeps the bypassed slots (`:798`), so the stored rack still equals `orig` and the check at `:1548` calls `rack_set(t, [], ..)`, emptying the rack. Item 239 back. Example: Waveform rack with Reverb and EQ both off, rack power on, Apply: the gain and mix are baked in, then both effects vanish.
+
+**Fix:** after Apply, re-read the rack with `rack_get` instead of clearing the local copy (or skip the closing `rack_set` that frame). **Test:** Apply on a rack of bypassed effects keeps them.
+
+### - [ ] 527. Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/equi.rs:631` and `:638`: the band table's `fx_ui::number` fields write `snap_number(x, lo, hi)` back every frame (`src/fx_ui.rs:318`); the gain range is the graph's, which starts at ±15 each time the editor opens, and the frequency stops at 22,000 although dragging allows up to rate × 0.49. Example: a band at +20 dB (Range 96, MCP, a preset or a session), close and reopen: +15 dB and the effect marked changed; at 96 kHz a 30 kHz low-pass becomes 22 kHz.
+
+**Fix:** give the fields the setting's full safe range (or write back only on an edit), separate from the graph range. **Test:** opening the EQ with a +20 dB band leaves it at +20 dB.
+
+### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/fx2.rs:1015` (`StudioReverb::retune`) refuses when `pre_len` changes, and `pre_len` depends on predelay and decay (`farthest`, `:963`-`:979`), so a fresh, empty reverb is swapped in (Studio, Full and Surround Reverb). `glides_when_automated` (`src/dsp.rs:773`) tests two processors with the same settings and caches by name, so the menu gives no warning. Notch Filter and DeHummer do the same when the filter count changes. Example: Decay automated 0.6 to 0.9: the tail drops out at every new value.
+
+**Fix:** size the pre-delay line for the largest decay and predelay so retune keeps it; let `glides_when_automated` test a changed setting. **Test:** retune of a reverb with a changed decay succeeds.
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -1315,6 +1353,78 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/fx_ui.rs:440` (0.29.1): when a marker's name would pass the right edge, it moves to `x - 3 - w` with no check against `r.left()`; on a narrow graph a long name ("Threshold") near the right edge runs into the panel at the left.
 
 **Fix:** keep `left` within `r.left() + 2` and `r.right() - 2 - w` (with min/max, the bounds can cross). **Test:** a narrow graph's guide names stay inside the plot.
+
+### - [ ] 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/dsp.rs:6545`-`:6566` (`curve_editor`): the points are sorted every frame while the drag keeps its index, so after crossing, index `i` is the neighbour, which jumps to the pointer and loses its value. Example: points at 100 Hz, 1 kHz, 5 kHz; drag 1 kHz past 5 kHz: the 5 kHz point follows the cursor and a 0 dB point is left at about 5 kHz. The fade-curve dialog uses the same editor.
+
+**Fix:** keep the dragged x between its neighbours, as `equi::phase_curve_editor` does. **Test:** a drag past a neighbour leaves the neighbour's value unchanged.
+
+### - [ ] 530. With "Smooth curves through fade points" off, fades with points still curve (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/curves.rs:464` (`fade_gain`) and `session::fade_table` always call `eval`/`bake` with `smooth = true`, so segments without handles follow the monotone spline whatever the preference; it only changes which handles the points get (`:513`). Example: one point at (0.5, 0.2), preference off: at 0.25 the gain is about 0.06, not the straight 0.1, on screen and in playback.
+
+**Fix:** pass `prefs::smooth_fade_points()` as `smooth`, and make the test at `src/tests_app.rs:5821` check the straight value. **Test:** with the preference off, a fade point's segments are straight.
+
+### - [ ] 531. Opening a plug-in's Generic Controls nudges its values and marks the session changed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/plugins.rs:618`-`:626` (`params_ui`): every value goes through `to_normalized`/`from_normalized` (clamped, ln/exp for log tapers) and any difference above `f32::EPSILON` counts as an edit, which `rack_windows` turns into `rack_set` (touch and mix refresh). Example: a log-taper frequency at 1000 Hz becomes about 999.9999 and the session shows unsaved changes.
+
+**Fix:** write back only when the widget changed (`r.changed()`), or compare normalized values. **Test:** drawing Generic Controls without input changes no value.
+
+### - [ ] 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/rack.rs:1416` (drag reorder) and `:1423` (Remove Effect from the slot's menu) leave `extra.rack_picked` with the old slot numbers; `remove_picked_effects` clears it, these paths don't. Example: pick slots 1 and 2, drag slot 1 below slot 4, Delete: the effects now in slots 1 and 2 go.
+
+**Fix:** remap or clear `rack_picked` (and `rack_selected`) when `move_slot` or the menu's remove changes the slots. **Test:** after a reorder, Delete removes the effects that were picked.
+
+### - [ ] 533. A new preset can get the name of an existing one (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/rack.rs:1194` names a rack preset `My Rack {len+1}`, and the Rack Effect window (`:884`) `{effect} {count+1}`; after a delete the next save repeats a name, picking it loads the first, and Delete removes both.
+
+**Fix:** use the lowest number not already taken. **Test:** save, delete the first, save again: the names differ.
+
+### - [ ] 534. Bypassing a plug-in from the Plug-ins panel can't be undone (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/plugdock.rs:824` calls `rack_set(t, s, None)`; the rack's own power switch records "Effect On/Off". Ctrl+Z leaves the effect bypassed (or undoes an older step).
+
+**Fix:** pass `Some("Effect On/Off")`. **Test:** Bypass in the panel, then Undo, turns it back on.
+
+### - [ ] 535. Vocal Tract says "igh" words as "ei" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/tract.rs:148` and `:158` (`spell`): "igh" becomes "ai", then the later rule "ai" to "ei" rewrites it; "night" is said "neyt", "high" "hei", "light" "leit".
+
+**Fix:** map "igh" to a sound no later rule rewrites, or replace in one pass. **Test:** `spell("night")` keeps the "ai" sound.
+
+### - [ ] 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+
+`src/dsp.rs:3688`-`:3692`: the points are clamped to ±180 but `ch` is not set, so the effect dialog's preview and Apply keep the old curve until something else changes.
+
+**Fix:** set `ch = true` when a point was clamped. **Test:** switching the range with a point at +300 reports a change.
 
 ## Interface (33: 10 Medium, 23 Low)
 
