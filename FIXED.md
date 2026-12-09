@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSUES(289).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(281).md](ISSUES(281).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-09: 379 fixed**: 351 numbered issues (25 High, 158 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-09: 387 fixed**: 359 numbered issues (25 High, 166 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 18 | 24 | 49 |
+| Audio engine | 7 | 20 | 24 | 51 |
 | Security and network | 2 | 13 | 15 | 30 |
-| MCP | 1 | 22 | 15 | 38 |
-| Files: open, import, export | 8 | 46 | 35 | 89 |
-| Effects and plug-ins | 5 | 24 | 26 | 55 |
-| Interface | 1 | 24 | 20 | 45 |
+| MCP | 1 | 24 | 15 | 40 |
+| Files: open, import, export | 8 | 48 | 35 | 91 |
+| Effects and plug-ins | 5 | 25 | 26 | 56 |
+| Interface | 1 | 25 | 20 | 46 |
 | Tests and startup | 0 | 4 | 16 | 20 |
 | Build and release | 0 | 5 | 6 | 11 |
 | CI | 1 | 1 | 1 | 3 |
 | Code quality | 0 | 0 | 4 | 4 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **158** | **168** | **351** |
+| **All numbered** | **25** | **166** | **168** | **359** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (49: 7 High, 18 Medium, 24 Low)
+## Audio engine (51: 7 High, 20 Medium, 24 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -181,6 +181,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): the input callbacks wait for the engine's lock no longer than the output's (`lock_for_input`: `block_wait`, then the block is given up on and owed to the take as silence, written before the next samples, so the take keeps its timing and says it lost samples); the slow work moved out of the lock: `Engine::flush_effects` takes the chains out under a short lock (playback paused meanwhile), rebuilds the built-in effects and feeds plug-ins their silence with the lock free, and puts them back (Stop, Play from another spot, Play with pre-roll, the start of a scrub, Stretch and Pitch's seeks); `stop_recording` already joined the take outside it. Test: `engine::tests::an_input_block_never_waits_long_and_the_take_keeps_its_timing`, `engine::tests::effects_are_flushed_outside_the_engine_lock`
 - **Verified:** 2026-12-08: both tests fail without the fix: `engine::multichannel_tests::an_input_block_never_waits_long_and_the_take_keeps_its_timing` (input lock waited 1 s: "waited 1.0s"; owed silence not written: "the take says it lost samples") and `effects_are_flushed_outside_the_engine_lock` (work run under the lock: "WouldBlock")
+
+### 372. A zero-length or reversed loop in Waveform outputs a constant value (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-09, commit `44676c6f`: a loop shorter than one sample, or reversed, counts as no loop in `render`: the playhead moves on to the end instead of holding one sample. Test: `tests_review::issue372_a_zero_length_loop_is_no_loop`
+- **Verified:** 2026-12-09: `tests_verify::v372_crossing_a_zero_length_loop_holds_no_sample` (written 2026-12-09: the old test never reached the loop point, #622) fails with the fix undone in a copy of main at `e197d021`
+
+### 489. The audio callbacks never turn on flush-to-zero, so effect tails can sink into denormals (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the output callback turns on flush-to-zero and denormals-are-zero for its thread on every block (`engine::flush_denormals_to_zero`: MXCSR FTZ+DAZ on x86-64, FPCR FZ on aarch64); the effects' own `flush_denormal` stays as a backup. Test: `tests_review::issue489_flush_to_zero_is_turned_on` (a tiny product is zero after the call)
+- **Verified:** 2026-12-09: code review: both output callbacks (`build_output_stream` for the main and the extra outputs, `src/engine.rs:1613`, `:1678`) call `flush_denormals_to_zero` first, which sets FTZ and DAZ (0x8040) on x86-64 and FPCR.FZ on aarch64; the callbacks can't run in a test (cpal)
 
 ### 18. Monitored input piles up with no output stream (Low)
 
@@ -518,7 +530,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the start listens and writes `instance.json` right after its own hand-over check, before the window is made (`instance::listen_early` in `main`); files handed over before the window exists wait in its channel, and `listen` (once the window is there) takes that listener and wakes the window for them. Test: `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` (files taken with no window, delivered after it arrives; a second start leaves the record to it)
 - **Verified:** 2026-12-08: code review: `main` calls `instance::listen_early` right after the hand-over check and before the window is built, and `listen` takes its listener once the window exists; the start itself can't run under `cfg(test)`, and `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` passes (files taken with no window, delivered later)
 
-## MCP (38: 1 High, 22 Medium, 15 Low)
+## MCP (40: 1 High, 24 Medium, 15 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -660,6 +672,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: get_changes's snapshot holds the session's identity (`Session::uid`): another session opened or made is reported as such ("list_tracks again"), never as an Undo. Test: `tests_review::issue394_get_changes_tells_a_new_session_apart`
 - **Verified:** 2026-12-09: `tests_review::issue394_get_changes_tells_a_new_session_apart` fails with the fix undone in a copy of main at `84fa68f5`
 
+### 390. set_automation can panic on a plug-in parameter with a NaN range (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-09, commit `44676c6f`: set_automation refuses a lane whose range is not a number, `automatable` leaves out settings without a usable range, and `build_env` fits values with `audio::fit` (no clamp with NaN bounds). Test: `tests_review::issue390_automation_with_a_nan_range_is_refused`
+- **Verified:** 2026-12-09: `tests_verify::v390_set_automation_on_a_nan_range_is_refused_for_its_range` (written 2026-12-09: the old test ran at a level that refused the call first, #622) fails with the fix undone in a copy of main at `e197d021`
+
+### 493. A `clip` argument that isn't a whole number edits the track instead of the clip (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `mcp_call` refuses a `clip` or `to_track` that is not a whole number of 0 or more before any tool runs. Test: `tests_review::issue493_a_clip_index_that_is_no_whole_number_is_refused`
+- **Verified:** 2026-12-09: `tests_verify::v493_a_clip_that_is_no_whole_number_is_refused_for_that` (written 2026-12-09 at a level that lets set_effect run, #622) fails with the fix undone in a copy of main at `e197d021`
+
 ### 6. MCP: request line and headers read without a size bound (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -750,7 +774,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (89: 8 High, 46 Medium, 35 Low)
+## Files: open, import, export (91: 8 High, 48 Medium, 35 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1097,6 +1121,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: `split_clip` puts the right half in the left half's group. Test: `tests_review::issue520_a_split_keeps_both_halves_in_the_group`
 - **Verified:** 2026-12-09: `tests_review::issue520_a_split_keeps_both_halves_in_the_group` fails with the fix undone in a copy of main at `84fa68f5`
 
+### 401. A pan of ±1 % reopens from .sesx as hard right or left (Medium)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-09, commit `44676c6f`: a .sesx written by AudioCraft (`appBuild="AudioCraft ..."`) has its pans read as whole percent at every size. Test: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes`
+- **Verified:** 2026-12-09: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes` fails with the fix undone in a copy of main at `e197d021` (track pans and volumes; clip pans are not in the test)
+
+### 402. Volumes above +12 dB come back at the wrong level from .sesx (Medium)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-09, commit `44676c6f`: a .sesx written by AudioCraft has its volumes read as linear gain at every level. Test: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes`
+- **Verified:** 2026-12-09: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes` fails with the fix undone in a copy of main at `e197d021`
+
 ### 8. Recent files and workspaces are not written atomically (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1308,7 +1344,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): `video::decode_in_parts` makes the channels once; every part but the last decodes straight into its own range of them (`stream_sound` hands each frame over as it comes; a short part leaves silence, a long one is cut, so the joins stay sample-accurate), and the open-ended last part is decoded on its own and appended into room kept for it: only that part is ever held beside the joined sound. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels` (stand-in parts: each writes in place, by pointer; the last part's append moves nothing; a failed part fails the whole; wild lengths don't panic)
 - **Verified:** 2026-12-08: `tests_review::issue317_video_parts_decode_into_the_joined_channels` fails without the room kept for the last part ("part 0, channel 0 wrote in place")
 
-## Effects and plug-ins (55: 5 High, 24 Medium, 26 Low)
+## Effects and plug-ins (56: 5 High, 25 Medium, 26 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -1491,6 +1527,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: `equi::pick_band`: on a spot shared by handles (HP and L, H and LP at their defaults) the first press takes the high-pass or low-pass and the next press the other band, in turn. Test: `tests_review::issue474_shared_eq_handles_take_turns`
 - **Verified:** 2026-12-09: `tests_review::issue474_shared_eq_handles_take_turns` fails with the fix undone in a copy of main at `84fa68f5` (the remembered last pick in the editor is not tested)
 
+### 526. Apply on a file rack whose effects are all switched off deletes them, without undo (Medium)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: after Apply the Effects Rack panel takes the rack Apply left (its switched-off effects) instead of clearing its copy, so the closing store no longer empties the rack. Test: none (drawing code; read: the copy now equals the stored rack, so no store follows)
+- **Verified:** 2026-12-09: code review: after a successful Apply the panel takes the rack Apply left (`slots = self.rack_get(t)`, `src/rack.rs:1540`), so the closing check sees it equal to the stored rack and writes nothing; the panel's drawing code isn't reached by a test
+
 ### 5. Effects rack dry/wet copies the block on the audio thread (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1647,7 +1689,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): an open editor looks for its playing instance (`live_addr`, which takes the engine's lock) only when something that decides it changed (`LiveKey`: the plug-in instances built so far, `dsp::plugin_era`, bumped by `Effect::make` for every plug-in; the mode, the open file, a preview, its slot); otherwise a frame takes no lock for it. Test: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` (with the lock held elsewhere a frame with nothing changed does not wait; after a new plug-in instance it looks again)
 - **Verified:** 2026-12-08: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` fails when every frame looks ("waited 1.5s for the lock")
 
-## Interface (45: 1 High, 24 Medium, 20 Low)
+## Interface (46: 1 High, 25 Medium, 20 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -1800,6 +1842,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSU
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 - **Fixed:** 2026-12-09, commit `44676c6f`: the Slip tool's offset comes from `ui_multi::slip_offset`: the drag moves the source by `delta x speed`, and the clip's `len x speed` source seconds stay inside its file. Test: `tests_review::issue554_slip_keeps_a_stretched_clip_inside_its_file`
 - **Verified:** 2026-12-09: `tests_review::issue554_slip_keeps_a_stretched_clip_inside_its_file` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 429. Waveform marker moves, deletes and renames make no undo step (Medium)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-09, commit `44676c6f`: already handled: the per-frame `marker_catch_up` (REVIEW item 138) makes a Waveform marker change its own undo step and marks the file changed, whatever made it (a drag, a right-click, Rename, marker.delete); the test proves it. Test: `tests_review::issue429_waveform_marker_changes_undo`
+- **Verified:** 2026-12-09: no code change was needed (Gone, not Fixed): `marker_catch_up` (REVIEW item 138) already makes a Waveform marker change an undo step; `tests_review::issue429_waveform_marker_changes_undo` passes
 
 ### 39. The Leveler graph panics for a negative maximum gain (Low)
 

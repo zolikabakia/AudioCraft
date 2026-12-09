@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-09: 289 open issues** (0 High, 96 Medium, 193 Low; 259 open, 2 fixed in part, 28 fixed and not verified yet).
+**On 2026-12-09: 281 open issues** (0 High, 88 Medium, 193 Low; 259 open, 18 fixed in part, 4 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,10 +13,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 340 | Audio engine | Medium | Under heavy load the input callbacks give up and write silence into the take | Open | 2026-12-08 |  |
 | 341 | Audio engine | Medium | Flushing effects pauses playback while a take records, and can let old audio into the cleared effects | Open | 2026-12-08 |  |
 | 350 | Audio engine | Medium | Blocks missed while stopped are skipped from the start of the next Play | Open | 2026-12-08 |  |
-| 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed | 2026-12-08 | 2026-12-09 |
+| 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Open | 2026-12-08 |  |
-| 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Fixed | 2026-12-08 | 2026-12-09 |
-| 372 | Audio engine | Medium | A zero-length or reversed loop in Waveform outputs a constant value | Fixed | 2026-12-08 | 2026-12-09 |
+| 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
 | 481 | Audio engine | Medium | Automating one plug-in setting sends every setting of the plug-in each block | Fixed | 2026-12-09 | 2026-12-09 |
 | 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Open | 2026-12-09 |  |
@@ -24,9 +23,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Open | 2026-12-09 |  |
 | 485 | Audio engine | Medium | Clip effects with latency are not compensated, and their last samples are lost | Open | 2026-12-09 |  |
 | 486 | Audio engine | Medium | Any edit during playback briefly puts automated effects back to their static settings | Open | 2026-12-09 |  |
-| 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Fixed | 2026-12-09 | 2026-12-09 |
+| 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 488 | Audio engine | Low | A panic in one worker of a parallel export is dropped, and the export reports success | Open | 2026-12-09 |  |
-| 489 | Audio engine | Medium | The audio callbacks never turn on flush-to-zero, so effect tails can sink into denormals | Fixed | 2026-12-09 | 2026-12-09 |
 | 490 | Audio engine | Medium | A plug-in on a file with more than two channels processes only channels 1-2 | Open | 2026-12-09 |  |
 | 591 | Audio engine | Medium | An extra output device now plays dropouts and falls behind the main one under load (#368's change) | Open | 2026-12-09 |  |
 | 592 | Audio engine | Medium | After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) | Open | 2026-12-09 |  |
@@ -61,7 +59,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Open | 2026-12-08 |  |
 | 388 | MCP | Medium | The Allow window can hide part of a change | Open | 2026-12-08 |  |
 | 389 | MCP | Medium | A change can run after the assistant was told 504 and retried | Open | 2026-12-08 |  |
-| 390 | MCP | Medium | set_automation can panic on a plug-in parameter with a NaN range | Fixed | 2026-12-08 | 2026-12-09 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Open | 2026-12-08 |  |
 | 392 | MCP | Low | At "Navigate & play" the assistant can change the saved session through the metronome | Open | 2026-12-08 |  |
 | 393 | MCP | Low | The Allow window promises Ctrl+Z for commands that have no undo | Open | 2026-12-08 |  |
@@ -70,7 +67,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
 | 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
 | 492 | MCP | Medium | In a batch, the Allow window hides the navigation calls that decide what the edit acts on | Open | 2026-12-09 |  |
-| 493 | MCP | Medium | A `clip` argument that isn't a whole number edits the track instead of the clip | Fixed | 2026-12-09 | 2026-12-09 |
 | 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
 | 495 | MCP | Low | At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation | Open | 2026-12-09 |  |
 | 496 | MCP | Low | The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo | Open | 2026-12-09 |  |
@@ -83,17 +79,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
 | 597 | MCP | Low | A lane on a setting with a non-finite range gets "the effect is no longer there" | Open | 2026-12-09 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
-| 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Fixed | 2026-12-08 | 2026-12-09 |
+| 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
 | 359 | Files: open, import, export | Medium | A downloaded decoder that doesn't run still replaces a working one | Open | 2026-12-08 |  |
 | 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
-| 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed | 2026-12-08 | 2026-12-09 |
+| 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Open | 2026-12-08 |  |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Open | 2026-12-08 |  |
 | 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Open | 2026-12-08 |  |
 | 400 | Files: open, import, export | Medium | Imported settings choose which program AudioCraft runs as the video decoder | Open | 2026-12-08 |  |
-| 401 | Files: open, import, export | Medium | A pan of ±1 % reopens from .sesx as hard right or left | Fixed | 2026-12-08 | 2026-12-09 |
-| 402 | Files: open, import, export | Medium | Volumes above +12 dB come back at the wrong level from .sesx | Fixed | 2026-12-08 | 2026-12-09 |
 | 403 | Files: open, import, export | Low | A group id near u64::MAX in a session gives every new track and clip the same id | Open | 2026-12-08 |  |
 | 404 | Files: open, import, export | Medium | Relinking a file can throw away edits made while its audio is read | Open | 2026-12-08 |  |
 | 405 | Files: open, import, export | Low | After a split, each part keeps a fade that can be longer than itself | Open | 2026-12-08 |  |
@@ -106,8 +100,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Open | 2026-12-08 |  |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
 | 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Open | 2026-12-09 |  |
-| 521 | Files: open, import, export | Medium | Close Unused Media closes files that undo steps still need | Fixed | 2026-12-09 | 2026-12-09 |
-| 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed | 2026-12-09 | 2026-12-09 |
+| 521 | Files: open, import, export | Medium | Close Unused Media closes files that undo steps still need | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 523 | Files: open, import, export | Low | Insert Files and Open Append open their dialog showing only session files | Open | 2026-12-09 |  |
 | 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Open | 2026-12-09 |  |
 | 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Open | 2026-12-09 |  |
@@ -125,7 +119,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
-| 416 | Effects and plug-ins | Medium | Automating a delay time resizes delay lines on the audio thread | Fixed | 2026-12-08 | 2026-12-09 |
+| 416 | Effects and plug-ins | Medium | Automating a delay time resizes delay lines on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 417 | Effects and plug-ins | Medium | Effects added while playing build their big buffers on the audio thread | Open | 2026-12-08 |  |
 | 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Open | 2026-12-08 |  |
 | 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Open | 2026-12-08 |  |
@@ -135,8 +129,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Open | 2026-12-08 |  |
 | 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
 | 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
-| 526 | Effects and plug-ins | Medium | Apply on a file rack whose effects are all switched off deletes them, without undo | Fixed | 2026-12-09 | 2026-12-09 |
-| 527 | Effects and plug-ins | Medium | Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz | Fixed | 2026-12-09 | 2026-12-09 |
+| 527 | Effects and plug-ins | Medium | Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Open | 2026-12-09 |  |
 | 530 | Effects and plug-ins | Low | With "Smooth curves through fade points" off, fades with points still curve | Open | 2026-12-09 |  |
@@ -157,19 +150,18 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Open | 2026-12-08 |  |
 | 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Open | 2026-12-08 |  |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Open | 2026-12-08 |  |
-| 426 | Interface | Medium | Undo after Convert Sample Type keeps the new bit depth | Fixed | 2026-12-08 | 2026-12-09 |
+| 426 | Interface | Medium | Undo after Convert Sample Type keeps the new bit depth | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 427 | Interface | Low | The Media Browser hides most session files | Open | 2026-12-08 |  |
 | 428 | Interface | Low | Rename Track and Rename Marker apply to whatever is at the old index | Open | 2026-12-08 |  |
-| 429 | Interface | Medium | Waveform marker moves, deletes and renames make no undo step | Fixed | 2026-12-08 | 2026-12-09 |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 447 | Interface | Medium | Preferences changes you Cancel are already saved and come back at the next start | Fixed | 2026-12-08 | 2026-12-09 |
 | 448 | Interface | Medium | The Match Loudness panel measures every open file on every frame | Fixed | 2026-12-08 | 2026-12-09 |
-| 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Fixed | 2026-12-08 | 2026-12-09 |
+| 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Open | 2026-12-08 |  |
-| 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Fixed | 2026-12-08 | 2026-12-09 |
+| 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 453 | Interface | Low | A docked Mixer panel's menu can't close, undock or move it | Open | 2026-12-08 |  |
 | 454 | Interface | Low | Space and Enter releases are dropped even when their press wasn't taken | Open | 2026-12-08 |  |
 | 455 | Interface | Low | Save All in the Save Changes question closes nothing outside quitting or Close | Open | 2026-12-08 |  |
@@ -181,8 +173,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Open | 2026-12-08 |  |
 | 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Open | 2026-12-08 |  |
-| 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed | 2026-12-09 | 2026-12-09 |
-| 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed | 2026-12-09 | 2026-12-09 |
+| 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Open | 2026-12-09 |  |
 | 546 | Interface | Low | Import Markers in the Waveform editor makes no undo step | Open | 2026-12-09 |  |
 | 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Open | 2026-12-09 |  |
@@ -192,10 +184,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 552 | Interface | Low | The time ruler labels some minute marks "0:60" or "2:60" | Open | 2026-12-09 |  |
 | 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Open | 2026-12-09 |  |
 | 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Open | 2026-12-09 |  |
-| 556 | Interface | Medium | With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped | Fixed | 2026-12-09 | 2026-12-09 |
+| 556 | Interface | Medium | With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Open | 2026-12-09 |  |
 | 558 | Interface | Low | Each visible grouped clip rebuilds the group numbers every frame | Open | 2026-12-09 |  |
-| 559 | Interface | Medium | Closing the Track EQ without a change renames the last undo step, and Undo then undoes it | Fixed | 2026-12-09 | 2026-12-09 |
+| 559 | Interface | Medium | Closing the Track EQ without a change renames the last undo step, and Undo then undoes it | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 560 | Interface | Low | The Mixer's R button arms a track with no input | Open | 2026-12-09 |  |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Open | 2026-12-09 |  |
@@ -300,7 +292,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (22: 17 Medium, 5 Low)
+## Audio engine (20: 15 Medium, 5 Low)
 
 ### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
@@ -331,8 +323,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `request_rebuild` sends nothing while a list effect's build is out and its spare is away (asked again next block); `take_built` keeps an outdated answer's effect as the slot's spare.. Test: `issue352_waiting_rebuild_requests_copy_nothing`
+- **Status:** Fixed in part, see #592, #593
+- **Fixed:** 2026-12-09, commit `44676c6f`: `request_rebuild` sends nothing while a list effect's build is out and its spare is away (asked again next block); `take_built` keeps an outdated answer's effect as the slot's spare.. Test: `issue352_waiting_rebuild_requests_copy_nothing`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue352_waiting_rebuild_requests_copy_nothing` fails with it undone in a copy of main at `e197d021`; the rest is #592, #593.
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/dsp.rs:4824`-`:4850` (`request_rebuild`, item 295's fix): the slot's spare goes to the builder with the first request; while that build is out, every block where the lane moved finds no spare and runs `e.clone()` (the EQ's bands, curve points) on the audio thread, each with a new sequence number. The answer to the first request then fails `asked == seq` in `take_built` (`:4687`) and is dropped, so the spare never comes back and every later rebuild allocates.
@@ -350,28 +343,18 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 368. Extra output devices still wait on the engine lock without a limit (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): The extra output's callback waits `block_wait(frames, rate)` with `lock_within` and writes silence for a block it can't have (with flush-to-zero on), like the main output.. Test: By reading: the callback uses the same bounded wait as the main output, whose behaviour is covered by `item303_a_short_hold_still_renders_the_block`.
+- **Status:** Fixed in part, see #591
+- **Fixed:** 2026-12-09, commit `44676c6f`: The extra output's callback waits `block_wait(frames, rate)` with `lock_within` and writes silence for a block it can't have (with flush-to-zero on), like the main output.. Test: By reading: the callback uses the same bounded wait as the main output, whose behaviour is covered by `item303_a_short_hold_still_renders_the_block`.
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1571` (`build_extra_out`'s callback) calls `shared.lock()` and blocks until it is free, while the main output and the inputs wait a bounded time (#2's fix). A long hold (a VST3 made under the lock in `set_rack` or `sync_mix_chains`) makes a second device miss its deadlines: dropouts, and on WASAPI or CoreAudio the stream can be invalidated and reported lost.
 
 **Fix:** use `lock_within(&shared, block_wait(frames, rate))` there and write silence or a fade when it is not had in time. **Test:** with the lock held, the extra output's block returns within its time.
 
-### - [x] 372. A zero-length or reversed loop in Waveform outputs a constant value (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): a loop shorter than one sample, or reversed, counts as no loop in `render`: the playhead moves on to the end instead of holding one sample. Test: `tests_review::issue372_a_zero_length_loop_is_no_loop`
-- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
-
-`src/engine.rs:440` (`render`, File source) sets `t = self.loop_start` whenever `t >= self.end`; with `loop_start >= end` that happens on every sample, so the output is `sample_at(d, c, loop_start)` over and over (DC at the speakers) and the playhead never moves. The Multitrack branch guards this case (item 20); the File branch doesn't.
-
-**Fix:** when looping and `end - loop_start < dt`, render silence (or play without the loop), as the Mix branch does. **Test:** a loop with end <= start renders silence and moves on.
-
 ### - [x] 481. Automating one plug-in setting sends every setting of the plug-in each block (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `Processor::set_auto(e, path, v)` (default: not handled); `PluginProc` sets only the one parameter (`p.N` to its key) and `Chain::automate` tries it before `update`.. Test: `issue481_plugin_automation_sets_the_parameter_in_place`
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Processor::set_auto(e, path, v)` (default: not handled); `PluginProc` sets only the one parameter (`p.N` to its key) and `Chain::automate` tries it before `update`.. Test: `issue481_plugin_automation_sets_the_parameter_in_place`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/plugins.rs:571` (`PluginProc::update`), called from `Chain::automate` (`src/dsp.rs:4693`) on the audio thread during playback: it calls `set_param` for every entry in `params` (all the plug-in's settings) and compares the whole saved state byte by byte. In the VST3 host each `set_param` searches the settings and the pending queue, so a block costs O(P²), and the queue takes at most `PARAM_QUEUE_CAP` (1024, `vendor/soundcraft-vst3-host/src/ffi/instance.rs:430`), so a setting past the first 1024 is dropped. Example: a VST3 with 2,000 settings and an automated cutoff at index 1,500: the audio thread drops out and the cutoff never reaches the plug-in; each block also re-sends stale values over what the person turns in the plug-in's own window.
@@ -416,23 +399,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 487. With a track on a hardware output pair, every pre-roll block allocates on the audio thread (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
+- **Status:** Fixed in part, see #640
+- **Fixed:** 2026-12-09, commit `44676c6f`: `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2215`-`:2218` (`preroll_step`): `self.direct` is taken (leaving an empty Vec) while `route_direct` stays true, so `render_mix` resizes `cache.direct` to `need` buffers of `n` frames (`:2353`-`:2357`) and putting `self.direct` back frees them. `rd` is saved and restored unchanged, which suggests the intent was to switch direct routing off. Example: a track on Out 3/4 and 1 s of plug-in latency: about 190 pre-roll callbacks per Play, each allocating and freeing on the real-time thread. Item 24's allocation test has no direct-output track during pre-roll.
 
 **Fix:** set `route_direct = false` for the pre-roll render and restore it after (or keep a separate pre-roll buffer). **Test:** item 24's allocation test with a direct-output track and a latent rack counts no allocation during pre-roll.
-
-### - [x] 489. The audio callbacks never turn on flush-to-zero, so effect tails can sink into denormals (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): the output callback turns on flush-to-zero and denormals-are-zero for its thread on every block (`engine::flush_denormals_to_zero`: MXCSR FTZ+DAZ on x86-64, FPCR FZ on aarch64); the effects' own `flush_denormal` stays as a backup. Test: `tests_review::issue489_flush_to_zero_is_turned_on` (a tiny product is zero after the call)
-- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
-
-`src/engine.rs:1631` (output callback): nothing in `src/` sets FTZ/DAZ (MXCSR on x86, FPCR.FZ on aarch64), so every recursive filter, reverb and delay tail in `render`, the racks and `render_mix` can reach denormals on the real-time thread; item 418 covers only some effects. Example: stop the source while a reverb or IIR filter on the Master decays: below about 1e-38 each sample costs far more, the DSP load jumps and the output drops out while the session is silent.
-
-**Fix:** set FTZ/DAZ at the top of the output callback (or once per audio thread), keeping the effects' own `flush_denormal` as a backup. **Test:** the callback's float control word has FTZ set (a test reads it after one callback).
 
 ### - [ ] 490. A plug-in on a file with more than two channels processes only channels 1-2 (Medium)
 
@@ -733,7 +706,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
 
-## MCP (25: 9 Medium, 16 Low)
+## MCP (23: 7 Medium, 16 Low)
 
 ### - [ ] 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
 
@@ -771,16 +744,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** carry `arrived` into `McpPending`, expire at min(at + CONFIRM_TIMEOUT, arrived + REPLY_WAIT), and refuse in `mcp_run_allowed` once REPLY_WAIT has passed. **Test:** a pending change past REPLY_WAIT is refused on Allow.
 
-### - [x] 390. set_automation can panic on a plug-in parameter with a NaN range (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): set_automation refuses a lane whose range is not a number, `automatable` leaves out settings without a usable range, and `build_env` fits values with `audio::fit` (no clamp with NaN bounds). Test: `tests_review::issue390_automation_with_a_nan_range_is_refused`
-- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
-
-`src/mcp.rs:2585` (`env_target`) takes lo/hi with min/max, and `f32::min(NaN, NaN)` is NaN, so `build_env`'s `clamp(e.lo, e.hi)` (`:2643`) panics (AGENTS.md: no clamp whose bounds can cross). set_effect was protected for item 214; this path wasn't.
-
-**Fix:** use `crate::audio::fit`, or refuse when lo or hi isn't finite, also in `automatable`/`env_target`. **Test:** set_automation on a parameter with a NaN range returns an error.
-
 ### - [ ] 492. In a batch, the Allow window hides the navigation calls that decide what the edit acts on (Medium)
 
 - **Status:** Open
@@ -789,16 +752,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/mcp.rs:1110` (`mcp_waits_for_person_unchecked`) lists only calls at level 2 and up; level-1 calls in the same batch (`set_selection`, `set_playhead`, view commands) run together at Allow but are not shown. Batches are accepted from clients with no version header (taken as 2025-03-26). Example: [set_selection 0-600 s, run_command edit.delete]: the window shows only 'run "Delete"', the person (who had 0.2 s selected) allows it, and 10 minutes are deleted. Item 387's planned fix doesn't catch this: the change happens inside the allowed batch.
 
 **Fix:** list every state-changing call of a batch (level 1 and up) in the Allow text, or refuse batches that mix navigation with edits. **Test:** a batch with set_selection and a delete shows both in the Allow text.
-
-### - [x] 493. A `clip` argument that isn't a whole number edits the track instead of the clip (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `mcp_call` refuses a `clip` or `to_track` that is not a whole number of 0 or more before any tool runs. Test: `tests_review::issue493_a_clip_index_that_is_no_whole_number_is_refused`
-- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
-
-`src/mcp.rs:2016` (`mcp_rack`), `:2535` (`env_target`) and `:1918` (`get_automation`) read `clip` with `as_u64()` and fall back to the track when it is 1.0, "1" or -1; `show_lane` (`:2665`) checks only that `clip` is present. `move_clip`'s `to_track` (`:1570`) is ignored the same way. Example: set_effect {track:0, clip:1.0, slot:0, param:"gain", value:-20} sets slot 0 of track 0's rack; the Allow text showed "clip":1.0.
-
-**Fix:** when `clip` or `to_track` is present but not a non-negative integer, return an error. **Test:** set_effect with clip 1.0 is refused and the track's rack is unchanged.
 
 ### - [ ] 497. The Allow window can be clicked by accident the moment it appears (Medium)
 
@@ -962,7 +915,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** test the lane's range before the effect lookup, or word the None case to cover an unusable range. **Test:** set_curve on such a lane says its range isn't usable.
 
-## Files: open, import, export (38: 15 Medium, 23 Low)
+## Files: open, import, export (36: 13 Medium, 23 Low)
 
 ### - [ ] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
 
@@ -975,8 +928,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 353. Relinking to a file that is already open makes no undo step (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): relinking a missing file to one already open points the undo history's clips at the open file as well, so no undo step names the closed placeholder (no step of its own: every step already names the open file); the rate check is still not made. Test: `tests_review::issue353_relink_to_an_open_file_keeps_undo_whole`
+- **Status:** Fixed in part, see #602
+- **Fixed:** 2026-12-09, commit `44676c6f`: relinking a missing file to one already open points the undo history's clips at the open file as well, so no undo step names the closed placeholder (no step of its own: every step already names the open file); the rate check is still not made. Test: `tests_review::issue353_relink_to_an_open_file_keeps_undo_whole`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue353_relink_to_an_open_file_keeps_undo_whole` fails with it undone in a copy of main at `e197d021`; the rest is #602.
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/relink.rs:291`-`:308`: when the new path is open already as another file, the session's clips are pointed from `id` to `other`, the placeholder `id` is closed, and no undo step is made; the session history still holds snapshots whose clips name `id`, a file no longer open. Undo of an earlier edit brings back clips that play silence and can't be relinked. The rate check that adding a clip makes is skipped too.
@@ -1003,8 +957,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `Peaks::build` splits a long channel's first level over `par::map` (at most `par::threads()` threads, a worker's panic passed on rather than an empty part). Test: `tests_review::issue369_long_peaks_are_built_in_order` (a 3-minute channel's blocks against a plain pass)
+- **Status:** Fixed in part, see #594
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Peaks::build` splits a long channel's first level over `par::map` (at most `par::threads()` threads, a worker's panic passed on rather than an empty part). Test: `tests_review::issue369_long_peaks_are_built_in_order` (a 3-minute channel's blocks against a plain pass)
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/audio.rs:457`-`:461` (`Peaks::build`) starts one scoped thread per 1M samples of each channel with no cap, ignoring `par::threads()` and the Preferences thread limit; a 3-hour 48 kHz stereo file starts about 494 per channel. `scope`'s `spawn` panics when the system refuses a thread (AGENTS.md: never crash), and a worker that panics becomes an empty part (`unwrap_or_default`), shifting all later peaks.
@@ -1029,26 +983,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** keep this computer's decoder paths and MCP fields on import (as for `mcp_token`), or ask before taking them. **Test:** an imported bundle naming a decoder and MCP on leaves both as they were.
 
-### - [x] 401. A pan of ±1 % reopens from .sesx as hard right or left (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): a .sesx written by AudioCraft (`appBuild="AudioCraft ..."`) has its pans read as whole percent at every size. Test: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes`
-- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
-
-`src/sesx.rs:86` (`pan_norm`) reads any |v| <= 1 as the -1..1 scale, but export writes pan as a whole percent (`(t.pan * 100.0).round()`, `:1146`, `:1166`, `:1168`): a saved `1` comes back as 1.0, so a track at 1 R plays 100 % right; -0.006 rounds to -1 and comes back hard left. Track pan, clip pan keyframes and track pan automation are all affected.
-
-**Fix:** read AudioCraft's own values always as percent (mark its own files), or write a scale that can't be mistaken. **Test:** pan 0.01 and -0.006 survive a save and reopen.
-
-### - [x] 402. Volumes above +12 dB come back at the wrong level from .sesx (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): a .sesx written by AudioCraft has its volumes read as linear gain at every level. Test: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes`
-- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
-
-`src/sesx.rs:58` (`volume_db`) reads any value above 4.0 as decibels, but export writes linear gain (`lin(db)`, `:1123`, `:1160`, `:1178`) and tracks go to +15 dB (clips to +48 dB): a track at +14 dB is written 5.01 and reopens at +5.01 dB, 9 dB quieter.
-
-**Fix:** read AudioCraft's own linear values as linear across the whole range, or write values that can be told apart. **Test:** +14 dB track and +40 dB clip survive a save and reopen.
-
 ### - [ ] 404. Relinking a file can throw away edits made while its audio is read (Medium)
 
 - **Status:** Open
@@ -1060,8 +994,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 521. Close Unused Media closes files that undo steps still need (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): Close Unused Media counts the files the session's undo steps still use as used, so they stay open. Test: `tests_review::issue521_close_unused_keeps_files_undo_needs`
+- **Status:** Fixed in part, see #601, #604
+- **Fixed:** 2026-12-09, commit `44676c6f`: Close Unused Media counts the files the session's undo steps still use as used, so they stay open. Test: `tests_review::issue521_close_unused_keeps_files_undo_needs`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue521_close_unused_keeps_files_undo_needs` fails with it undone in a copy of main at `e197d021`; the rest is #601, #604.
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/filecmds.rs:943` (`close_targets(CloseAfter::Unused)`) and `App::close_file` look only at the clips the session has now; Undo then brings back clips whose file is neither open nor offline, so they play silence and Relink can't find them. Example: delete drums.wav's only clip, Close Unused Media, Ctrl+Z: the clip is back but silent.
@@ -1070,8 +1005,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 522. A session with millions of keyframes runs AudioCraft out of memory when opened (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `sanitize_loaded` keeps at most `MAX_KEYFRAMES` (20,000) keyframes per envelope and their handles (clip volume, pan and fade shapes, track volume, pan and automation lanes, the Master's volume). Test: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits`
+- **Status:** Fixed in part, see #599, #600
+- **Fixed:** 2026-12-09, commit `44676c6f`: `sanitize_loaded` keeps at most `MAX_KEYFRAMES` (20,000) keyframes per envelope and their handles (clip volume, pan and fade shapes, track volume, pan and automation lanes, the Master's volume). Test: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits` fails with it undone in a copy of main at `e197d021`; the rest is #599, #600.
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/session.rs:955`-`:975` (`sanitize_loaded`) keeps every keyframe of `env`, `pan_env`, `vol_env` and `auto.params`; each `snapshot_with` bakes curved envelopes at 64 points per segment (`curves::bake`). 3,000,000 curved keyframes in a session file need several GB on every mix refresh, and a failed allocation ends the program.
@@ -1316,7 +1252,7 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** drop lanes whose slot index is `MAX_SLOTS` or more in `sanitize_loaded`. **Test:** a session with 70 effects and a lane on effect 67 loads without that lane.
 
-## Effects and plug-ins (31: 10 Medium, 21 Low)
+## Effects and plug-ins (30: 9 Medium, 21 Low)
 
 ### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
@@ -1338,8 +1274,9 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 ### - [x] 416. Automating a delay time resizes delay lines on the audio thread (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): Delay, Analog Delay and Chorus/Flanger lines are made with room for their longest time (`line_with_room`: 5 s, 5.5 s and 0.25 s), so a new time resizes within it, never allocating on the audio thread. Test: `tests_review::issue416_a_new_delay_time_allocates_nothing` (retune and the next block under the counting allocator: 0)
+- **Status:** Fixed in part, see #607, #595
+- **Fixed:** 2026-12-09, commit `44676c6f`: Delay, Analog Delay and Chorus/Flanger lines are made with room for their longest time (`line_with_room`: 5 s, 5.5 s and 0.25 s), so a new time resizes within it, never allocating on the audio thread. Test: `tests_review::issue416_a_new_delay_time_allocates_nothing` (retune and the next block under the counting allocator: 0)
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue416_a_new_delay_time_allocates_nothing` fails with it undone in a copy of main at `e197d021`; the rest is #607, #595.
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/dsp.rs:5315` (`DelayFx::retune`, `l.resize(self.len, 0.0)`), `:5498` (`ModDelay::retune`) and `src/fx2.rs:152` (`AnalogDelay::retune`) grow the lines with `Vec::resize`, run in `Chain::take_built` on the audio thread: a lane sweeping time_ms from 100 to 2000 ms reallocates up to 5 s x rate x 4 B per channel (3.8 MB at 192 kHz) inside the callback, and playback drops out.
@@ -1355,20 +1292,11 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** size these when the processor is built (`make` runs on the builder thread) for the expected channels; keep the lazy path as a fallback. **Test:** each of these processors' first block under the counting allocator: no allocation.
 
-### - [x] 526. Apply on a file rack whose effects are all switched off deletes them, without undo (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): after Apply the Effects Rack panel takes the rack Apply left (its switched-off effects) instead of clearing its copy, so the closing store no longer empties the rack. Test: none (drawing code; read: the copy now equals the stored rack, so no store follows)
-- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
-
-`src/rack.rs:1531` and `:1548`: after a successful Apply the panel clears its copy (`slots.clear()`); `apply_rack` keeps the bypassed slots (`:798`), so the stored rack still equals `orig` and the check at `:1548` calls `rack_set(t, [], ..)`, emptying the rack. Item 239 back. Example: Waveform rack with Reverb and EQ both off, rack power on, Apply: the gain and mix are baked in, then both effects vanish.
-
-**Fix:** after Apply, re-read the rack with `rack_get` instead of clearing the local copy (or skip the closing `rack_set` that frame). **Test:** Apply on a rack of bypassed effects keeps them.
-
 ### - [x] 527. Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): the Parametric EQ table's fields take every value a band may hold (gain -96..96 dB, frequency up to rate x 0.49), apart from the graph's range. Test: `tests_review::issue527_opening_the_eq_keeps_its_band_values`
+- **Status:** Fixed in part, see #609
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Parametric EQ table's fields take every value a band may hold (gain -96..96 dB, frequency up to rate x 0.49), apart from the graph's range. Test: `tests_review::issue527_opening_the_eq_keeps_its_band_values`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue527_opening_the_eq_keeps_its_band_values` fails with it undone in a copy of main at `e197d021`; the rest is #609.
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/equi.rs:631` and `:638`: the band table's `fx_ui::number` fields write `snap_number(x, lo, hi)` back every frame (`src/fx_ui.rs:318`); the gain range is the graph's, which starts at ±15 each time the editor opens, and the frequency stops at 22,000 although dragging allows up to rate × 0.49. Example: a band at +20 dB (Range 96, MCP, a preset or a session), close and reopen: +15 dB and the effect marked changed; at 96 kHz a 30 kHz low-pass becomes 22 kHz.
@@ -1378,7 +1306,8 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
 - **Status:** Fixed in part
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): Studio, Full and Surround Reverb size their pre-delay line for the longest pre-delay and decay at that rate, so a changed Decay or Pre-delay retunes and keeps the tail; still open: Notch Filter and DeHummer rebuild when their filter count changes, and `glides_when_automated` still tests only equal settings. Test: `tests_review::issue528_reverb_decay_and_predelay_glide`
+- **Fixed:** 2026-12-09, commit `44676c6f`: Studio, Full and Surround Reverb size their pre-delay line for the longest pre-delay and decay at that rate, so a changed Decay or Pre-delay retunes and keeps the tail; still open: Notch Filter and DeHummer rebuild when their filter count changes, and `glides_when_automated` still tests only equal settings. Test: `tests_review::issue528_reverb_decay_and_predelay_glide`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue528_reverb_decay_and_predelay_glide` fails with it undone in a copy of main at `e197d021`; the rest is the Notch Filter and DeHummer part and `glides_when_automated`, in this item.
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/fx2.rs:1015` (`StudioReverb::retune`) refuses when `pre_len` changes, and `pre_len` depends on predelay and decay (`farthest`, `:963`-`:979`), so a fresh, empty reverb is swapped in (Studio, Full and Surround Reverb). `glides_when_automated` (`src/dsp.rs:773`) tests two processors with the same settings and caches by name, so the menu gives no warning. Notch Filter and DeHummer do the same when the filter count changes. Example: Decay automated 0.6 to 0.9: the tail drops out at every new value.
@@ -1601,32 +1530,23 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** also require that the effect at `k` is new (`!old.contains(&new[k])`), and compare plug-in ids, not names. **Test:** the example leaves C with A's lane and B with its own.
 
-## Interface (77: 23 Medium, 54 Low)
+## Interface (76: 22 Medium, 54 Low)
 
 ### - [x] 426. Undo after Convert Sample Type keeps the new bit depth (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): each history step keeps the file's bit depth and float flag (`AudioFile::fmt_hist`), Convert Sample Type records the earlier steps' format first, and Undo/Redo put it back. Test: `tests_review::issue426_undo_brings_back_the_bit_depth`
+- **Status:** Fixed in part, see #611, #615
+- **Fixed:** 2026-12-09, commit `44676c6f`: each history step keeps the file's bit depth and float flag (`AudioFile::fmt_hist`), Convert Sample Type records the earlier steps' format first, and Undo/Redo put it back. Test: `tests_review::issue426_undo_brings_back_the_bit_depth`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue426_undo_brings_back_the_bit_depth` fails with it undone in a copy of main at `e197d021`; the rest is #611, #615.
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 
 `src/dialogs.rs:2711`: `f.bits` and `f.float` change outside the history (it holds only the label and the audio), so `goto_history` never puts them back. A 24-bit WAV converted to 16-bit and undone has its samples back but `bits` stays 16, and Save writes 16 bits without a word.
 
 **Fix:** keep bits and float with each history step (or in a list like `marker_hist`) and restore them in `goto_history`. **Test:** convert 24 to 16 bit, Undo: bits is 24 again.
 
-### - [x] 429. Waveform marker moves, deletes and renames make no undo step (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): already handled: the per-frame `marker_catch_up` (REVIEW item 138) makes a Waveform marker change its own undo step and marks the file changed, whatever made it (a drag, a right-click, Rename, marker.delete); the test proves it. Test: `tests_review::issue429_waveform_marker_changes_undo`
-- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
-
-`src/ui_wave.rs:962`: dragging a marker's flag or removing it with a right-click (and Rename Marker and `marker.delete` in Waveform, `src/commands.rs:1737`, `src/dialogs.rs:2322`) makes no history step and doesn't mark the file changed; the next Undo of an audio edit brings back the markers from `marker_hist` as they were, losing later marker changes without notice.
-
-**Fix:** record a history step (or at least a `marker_hist` update and a changed flag) when a Waveform marker is moved, renamed or deleted. **Test:** delete a marker, Undo: the marker is back and the edit before stays.
-
 ### - [x] 447. Preferences changes you Cancel are already saved and come back at the next start (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): a device or MIDI change while Preferences is open saves only those choices into the preferences as they were when the window opened (`save_device_choices`), never the window's unconfirmed changes. Test: `tests_review::issue447_device_saves_leave_unconfirmed_changes_out`
+- **Fixed:** 2026-12-09, commit `44676c6f`: a device or MIDI change while Preferences is open saves only those choices into the preferences as they were when the window opened (`save_device_choices`), never the window's unconfirmed changes. Test: `tests_review::issue447_device_saves_leave_unconfirmed_changes_out`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/prefs_ui.rs:1431` (`audio_device_grid`) and `:1486` (`midi_devices`) call `prefs::save(&self.prefs)` while the window is open, and `self.prefs` then holds the unconfirmed live preview (`apply_prefs_live`, `:519`). Pick another theme, then another output device, then Cancel: the look reverts on screen, but after a restart the cancelled theme is back.
@@ -1636,7 +1556,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 ### - [x] 448. The Match Loudness panel measures every open file on every frame (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): Match Loudness keeps each file's measurement by the address of its audio (`extra.loudness_cache`) and measures again only when the audio changes. Test: `tests_review::issue448_match_loudness_measures_each_version_once`
+- **Fixed:** 2026-12-09, commit `44676c6f`: Match Loudness keeps each file's measurement by the address of its audio (`extra.loudness_cache`) and measures again only when the audio changes. Test: `tests_review::issue448_match_loudness_measures_each_version_once`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/dock.rs:2087` (`match_loudness_panel`) calls `measure(&f.data)` for each open file on each frame, reading every sample on the interface thread: two 60-minute stereo files (about 690 M samples) make each repaint take hundreds of milliseconds while the panel shows.
@@ -1645,8 +1565,9 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 ### - [x] 449. Dragging a splitter can crash on a damaged workspace weight (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `resize_pair` leaves a pair alone when a size, a weight or their sum is not finite (no clamp with NaN bounds). Test: `tests_review::issue449_a_damaged_weight_never_panics_a_splitter`
+- **Status:** Fixed in part, see #619
+- **Fixed:** 2026-12-09, commit `44676c6f`: `resize_pair` leaves a pair alone when a size, a weight or their sum is not finite (no clamp with NaN bounds). Test: `tests_review::issue449_a_damaged_weight_never_panics_a_splitter`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue449_a_damaged_weight_never_panics_a_splitter` fails with it undone in a copy of main at `e197d021`; the rest is #619.
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/dock.rs:494`-`:497` (`resize_pair`): `(sa + d).clamp(MIN, total - MIN)` panics when a bound is NaN, and the `total < 2.0 * MIN` guard is false for NaN. The sizes come from `split`, NaN when a weight is infinite: a weight of 1e39 in workspaces.json reads as inf, and `wa + wb` (`:502`) can overflow too (AGENTS.md: never crash, no clamp whose bounds can cross).
@@ -1664,8 +1585,9 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 ### - [x] 451. Esc anywhere in Preferences cancels the whole window (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): Esc in Preferences cancels only when no list is open and the search is empty; with text in the search it clears it and keeps the window. Test: `tests_review::issue451_esc_in_the_search_clears_it_first`
+- **Status:** Fixed in part, see #616
+- **Fixed:** 2026-12-09, commit `44676c6f`: Esc in Preferences cancels only when no list is open and the search is empty; with text in the search it clears it and keeps the window. Test: `tests_review::issue451_esc_in_the_search_clears_it_first`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue451_esc_in_the_search_clears_it_first` fails with it undone in a copy of main at `e197d021`; the rest is #616.
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/prefs_ui.rs:430`: any Escape press of the frame (or `escape_mods`) is taken as Cancel, even when a control used it (clearing the search field, closing a list): after several changes, Esc to clear "dither" from the search closes Preferences and reverts everything.
@@ -1674,8 +1596,9 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `clipboard_events_as_keys` rebuilds the key from the modifiers held: a Cut with only Shift is Shift+Delete (Ripple Delete), Shift+Insert and Ctrl+Insert stay paste and copy. Test: `tests_review::issue538_539_clipboard_events_keep_their_keys`
+- **Status:** Fixed in part, see #613, #618
+- **Fixed:** 2026-12-09, commit `44676c6f`: `clipboard_events_as_keys` rebuilds the key from the modifiers held: a Cut with only Shift is Shift+Delete (Ripple Delete), Shift+Insert and Ctrl+Insert stay paste and copy. Test: `tests_review::issue538_539_clipboard_events_keep_their_keys`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue538_539_clipboard_events_keep_their_keys` fails with it undone in a copy of main at `e197d021`; the rest is #613, #618.
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendor/crates/egui-winit/src/lib.rs:3131`-`:3145`, `:3765`); `clipboard_events_as_keys` (`src/layout.rs:162`) turns every Cut into Ctrl+X, so the keymap's Shift+Delete (ripple delete, `src/shortcuts.rs:56`) never fires. Ctrl+Insert and Shift+Insert also become Ctrl+C and Ctrl+V. Example: select clips in Multitrack and press Shift+Delete: they are cut and the gap stays.
@@ -1684,8 +1607,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 542. A zero-length Waveform selection counts as the whole file (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): a Shift+click on the cursor selects nothing, `range()` of a zero-length selection is the empty range at its place (never the whole file), and Delete on it deletes nothing. Test: `tests_review::issue542_a_zero_length_selection_is_no_whole_file`
+- **Status:** Fixed in part, see #614
+- **Fixed:** 2026-12-09, commit `44676c6f`: a Shift+click on the cursor selects nothing, `range()` of a zero-length selection is the empty range at its place (never the whole file), and Delete on it deletes nothing. Test: `tests_review::issue542_a_zero_length_selection_is_no_whole_file`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue542_a_zero_length_selection_is_no_whole_file` fails with it undone in a copy of main at `e197d021`; the rest is #614.
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/app.rs:669`-`:677` (`FileView::range`) returns `(0, frames)` whenever `b <= a`; a Shift+click exactly at the cursor stores `Some((t, t))` (`src/ui_wave.rs:2141`). Delete, Cut, Copy, Crop and effects then act on the whole file, and Paste replaces it. Example: click at 2 s, Shift+click on the same pixel, Delete: the whole file goes.
@@ -1695,7 +1619,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 ### - [x] 550. Select Inverse in the Waveform right-click menu does nothing (Medium)
 
 - **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): the Waveform right-click menu's Select Inverse is queued through `pending_cmd` (`cmd:spectral.invert`), run after the frame's write-back. Test: `tests_review::issue550_select_inverse_from_the_menu_inverts`
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Waveform right-click menu's Select Inverse is queued through `pending_cmd` (`cmd:spectral.invert`), run after the frame's write-back. Test: `tests_review::issue550_select_inverse_from_the_menu_inverts`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_wave.rs:2516` runs `spectral.invert` at once, which sets `f.spec_sel`, but the write-back at the end of the frame (`:2459`) puts back the local copy taken at `:1784`. The same command from the menu bar works.
@@ -1704,8 +1628,8 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 556. With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): each pitch analysis stops as soon as its result slot is let go (a newer edit's analysis replaced it): `analyse_pitch_while` checks every 256 frames, and the thread gives up its copy of the audio. Test: `tests_review::issue556_an_unwanted_pitch_analysis_stops`
+- **Status:** Fixed in part, see #621
+- **Fixed:** 2026-12-09, commit `44676c6f`: each pitch analysis stops as soon as its result slot is let go (a newer edit's analysis replaced it): `analyse_pitch_while` checks every 256 frames, and the thread gives up its copy of the audio. Test: `tests_review::issue556_an_unwanted_pitch_analysis_stops`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_wave.rs:1430`-`:1442`: each new `Arc<AudioData>` (edit, undo, redo, switching files) spawns `analyse_pitch` over the whole file; earlier ones run on, each holding a copy of the audio. Example: ten quick edits on a 1-hour file: ten analyses at once, the CPU busy for minutes and every version in memory.
@@ -1714,8 +1638,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 559. Closing the Track EQ without a change renames the last undo step, and Undo then undoes it (Medium)
 
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): the Track EQ makes an undo step only when something changed in it (`extra.track_eq_changed`, `close_track_eq`), also when another track's EQ takes its place. Test: `tests_review::issue559_closing_an_unchanged_track_eq_makes_no_step`
+- **Status:** Fixed in part, see #612
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Track EQ makes an undo step only when something changed in it (`extra.track_eq_changed`, `close_track_eq`), also when another track's EQ takes its place. Test: `tests_review::issue559_closing_an_unchanged_track_eq_makes_no_step`
+- **Note:** 2026-12-09: the fixed part verified: `tests_review::issue559_closing_an_unchanged_track_eq_makes_no_step` fails with it undone in a copy of main at `e197d021`; the rest is #612.
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_multi.rs:1266`-`:1269` always calls `session_push("Track EQ")` on close; with nothing changed, `session_push` renames the current step. Edits made in a window replaced by another track's EQ (`:3053`) or closed by a track delete get no step of their own. Example: move a clip, open and close a track's EQ: Edit > Undo reads "Undo Track EQ" and undoes the move.
@@ -2311,7 +2236,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
-- **Status:** Fixed in part
+- **Status:** Fixed in part, see #624
 - **Fixed:** 2026-12-05, commit `8617e7b0`: until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
 - **Note:** 2026-12-07 21:07 UTC: the fixed part is read: `scripts/build-macos.sh`, which CI's macOS job runs, writes no `CFBundleDocumentTypes`. The open-files event handler stays open.
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
