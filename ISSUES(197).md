@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 183 open issues** (1 High, 65 Medium, 117 Low; 182 open, 1 fixed in part).
+**On 2026-12-08: 197 open issues** (1 High, 74 Medium, 122 Low; 196 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -49,6 +49,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-08 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Open | 2026-12-08 |  |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-08 |  |
+| 512 | Security and network | Medium | A session can still make AudioCraft contact a network server through a device path | Open | 2026-12-08 |  |
+| 513 | Security and network | Medium | Importing Application Settings can set this computer's MCP token to one the file chose | Open | 2026-12-08 |  |
+| 514 | Security and network | Medium | A settings file can still write instance.json by changing its letter case | Open | 2026-12-08 |  |
+| 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-08 |  |
 | 386 | MCP | Medium | After Allow, a change can land on another clip, effect or keyframe than the one shown | Open | 2026-12-08 |  |
 | 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Open | 2026-12-08 |  |
 | 388 | MCP | Medium | The Allow window can hide part of a change | Open | 2026-12-08 |  |
@@ -99,6 +103,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Open | 2026-12-08 |  |
 | 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Open | 2026-12-08 |  |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-08 |  |
+| 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Open | 2026-12-08 |  |
+| 517 | Files: open, import, export | Medium | Convert for Audition and Preview Conversion throw away bent fade shapes | Open | 2026-12-08 |  |
+| 518 | Files: open, import, export | Medium | A session file can hold racks longer than the window shows and any number of EQ bands | Open | 2026-12-08 |  |
+| 519 | Files: open, import, export | Medium | Ripple-deleting overlapping clips moves the later clips by the wrong amount | Open | 2026-12-08 |  |
+| 520 | Files: open, import, export | Medium | Splitting a grouped clip leaves its right half out of the group | Open | 2026-12-08 |  |
+| 521 | Files: open, import, export | Medium | Close Unused Media closes files that undo steps still need | Open | 2026-12-08 |  |
+| 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Open | 2026-12-08 |  |
+| 523 | Files: open, import, export | Low | Insert Files and Open Append open their dialog showing only session files | Open | 2026-12-08 |  |
+| 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Open | 2026-12-08 |  |
+| 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Open | 2026-12-08 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -358,7 +372,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** resume the panic as `par::map_min` does (or put the chains back) and report the export as failed. **Test:** a stand-in effect that panics on one block makes the export fail with a message.
 
-## Security and network (21: 7 Medium, 14 Low)
+## Security and network (25: 10 Medium, 15 Low)
 
 ### - [ ] 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
 
@@ -422,6 +436,33 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/ffmpeg.rs:510`-`:521` (`private_dir`): `create_dir_all` makes `~/.local/share/AudioCraft` under the umask and only the decoders folder and the build's folder are tightened; `trusted_by` checks every folder above the decoder, so a 0775 `AudioCraft` folder fails `mode & 0o022` and `builds_in`/`find()` refuse the build. Example: Ubuntu (umask 002), no `~/.local/share/AudioCraft` yet: the download succeeds, then "no decoder". Adds to item 351.
 
 **Fix:** create or tighten every folder from the data folder down to the build with mode 0700. **Test:** with umask 002 and a fresh XDG_DATA_HOME, a stand-in install is listed by `builds_in`.
+
+### - [ ] 512. A session can still make AudioCraft contact a network server through a device path (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/library.rs:102` (`network_host`) knows only the `UNC`/`VerbatimUNC` prefixes; `\\.\UNC\host\s\x.wav` (`DeviceNS`) or `\\?\GLOBALROOT\Device\Mup\host\s\x.wav` (`Verbatim`) give None, so `foreign_share` is false and `resolve` (`:156`) calls `is_file()` on them: Windows opens SMB to that host and sends the person's credentials. Item 35's protection is bypassed.
+
+**Fix:** treat device and verbatim prefixes that reach a server (`UNC`, `GLOBALROOT`, `Mup`) as network paths, or refuse device and verbatim prefixes in media paths from a session. **Test:** `network_host` names the host for both forms.
+
+### - [ ] 513. Importing Application Settings can set this computer's MCP token to one the file chose (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/export.rs:791`-`:795`: the comment says the token stays this computer's own, but the old one is put back only when the imported `mcp_token` is empty. With `mcp_enabled`/`mcp_level` from the same file (item 400), the file's author knows the token of a server they turned on.
+
+**Fix:** always put this computer's token back after `prefs::load()`. **Test:** importing a bundle with an mcp_token keeps the old token.
+
+### - [ ] 514. A settings file can still write instance.json by changing its letter case (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/export.rs:295` (and `:253`): `NOT_SETTINGS.contains(&name)` matches exactly `instance.json`; on Windows and macOS `Instance.json` is written over the real hand-over record (item 108's fix bypassed), which can then name another program's port that the next start hands its files to.
+
+**Fix:** compare names with `eq_ignore_ascii_case` in `import_settings` and `export_settings`. **Test:** a bundle with `Instance.json` writes nothing.
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -548,6 +589,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/ffmpeg.rs:608`-`:623` (`install_checked`) runs `tar` with `.output()`, which waits for the end, keeps its output in memory and never looks at `cancel` (only `fetch` does). On a slow disk, Cancel during the unpack does nothing and the build is installed anyway, replacing the old one.
 
 **Fix:** pass `cancel` in, spawn tar and poll `try_wait` as `fetch` does, kill it and remove the staging folder on cancel; send its output to null. **Test:** a cancel during a stand-in unpack leaves no build installed.
+
+### - [ ] 515. Locate... in Relink Media touches a network path from the session (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/relink.rs:632`: `row.expected.parent().filter(|d| d.is_dir())` runs on a foreign `\\host\share` path from the session, which item 35 never touches; Windows connects to the host (sending credentials) just to choose the dialog's starting folder.
+
+**Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
 
 ## MCP (24: 10 Medium, 14 Low)
 
@@ -767,7 +817,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** drain `server.rx` before dropping it and answer each with `refuse(.., "MCP settings changed")`. **Test:** a request in the channel when the port changes gets "MCP settings changed".
 
-## Files: open, import, export (26: 1 High, 12 Medium, 13 Low)
+## Files: open, import, export (36: 1 High, 18 Medium, 17 Low)
 
 ### - [ ] 399. A damaged workspaces.json crashes AudioCraft on start (High)
 
@@ -886,6 +936,60 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** run the name through `library::safe_file_stem` (or refuse separators) before joining. **Test:** a name with `..` and separators stays inside the folder.
 
+### - [ ] 517. Convert for Audition and Preview Conversion throw away bent fade shapes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/compat.rs:180`: `c.curves = Default::default()` zeroes `fin_shape`/`fout_shape`, which are not in the issue list and not baked; after conversion `fade_type_attrs` writes `linear` where an unconverted save writes `log`/`exp`, and Preview changes how the open session sounds although the window says Audition plays it the same.
+
+**Fix:** keep `fin_shape`/`fout_shape` when resetting the curves (reset only handles and points), or bake shaped fades like point-shaped ones. **Test:** a clip with a bent fade keeps its shape through Convert.
+
+### - [ ] 518. A session file can hold racks longer than the window shows and any number of EQ bands (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/session.rs:929` (`sanitize_loaded`'s `fix`) limits each setting but not the number of slots in track, clip and Master racks, nor the Track EQ's bands; the .sesx reader cuts racks at `rack::MAX_SLOTS` (`src/sesx.rs:294`). `rack::rows_for` shows at most 64 rows, so effects 65 and up play but can't be seen or removed; a huge `eq` list runs one biquad per band per sample on the audio thread.
+
+**Fix:** truncate racks to `MAX_SLOTS` and `eq` to a sane band count in `sanitize_loaded`. **Test:** a session with 70 rack slots and 10,000 EQ bands loads with the limits.
+
+### - [ ] 519. Ripple-deleting overlapping clips moves the later clips by the wrong amount (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/filecmds.rs:607`-`:640` (`ripple_delete_clips`): latest first, each deleted clip pulls clips starting at or after its own end left by its own length; once the later clip has pulled them, the earlier clip's `c.start >= end` misses them, and automation shifts twice. Example: A [0,10], B [8,16] crossfaded, C [16,20]; delete A and B: C ends at 8-12 with a silent gap from 0, where 0-4 was expected.
+
+**Fix:** merge the deleted ranges per track into one union and close each merged range once, as `ripple_delete_time` does. **Test:** deleting two overlapping clips puts the next clip where their union started.
+
+### - [ ] 520. Splitting a grouped clip leaves its right half out of the group (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/session.rs:1360`-`:1392` (`split_clip`) gives the right part a new id and never adds it to `self.groups`; moving, selecting or deleting the group leaves that half behind. Split, razor cuts and both Ripple Delete paths split through it.
+
+**Fix:** when `id` is in `self.groups`, put `nid` in the same group. **Test:** after a split, both halves are in the group.
+
+### - [ ] 521. Close Unused Media closes files that undo steps still need (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/filecmds.rs:943` (`close_targets(CloseAfter::Unused)`) and `App::close_file` look only at the clips the session has now; Undo then brings back clips whose file is neither open nor offline, so they play silence and Relink can't find them. Example: delete drums.wav's only clip, Close Unused Media, Ctrl+Z: the clip is back but silent.
+
+**Fix:** count file ids used in `session_hist` as used, or turn closed-but-referenced files into offline placeholders. **Test:** after Close Unused and Undo, the clip's file is open or offline.
+
+### - [ ] 522. A session with millions of keyframes runs AudioCraft out of memory when opened (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/session.rs:955`-`:975` (`sanitize_loaded`) keeps every keyframe of `env`, `pan_env`, `vol_env` and `auto.params`; each `snapshot_with` bakes curved envelopes at 64 points per segment (`curves::bake`). 3,000,000 curved keyframes in a session file need several GB on every mix refresh, and a failed allocation ends the program.
+
+**Fix:** cap keyframe counts on load (and in the .sesx `keyframes()` reader), or limit the baked output. **Test:** a session with too many keyframes loads cut to the limit.
+
 ### - [ ] 362. A BtbN rebuild during a download looks like a tampered download (Low)
 
 - **Status:** Open
@@ -1002,6 +1106,42 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:221`-`:233` (`resample`): the windowed-sinc kernel stays ±16 input samples wide (`taps = 16`) however low `cutoff = ratio` goes, so once 1/cutoff nears 16 the window cuts the sinc before its first zero and the low-pass is far too wide. Example: 192 kHz to 8 kHz (ratio 1/24, first zero at 24 samples): content from 4 to about 12 kHz folds back into 0-4 kHz.
 
 **Fix:** widen the window with the ratio (taps = ceil(16 / cutoff)) and evaluate the window over that span. **Test:** a 6 kHz sine converted from 48 kHz to 8 kHz comes out below -60 dB.
+
+### - [ ] 516. Relinking two missing files with the same name links both to one disk file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/relink.rs:397`-`:415` (`relink_apply`): every row with a candidate goes to `relink_file`, whose `file_at(path)` check finds nothing while neither relink has finished, and `finish_relink` (`:319`) doesn't check again. Example: offline drums/kick.wav and old/kick.wav, Search finds X/kick.wav for both, Relink: two open files with path X; saving one leaves the other stale and marked saved (rule P2, item 112).
+
+**Fix:** skip or refuse a second row picking the same path; in `finish_relink`, when the path is already another open file, move the clips to it. **Test:** two rows picking one path leave one open file.
+
+### - [ ] 523. Insert Files and Open Append open their dialog showing only session files (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/filecmds.rs:878` (`pick_audio_files`) uses `media_dialog_filters`, whose first (default) entry is the session filter; Insert Files sends what is picked to `open_path`, so a .sesx picked there replaces the open session (after the save prompt) instead of inserting audio.
+
+**Fix:** give these commands an audio-first filter list and skip session files in Insert Files. **Test:** none (a file dialog); `pick_audio_files`' filters start with audio.
+
+### - [ ] 524. With Native preview, a video claiming a huge width makes a gigabyte frame per request (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+`src/video.rs:1583` (`decode_one`): `res_width` gives the source width for Native (`:577`-`:585`) and `scaled_size` (`:589`) caps only the height (4096); 65534 wide gives about 1 GB per frame in `read_frames` on the frame-seeker thread, and a failed allocation aborts. `PlayStream::launch` caps at 8192 (`:1448`).
+
+**Fix:** cap the width in `scaled_size` (e.g. 8192). **Test:** `scaled_size` of a 65534-wide video is at most 8192 wide.
+
+### - [ ] 525. More thread starts in video import and the version probe panic when the system refuses a thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+
+Beyond item 413's lines: `std::thread::scope` spawns in `import_stream` (`src/video.rs:993`) and `decode_in_parts` (`:803`, `:805`) panic in the worker, which has no catch_unwind, so no `Done` is sent and the panel stays Loading; `ffmpeg::probe_version` (`src/ffmpeg.rs:223`) uses `std::thread::spawn` on the interface thread. Against AGENTS.md's "Never crash".
+
+**Fix:** use `Builder::spawn_scoped`/`Builder::spawn` and treat a refusal as an error; wrap the import worker in catch_unwind that sends `Done(Err)`. **Test:** none (thread limits); code review.
 
 ## Effects and plug-ins (19: 8 Medium, 11 Low)
 
