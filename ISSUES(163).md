@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 152 open issues** (1 High, 49 Medium, 102 Low; 151 open, 1 fixed in part).
+**On 2026-12-08: 163 open issues** (1 High, 57 Medium, 105 Low; 162 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -18,6 +18,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Open | 2026-12-08 |  |
 | 372 | Audio engine | Medium | A zero-length or reversed loop in Waveform outputs a constant value | Open | 2026-12-08 |  |
 | 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
+| 481 | Audio engine | Medium | Automating one plug-in setting sends every setting of the plug-in each block | Open | 2026-12-08 |  |
+| 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Open | 2026-12-08 |  |
+| 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-08 |  |
+| 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Open | 2026-12-08 |  |
+| 485 | Audio engine | Medium | Clip effects with latency are not compensated, and their last samples are lost | Open | 2026-12-08 |  |
+| 486 | Audio engine | Medium | Any edit during playback briefly puts automated effects back to their static settings | Open | 2026-12-08 |  |
+| 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Open | 2026-12-08 |  |
+| 488 | Audio engine | Low | A panic in one worker of a parallel export is dropped, and the export reports success | Open | 2026-12-08 |  |
+| 489 | Audio engine | Medium | The audio callbacks never turn on flush-to-zero, so effect tails can sink into denormals | Open | 2026-12-08 |  |
+| 490 | Audio engine | Medium | A plug-in on a file with more than two channels processes only channels 1-2 | Open | 2026-12-08 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 354 | Security and network | Low | A silent program on the recorded port can hold startup for 6 to 12 s | Open | 2026-12-08 |  |
 | 376 | Security and network | Medium | Export can run an ffmpeg found through a relative decoder folder | Open | 2026-12-08 |  |
@@ -68,6 +78,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 411 | Files: open, import, export | Low | On Unix, opening a session that is a FIFO or device never finishes | Open | 2026-12-08 |  |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Open | 2026-12-08 |  |
 | 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Open | 2026-12-08 |  |
+| 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-08 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -163,7 +174,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (8: 7 Medium, 1 Low)
+## Audio engine (18: 15 Medium, 3 Low)
 
 ### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
@@ -228,6 +239,78 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when looping and `end - loop_start < dt`, render silence (or play without the loop), as the Mix branch does. **Test:** a loop with end <= start renders silence and moves on.
 
+### - [ ] 481. Automating one plug-in setting sends every setting of the plug-in each block (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/plugins.rs:571` (`PluginProc::update`), called from `Chain::automate` (`src/dsp.rs:4693`) on the audio thread during playback: it calls `set_param` for every entry in `params` (all the plug-in's settings) and compares the whole saved state byte by byte. In the VST3 host each `set_param` searches the settings and the pending queue, so a block costs O(P²), and the queue takes at most `PARAM_QUEUE_CAP` (1024, `vendor/soundcraft-vst3-host/src/ffi/instance.rs:430`), so a setting past the first 1024 is dropped. Example: a VST3 with 2,000 settings and an automated cutoff at index 1,500: the audio thread drops out and the cutoff never reaches the plug-in; each block also re-sends stale values over what the person turns in the plug-in's own window.
+
+**Fix:** give processors a one-setting path (e.g. `Processor::set_auto(path, v)`) that `automate` uses, so a plug-in gets only `set_param(path, v)`; keep the full `update` for the interface thread. **Test:** a stand-in plug-in with many settings sees one `set_param` per automated block.
+
+### - [ ] 482. Fader, pan and Mute automation act early by the track rack's latency (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2538`-`:2546` (`render_mix`): `tt = t0 + i*dt` uses `TrackSignal.t0`, which `track_signal` shifts by `lead = after + own` (`:2820`-`:2821`). The audio has already come through the rack, which delayed it by `own`, so it belongs to `t0 + after`; the fader, pan, volume lane and Mute lane are read `own` too late in the timeline, i.e. heard early. Example: a 4,096-sample look-ahead limiter (85 ms at 48 kHz) and a volume duck drawn at 10.000 s: the duck is heard 85 ms before the word it was drawn on.
+
+**Fix:** read the post-rack gains and Mute at the time the audio belongs to (`sig.t0 - own`); pass it in `TrackSignal`. **Test:** with a stand-in rack of known latency, a volume step lands on the sample it was drawn on.
+
+### - [ ] 484. With a latent effect on the Master, the metronome is late by its latency (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2599`-`:2606`: every track is read ahead by `lead_after`, which includes the Master chain's latency (`:2116`), but the click is added at `t0 + i*dt` with no read-ahead and then goes through the same Master chain (`:2609`). Example: a Master limiter with 2,048 samples of look-ahead at 44.1 kHz: the click comes 46 ms after the beat, and takes recorded against it drag.
+
+**Fix:** make the click at `t0 + master_latency / rate + i*dt`, or add it after the Master rack. **Test:** with a stand-in Master latency, the click's first sample comes out on the beat.
+
+### - [ ] 485. Clip effects with latency are not compensated, and their last samples are lost (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2113` (`leads_into`) adds up only the track racks (`self.chains`), never the clip chains in `cache.clips`; such a clip plays late against the others, and since the clip chain runs only while the clip overlaps the block (`:2843`-`:2845`) the last `latency` frames of its output never come out. Example: a dialogue clip with Click Remover (256 samples) next to an unprocessed music clip: the dialogue is 256 samples late and its last 256 samples are cut.
+
+**Fix:** add the largest clip-chain latency of a track to its `own` lead (or read each clip ahead by its chain's latency), and keep the clip chain running for `latency` frames after the clip ends. **Test:** a clip with a stand-in latent clip effect lines up with an unprocessed copy, ending included.
+
+### - [ ] 486. Any edit during playback briefly puts automated effects back to their static settings (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2273`-`:2276` (`ChainCache::sync`): automation changes the cache's own copy of the rack (`entry.0`, `:2959`), so afterwards `same_instances(&self.chains[i].0, &t.rack)` is false and every `sync` calls `chain.update(&t.rack)` with the static values, which also clears `auto_last` (`src/dsp.rs:4884`). The effect plays at its static setting until the lane is applied again (a block later, or several for effects the builder must rebuild). Example: an EQ band automated to +12 dB, static 0 dB: moving any fader during playback makes the EQ jump to 0 dB and back; for plug-ins it is a burst of static `set_param` calls.
+
+**Fix:** compare the rack in `sync` without the automated settings, or re-apply the last lane values right after `update`. **Test:** an edit during playback leaves an automated setting's processor at the lane's value.
+
+### - [ ] 487. With a track on a hardware output pair, every pre-roll block allocates on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2215`-`:2218` (`preroll_step`): `self.direct` is taken (leaving an empty Vec) while `route_direct` stays true, so `render_mix` resizes `cache.direct` to `need` buffers of `n` frames (`:2353`-`:2357`) and putting `self.direct` back frees them. `rd` is saved and restored unchanged, which suggests the intent was to switch direct routing off. Example: a track on Out 3/4 and 1 s of plug-in latency: about 190 pre-roll callbacks per Play, each allocating and freeing on the real-time thread. Item 24's allocation test has no direct-output track during pre-roll.
+
+**Fix:** set `route_direct = false` for the pre-roll render and restore it after (or keep a separate pre-roll buffer). **Test:** item 24's allocation test with a direct-output track and a latent rack counts no allocation during pre-roll.
+
+### - [ ] 489. The audio callbacks never turn on flush-to-zero, so effect tails can sink into denormals (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/engine.rs:1631` (output callback): nothing in `src/` sets FTZ/DAZ (MXCSR on x86, FPCR.FZ on aarch64), so every recursive filter, reverb and delay tail in `render`, the racks and `render_mix` can reach denormals on the real-time thread; item 418 covers only some effects. Example: stop the source while a reverb or IIR filter on the Master decays: below about 1e-38 each sample costs far more, the DSP load jumps and the output drops out while the session is silent.
+
+**Fix:** set FTZ/DAZ at the top of the output callback (or once per audio thread), keeping the effects' own `flush_denormal` as a backup. **Test:** the callback's float control word has FTZ set (a test reads it after one callback).
+
+### - [ ] 490. A plug-in on a file with more than two channels processes only channels 1-2 (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/plugins.rs:493`: `PluginProc::new` prepares every plug-in for 2 channels, while `Chain::process` passes the File source's buffer with all its channels (`src/engine.rs:483`); channels 3 and up skip the effect and its latency, so they are out of step with 1-2. Example: a 5.1 WAV with a 1,024-sample VST3 limiter in the rack: only L/R are limited and come out 21 ms late against C, LFE, Ls and Rs.
+
+**Fix:** run the plug-in per channel pair or prepare it for the file's channel count; at least delay the other channels by `latency()`, or refuse plug-ins on such files with a message. **Test:** a stand-in plug-in with latency on a six-channel file keeps every channel in step.
+
 ### - [ ] 375. If the input probe thread can't start, the input count stays at 2 for the session (Low)
 
 - **Status:** Open
@@ -236,6 +319,24 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/engine.rs:1768`-`:1771` (`probe_input_channels`) stores `in_probe = Some(rx)` before spawning and ignores a failed spawn; every later call returns early because `in_probe` is set, and `try_recv` keeps saying Disconnected. An 8-input interface shows 2 inputs until another device is chosen.
 
 **Fix:** set `in_probe` only when the spawn worked, or clear it on Disconnected. **Test:** a Disconnected probe is asked again.
+
+### - [ ] 483. On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2538`-`:2546`: item 309's fix wraps the effect lanes and the clip audio (`at()` in `track_signal`), but `t.gains(tt)`, `automation_gain(&t.vol_env, tt, ..)` and `env_db(&t.extra.mute, tt)` use the unwrapped `tt`. Example: loop 0-4 s, a 0.5 s latency plug-in on the Master and a Mute lane from 4.0 s: for 0.5 s after each wrap the audio from the loop's start is muted.
+
+**Fix:** wrap `tt` the same way (`Scratch::wrap` / `loop_range`) in render_mix's per-frame loop. **Test:** a looped session with a latent Master and a Mute lane past the loop's end plays the loop's start unmuted.
+
+### - [ ] 488. A panic in one worker of a parallel export is dropped, and the export reports success (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/session.rs:2464`: `h.join().unwrap_or_default()` throws away that worker's results, including the clip chains it took out of `cache.clips` (`:2436`-`:2437`); `MixRender` never syncs again, so those clips render through `Chain::default()` for the rest of the export. This breaks par.rs's rule that a worker's panic reaches the caller (REVIEW item 58). Example: an effect panics on one block of a multi-core export: the file has that track silent for 4,096 frames, then its clips without effects, and the export says it succeeded.
+
+**Fix:** resume the panic as `par::map_min` does (or put the chains back) and report the export as failed. **Test:** a stand-in effect that panics on one block makes the export fail with a message.
 
 ## Security and network (12: 3 Medium, 9 Low)
 
@@ -466,7 +567,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** remember the time of the last attempt and wait 250 ms (or longer, growing) before the next. **Test:** with the port taken, attempts are at least 250 ms apart.
 
-## Files: open, import, export (25: 1 High, 12 Medium, 12 Low)
+## Files: open, import, export (26: 1 High, 12 Medium, 13 Low)
 
 ### - [ ] 399. A damaged workspaces.json crashes AudioCraft on start (High)
 
@@ -692,6 +793,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/video.rs:1451` (`PlayStream::launch`), `:1288` (`FrameSeeker::new`) and `:1201` (the stderr reader in `mux_audio_with`) use `std::thread::spawn`, which panics on the interface thread when no thread can be made (item 237 changed the others to `Builder::spawn`).
 
 **Fix:** use `std::thread::Builder::new().spawn()` and treat a refusal as an error or no stream. **Test:** none (grep: no `thread::spawn` left outside tests).
+
+### - [ ] 491. Converting to a much lower sample rate aliases (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+
+`src/audio.rs:221`-`:233` (`resample`): the windowed-sinc kernel stays ±16 input samples wide (`taps = 16`) however low `cutoff = ratio` goes, so once 1/cutoff nears 16 the window cuts the sinc before its first zero and the low-pass is far too wide. Example: 192 kHz to 8 kHz (ratio 1/24, first zero at 24 samples): content from 4 to about 12 kHz folds back into 0-4 kHz.
+
+**Fix:** widen the window with the ratio (taps = ceil(16 / cutoff)) and evaluate the window over that span. **Test:** a 6 kHz sine converted from 48 kHz to 8 kHz comes out below -60 dB.
 
 ## Effects and plug-ins (19: 8 Medium, 11 Low)
 
@@ -1471,7 +1581,7 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 - **Status:** Open
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
-`src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
+`src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/session.rs:2100`: "Clear every track, clip and master effect's held sound" heads `ChainCache::leads`, not `flush` (`:2241`), and `src/dsp.rs:5004`: "The processor running the `nth` enabled slot" heads `adopt_slot`, not `proc_for` (`:5024`) (added by part 1's second pass, 2026-12-09). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
 
 **Fix:** move each comment back above its function. **Test:** none (comments).
 
