@@ -177,6 +177,14 @@ pub struct Extras {
     pub midi_out: Option<crate::midi::MidiOut>,
     /// The MIDI ports found (inputs, outputs), listed when Audio Hardware first shows.
     pub midi_lists: Option<(Vec<String>, Vec<String>)>,
+    /// AudioCraft copied something this frame: a note goes on the system clipboard, so the next
+    /// Ctrl+V reaches AudioCraft whatever was there before (the window sends Paste only for
+    /// text: ISSUES.md #539).
+    pub copied_note: Option<String>,
+    /// The open Track EQ changed something since it opened (an undo step when it closes).
+    pub track_eq_changed: bool,
+    /// Match Loudness's measurements, by file: (its audio's address, (LUFS, RMS, peak)).
+    pub loudness_cache: std::collections::HashMap<u64, (usize, (f32, f32, f32))>,
     /// The Mixer was asked for with no session: show it once the New Session dialog made one.
     pub mixer_after_session: bool,
     /// A video being written with the mix (File > Export > Video with Mix): its answer.
@@ -306,6 +314,9 @@ impl Default for Extras {
             midi_in: None,
             midi_out: None,
             midi_lists: None,
+            copied_note: None,
+            track_eq_changed: false,
+            loudness_cache: Default::default(),
             splitters: Vec::new(),
             help_topic: None,
             download: None,
@@ -1468,6 +1479,8 @@ impl App {
 
     /// Every shortcut back to AudioCraft's own.
     pub fn reset_all_shortcuts(&mut self) {
+        // back to AudioCraft's own set first: a named set in use was saved empty (ISSUES.md #343)
+        self.prefs.shortcut_set.clear();
         self.apply_keys(crate::shortcuts::KeyConfig::default());
     }
 

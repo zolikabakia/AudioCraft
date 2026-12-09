@@ -361,6 +361,7 @@ impl App {
         let n = picked.len();
         self.extra.fx_clipboard = picked;
         self.status = format!("Copied {n} effect{}", if n == 1 { "" } else { "s" });
+        self.extra.copied_note = Some(format!("AudioCraft: {n} effect{} copied", if n == 1 { "" } else { "s" }));
         true
     }
 
@@ -524,9 +525,15 @@ impl App {
                         let new: Vec<u64> = slots.iter().map(|x| x.uid).collect();
                         if old != new {
                             let same_len = old.len() == new.len();
+                            // by place only when the same effect is there: a Reverb put in a
+                            // Delay's slot kept driving the Delay's lanes (ISSUES.md #419)
+                            let old_names: Vec<String> = tr.rack.iter().map(|x| x.effect.name().to_string()).collect();
+                            let new_names: Vec<String> = slots.iter().map(|x| x.effect.name().to_string()).collect();
                             tr.remap_fx_automation(|k| {
                                 let u = old.get(k)?;
-                                new.iter().position(|n| n == u).or(if same_len { Some(k) } else { None })
+                                new.iter().position(|n| n == u).or_else(|| {
+                                    (same_len && !new.contains(u) && old_names.get(k) == new_names.get(k)).then_some(k)
+                                })
                             });
                         }
                         tr.rack = slots;
@@ -1528,7 +1535,9 @@ impl App {
                     && can
                     && self.apply_rack(id)
                 {
-                    slots.clear();
+                    // what Apply left in the rack (the switched-off effects stay): clearing the
+                    // copy here emptied the rack below, with no undo (ISSUES.md #526)
+                    slots = self.rack_get(t).map(|r| r.1).unwrap_or_default();
                 }
                 craft_ui::display::Text::new("Process:").shade(craft_ui::display::Shade::Muted).show(ui);
                 let scopes = [Entry::new(false, "Selection Only"), Entry::new(true, "Entire File")];

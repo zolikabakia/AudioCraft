@@ -3847,6 +3847,7 @@ impl Effect {
                 mix,
             } => Box::new(DelayFx {
                 len: ((time_ms / 1000.0) * rate).max(1.0) as usize,
+                room: line_room(rate, 5.0),
                 fb: feedback,
                 mix,
                 lines: vec![],
@@ -4075,8 +4076,8 @@ impl Effect {
                     ],
                     -drive * 9.0,
                 )));
-                let _ = mix;
-                Box::new(crate::fx2::Series(chain))
+                // Mix blends the dry guitar with the suite (it was thrown away: ISSUES.md #414)
+                Box::new(crate::fx2::DryWet::new(Box::new(crate::fx2::Series(chain)), mix))
             }
             Effect::Mastering {
                 low_db,
@@ -4691,7 +4692,7 @@ impl Chain {
     /// same way (a clone of the effect every block allocated on the audio thread; REVIEW 295).
     pub fn automate(&mut self, uid: u64, e: &Effect, path: &str, v: f32) -> Option<bool> {
         let i = self.slots.iter().position(|s| s.uid == uid)?;
-        if self.procs[i].0.update(e) {
+        if self.procs[i].0.set_auto(e, path, v) || self.procs[i].0.update(e) {
             if !self.slots[i].effect.set_auto_param(path, v) {
                 self.slots[i].effect.clone_from(e);
             }
@@ -4708,8 +4709,16 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == tag.uid) else {
             return Err((e, fresh));
         };
-        // only the answer to the latest request, at this chain's rate (REVIEW item 310)
+        // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
+        // older answer's effect becomes the spare, so the next request needs no copy (#352)
         if (tag.rate - self.rate).abs() > 0.5 || self.asked.get(i) != Some(&tag.seq) {
+            if let Some(x) = self.spares.get_mut(i)
+                && x.is_none()
+                && e.holds_lists()
+            {
+                *x = Some(e);
+                return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
+            }
             return Err((e, fresh));
         }
         self.asked[i] = 0;
@@ -4846,6 +4855,11 @@ impl Chain {
             return false;
         };
         let spare = self.spares.get_mut(i).and_then(|x| x.take());
+        // no spare while a build is out: wait for its answer (it brings the copy back) rather
+        // than copying the effect here on every block (ISSUES.md #352); asked again next block
+        if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
+            return false;
+        }
         let msg = match spare {
             Some(mut sp) => {
                 if sp.copy_numbers_from(e) {
@@ -5128,6 +5142,12 @@ pub trait Processor: Send + AsAny {
     fn update(&mut self, _e: &Effect) -> bool {
         false
     }
+    /// Take one automated setting (`path` of `e`, now `v`) alone, if this processor can: a
+    /// plug-in then gets that one setting instead of all of them every block (ISSUES.md
+    /// #481). False = use `update`.
+    fn set_auto(&mut self, _e: &Effect, _path: &str, _v: f32) -> bool {
+        false
+    }
     /// Take the settings of `fresh` (the same effect just built with new settings) and keep
     /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
     /// what makes automated effect settings glide: rebuilding on every change emptied a
@@ -5314,8 +5334,25 @@ pub(crate) fn flush_denormal(x: f32) -> f32 {
     if x.abs() < 1e-20 { 0.0 } else { x }
 }
 
+/// The samples a delay line keeps room for: `secs` at `rate` (an automated delay time then
+/// changes the line's length within that room, never allocating on the audio thread:
+/// ISSUES.md #416).
+pub(crate) fn line_room(rate: f32, secs: f32) -> usize {
+    let n = (rate.max(1.0) * secs) as f64;
+    if n.is_finite() { (n as usize).clamp(1, 1 << 24) } else { 1 }
+}
+
+/// A delay line `len` long with room to grow to `room` without allocating.
+pub(crate) fn line_with_room(len: usize, room: usize) -> Vec<f32> {
+    let mut v = Vec::with_capacity(room.max(len));
+    v.resize(len, 0.0);
+    v
+}
+
 struct DelayFx {
     len: usize,
+    /// How long the lines may grow without allocating (see `line_room`).
+    room: usize,
     fb: f32,
     mix: f32,
     lines: Vec<Vec<f32>>,
@@ -5339,8 +5376,8 @@ impl Processor for DelayFx {
         true
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        if self.lines.len() < buf.len() {
-            self.lines.resize(buf.len(), vec![0.0; self.len]);
+        while self.lines.len() < buf.len() {
+            self.lines.push(line_with_room(self.len, self.room));
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         let mut pos = self.pos;
@@ -5522,8 +5559,11 @@ impl Processor for ModDelay {
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let len = (self.base + self.depth + 4.0) as usize + 1;
-        if self.lines.len() < buf.len() {
-            self.lines.resize(buf.len(), vec![0.0; len]);
+        // room for a quarter second: chorus and flanger sweeps change the length within it
+        // (ISSUES.md #416)
+        let room = line_room(self.rate, 0.25);
+        while self.lines.len() < buf.len() {
+            self.lines.push(line_with_room(len, room));
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         let inc = 2.0 * PI * self.lfo_hz / self.rate;
@@ -6008,7 +6048,8 @@ pub fn gen_tone(
     let amp = undb(amp_db);
     let mut d = AudioData::new(rate, channels, n);
     for i in 0..n {
-        let ph = (i as f32 * freq / rate as f32).fract();
+        // in f64: in f32 the phase lost its fraction after a minute (a buzz, ISSUES.md #415)
+        let ph = (i as f64 * freq as f64 / rate.max(1) as f64).fract() as f32;
         let v = match wave {
             Wave::Sine => (2.0 * PI * ph).sin(),
             Wave::Square => {

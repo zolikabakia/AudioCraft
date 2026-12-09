@@ -742,6 +742,11 @@ impl Workspaces {
         let Ok(mut v) = serde_json::from_str::<serde_json::Value>(text) else {
             return (Workspaces::default(), true);
         };
+        // JSON that is no object (`[1]`, `5`): nothing to keep; indexing it below panicked
+        // (ISSUES.md #399)
+        if !v.is_object() {
+            return (Workspaces::default(), true);
+        }
         // a panel this build doesn't know (from a newer AudioCraft) leaves just its tab; the
         // layout keeps every other panel where it was (REVIEW item 223)
         drop_unknown_tabs(&mut v);
@@ -831,7 +836,9 @@ impl Workspaces {
         let name = self.current.clone();
         self.edited.retain(|(n, _)| *n != name);
         self.saved.retain(|(n, _)| *n != name);
-        self.saved.push((name, self.layout.clone()));
+        // the whole layout, never the one maximised panel standing in for it (ISSUES.md #452)
+        let live = self.maximized.clone().unwrap_or_else(|| self.layout.clone());
+        self.saved.push((name, live));
         self.persist();
     }
 

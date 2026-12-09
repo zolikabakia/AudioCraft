@@ -417,7 +417,9 @@ impl Shared {
             }
         }
         let scrubbing = scrub_end.is_some();
-        let looping = self.looping && !scrubbing;
+        // a loop shorter than one sample, or reversed, is no loop: it held one sample on every
+        // frame (a constant value at the speakers, ISSUES.md #372)
+        let looping = self.looping && !scrubbing && self.end - self.loop_start >= 1.0 / (rate as f64).max(1.0);
         let end = scrub_end.unwrap_or(self.end);
         let dt = 1.0 / rate as f64;
         let mut frames = n;
@@ -917,6 +919,45 @@ fn device_gone(e: &cpal::Error) -> bool {
         e.kind(),
         cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::HostUnavailable
     )
+}
+
+/// Turn on flush-to-zero and denormals-are-zero for this thread's float maths (x86: MXCSR's FTZ
+/// and DAZ bits; aarch64: FPCR's FZ bit): an effect tail fading below 1e-38 otherwise costs many
+/// times more per sample on the audio thread, while the session is silent (ISSUES.md #489).
+/// Cheap; the audio callbacks call it on every block.
+pub fn flush_denormals_to_zero() {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[allow(deprecated)]
+        // SAFETY: reads and writes this thread's SSE control register; setting FTZ and DAZ only
+        // changes how tiny results round, never memory
+        unsafe {
+            use std::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+            let c = _mm_getcsr();
+            if c & 0x8040 != 0x8040 {
+                _mm_setcsr(c | 0x8040);
+            }
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: reads and writes this thread's floating-point control register's FZ bit
+        unsafe {
+            let mut fpcr: u64;
+            std::arch::asm!("mrs {}, fpcr", out(reg) fpcr);
+            if fpcr & (1 << 24) == 0 {
+                fpcr |= 1 << 24;
+                std::arch::asm!("msr fpcr, {}", in(reg) fpcr);
+            }
+        }
+    }
+}
+
+/// Whether this thread flushes denormals to zero (for tests).
+#[cfg(test)]
+pub fn flushes_denormals() -> bool {
+    let tiny = std::hint::black_box(1e-38f32);
+    std::hint::black_box(tiny * 0.01) == 0.0
 }
 
 /// How long an output block waits for the engine's lock: most of the block's own length, so a
@@ -1564,13 +1605,18 @@ impl Engine {
         let lost = self.lost.clone();
         let era = lost.token();
         let chans = device_channels(config.channels);
+        let rate = config.sample_rate.max(1) as f64;
         device
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                    let mut s = match shared.lock() {
-                        Ok(g) => g,
-                        Err(p) => p.into_inner(),
+                    flush_denormals_to_zero();
+                    // the lock waited for as long as the main output's (a long hold made this
+                    // device miss its deadlines, ISSUES.md #368); not had in time: silence
+                    let frames = data.len() / chans.max(1);
+                    let Some(mut s) = lock_within(&shared, block_wait(frames, rate)) else {
+                        data.iter_mut().for_each(|v| *v = T::from_sample(0.0f32));
+                        return;
                     };
                     match s.extra_out.get_mut(k).filter(|e| e.chans == chans) {
                         Some(e) => {
@@ -1629,6 +1675,7 @@ impl Engine {
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                    flush_denormals_to_zero();
                     let frames = data.len() / chans.max(1);
                     // the engine's lock, waited for three quarters of this buffer at most
                     // (`block_wait`): a short hold by the interface costs nothing, a long one

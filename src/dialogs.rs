@@ -2425,22 +2425,8 @@ impl App {
                     format!("{name}.wav")
                 };
                 self.stop();
-                // making a new file starts the Files panel: the other open files ("imports") are closed
-                let used: Vec<u64> = self
-                    .session
-                    .as_ref()
-                    .map(|s| {
-                        s.tracks
-                            .iter()
-                            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                for id in self.files.iter().map(|f| f.id).collect::<Vec<_>>() {
-                    if !used.contains(&id) {
-                        self.files.retain(|f| f.id != id);
-                    }
-                }
+                // the other open files stay open: closing them here lost their unsaved edits with
+                // no question (ISSUES.md #537)
                 self.add_file(nm, None, d, *bits, *bits == 32, "New File");
                 self.mode = Mode::Waveform;
                 self.center_tab = CenterTab::Editor;
@@ -2708,6 +2694,8 @@ impl App {
                 self.stop();
                 if let Some(f) = self.cur_mut() {
                     let d = f.data.conform(r, c);
+                    // the steps so far keep the depth they had (Undo brings it back, #426)
+                    f.keep_fmt();
                     f.bits = b;
                     f.float = b == 32;
                     f.selection = None;

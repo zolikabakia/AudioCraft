@@ -742,6 +742,13 @@ pub struct GapSel {
     pub b: f64,
 }
 
+/// The most keyframes one envelope keeps from a session file: enough for any edit, while a
+/// damaged or hostile file with millions ran the mix refresh out of memory (ISSUES.md #522).
+pub const MAX_KEYFRAMES: usize = 20_000;
+
+/// The most bands a Track EQ keeps from a session file (each runs per sample, #518).
+pub const MAX_EQ_BANDS: usize = 32;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
     pub name: String,
@@ -926,7 +933,14 @@ impl Session {
         if !matches!(self.bits, 8 | 16 | 24 | 32) {
             self.bits = 32;
         }
-        fn fix(slots: &mut [EffectSlot]) {
+        // racks no longer than the panel shows, keyframes and EQ bands within reason: a session
+        // file could hold effects that played but could not be seen or removed, a band list
+        // run per sample, and millions of keyframes baked on every mix refresh (#518, #522)
+        fn cap<T>(v: &mut Vec<T>, n: usize) {
+            v.truncate(n);
+        }
+        fn fix(slots: &mut Vec<EffectSlot>) {
+            slots.truncate(crate::rack::MAX_SLOTS);
             for s in slots.iter_mut() {
                 s.effect = s.effect.sanitized();
                 s.mix = crate::audio::fit(s.mix, 0.0, 1.0);
@@ -940,7 +954,18 @@ impl Session {
         self.metronome.volume_db = db(self.metronome.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
         self.metronome.pan = db(self.metronome.pan, -1.0, 1.0);
         fix(&mut self.master.rack);
+        cap(&mut self.master.vol_env, MAX_KEYFRAMES);
+        cap(&mut self.master.vol_h, MAX_KEYFRAMES);
         for t in self.tracks.iter_mut() {
+            cap(&mut t.eq, MAX_EQ_BANDS);
+            cap(&mut t.vol_env, MAX_KEYFRAMES);
+            cap(&mut t.auto.vol_h, MAX_KEYFRAMES);
+            cap(&mut t.auto.pan_env, MAX_KEYFRAMES);
+            cap(&mut t.auto.pan_h, MAX_KEYFRAMES);
+            for p in t.auto.params.iter_mut() {
+                cap(&mut p.env, MAX_KEYFRAMES);
+                cap(&mut p.hs, MAX_KEYFRAMES);
+            }
             t.volume_db = db(t.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
             t.pan = db(t.pan, -1.0, 1.0);
             t.send.level_db = db(t.send.level_db, -96.0, 24.0);
@@ -961,6 +986,14 @@ impl Session {
                 c.fade_in = t_ok(c.fade_in, c.len);
                 c.fade_out = t_ok(c.fade_out, c.len);
                 c.gain_db = db(c.gain_db, -96.0, 48.0);
+                cap(&mut c.env, MAX_KEYFRAMES);
+                cap(&mut c.pan_env, MAX_KEYFRAMES);
+                cap(&mut c.curves.env_h, MAX_KEYFRAMES);
+                cap(&mut c.curves.pan_h, MAX_KEYFRAMES);
+                cap(&mut c.curves.fin_pts, MAX_KEYFRAMES);
+                cap(&mut c.curves.fin_h, MAX_KEYFRAMES);
+                cap(&mut c.curves.fout_pts, MAX_KEYFRAMES);
+                cap(&mut c.curves.fout_h, MAX_KEYFRAMES);
                 for k in c.env.iter_mut() {
                     k.1 = db(k.1, -96.0, 48.0);
                 }
@@ -1388,6 +1421,10 @@ impl Session {
             left.curves.pan_h = vec![Handles::default(); left.pan_env.len()];
         }
         self.tracks[ti].clips.insert(ci + 1, right);
+        // the right half stays in the left half's group (ISSUES.md #520)
+        if let Some(g) = self.groups.get(&id).copied() {
+            self.groups.insert(nid, g);
+        }
         self.touch();
         Some(nid)
     }
@@ -2030,6 +2067,9 @@ pub struct ChainCache {
     /// an export always holds every track.
     pub route_direct: bool,
     pub direct: Vec<Vec<f32>>,
+    /// The pre-roll's own direct-output buffers (its sound is not played): kept between blocks,
+    /// so a pre-roll never sizes them anew on the audio thread (ISSUES.md #487).
+    pre_direct: Vec<Vec<f32>>,
     /// The output channels the device has (live playback sets it); a track sent to a pair
     /// past them plays through the Master.
     pub out_channels: usize,
@@ -2212,9 +2252,12 @@ impl ChainCache {
         let n = (lead - self.pre_done).min(most.max(1));
         let from = t0 - (lead - self.pre_done) as f64 / rate.max(1.0) as f64;
         let mut buf = std::mem::take(&mut self.pre_buf);
-        let (direct, rd) = (std::mem::take(&mut self.direct), self.route_direct);
+        // the pre-roll's own direct buffers stand in for the real ones (with an empty list
+        // `render_mix` sized them anew on every block, ISSUES.md #487)
+        let pre = std::mem::take(&mut self.pre_direct);
+        let (direct, rd) = (std::mem::replace(&mut self.direct, pre), self.route_direct);
         render_mix(mix, self, rate, from, n, &mut buf, tmp, peaks);
-        self.direct = direct;
+        self.pre_direct = std::mem::replace(&mut self.direct, direct);
         self.route_direct = rd;
         self.pre_buf = buf;
         self.pre_done += n;

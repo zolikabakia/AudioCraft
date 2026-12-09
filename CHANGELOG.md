@@ -9,6 +9,94 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.29.8 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Spectral pitch display:** a new edit stops the previous whole-file pitch analysis instead of
+  leaving it running (556).
+- **Audio engine:** fading effect tails no longer slow the audio thread down (flush-to-zero is
+  on in the output callback, 489).
+- **Delays:** automating a delay time (Delay, Analog Delay, Chorus/Flanger) no longer allocates
+  memory on the audio thread (416).
+- **Reverbs:** automating Decay or Pre-delay on the Studio, Full or Surround Reverb keeps the
+  tail instead of restarting the reverb at every step (528, in part).
+
+## 0.29.7 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Convert for Audition:** bent fades keep their shape (517).
+- **Slip tool:** a stretched clip slips by the right amount and stays inside its file (554).
+- **Workspaces:** saving while a panel is maximised saves the whole layout (452).
+- **Match Loudness:** the panel no longer reads every sample of every file on every frame (448).
+- **Preferences:** Esc in the search clears it instead of cancelling the whole window (451).
+- **Assistants (MCP):** get_changes says when another session was opened instead of reporting
+  an Undo (394).
+
+## 0.29.6 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Waveform right-click menu:** Select Inverse works (550), and Copy To New and Save Selection
+  As open the new file at its own start, without the old file's view and selection (551).
+- **Relink Media:** relinking to a file that is already open keeps every undo step playing it
+  (353).
+- **Session files:** racks, Track EQ bands and keyframes are kept within limits when a session
+  opens, so a damaged or hostile file can't hide effects or run AudioCraft out of memory
+  (518, 522).
+- **Generate Tone:** long tones stay clean instead of getting noisier over the minutes (415).
+
+## 0.29.5 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Keys after 0.29.2:** Shift+Delete is Ripple Delete again on Windows (538); Ctrl+V reaches
+  AudioCraft even after a picture was copied elsewhere, because AudioCraft's Copy now puts a
+  short note on the system clipboard (539); the Effects Rack slot menu's Copy, Cut and Paste
+  Effects act on the effects again (540); a floating Effects Rack takes Ctrl+C/X/V and Delete
+  (541); Copy, Cut, Paste and Delete from menus, the palette or an assistant act on the editor,
+  only key presses follow the mouse (545).
+- **Workspaces:** a damaged panel size no longer crashes a splitter drag (449).
+- **Waveform:** a Shift+click on the cursor no longer selects the whole file (542).
+- **Split Clips at Markers:** every marker splits its clip (543).
+- **Track EQ:** opening and closing it without a change no longer touches the undo list (559).
+
+## 0.29.4 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Assistants (MCP):** a clip or track number that isn't a whole number is refused; it edited
+  the track instead of the clip (493).
+- **Ripple Delete:** deleting overlapping clips moves the later clips by the right amount (519).
+- **Close Unused Media:** files an Undo would bring back are kept open (521).
+- **Track automation:** an effect put in another effect's slot no longer takes over its
+  automation (419).
+- **Export:** the suggested name always stays in the chosen folder (407).
+- **Deleting tracks by their headers:** a deleted bus no longer leaves sends and outputs pointing
+  at nothing (425).
+- **Preferences:** changing an audio or MIDI device no longer saves the other changes you then
+  Cancel (447).
+- **Waveform markers:** checked that moving, renaming or deleting a marker is its own undo step
+  (429).
+
+## 0.29.3 (2026-12-09)
+
+### Fixed (ISSUES.md)
+- **Start-up:** a damaged workspaces file no longer crashes AudioCraft (399).
+- **New Audio File:** OK no longer closes the other open files and loses their unsaved edits
+  (537).
+- **Long files:** building a long file's waveform no longer starts hundreds of threads (369).
+- **Assistants (MCP):** automating a plug-in setting with no usable range is refused instead of
+  crashing (390).
+- **Waveform loops:** a loop whose end is at or before its start plays on instead of holding one
+  sample (372).
+- **Effects Rack:** Apply on a rack of switched-off effects keeps them (526).
+- **Shortcuts:** Reset All Shortcuts leaves your named set as it was (343).
+- **Guitar Suite:** its Mix knob works (414).
+- **Parametric Equalizer:** where two handles share a spot (L and HP, H and LP), clicking again
+  takes the other one (474); opening the EQ no longer cuts band gains past 15 dB or
+  frequencies above 22 kHz (527).
+- **Saving:** 32-bit files saved as AIFF or FLAC keep 24 bits instead of 16 (370).
+- **.sesx:** AudioCraft's own .sesx files keep small pans (1 %) and volumes above +12 dB (401, 402).
+- **Undo:** Undo after Convert Sample Type brings the old bit depth back (426).
+- **Clip groups:** splitting a grouped clip keeps both halves in the group (520).
+
 ## 0.29.2 (2026-12-09)
 
 ### Fixed

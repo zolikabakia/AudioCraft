@@ -49,6 +49,20 @@ pub fn standard_bands() -> Vec<EqBand> {
     ]
 }
 
+/// The band a press takes among the handles `near` it (band, distance): the nearest, the high-pass
+/// or low-pass first on one spot (it is drawn on top); a press on a spot where the band taken
+/// last shares the place with others takes the next of them, so each can be reached (the L and
+/// HP, H and LP handles sit together at their defaults; ISSUES.md #474).
+pub(crate) fn pick_band(near: &[(usize, f32)], bands: &[EqBand], last: Option<usize>) -> Option<usize> {
+    let best = near.iter().map(|n| n.1).fold(f32::INFINITY, f32::min);
+    let mut tied: Vec<usize> = near.iter().filter(|n| n.1 <= best + 1.0).map(|n| n.0).collect();
+    tied.sort_by_key(|i| (!bands.get(*i).is_some_and(is_pass), *i));
+    match last.and_then(|l| tied.iter().position(|i| *i == l)) {
+        Some(at) => tied.get((at + 1) % tied.len()).copied(),
+        None => tied.first().copied(),
+    }
+}
+
 /// A high-pass or low-pass band (no gain: its handle sits on the 0 dB line).
 fn is_pass(b: &EqBand) -> bool {
     matches!(b.kind, FilterKind::HighPass | FilterKind::LowPass)
@@ -538,17 +552,21 @@ pub fn parametric(
     let drag_id = resp.id.with("eq_band");
     let mut dragging: Option<usize> = ui.data(|d| d.get_temp(drag_id)).flatten();
     if resp.drag_started() {
+        let last_id = resp.id.with("eq_band_last");
+        let last: Option<usize> = ui.data(|d| d.get_temp(last_id)).flatten();
         dragging = ui.input(|i| i.pointer.press_origin()).and_then(|q| {
-            bands
+            let near: Vec<(usize, f32)> = bands
                 .iter()
                 .enumerate()
                 .filter(|(_, b)| b.on)
-                .map(|(i, b)| (i, handle_pos(b).distance(q), is_pass(b)))
-                .filter(|(_, d, _)| *d < 12.0)
-                // on one spot the high-pass or low-pass wins: it is drawn on top
-                .min_by(|a, b| a.1.total_cmp(&b.1).then(b.2.cmp(&a.2)))
-                .map(|(i, _, _)| i)
+                .map(|(i, b)| (i, handle_pos(b).distance(q)))
+                .filter(|(_, d)| *d < 12.0)
+                .collect();
+            pick_band(&near, bands, last)
         });
+        if dragging.is_some() {
+            ui.data_mut(|d| d.insert_temp(last_id, dragging));
+        }
     }
     if resp.dragged()
         && let (Some(i), Some(q0)) = (dragging, resp.interact_pointer_pos())
@@ -628,14 +646,14 @@ pub fn parametric(
             .show(ui, |ui| {
                 crate::fx_ui::label(ui, "Freq. Hz");
                 for (i, b) in bands.iter_mut().enumerate() {
-                    changed |= crate::fx_ui::number(ui, &format!("Band {} frequency", i + 1), &mut b.freq, 10.0, 22_000.0, 1.0, "");
+                    changed |= crate::fx_ui::number(ui, &format!("Band {} frequency", i + 1), &mut b.freq, 10.0, (rate as f64 * 0.49).max(10.0), 1.0, "");
                 }
                 ui.end_row();
                 crate::fx_ui::label(ui, "Gain dB");
                 for (i, b) in bands.iter_mut().enumerate() {
                     if b.kind.uses_gain() {
                         ui.add_enabled_ui(b.on, |ui| {
-                            changed |= crate::fx_ui::number(ui, &format!("Band {} gain", i + 1), &mut b.gain_db, -range as f64, range as f64, 0.1, "");
+                            changed |= crate::fx_ui::number(ui, &format!("Band {} gain", i + 1), &mut b.gain_db, -96.0, 96.0, 0.1, "");
                         });
                     } else {
                         // HP/LP: slope instead of gain

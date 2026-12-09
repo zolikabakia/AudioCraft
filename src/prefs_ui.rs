@@ -320,6 +320,14 @@ impl App {
         let (mut ok, mut cancel, mut reset) = (false, false, false);
         let mut open = true;
         let mut __shut = false;
+        // a field being typed in or an open list takes this frame's Escape for itself: it never
+        // cancels the whole window (ISSUES.md #451)
+        // (the search field has the keys from the start: with nothing typed in it, Esc still
+        // closes the window)
+        let typing = ctx.text_edit_focused() || ctx.egui_wants_keyboard_input();
+        let list_open = egui::Popup::is_any_open(ctx) || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+        let esc_held = list_open || (typing && !query.is_empty());
+        let query_before = query.clone();
         egui::Window::new("Preferences")
             .id(egui::Id::unique("preferences_window"))
             .open(&mut open)
@@ -427,7 +435,12 @@ impl App {
             self.apply_prefs(p);
             return;
         }
-        let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        // Esc in the search field clears the search (if the field left it), and keeps the window
+        if esc && esc_held && query == query_before && !query.is_empty() {
+            query.clear();
+        }
+        let escaped = esc && !esc_held && query == query_before;
         if cancel || !open || escaped {
             // Cancel: undo the changes that were already showing
             if let Some(before) = self.prefs_before.take()
@@ -1428,7 +1441,7 @@ impl App {
             self.prefs.audio_input = self.engine.in_choice.clone().unwrap_or_default();
             self.prefs.extra_outputs = self.engine.extra_outs.clone();
             self.prefs.extra_inputs = self.engine.extra_ins.clone();
-            crate::prefs::save(&self.prefs);
+            self.save_device_choices();
         }
     }
 
@@ -1483,8 +1496,28 @@ impl App {
             (self.prefs.midi_input, self.prefs.midi_output) = (inp.clone(), out.clone());
             (p.midi_input, p.midi_output) = (inp, out);
             self.open_midi();
-            crate::prefs::save(&self.prefs);
+            self.save_device_choices();
         }
+    }
+
+    /// Save the device and MIDI choices (they switch at once) into the preferences as they were
+    /// when the window opened, never the window's other changes still waiting for OK: a theme
+    /// tried and Cancelled came back at the next start (ISSUES.md #447).
+    pub(crate) fn save_device_choices(&mut self) {
+        let copy = |from: &Prefs, to: &mut Prefs| {
+            to.audio_output = from.audio_output.clone();
+            to.audio_input = from.audio_input.clone();
+            to.extra_outputs = from.extra_outputs.clone();
+            to.extra_inputs = from.extra_inputs.clone();
+            to.midi_input = from.midi_input.clone();
+            to.midi_output = from.midi_output.clone();
+        };
+        let mut base = self.prefs_before.clone().unwrap_or_else(|| self.prefs.clone());
+        copy(&self.prefs, &mut base);
+        if let Some(b) = self.prefs_before.as_mut() {
+            copy(&self.prefs, b);
+        }
+        crate::prefs::save(&base);
     }
 
     /// More devices for more inputs and outputs: an interface that shows up as several stereo

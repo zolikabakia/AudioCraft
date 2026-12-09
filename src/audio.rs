@@ -454,13 +454,10 @@ impl Peaks {
             if c.len() < PART * 2 {
                 return block0(c);
             }
-            std::thread::scope(|s| {
-                let parts: Vec<_> = c.chunks(PART).map(|p| s.spawn(move || block0(p))).collect();
-                parts
-                    .into_iter()
-                    .flat_map(|h| h.join().unwrap_or_default())
-                    .collect()
-            })
+            // the parts over at most `par::threads()` threads, in order: one thread per part
+            // started hundreds for a long file, and a refused one panicked (ISSUES.md #369)
+            let parts: Vec<&[f32]> = c.chunks(PART).collect();
+            crate::par::map(parts.len(), || (), |_, i| block0(parts[i])).into_iter().flatten().collect()
         };
         let l0: Vec<Vec<(f32, f32)>> = d.ch.iter().map(parallel).collect();
         levels.push(l0);
@@ -911,7 +908,9 @@ fn ext80(rate: f64) -> [u8; 10] {
 
 fn aiff_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     let mut dz = Dither::new(crate::prefs::dither_lsb());
-    let bits = if bits == 24 {
+    // 24 or more (32-bit integer and float files too) as 24: they fell to 16 bits without a
+    // word (ISSUES.md #370)
+    let bits = if bits >= 24 {
         24u16
     } else if bits == 8 {
         8
@@ -964,7 +963,8 @@ pub fn aiff_fits(frames: usize, channels: usize, bytes: usize) -> Result<(), Str
 fn flac_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     use craft_audio::{AudioBuffer, BitDepth, EncodeFormat, EncodeOptions};
     let mut dz = Dither::new(crate::prefs::dither_lsb());
-    let bits = if bits == 24 { 24u32 } else { 16 };
+    // 24 or more as 24, the most FLAC is written with here (ISSUES.md #370)
+    let bits = if bits >= 24 { 24u32 } else { 16 };
     let maxv = ((1i64 << (bits - 1)) - 1) as f32;
     // each integer as a float the encoder turns back into the same integer: q / 2^(bits-1)
     // is exact in f32 at these depths

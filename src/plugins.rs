@@ -575,6 +575,22 @@ impl Processor for PluginProc {
         true
     }
 
+    fn set_auto(&mut self, e: &Effect, path: &str, v: f32) -> bool {
+        let Effect::Plugin { id, params, .. } = e else {
+            return false;
+        };
+        if *id != self.id || !v.is_finite() {
+            return false;
+        }
+        let Some(key) = path.strip_prefix("p.").and_then(|s| s.parse::<usize>().ok()).and_then(|i| params.get(i)).map(|(k, _)| k) else {
+            return false;
+        };
+        if let Some(p) = self.plugin.as_mut() {
+            p.set_param(key, v);
+        }
+        true
+    }
+
     fn live_editor(&mut self) -> Option<crate::dsp::LiveEditor> {
         let p = self.plugin.as_mut()?;
         let ed = p.editor()?;

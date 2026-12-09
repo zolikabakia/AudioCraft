@@ -103,6 +103,8 @@ impl Processor for Phaser {
 /// Delay with a darkening, saturating feedback path (tape/analog character) and stereo spread.
 pub struct AnalogDelay {
     len: [usize; 2],
+    /// How long the lines may grow without allocating (an automated time, #416).
+    room: usize,
     fb: f32,
     mix: f32,
     drive: f32,
@@ -126,6 +128,7 @@ impl AnalogDelay {
         let r = (((time_ms + spread_ms).max(1.0) / 1000.0) * rate) as usize;
         AnalogDelay {
             len: [l.max(1), r.max(1)],
+            room: crate::dsp::line_room(rate, 5.5),
             fb: feedback.clamp(0.0, 0.97),
             mix: mix.clamp(0.0, 1.0),
             drive: drive.max(0.0),
@@ -160,7 +163,7 @@ impl Processor for AnalogDelay {
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
         for ci in self.lines.len()..buf.len() {
-            self.lines.push(vec![0.0; self.len[ci % 2]]);
+            self.lines.push(crate::dsp::line_with_room(self.len[ci % 2], self.room));
         }
         ensure(&mut self.pos, buf.len(), || 0);
         ensure(&mut self.lp, buf.len(), BqState::default);
@@ -974,9 +977,13 @@ impl StudioReverb {
         // the line reaches the farthest early reflection after the pre-delay: at 176.4/192 kHz
         // the late taps ran past it and piled up on one point (REVIEW item 250)
         let farthest = taps.iter().map(|t| t.0).max().unwrap_or(0);
+        // the line sized for the longest pre-delay (500 ms) and decay (1.0), whatever they are
+        // now: a size that followed them made an automated Decay or Pre-delay rebuild the
+        // reverb at every step, cutting its tail (ISSUES.md #528)
+        let most = ((500.0 / 1000.0) * rate) as usize + 1 + (((41.0 * 1.5) / 1000.0) * rate) as usize;
         StudioReverb {
             pre: vec![],
-            pre_len: pre_len + farthest.max(2400),
+            pre_len: most.max(((500.0 / 1000.0) * rate) as usize + 1 + 2400).max(pre_len + farthest),
             pos: 0,
             taps,
             early: early.clamp(0.0, 1.0),
@@ -1810,6 +1817,58 @@ impl Processor for Series {
     }
     fn tail(&self) -> usize {
         self.0.iter().map(|p| p.tail()).sum()
+    }
+}
+
+/// A processor blended with the dry input: `mix` 0 is the input alone, 1 the processor alone.
+/// The dry copy is kept between blocks (nothing allocated once playing).
+pub struct DryWet {
+    pub inner: Box<dyn Processor>,
+    pub mix: f32,
+    dry: Vec<Vec<f32>>,
+}
+
+impl DryWet {
+    pub fn new(inner: Box<dyn Processor>, mix: f32) -> DryWet {
+        let mix = if mix.is_finite() { mix.clamp(0.0, 1.0) } else { 1.0 };
+        DryWet { inner, mix, dry: vec![] }
+    }
+}
+
+impl Processor for DryWet {
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        let Some(f) = fresh.as_any().downcast_ref::<DryWet>() else {
+            return false;
+        };
+        if !self.inner.retune(f.inner.as_ref()) {
+            return false;
+        }
+        self.mix = f.mix;
+        true
+    }
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        if self.mix >= 1.0 {
+            self.inner.process(buf);
+            return;
+        }
+        ensure(&mut self.dry, buf.len(), Vec::new);
+        for (d, b) in self.dry.iter_mut().zip(buf.iter()) {
+            d.clear();
+            d.extend_from_slice(b);
+        }
+        self.inner.process(buf);
+        let (w, k) = (self.mix, 1.0 - self.mix);
+        for (b, d) in buf.iter_mut().zip(&self.dry) {
+            for (x, y) in b.iter_mut().zip(d) {
+                *x = *x * w + *y * k;
+            }
+        }
+    }
+    fn latency(&self) -> usize {
+        self.inner.latency()
+    }
+    fn tail(&self) -> usize {
+        self.inner.tail()
     }
 }
 

@@ -385,18 +385,37 @@ impl App {
             return false;
         }
         let picked = std::mem::take(&mut s.picked_tracks);
-        let before = s.tracks.len();
-        s.tracks.retain(|t| !picked.contains(&t.id));
-        let gone = before - s.tracks.len();
+        // each through `delete_track` (highest place first), which clears what pointed at a
+        // bus that goes; `retain` left sends and outputs pointing at nothing (ISSUES.md #425)
+        let mut at: Vec<usize> = s.tracks.iter().enumerate().filter(|(_, t)| picked.contains(&t.id)).map(|(i, _)| i).collect();
+        at.sort_unstable_by(|a, b| b.cmp(a));
+        let mut gone = 0;
+        for i in at {
+            if s.delete_track(i).is_some() {
+                gone += 1;
+            }
+        }
         if gone == 0 {
             return false;
         }
         s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
         s.clear_selected_clips();
+        self.forget_track_windows();
         self.session_push(if gone == 1 { "Delete Track" } else { "Delete Tracks" });
         self.status = format!("Deleted {gone} track{}", if gone == 1 { "" } else { "s" });
         true
     }
+}
+
+/// A slipped clip's new source offset: the audio moves by the drag (`delta` timeline seconds,
+/// so `delta x speed` source seconds), and the clip's `len x speed` source seconds stay inside
+/// its file (`file_len`). The stretch was left out: a stretched clip slipped past its file's
+/// end, or not at all (ISSUES.md #554).
+pub fn slip_offset(orig_offset: f64, delta: f64, len: f64, speed: f64, file_len: f64) -> f64 {
+    let speed = if speed.is_finite() && speed > 0.0 { speed } else { 1.0 };
+    let maxo = (file_len - len * speed).max(0.0);
+    let o = orig_offset - delta * speed;
+    if o.is_finite() { crate::audio::fit(o, 0.0, if maxo.is_finite() { maxo } else { 0.0 }) } else { orig_offset }
 }
 
 /// The narrowest and widest the track headers get.
@@ -1217,6 +1236,15 @@ impl App {
         resp.on_hover_text("Drag to scroll the tracks; drag the top or bottom grip, or use the wheel here, to resize them; double-click to fit all tracks");
     }
 
+    /// Close the Track EQ window: an undo step only for a change made in it; with none, pushing
+    /// renamed the last step, and Undo then undid that (ISSUES.md #559).
+    pub fn close_track_eq(&mut self) {
+        self.track_eq_window = None;
+        if std::mem::take(&mut self.extra.track_eq_changed) {
+            self.session_push("Track EQ");
+        }
+    }
+
     /// The Track EQ window (pencil in the EQ header view): the parametric EQ of one track.
     pub fn track_eq_windows(&mut self, ctx: &egui::Context) {
         let Some(id) = self.track_eq_window else {
@@ -1262,10 +1290,10 @@ impl App {
         if __shut { open = false; }
         if changed {
             s.touch();
+            self.extra.track_eq_changed = true;
         }
         if !open {
-            self.track_eq_window = None;
-            self.session_push("Track EQ");
+            self.close_track_eq();
         }
     }
 
@@ -3050,7 +3078,13 @@ impl App {
         }
         match want_eq {
             Some(u64::MAX) => self.dialog = Some(crate::app::Dialog::Preferences),
-            Some(id) => self.track_eq_window = Some(id),
+            Some(id) => {
+                // another track's EQ in its place: what was changed in the one before is a step
+                if self.track_eq_window.is_some_and(|w| w != id) && std::mem::take(&mut self.extra.track_eq_changed) {
+                    self.session_push("Track EQ");
+                }
+                self.track_eq_window = Some(id)
+            }
             None => {}
         }
         if let Some(ti) = want_rack {
@@ -4593,8 +4627,7 @@ impl App {
                                 .map(|f| f.data.duration())
                         });
                         if let Some(c) = s.clip_mut(id) {
-                            let maxo = (file_len.unwrap_or(c.offset + c.len) - c.len).max(0.0);
-                            c.offset = (orig_offset - (t - grab)).clamp(0.0, maxo);
+                            c.offset = slip_offset(orig_offset, t - grab, c.len, c.speed, file_len.unwrap_or(c.offset + c.len * c.speed));
                             s.touch();
                             self.multi_drag.changed = true;
                         }
