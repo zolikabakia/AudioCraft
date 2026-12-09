@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(296).md](ISSUES(296).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(289).md](ISSUES(289).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -125,7 +125,10 @@ of the fifth round's (a Click Remover copy per block) was already gone. The unco
 2026-12-08): items 474-480; their tests catch 7 of 8 fixes undone (the two EQ name fixes only
 together), and Amplify's slider, which no test covers, was checked by screenshot. The 0.29.3-0.29.8 fixes (`44676c6f`, by parts 1 and
 3-7, 2026-12-09; part 2 had no change): items 591-624, #590 widened; several fixes found partial and
-several of their tests pass without the fix (#622).
+several of their tests pass without the fix (#622). Verified 2026-12-09 in a copy of main at `84fa68f5` (each test fails with its fix
+undone): 343, 370, 394, 399, 407, 414, 415, 419, 425, 452, 474, 517-520, 537, 539-541, 543, 545, 551, 554, moved
+to FIXED.md. Part 6's app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs and keys.rs read in full the
+same day: items 625-639; #487's test fails run alone (640).
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSUES(296).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(289).md](ISSUES(289).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-08: 356 fixed**: 328 numbered issues (23 High, 137 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-09: 379 fixed**: 351 numbered issues (25 High, 158 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 18 | 24 | 49 |
 | Security and network | 2 | 13 | 15 | 30 |
-| MCP | 1 | 21 | 15 | 37 |
-| Files: open, import, export | 7 | 40 | 35 | 82 |
-| Effects and plug-ins | 5 | 20 | 26 | 51 |
-| Interface | 0 | 14 | 20 | 34 |
+| MCP | 1 | 22 | 15 | 38 |
+| Files: open, import, export | 8 | 46 | 35 | 89 |
+| Effects and plug-ins | 5 | 24 | 26 | 55 |
+| Interface | 1 | 24 | 20 | 45 |
 | Tests and startup | 0 | 4 | 16 | 20 |
 | Build and release | 0 | 5 | 6 | 11 |
 | CI | 1 | 1 | 1 | 3 |
 | Code quality | 0 | 0 | 4 | 4 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **23** | **137** | **168** | **328** |
+| **All numbered** | **25** | **158** | **168** | **351** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -518,7 +518,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the start listens and writes `instance.json` right after its own hand-over check, before the window is made (`instance::listen_early` in `main`); files handed over before the window exists wait in its channel, and `listen` (once the window is there) takes that listener and wakes the window for them. Test: `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` (files taken with no window, delivered after it arrives; a second start leaves the record to it)
 - **Verified:** 2026-12-08: code review: `main` calls `instance::listen_early` right after the hand-over check and before the window is built, and `listen` takes its listener once the window exists; the start itself can't run under `cfg(test)`, and `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` passes (files taken with no window, delivered later)
 
-## MCP (37: 1 High, 21 Medium, 15 Low)
+## MCP (38: 1 High, 22 Medium, 15 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -654,6 +654,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
 
+### 394. get_changes reports opening another session as an Undo (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-09, commit `44676c6f`: get_changes's snapshot holds the session's identity (`Session::uid`): another session opened or made is reported as such ("list_tracks again"), never as an Undo. Test: `tests_review::issue394_get_changes_tells_a_new_session_apart`
+- **Verified:** 2026-12-09: `tests_review::issue394_get_changes_tells_a_new_session_apart` fails with the fix undone in a copy of main at `84fa68f5`
+
 ### 6. MCP: request line and headers read without a size bound (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -744,7 +750,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (82: 7 High, 40 Medium, 35 Low)
+## Files: open, import, export (89: 8 High, 46 Medium, 35 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -793,6 +799,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Found:** 2026-12-05, commit `cb6a61cd` (`/code-review` of the third fix batch, `d4db9de9..cb6a61cd`)
 - **Fixed:** 2026-12-05, commit `8617e7b0`: clip groups are written in AudioCraft's own element (`<audiocraftClipGroup group=…/>` in each grouped clip) and read back. Test: `tests_review::item284_sesx_keeps_clip_groups`
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 399. A damaged workspaces.json crashes AudioCraft on start (High)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Workspaces::parse_lenient` returns the default workspaces for JSON that is no object (`[1]`, `5`, `true`) before indexing it. Test: `tests_review::issue399_a_workspaces_file_that_is_no_object_reads_as_default`
+- **Verified:** 2026-12-09: `tests_review::issue399_a_workspaces_file_that_is_no_object_reads_as_default` fails with the fix undone in a copy of main at `84fa68f5`
 
 ### 14. Opening a WAV reads the whole file again on the UI thread (Medium)
 
@@ -1049,6 +1061,42 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): the rest of it was #317, fixed in the same change: long videos decode their parts straight into the joined channels. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels`
 - **Verified:** 2026-12-08: through #317's test (the rest of this issue was #317)
 
+### 370. Saving a 32-bit integer file as AIFF or FLAC writes it at 16 bits (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-09, commit `44676c6f`: AIFF and FLAC write 32-bit files at 24 bits (any depth of 24 or more), not 16. Test: `tests_review::issue370_32_bit_files_go_to_aiff_and_flac_at_24_bits` (by size: the reader reports every AIFF and FLAC as 32-bit, #590)
+- **Verified:** 2026-12-09: `tests_review::issue370_32_bit_files_go_to_aiff_and_flac_at_24_bits` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 407. The suggested export name can put the file outside the chosen folder (Medium)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `ExportOpts::path` makes the name one plain file name (`library::safe_file_stem`), so separators and `..` never lead outside the chosen folder. Test: `tests_review::issue407_the_export_name_stays_in_its_folder`
+- **Verified:** 2026-12-09: `tests_review::issue407_the_export_name_stays_in_its_folder` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 517. Convert for Audition and Preview Conversion throw away bent fade shapes (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Convert for Audition (and Preview Conversion) keeps each clip's fade shapes (`fin_shape`, `fout_shape`) when it resets the curves. Test: `tests_review::issue517_convert_keeps_bent_fades`
+- **Verified:** 2026-12-09: `tests_review::issue517_convert_keeps_bent_fades` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 518. A session file can hold racks longer than the window shows and any number of EQ bands (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `sanitize_loaded` cuts track, clip and Master racks to `rack::MAX_SLOTS` and the Track EQ to `MAX_EQ_BANDS` (32). Test: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits`
+- **Verified:** 2026-12-09: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits` fails with the fix undone in a copy of main at `84fa68f5` (the rack limit; the keyframe limit is #522, #599, #600)
+
+### 519. Ripple-deleting overlapping clips moves the later clips by the wrong amount (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `ripple_delete_clips` merges the deleted clips' ranges per track into one union and closes each merged range once (clips and automation). Test: `tests_review::issue519_ripple_delete_of_overlapping_clips_closes_their_union`
+- **Verified:** 2026-12-09: `tests_review::issue519_ripple_delete_of_overlapping_clips_closes_their_union` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 520. Splitting a grouped clip leaves its right half out of the group (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `split_clip` puts the right half in the left half's group. Test: `tests_review::issue520_a_split_keeps_both_halves_in_the_group`
+- **Verified:** 2026-12-09: `tests_review::issue520_a_split_keeps_both_halves_in_the_group` fails with the fix undone in a copy of main at `84fa68f5`
+
 ### 8. Recent files and workspaces are not written atomically (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1260,7 +1308,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): `video::decode_in_parts` makes the channels once; every part but the last decodes straight into its own range of them (`stream_sound` hands each frame over as it comes; a short part leaves silence, a long one is cut, so the joins stay sample-accurate), and the open-ended last part is decoded on its own and appended into room kept for it: only that part is ever held beside the joined sound. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels` (stand-in parts: each writes in place, by pointer; the last part's append moves nothing; a failed part fails the whole; wild lengths don't panic)
 - **Verified:** 2026-12-08: `tests_review::issue317_video_parts_decode_into_the_joined_channels` fails without the room kept for the last part ("part 0, channel 0 wrote in place")
 
-## Effects and plug-ins (51: 5 High, 20 Medium, 26 Low)
+## Effects and plug-ins (55: 5 High, 24 Medium, 26 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -1419,6 +1467,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
 
+### 414. Guitar Suite's Mix knob does nothing (Medium)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Guitar Suite's chain is wrapped in `fx2::DryWet`, which blends the dry input by Mix (its dry copy kept between blocks). Test: `tests_review::issue414_guitar_suite_mix_blends_the_dry_sound`
+- **Verified:** 2026-12-09: `tests_review::issue414_guitar_suite_mix_blends_the_dry_sound` fails with the fix undone in a copy of main at `84fa68f5` (the fix's own allocation is #608)
+
+### 415. Generated tones get noisier the longer they are (Medium)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `gen_tone` works the phase out in f64. Test: `tests_review::issue415_long_tones_stay_clean` (a 591 s 1 kHz sine's last second against an exact one: under -90 dB)
+- **Verified:** 2026-12-09: `tests_review::issue415_long_tones_stay_clean` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 419. Replacing a track's rack effect keeps the old effect's automation lanes (Medium)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `rack_set` moves a lane to another place only by its effect's instance; by place only when the same effect is there, so a replaced effect's lanes go. Test: `tests_review::issue419_a_replaced_effect_leaves_its_lanes_behind`
+- **Verified:** 2026-12-09: `tests_review::issue419_a_replaced_effect_leaves_its_lanes_behind` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 474. With the low-pass on, the Parametric EQ's H handle can't be grabbed (and L with the high-pass on) (Medium)
+
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `equi::pick_band`: on a spot shared by handles (HP and L, H and LP at their defaults) the first press takes the high-pass or low-pass and the next press the other band, in turn. Test: `tests_review::issue474_shared_eq_handles_take_turns`
+- **Verified:** 2026-12-09: `tests_review::issue474_shared_eq_handles_take_turns` fails with the fix undone in a copy of main at `84fa68f5` (the remembered last pick in the editor is not tested)
+
 ### 5. Effects rack dry/wet copies the block on the audio thread (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1575,7 +1647,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): an open editor looks for its playing instance (`live_addr`, which takes the engine's lock) only when something that decides it changed (`LiveKey`: the plug-in instances built so far, `dsp::plugin_era`, bumped by `Effect::make` for every plug-in; the mode, the open file, a preview, its slot); otherwise a frame takes no lock for it. Test: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` (with the lock held elsewhere a frame with nothing changed does not wait; after a new plug-in instance it looks again)
 - **Verified:** 2026-12-08: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` fails when every frame looks ("waited 1.5s for the lock")
 
-## Interface (34: 14 Medium, 20 Low)
+## Interface (45: 1 High, 24 Medium, 20 Low)
+
+### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: OK in New Audio File no longer closes the other open files: they stay open with their edits. Test: `tests_review::issue537_new_audio_file_keeps_the_other_files`
+- **Verified:** 2026-12-09: `tests_review::issue537_new_audio_file_keeps_the_other_files` fails with the fix undone in a copy of main at `84fa68f5`
 
 ### 70. Decoder probes can hang the window (Medium)
 
@@ -1662,6 +1740,66 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(296).md](ISSU
 - **Found:** 2026-12-06, commit `8617e7b0` (`/code-review` of the fourth fix batch, `ed255fa2..8617e7b0`)
 - **Fixed:** 2026-12-06, in 0.23.13 (commit `daa8dfc6`; see CHANGELOG)
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 343. Reset All Shortcuts empties the named shortcut set in use (Medium)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Reset All Shortcuts goes back to AudioCraft Default first, so the named set in use keeps its keys. Test: `tests_review::issue343_reset_all_keeps_the_named_set`
+- **Verified:** 2026-12-09: `tests_review::issue343_reset_all_keeps_the_named_set` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 425. Deleting tracks picked by their headers skips the routing clean-up (Medium)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `delete_picked_tracks` deletes through `Session::delete_track` (highest place first, clearing sends and outputs to a deleted bus) and calls `forget_track_windows`. Test: `tests_review::issue425_deleting_a_picked_bus_clears_routing`
+- **Verified:** 2026-12-09: `tests_review::issue425_deleting_a_picked_bus_clears_routing` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 452. Saving a workspace while a group is maximised saves the one-panel layout (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Workspaces::save_current` saves the layout kept while a group is maximised, not the one-panel layout. Test: `tests_review::issue452_saving_while_maximised_saves_the_whole_layout`
+- **Verified:** 2026-12-09: `tests_review::issue452_saving_while_maximised_saves_the_whole_layout` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 539. Ctrl+V does nothing unless the system clipboard holds text (0.29.2) (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: an image paste (`PasteImage`) is Ctrl+V too, and every Copy or Cut in AudioCraft (audio, a clip, effects) puts a short note on the system clipboard (`extra.copied_note`, `ctx.copy_text`), so the next Ctrl+V always arrives as a Paste event; a clipboard holding files copied elsewhere after that still sends nothing. Test: `tests_review::issue538_539_clipboard_events_keep_their_keys`
+- **Verified:** 2026-12-09: `tests_review::issue538_539_clipboard_events_keep_their_keys` fails with the fix undone in a copy of main at `84fa68f5` (the image paste; the clipboard note is #617)
+
+### 540. The rack slot menu's Copy, Cut and Paste Effects act on the audio or clips (0.29.2) (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the rack slot menu's Copy, Cut and Paste Effects run on the rack (`run_at(.., true)`), not wherever the mouse is. Test: `tests_review::issue540_the_rack_menu_acts_on_the_rack`
+- **Verified:** 2026-12-09: `tests_review::issue540_the_rack_menu_acts_on_the_rack` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 541. A floating Effects Rack no longer takes Ctrl+C/X/V or Delete (0.29.2) (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the rack's own layer is recorded with its place (`rack_layer`), so the mouse over a floating rack counts as on the rack. Test: `tests_review::issue541_a_floating_rack_takes_the_edit_keys`
+- **Verified:** 2026-12-09: `tests_review::issue541_a_floating_rack_takes_the_edit_keys` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 543. Split Clips at Markers splits each clip at only the first marker in it (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Split Clips at Markers takes the clips afresh for each marker, so a right part made by one marker is split by the next. Test: `tests_review::issue543_every_marker_splits_its_clip`
+- **Verified:** 2026-12-09: `tests_review::issue543_every_marker_splits_its_clip` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 545. Assistant and palette Copy, Cut, Paste and Delete follow the mouse onto the Effects Rack (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: only key presses follow the mouse (`run_key`); actions from menus, the palette and assistants (`run`) act on the editor. Test: `tests_review::issue545_commands_act_on_the_editor_wherever_the_mouse_is`; `tests_app::delete_and_backspace_remove_the_picked_effect_not_a_clip` and `effects_are_copied_and_pasted_between_racks` now press keys
+- **Verified:** 2026-12-09: `tests_review::issue545_commands_act_on_the_editor_wherever_the_mouse_is` fails with the fix undone in a copy of main at `84fa68f5`
+
+### 551. Copy To New and Save Selection As from the right-click menu give the new file the old file's view and selection (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `waveform_view` writes its view, selection and cursor back only to the file it showed: a menu command that made another file current (Copy To New, Save Selection As) leaves the new one as it opens. Test: `tests_review::issue551_copy_to_new_from_the_menu_keeps_its_own_view` (right-click, Copy To New clicked)
+- **Verified:** 2026-12-09: `tests_review::issue551_copy_to_new_from_the_menu_keeps_its_own_view` fails with the fix undone in a copy of main at `84fa68f5` (Copy To New; Save Selection As goes through the same write-back)
+
+### 554. The Slip tool gets a stretched clip's source range wrong (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Slip tool's offset comes from `ui_multi::slip_offset`: the drag moves the source by `delta x speed`, and the clip's `len x speed` source seconds stay inside its file. Test: `tests_review::issue554_slip_keeps_a_stretched_clip_inside_its_file`
+- **Verified:** 2026-12-09: `tests_review::issue554_slip_keeps_a_stretched_clip_inside_its_file` fails with the fix undone in a copy of main at `84fa68f5`
 
 ### 39. The Leveler graph panics for a negative maximum gain (Low)
 
