@@ -49,6 +49,11 @@ pub fn standard_bands() -> Vec<EqBand> {
     ]
 }
 
+/// A high-pass or low-pass band (no gain: its handle sits on the 0 dB line).
+fn is_pass(b: &EqBand) -> bool {
+    matches!(b.kind, FilterKind::HighPass | FilterKind::LowPass)
+}
+
 /// Column label for a band ("HP", "L", "1".., "H", "LP").
 fn band_label(bands: &[EqBand], i: usize) -> String {
     match bands[i].kind {
@@ -100,6 +105,60 @@ impl Axes {
     }
 }
 
+/// Which labels along an axis to draw so none touches another: the ones that must show first
+/// (the "Hz" label, the decades), then the rest only where they fit. Each label is (centre x, its
+/// width, must show); returns which to draw. Labels that must show are drawn even when they meet.
+pub(crate) fn fit_labels(labels: &[(f32, f32, bool)], gap: f32) -> Vec<bool> {
+    let mut taken: Vec<(f32, f32)> = vec![];
+    let mut out = vec![false; labels.len()];
+    for pass in [true, false] {
+        for (i, (x, w, must)) in labels.iter().enumerate() {
+            if *must != pass {
+                continue;
+            }
+            let (l, r) = (x - w / 2.0, x + w / 2.0);
+            if pass || taken.iter().all(|(a, b)| r + gap <= *a || l >= b + gap) {
+                taken.push((l, r));
+                out[i] = true;
+            }
+        }
+    }
+    out
+}
+
+/// The frequency labels under a graph from `lo` to `hi` Hz (`x_of` places a frequency): the
+/// "Hz" at the left and the decade labels always, the others that `wanted` picks where they fit
+/// (they ran into each other at 50-100 Hz and 300-700 Hz).
+fn freq_labels(p: &egui::Painter, lo: f32, hi: f32, left: f32, y: f32, x_of: impl Fn(f32) -> f32, wanted: impl Fn(u32) -> bool) {
+    let small = FontId::proportional(9.5);
+    let big = FontId::proportional(10.5);
+    let hz = p.layout_no_wrap("Hz".into(), small.clone(), LABEL());
+    let mut items: Vec<(f32, String, bool)> = vec![(left + 1.0 + hz.size().x / 2.0, "Hz".into(), true)];
+    let mut dec = 10.0f32;
+    while dec <= hi {
+        for m in 1..10u32 {
+            let f = dec * m as f32;
+            if f < lo || f > hi || !(m == 1 || wanted(m)) {
+                continue;
+            }
+            let t = if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") };
+            items.push((x_of(f), t, m == 1));
+        }
+        dec *= 10.0;
+    }
+    let galleys: Vec<_> = items
+        .iter()
+        .map(|(_, t, major)| p.layout_no_wrap(t.clone(), if *major && t != "Hz" { big.clone() } else { small.clone() }, if *major && t != "Hz" { Color32::WHITE } else { LABEL() }))
+        .collect();
+    let spans: Vec<(f32, f32, bool)> = items.iter().zip(&galleys).map(|((x, _, must), g)| (*x, g.size().x, *must)).collect();
+    for ((i, g), show) in galleys.into_iter().enumerate().zip(fit_labels(&spans, 4.0)) {
+        if show {
+            let x = items[i].0 - g.size().x / 2.0;
+            p.galley(pos2(x, y), g, LABEL());
+        }
+    }
+}
+
 /// Grid, Hz labels along the bottom and dB labels on the right.
 fn draw_axes(p: &egui::Painter, ax: &Axes, outer: Rect) {
     p.rect_filled(outer, 0.0, crate::theme::gray(24));
@@ -117,31 +176,10 @@ fn draw_axes(p: &egui::Painter, ax: &Axes, outer: Rect) {
                 [pos2(x, ax.r.top()), pos2(x, ax.r.bottom())],
                 Stroke::new(1.0, if major { GRID_MAJOR() } else { GRID() }),
             );
-            let show = matches!(m, 1 | 2 | 3 | 4 | 5 | 7) || fr < 100.0;
-            if show {
-                let t = if fr >= 1000.0 {
-                    format!("{}k", fr / 1000.0)
-                } else {
-                    format!("{fr}")
-                };
-                p.text(
-                    pos2(x, ax.r.bottom() + 3.0),
-                    Align2::CENTER_TOP,
-                    t,
-                    FontId::proportional(if major { 10.5 } else { 9.5 }),
-                    if major { Color32::WHITE } else { LABEL() },
-                );
-            }
         }
         f *= 10.0;
     }
-    p.text(
-        pos2(ax.r.left() + 2.0, ax.r.bottom() + 3.0),
-        Align2::LEFT_TOP,
-        "Hz",
-        FontId::proportional(9.5),
-        LABEL(),
-    );
+    freq_labels(p, ax.lo, ax.hi, ax.r.left() + 1.0, ax.r.bottom() + 3.0, |f| ax.x(f), |m| matches!(m, 2 | 3 | 4 | 5 | 7));
     let step = if ax.range > 40.0 { 12.0 } else { 5.0 };
     let mut d = -ax.range;
     while d <= ax.range + 0.01 {
@@ -257,31 +295,10 @@ pub fn phase_curve_editor(
                 [pos2(x, r.top()), pos2(x, r.bottom())],
                 Stroke::new(1.0, if major { GRID_MAJOR() } else { GRID() }),
             );
-            let show = major || matches!(m, 2 | 3 | 4 | 5 | 6 | 8) && (log || m % 2 == 0);
-            if show {
-                let t = if f >= 1000.0 {
-                    format!("{}k", f / 1000.0)
-                } else {
-                    format!("{f}")
-                };
-                p.text(
-                    pos2(x, r.bottom() + 3.0),
-                    Align2::CENTER_TOP,
-                    t,
-                    FontId::proportional(if major { 10.5 } else { 9.5 }),
-                    if major { Color32::WHITE } else { LABEL() },
-                );
-            }
         }
         dec *= 10.0;
     }
-    p.text(
-        pos2(r.left() + 1.0, r.bottom() + 3.0),
-        Align2::LEFT_TOP,
-        "Hz",
-        FontId::proportional(9.5),
-        LABEL(),
-    );
+    freq_labels(&p, lo, hi, r.left(), r.bottom() + 3.0, x_of, |m| matches!(m, 2 | 3 | 4 | 5 | 6 | 8) && (log || m % 2 == 0));
     // degree grid and labels on the right
     let step = if range > 200.0 { 40.0 } else { 20.0 };
     let mut d = -range;
@@ -526,10 +543,11 @@ pub fn parametric(
                 .iter()
                 .enumerate()
                 .filter(|(_, b)| b.on)
-                .map(|(i, b)| (i, handle_pos(b).distance(q)))
-                .filter(|(_, d)| *d < 12.0)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(i, _)| i)
+                .map(|(i, b)| (i, handle_pos(b).distance(q), is_pass(b)))
+                .filter(|(_, d, _)| *d < 12.0)
+                // on one spot the high-pass or low-pass wins: it is drawn on top
+                .min_by(|a, b| a.1.total_cmp(&b.1).then(b.2.cmp(&a.2)))
+                .map(|(i, _, _)| i)
         });
     }
     if resp.dragged()
@@ -554,20 +572,36 @@ pub fn parametric(
         dragging = None;
     }
     ui.data_mut(|d| d.insert_temp(drag_id, dragging));
-    for i in 0..bands.len() {
-        if !bands[i].on {
-            continue;
-        }
+    // the shelves and peaks first, the high-pass and low-pass last, as rings with their names
+    // under them: switched on at their default places they sat right under the L and H handles
+    // (ISSUES: handles hidden behind others); names that would meet go a line higher
+    let mut placed: Vec<Rect> = vec![];
+    let order: Vec<usize> = (0..bands.len()).filter(|i| bands[*i].on && !is_pass(&bands[*i])).chain((0..bands.len()).filter(|i| bands[*i].on && is_pass(&bands[*i]))).collect();
+    for i in order {
         let hp = handle_pos(&bands[i]);
-        let r = Rect::from_center_size(hp, vec2(7.0, 7.0));
-        p.rect_filled(r, 0.0, Color32::WHITE);
-        p.text(
-            hp - vec2(0.0, 12.0),
-            Align2::CENTER_CENTER,
-            band_label(bands, i),
-            FontId::proportional(11.0),
-            Color32::WHITE,
-        );
+        let pass = is_pass(&bands[i]);
+        if pass {
+            p.circle_filled(hp, 6.5, Color32::from_black_alpha(90));
+            p.circle_stroke(hp, 6.5, Stroke::new(2.0, Color32::WHITE));
+        } else {
+            p.rect_filled(Rect::from_center_size(hp, vec2(7.0, 7.0)), 0.0, Color32::WHITE);
+        }
+        let g = p.layout_no_wrap(band_label(bands, i), FontId::proportional(11.0), Color32::WHITE);
+        let size = g.size();
+        let mut at = if pass {
+            Rect::from_center_size(hp + vec2(0.0, 15.0), size)
+        } else {
+            Rect::from_center_size(hp - vec2(0.0, 12.0), size)
+        };
+        let step = if pass { size.y } else { -size.y };
+        for _ in 0..4 {
+            if !placed.iter().any(|q| q.intersects(at)) {
+                break;
+            }
+            at = at.translate(vec2(0.0, step));
+        }
+        placed.push(at);
+        p.galley(at.min, g, Color32::WHITE);
     }
     if let Some(h) = resp.hover_pos()
         && ax.r.contains(h) {

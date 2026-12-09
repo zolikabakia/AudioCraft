@@ -4107,3 +4107,198 @@ fn issue324_midi_devices_and_lights() {
         assert!(texts.iter().any(|t| t == want), "Audio Hardware shows {want:?}");
     }
 }
+
+/// Texts a frame paints that a baseline frame did not (by text and place), with their rects.
+fn dialog_texts(h: &mut crate::tests_app::Harness, baseline: &[(String, egui::Rect)]) -> Vec<(String, egui::Rect)> {
+    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let mut v = vec![];
+    for cs in &out.shapes {
+        let mut stack = vec![cs.shape.clone()];
+        while let Some(s) = stack.pop() {
+            match s {
+                egui::Shape::Vec(x) => stack.extend(x),
+                egui::Shape::Text(t) => {
+                    let txt = t.galley.text().trim().to_string();
+                    let r = t.visual_bounding_rect().intersect(cs.clip_rect);
+                    if !txt.is_empty() && r.is_positive() && !baseline.iter().any(|(b, br)| *b == txt && br.min.distance(r.min) < 0.5) {
+                        v.push((txt, r));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out.drop_without_applying_deltas();
+    v
+}
+
+/// The pairs of texts that overlap (more than a sliver).
+fn overlapping(texts: &[(String, egui::Rect)]) -> Vec<String> {
+    let mut found = vec![];
+    for (i, (a, ra)) in texts.iter().enumerate() {
+        for (b, rb) in texts.iter().skip(i + 1) {
+            let x = ra.intersect(*rb);
+            if x.is_positive() && x.width() > 0.5 && x.height() > 0.5 && !(a == b && ra.min.distance(rb.min) < 0.5) {
+                found.push(format!("{a:?} over {b:?}"));
+            }
+        }
+    }
+    found
+}
+
+/// Every effect's window: no two of its texts lie on top of each other (frequency labels, long
+/// knob labels, guide names, the EQ's band names), nor egui's warnings of a widget used twice.
+#[test]
+fn effect_windows_have_no_overlapping_text() {
+    use crate::app::Dialog;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(3);
+    let baseline = dialog_texts(&mut h, &[]);
+    let mut report = vec![];
+    for effect in crate::dsp::Effect::all_defaults() {
+        let name = effect.name().to_string();
+        h.app.dialog = Some(Dialog::Effect { effect, preview: false });
+        h.frames(4);
+        let t = dialog_texts(&mut h, &baseline);
+        let o = overlapping(&t);
+        if !o.is_empty() {
+            report.push(format!("{name}: {}", o.join("; ")));
+        }
+        h.app.dialog = None;
+        h.frames(2);
+    }
+    // the Parametric EQ with its high-pass and low-pass on: at their default places they sit
+    // on the L and H handles, whose names theirs ran into
+    let mut eq = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Parametric Equalizer").expect("the EQ");
+    if let crate::dsp::Effect::ParametricEq { bands, .. } = &mut eq {
+        if bands.is_empty() {
+            *bands = crate::equi::standard_bands();
+        }
+        for b in bands.iter_mut().filter(|b| matches!(b.kind, crate::dsp::FilterKind::HighPass | crate::dsp::FilterKind::LowPass)) {
+            b.on = true;
+        }
+    }
+    h.app.dialog = Some(Dialog::Effect { effect: eq, preview: false });
+    h.frames(4);
+    let t = dialog_texts(&mut h, &baseline);
+    for want in ["HP", "LP", "L", "H"] {
+        assert!(t.iter().any(|(x, _)| x == want), "the EQ shows {want}");
+    }
+    let o = overlapping(&t);
+    if !o.is_empty() {
+        report.push(format!("Parametric Equalizer with HP and LP on: {}", o.join("; ")));
+    }
+    h.app.dialog = None;
+    println!("OVERLAPS {}\n{}", report.len(), report.join("\n"));
+    assert!(report.is_empty(), "texts on top of each other:\n{}", report.join("\n"));
+}
+
+/// A clip header's texts never run into each other: the gain and the stretched length stay at
+/// the right while some of the name fits beside them, the name is cut with "…" to what is left,
+/// and a short or zoomed-out clip shows only what fits.
+#[test]
+fn clip_header_texts_never_overlap() {
+    use crate::ui_multi::header_layout;
+    // room for all: both items placed right to left, the name gets the rest
+    let (spots, name_w) = header_layout(10.0, 300.0, &[40.0, 30.0], 36.0);
+    assert_eq!(spots, vec![Some(300.0), Some(254.0)]);
+    assert!((name_w - (254.0 - 30.0 - 6.0 - 6.0 - 10.0)).abs() < 1e-3, "{name_w}");
+    // a narrow clip: the items go, the name keeps the space
+    let (spots, name_w) = header_layout(10.0, 80.0, &[40.0, 30.0], 36.0);
+    assert_eq!(spots, vec![None, None]);
+    assert!((name_w - 64.0).abs() < 1e-3);
+    // nothing at all fits: a width of 0, never negative
+    assert_eq!(header_layout(10.0, 5.0, &[], 36.0).1, 0.0);
+    // the clip drawn: a long name, a gain and a stretch, in a zoomed-out view
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(3);
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("a clip");
+        c.name = "A rather long clip name that cannot fit".into();
+        c.gain_db = -4.5;
+        c.speed = 0.8;
+        c.len /= 0.8;
+    }
+    for view in [(0.0, 12.0), (0.0, 60.0), (0.0, 400.0)] {
+        h.app.session.as_mut().unwrap().view = view;
+        h.frames(2);
+        let texts = dialog_texts(&mut h, &[]);
+        let header: Vec<(String, egui::Rect)> = texts
+            .into_iter()
+            .filter(|(t, _)| t.starts_with("A rather") || t.starts_with('A') && t.ends_with('\u{2026}') || t == "-4.5 dB" || t == "125.0%")
+            .collect();
+        let o = overlapping(&header);
+        assert!(o.is_empty(), "view {view:?}: {o:?}");
+        if view.1 < 20.0 {
+            assert!(header.iter().any(|(t, _)| t == "-4.5 dB"), "the gain shows when there is room: {header:?}");
+            assert!(header.iter().any(|(t, _)| t.starts_with('A')), "so does the name: {header:?}");
+        }
+    }
+}
+
+/// Ctrl+C, Ctrl+X and Ctrl+V (which the window hands over as clipboard events, not key presses)
+/// act where the mouse is: over the Effects Rack on its picked effects, over the editor on the
+/// audio or clips, never on the rack.
+#[test]
+fn clipboard_keys_act_where_the_mouse_is() {
+    use crate::dsp::{Effect, EffectSlot};
+    use egui::Event;
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(2);
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        s.tracks[0].rack = vec![EffectSlot::new(Effect::Delay { time_ms: 120.0, feedback: 0.3, mix: 0.3 })];
+        s.selected_track = 0;
+        s.master_selected = false;
+    }
+    h.app.rack_clip_tab = false;
+    h.app.rack_selected = Some(0);
+    h.app.extra.fx_clipboard.clear();
+    h.frames(3);
+    let rack = h.app.rack_rect_shown;
+    assert!(rack.is_positive(), "the Effects Rack is on screen");
+    let editor = h.app.extra.editor_rect;
+    let rack_len = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].rack.len();
+    // over the rack: Ctrl+C copies the effect, Ctrl+V pastes it in
+    h.frames_with(1, vec![Event::PointerMoved(rack.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    assert_eq!(h.app.extra.fx_clipboard.len(), 1, "copied: {}", h.app.status);
+    h.frames_with(1, vec![Event::Paste(String::new())]);
+    assert_eq!(rack_len(&h), 2, "pasted into the rack: {}", h.app.status);
+    // over the editor: the rack is left alone, even though it was picked last
+    h.app.rack_focus = true;
+    h.app.extra.fx_clipboard.clear();
+    h.frames_with(1, vec![Event::PointerMoved(editor.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    h.frames_with(1, vec![Event::Cut]);
+    h.frames_with(1, vec![Event::Paste(String::new())]);
+    assert!(h.app.extra.fx_clipboard.is_empty(), "nothing copied from the rack over the editor");
+    assert_eq!(rack_len(&h), 2, "the rack is unchanged over the editor");
+    // over the rack with nothing picked: it says so
+    h.app.rack_selected = None;
+    h.app.extra.rack_picked = (None, vec![]);
+    h.frames_with(1, vec![Event::PointerMoved(rack.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    assert!(h.app.status.contains("Pick an effect"), "{}", h.app.status);
+    // a text field with the focus keeps its own copy and paste: the events are left as they are
+    let ctx = egui::Context::default();
+    let mut text = String::from("abc");
+    for _ in 0..2 {
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let r = ui.text_edit_singleline(&mut text);
+            r.request_focus();
+        });
+        out.drop_without_applying_deltas();
+    }
+    let mut raw = egui::RawInput { events: vec![Event::Copy, Event::Paste("x".into())], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert_eq!(raw.events, vec![Event::Copy, Event::Paste("x".into())], "a text field keeps its clipboard events");
+    // with no text field they become the key presses
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput { events: vec![Event::Copy], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert!(matches!(raw.events.first(), Some(Event::Key { key: egui::Key::C, pressed: true, .. })), "{:?}", raw.events);
+}

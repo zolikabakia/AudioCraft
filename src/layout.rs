@@ -154,6 +154,36 @@ fn midi_lights(ui: &mut egui::Ui, inp: Option<bool>, out: Option<bool>) -> egui:
     resp.response.interact(egui::Sense::hover())
 }
 
+/// The window sends Ctrl+C, Ctrl+X and Ctrl+V as clipboard events, not key presses, and craft-ui
+/// routes those to its own command system, which AudioCraft does not use: Copy, Cut and Paste
+/// never ran from the keyboard (audio, clips or the Effects Rack's effects). While no text field
+/// takes the keys, they go on as the key presses they were, which the keymap runs like any other
+/// shortcut; a text field (the focus last frame) keeps its own clipboard.
+pub(crate) fn clipboard_events_as_keys(ctx: &egui::Context, raw: &mut egui::RawInput, canvas: Option<egui::Id>) {
+    let typing = ctx.text_edit_focused() || (ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.focused()) != canvas);
+    if typing {
+        return;
+    }
+    let key = |key: egui::Key, pressed: bool| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: egui::Modifiers::COMMAND };
+    let mut out = Vec::with_capacity(raw.events.len());
+    for e in raw.events.drain(..) {
+        let k = match &e {
+            egui::Event::Copy => Some(egui::Key::C),
+            egui::Event::Cut => Some(egui::Key::X),
+            egui::Event::Paste(_) => Some(egui::Key::V),
+            _ => None,
+        };
+        match k {
+            Some(k) => {
+                out.push(key(k, true));
+                out.push(key(k, false));
+            }
+            None => out.push(e),
+        }
+    }
+    raw.events = out;
+}
+
 pub fn sub_panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     Frame::new()
         .fill(theme::panel())
@@ -185,6 +215,7 @@ impl eframe::App for App {
     /// menu or a hovered item.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.claim_button_keys(ctx, raw);
+        clipboard_events_as_keys(ctx, raw, self.editor_canvas);
         // craft-ui's root values before every pass: the guidelines' look pinned to AudioCraft's
         // own light or dark choice (the OS's setting says nothing about the app's theme), at
         // the compact density the reference picture's panels keep. The pass's begin hook
@@ -333,6 +364,8 @@ impl eframe::App for App {
                 self.files_focus =
                     on_panels && self.files_drop_rects_last.iter().any(|r| r.contains(p));
             }
+        // the rack draws its place again below; a hidden rack keeps none
+        self.rack_rect_shown = std::mem::replace(&mut self.rack_rect, egui::Rect::NOTHING);
         if self.is_playing() || self.is_recording() || self.engine.lock().files_preview.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -514,6 +547,7 @@ impl App {
         if typing || self.prefs_edit.is_some() || self.extra.key_recording.is_some() {
             return;
         }
+
         // editing a clip's file from Essential Sound: Esc goes back to the session
         if self.essential.from_session
             && self.mode == Mode::Waveform
@@ -548,6 +582,19 @@ impl App {
         }
     }
 
+    /// Whether an edit key acts on the Effects Rack: the mouse is over the rack's panel (not over
+    /// a window or menu in front of it); with no mouse over the window, whether the rack was the
+    /// last place clicked.
+    pub fn pointer_on_rack(&self, ctx: &egui::Context) -> bool {
+        match ctx.input(|i| i.pointer.hover_pos()) {
+            Some(p) => {
+                let in_front = ctx.layer_id_at(p).is_some_and(|l| l.order != egui::Order::Background);
+                !in_front && self.rack_rect_shown.contains(p)
+            }
+            None => self.rack_focus,
+        }
+    }
+
     pub fn run(&mut self, c: &str, ctx: &egui::Context) {
         if self.question_up() {
             self.refuse_while_question();
@@ -565,15 +612,25 @@ impl App {
             // settle clip-or-keyframe first, so the edit hits only what was picked last
             self.keys_take_selection();
         }
+        // Copy, Cut, Paste and Delete act where the mouse is: over the Effects Rack on its
+        // effects, elsewhere on the editor's audio or clips (with no mouse over the window, on
+        // the rack while it was the last place clicked)
+        let on_rack = self.pointer_on_rack(ctx);
+        let picked = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
         match c {
-            // Ctrl+C / Ctrl+X / Ctrl+V while the Effects Rack has the focus: its effects
-            "copy" if self.rack_focus && self.rack_selected.is_some() => {
+            "copy" | "cut" if on_rack && picked == 0 => {
+                self.status = "Pick an effect in the Effects Rack first (click its name; Ctrl+click adds more).".into();
+            }
+            "copy" if on_rack => {
                 self.copy_effects();
             }
-            "cut" if self.rack_focus && self.rack_selected.is_some() => {
+            "cut" if on_rack => {
                 self.cut_effects();
             }
-            "paste" if self.rack_focus && !self.extra.fx_clipboard.is_empty() => {
+            "paste" if on_rack && self.extra.fx_clipboard.is_empty() => {
+                self.status = "No effects copied yet: pick effects in the Effects Rack and press Ctrl+C.".into();
+            }
+            "paste" if on_rack => {
                 self.paste_effects();
             }
             "palette" => self.palette = Some(String::new()),
@@ -611,7 +668,7 @@ impl App {
                 self.selected_file = None;
                 self.status = "File selection cleared".into();
             }
-            "delete" | "backspace" if self.rack_focus && self.rack_selected.is_some() => {
+            "delete" | "backspace" if on_rack && picked > 0 => {
                 // the effects picked last in the Effects Rack go, not the clip or audio
                 let n = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
                 self.remove_picked_effects(if n > 1 { "Remove Effects" } else { "Remove Effect" });

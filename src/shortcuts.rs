@@ -393,9 +393,30 @@ pub fn chord_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {
 pub fn take_pressed(ctx: &egui::Context) -> Vec<String> {
     let platform = craft_keymap::egui::platform(ctx);
     let layout = Layout::new();
+    // the window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard events instead of key presses,
+    // so the keymap never saw them and Copy, Cut and Paste never ran from the keyboard (the
+    // Effects Rack's included): they run what the keymap binds to those chords (called only
+    // when no text field has the keys, which keep their own clipboard)
+    let clip = |chord: &str| Chord::parse(chord).ok().and_then(|c| action_for(&c));
+    let (copy, cut, paste) = (clip("Cmd+C"), clip("Cmd+X"), clip("Cmd+V"));
     ctx.input_mut(|i| {
         let mut out = Vec::new();
         i.events.retain(|ev| {
+            let from_clipboard = match ev {
+                egui::Event::Copy => Some(&copy),
+                egui::Event::Cut => Some(&cut),
+                egui::Event::Paste(_) => Some(&paste),
+                _ => None,
+            };
+            if let Some(action) = from_clipboard {
+                return match action {
+                    Some(a) => {
+                        out.push(a.clone());
+                        false
+                    }
+                    None => true,
+                };
+            }
             let egui::Event::Key { pressed: true, .. } = ev else {
                 return true;
             };

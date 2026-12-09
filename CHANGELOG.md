@@ -9,6 +9,34 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.29.2 (2026-12-09)
+
+### Fixed
+- **Ctrl+C, Ctrl+X and Ctrl+V:** they work from the keyboard again. The window sent them as
+  clipboard events that the interface toolkit kept for its own commands, so Copy, Cut and Paste
+  never ran from the keys (only from the Edit menu); text fields keep their own copy and paste.
+- **Copy and paste follow the mouse:** with the pointer over the Effects Rack, Ctrl+C, Ctrl+X,
+  Ctrl+V and Delete act on its picked effects; over the editor they act on the audio or clips,
+  even if the rack was clicked last. Over the rack with nothing picked (or nothing copied), the
+  status bar says what to do.
+
+## 0.29.1 (2026-12-08)
+
+### Fixed
+- **Parametric Equalizer:** the high-pass and low-pass handles, switched on, no longer hide
+  behind the L and H handles: they are drawn on top as rings with their names under them, a
+  click on that spot takes them, and band names that would meet stack instead.
+- **Rack Effect window:** it fits its contents and can no longer be resized (resizing left the
+  effect's controls at their size inside a bigger or clipped frame).
+- **Clip headers:** a clip's name, gain and stretched length never run into each other: the gain
+  and length show while there is room, and the name is shortened with "…" to what is left.
+- **Effect windows:** no overlapping text: the frequency and scale numbers under graphs and
+  sliders leave out the ones that would touch, long knob names get wider knobs and stay clear of
+  the value above them, guide names (thresholds, crossovers, Limit) stack, and Amplify's precise
+  slider sits under the knob instead of running past the window's edge. The Phaser's and
+  Chorus/Flanger's knobs no longer register twice (egui's "widget ID" warnings).
+- A test opens every effect's window and fails if any two of its texts overlap.
+
 ## 0.29.0 (2026-12-08)
 
 ### Added (ISSUES.md)

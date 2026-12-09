@@ -1091,6 +1091,8 @@ pub struct App {
     pub track_eq_window: Option<u64>,
     /// Where the Effects Rack panel was drawn last frame.
     pub rack_rect: egui::Rect,
+    /// Where the Effects Rack was drawn last frame (`rack_rect` is drawn afresh each frame).
+    pub rack_rect_shown: egui::Rect,
     /// Where visible, active Files/Favorites browsers were drawn last frame. Audio dropped
     /// here is only added to the browser; audio dropped on the timeline still becomes a clip.
     pub files_drop_rects: Vec<egui::Rect>,
@@ -1283,6 +1285,7 @@ impl App {
             snapping: true,
             track_eq_window: None,
             rack_rect: egui::Rect::NOTHING,
+            rack_rect_shown: egui::Rect::NOTHING,
             files_drop_rects: vec![],
             sysmon: Default::default(),
             status_items: [true, true, true, true, true, true, false],

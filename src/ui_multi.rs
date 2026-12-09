@@ -815,6 +815,50 @@ fn snap_split_button(
     )
 }
 
+/// Where a clip header's texts go: the right-hand items (their widths, rightmost first) end at
+/// `right` and go leftwards with a gap, each kept only while at least `min_name` points stay
+/// for the name from `name_x`. Returns where each kept item ends (None: left out) and the width
+/// left for the name.
+pub fn header_layout(name_x: f32, right: f32, items: &[f32], min_name: f32) -> (Vec<Option<f32>>, f32) {
+    const GAP: f32 = 6.0;
+    let mut x = right;
+    let mut out = vec![];
+    let mut full = false;
+    for w in items {
+        if !full && x - w - GAP >= name_x + min_name {
+            out.push(Some(x));
+            x -= w + GAP;
+        } else {
+            // once one does not fit, the rest stay out too (they are further left)
+            full = true;
+            out.push(None);
+        }
+    }
+    (out, (x - GAP - name_x).max(0.0))
+}
+
+/// `text` as it fits in `max_w` points: whole, or cut with "…"; None when not even one letter
+/// and the "…" fit.
+pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Option<String> {
+    let width = |t: &str| p.layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x;
+    if width(text) <= max_w {
+        return Some(text.to_owned());
+    }
+    let chars: Vec<char> = text.chars().collect();
+    // the longest start that fits with the "…" (found by halving: long names are common)
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let t: String = chars[..mid].iter().collect::<String>() + "\u{2026}";
+        if width(&t) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    (lo > 0).then(|| chars[..lo].iter().collect::<String>().trim_end().to_owned() + "\u{2026}")
+}
+
 /// Width of the coloured strip at the left of each track header.
 pub const COLOR_STRIP_W: f32 = 10.0;
 
@@ -3115,35 +3159,31 @@ impl App {
                         cp.text(badge.center(), egui::Align2::CENTER_CENTER, label, FontId::proportional(9.0), Color32::WHITE);
                         name_x = badge.right() + 4.0;
                     }
-                    cp.text(
-                        pos2(name_x, hb.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        &c.name,
-                        FontId::proportional(10.5),
-                        Color32::WHITE,
-                    );
+                    // the header's texts never run into each other (a short or zoomed-out clip
+                    // drew its name over its gain and length): the gain and the stretched length
+                    // at the right while they fit beside some of the name, the name cut to what
+                    // is left
+                    let pct = 100.0 / c.speed.max(1e-6);
+                    let mut right_items: Vec<(String, Color32)> = vec![];
                     if c.gain_db.abs() > 0.05 {
-                        cp.text(
-                            pos2(cr.right() - 22.0, hb.center().y),
-                            egui::Align2::RIGHT_CENTER,
-                            format!("{:+.1} dB", c.gain_db),
-                            FontId::proportional(9.5),
-                            Color32::WHITE,
-                        );
+                        right_items.push((format!("{:+.1} dB", c.gain_db), Color32::WHITE));
                     }
                     // stretched clips show their length as a share of the original
-                    let pct = 100.0 / c.speed.max(1e-6);
                     if (pct - 100.0).abs() > 0.05 {
-                        cp.text(
-                            pos2(
-                                cr.right() - if c.gain_db.abs() > 0.05 { 70.0 } else { 22.0 },
-                                hb.center().y,
-                            ),
-                            egui::Align2::RIGHT_CENTER,
-                            format!("{pct:.1}%"),
-                            FontId::proportional(9.5),
-                            Color32::from_rgb(255, 220, 120),
-                        );
+                        right_items.push((format!("{pct:.1}%"), Color32::from_rgb(255, 220, 120)));
+                    }
+                    let galleys: Vec<_> = right_items.into_iter().map(|(t, col)| cp.layout_no_wrap(t, FontId::proportional(9.5), col)).collect();
+                    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x).collect();
+                    let (spots, name_w) = header_layout(name_x, cr.right() - 22.0, &widths, 36.0);
+                    for (g, spot) in galleys.into_iter().zip(spots) {
+                        if let Some(right) = spot {
+                            let y = hb.center().y - g.size().y / 2.0;
+                            cp.galley(pos2(right - g.size().x, y), g, Color32::WHITE);
+                        }
+                    }
+                    if let Some(name) = fit_end(&cp, &c.name, FontId::proportional(10.5), name_w) {
+                        let g = cp.layout_no_wrap(name, FontId::proportional(10.5), Color32::WHITE);
+                        cp.galley(pos2(name_x, hb.center().y - g.size().y / 2.0), g, Color32::WHITE);
                     }
                     if stretch_handles {
                         for (corner, left) in [(cr.left_top(), true), (cr.right_top(), false)] {

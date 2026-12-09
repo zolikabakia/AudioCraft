@@ -836,7 +836,9 @@ impl App {
         egui::Window::new(title.clone())
             .id(egui::Id::unique(("rack_effect", format!("{t:?}"), i)))
             .open(&mut open)
-            .resizable(true)
+            // fitted to its contents, like the effect dialogs: resizing it left the effect's
+            // controls at their size in a bigger or clipped frame
+            .resizable(false)
             .default_width(560.0)
             .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
             if crate::cw::window_header(ui, &title, true) { __shut = true; }

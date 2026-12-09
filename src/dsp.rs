@@ -1351,8 +1351,10 @@ impl Effect {
                     &[],
                     true,
                 );
+                // the knob, and the precise slider under it (beside it, the slider ran past the
+                // window's edge and its value box was cut off)
                 ch |= crate::fx_ui::bank(ui, "Gain", |ui| {
-                    ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
                         let mut b = crate::fx_ui::knob(
                             ui,
                             "Gain",
@@ -1363,10 +1365,8 @@ impl Effect {
                             false,
                             0.0,
                         );
-                        ui.vertical(|ui| {
-                            crate::fx_ui::note(ui, "Level change");
-                            b |= slider(ui, "Precise", &mut *gain_db, -40.0..=24.0, " dB", false);
-                        });
+                        crate::fx_ui::note(ui, "Level change");
+                        b |= slider(ui, "Precise", &mut *gain_db, -40.0..=24.0, " dB", false);
                         b
                     })
                 });
@@ -4300,15 +4300,35 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
     let key = egui::Id::unique(("ac_track_steady", label, slot));
     // a drag keeps the value the slider set, whatever the caller makes of it
     let fed = crate::cw::steady_value(ui, key, *v as f64);
-    // at most five labelled marks (the ends and evenly spaced ones), so a short track's scale
-    // never runs together
-    let every = labels.len().div_ceil(4).max(1);
-    let shown: Vec<(f64, String)> = labels
+    // at most five labelled marks (the ends and evenly spaced ones), fewer on a short track (its
+    // value box takes about 70 points; a mark wants about 36), so its scale never runs together
+    let row_w = ui.available_width().clamp(160.0, 420.0);
+    let marks = (((row_w - 70.0) / 36.0).floor() as usize).clamp(2, 5);
+    let every = labels.len().div_ceil(marks - 1).max(1);
+    let picked: Vec<(f64, String)> = labels
         .iter()
         .enumerate()
         .filter(|(i, _)| i % every == 0 || *i + 1 == labels.len())
         .map(|(_, (p, t))| (*p as f64, t.clone()))
         .collect();
+    // and none right beside another along the track (on a log scale 10k and 20k sat together
+    // at the end): a mark closer than most of an even share to the one before goes, the ends stay
+    let along = |v: f64| -> f64 {
+        let (a, b) = (lo as f64, hi as f64);
+        if log && a > 0.0 && v > 0.0 { (v / a).ln() / (b / a).ln() } else { (v - a) / (b - a) }
+    };
+    let min_gap = 0.6 / (marks as f64 - 1.0).max(1.0);
+    let mut shown: Vec<(f64, String)> = vec![];
+    for (i, m) in picked.iter().enumerate() {
+        let last = i + 1 == picked.len();
+        let near = shown.last().is_some_and(|p: &(f64, String)| (along(m.0) - along(p.0)).abs() < min_gap);
+        if near && last && shown.len() > 1 {
+            shown.pop();
+        } else if near && !last {
+            continue;
+        }
+        shown.push(m.clone());
+    }
     // an id of its own: unnamed, craft tells slider fields in egui's anonymous child scopes
     // apart by their count, which a container's measuring run shifts; the run that took a drag
     // then was not the one drawn, and the drag was cancelled (the Generate Speech sliders)
@@ -4325,7 +4345,7 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
         if !unit.is_empty() {
             f = f.unit(unit.to_owned());
         }
-        ui.allocate_ui_with_layout(egui::vec2(ui.available_width().clamp(160.0, 420.0), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(row_w, 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             // the same height in a dialog's measuring run as when drawn (the labelled marks only
             // count once drawn), so the dialog never cuts off its last row
             ui.set_min_height(44.0);
