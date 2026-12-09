@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(281).md](ISSUES(281).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(277).md](ISSUES(277).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-09: 387 fixed**: 359 numbered issues (25 High, 166 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-09: 391 fixed**: 363 numbered issues (25 High, 170 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 20 | 24 | 51 |
+| Audio engine | 7 | 21 | 24 | 52 |
 | Security and network | 2 | 13 | 15 | 30 |
 | MCP | 1 | 24 | 15 | 40 |
 | Files: open, import, export | 8 | 48 | 35 | 91 |
 | Effects and plug-ins | 5 | 25 | 26 | 56 |
-| Interface | 1 | 25 | 20 | 46 |
+| Interface | 1 | 28 | 20 | 49 |
 | Tests and startup | 0 | 4 | 16 | 20 |
 | Build and release | 0 | 5 | 6 | 11 |
 | CI | 1 | 1 | 1 | 3 |
 | Code quality | 0 | 0 | 4 | 4 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **166** | **168** | **359** |
+| **All numbered** | **25** | **170** | **168** | **363** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (51: 7 High, 20 Medium, 24 Low)
+## Audio engine (52: 7 High, 21 Medium, 24 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -193,6 +193,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(281).md](ISSU
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Fixed:** 2026-12-09, commit `44676c6f`: the output callback turns on flush-to-zero and denormals-are-zero for its thread on every block (`engine::flush_denormals_to_zero`: MXCSR FTZ+DAZ on x86-64, FPCR FZ on aarch64); the effects' own `flush_denormal` stays as a backup. Test: `tests_review::issue489_flush_to_zero_is_turned_on` (a tiny product is zero after the call)
 - **Verified:** 2026-12-09: code review: both output callbacks (`build_output_stream` for the main and the extra outputs, `src/engine.rs:1613`, `:1678`) call `flush_denormals_to_zero` first, which sets FTZ and DAZ (0x8040) on x86-64 and FPCR.FZ on aarch64; the callbacks can't run in a test (cpal)
+
+### 481. Automating one plug-in setting sends every setting of the plug-in each block (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Processor::set_auto(e, path, v)` (default: not handled); `PluginProc` sets only the one parameter (`p.N` to its key) and `Chain::automate` tries it before `update`.. Test: `issue481_plugin_automation_sets_the_parameter_in_place`
+- **Verified:** 2026-12-09: code review: `Chain::automate` (`src/dsp.rs:4693`) tries `Processor::set_auto` first, and `PluginProc::set_auto` (`src/plugins.rs`) sends only the moved setting (`set_param(key, v)`) after checking the plug-in id, the index and a finite value; the full `update` is only the fallback for other effects. The stand-in plug-in that could count `set_param` calls is private to `plugins.rs`
 
 ### 18. Monitored input piles up with no output stream (Low)
 
@@ -1689,7 +1695,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(281).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): an open editor looks for its playing instance (`live_addr`, which takes the engine's lock) only when something that decides it changed (`LiveKey`: the plug-in instances built so far, `dsp::plugin_era`, bumped by `Effect::make` for every plug-in; the mode, the open file, a preview, its slot); otherwise a frame takes no lock for it. Test: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` (with the lock held elsewhere a frame with nothing changed does not wait; after a new plug-in instance it looks again)
 - **Verified:** 2026-12-08: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` fails when every frame looks ("waited 1.5s for the lock")
 
-## Interface (46: 1 High, 25 Medium, 20 Low)
+## Interface (49: 1 High, 28 Medium, 20 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -1848,6 +1854,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(281).md](ISSU
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 - **Fixed:** 2026-12-09, commit `44676c6f`: already handled: the per-frame `marker_catch_up` (REVIEW item 138) makes a Waveform marker change its own undo step and marks the file changed, whatever made it (a drag, a right-click, Rename, marker.delete); the test proves it. Test: `tests_review::issue429_waveform_marker_changes_undo`
 - **Verified:** 2026-12-09: no code change was needed (Gone, not Fixed): `marker_catch_up` (REVIEW item 138) already makes a Waveform marker change an undo step; `tests_review::issue429_waveform_marker_changes_undo` passes
+
+### 447. Preferences changes you Cancel are already saved and come back at the next start (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-09, commit `44676c6f`: a device or MIDI change while Preferences is open saves only those choices into the preferences as they were when the window opened (`save_device_choices`), never the window's unconfirmed changes. Test: `tests_review::issue447_device_saves_leave_unconfirmed_changes_out`
+- **Verified:** 2026-12-09: code review: `save_device_choices` (`src/prefs_ui.rs:1506`) saves the preferences as they were when the window opened (`prefs_before`) with only the device and MIDI choices copied in, so an unconfirmed theme is never written; saving is off under `cfg(test)`, so no test can see the file
+
+### 448. The Match Loudness panel measures every open file on every frame (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Match Loudness keeps each file's measurement by the address of its audio (`extra.loudness_cache`) and measures again only when the audio changes. Test: `tests_review::issue448_match_loudness_measures_each_version_once`
+- **Verified:** 2026-12-09: `tests_verify::v448_match_loudness_uses_its_kept_measurement` (written 2026-12-09: a value planted in the cache stays, so nothing is measured again; the old test could not tell, #622) fails with the fix undone in a copy of main at `70b01131`
+
+### 550. Select Inverse in the Waveform right-click menu does nothing (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Waveform right-click menu's Select Inverse is queued through `pending_cmd` (`cmd:spectral.invert`), run after the frame's write-back. Test: `tests_review::issue550_select_inverse_from_the_menu_inverts`
+- **Verified:** 2026-12-09: `tests_verify::v550_select_inverse_clicked_in_the_menu_inverts` (written 2026-12-09: clicks the item in the right-click menu; the old test queued the command itself, #622) fails with the fix undone in a copy of main at `70b01131`
 
 ### 39. The Leveler graph panics for a negative maximum gain (Low)
 

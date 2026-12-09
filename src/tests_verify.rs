@@ -54,3 +54,42 @@ fn v372_crossing_a_zero_length_loop_holds_no_sample() {
     let held = tail.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-6) && tail[0].abs() > 1e-3;
     assert!(!held, "one sample held after the loop point: {}", tail[0]);
 }
+
+/// ISSUES.md #448: Match Loudness reads its kept measurement while the audio is unchanged: a
+/// value planted in the cache is shown, not measured over again on the next frames.
+#[test]
+fn v448_match_loudness_uses_its_kept_measurement() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
+    h.frames(3);
+    let (key, _) = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
+    let planted = (-42.5f32, -41.5f32, -40.5f32);
+    h.app.extra.loudness_cache.insert(id, (key, planted));
+    h.frames(3);
+    assert_eq!(h.app.extra.loudness_cache.get(&id).copied(), Some((key, planted)), "kept, not measured again");
+}
+
+/// ISSUES.md #550: Select Inverse clicked in the Waveform right-click menu inverts the spectral
+/// selection (the menu, not a queued command).
+#[test]
+fn v550_select_inverse_clicked_in_the_menu_inverts() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    let sel = crate::spectral::SpecShape::Rect { t0: 0.5, t1: 1.0, f0: 1000.0, f1: 2000.0 };
+    h.app.file_mut(id).unwrap().spec_sel = Some(sel.clone());
+    h.frames(3);
+    let at = h.app.extra.editor_rect.center();
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), press(true)]);
+    h.frames_with(2, vec![press(false)]);
+    let item = crate::tests_app::find_named(&mut h, "Select Inverse").expect("the menu shows Select Inverse");
+    h.click(item.center());
+    h.frames(3);
+    let now = h.app.file(id).unwrap().spec_sel.clone();
+    assert!(now.is_some() && now != Some(sel), "the selection is inverted: {now:?}");
+}

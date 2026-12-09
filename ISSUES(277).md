@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-09: 281 open issues** (0 High, 88 Medium, 193 Low; 259 open, 18 fixed in part, 4 fixed and not verified yet).
+**On 2026-12-09: 277 open issues** (0 High, 84 Medium, 193 Low; 259 open, 18 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -17,7 +17,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Open | 2026-12-08 |  |
 | 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
-| 481 | Audio engine | Medium | Automating one plug-in setting sends every setting of the plug-in each block | Fixed | 2026-12-09 | 2026-12-09 |
 | 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Open | 2026-12-09 |  |
 | 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-09 |  |
 | 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Open | 2026-12-09 |  |
@@ -157,8 +156,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
-| 447 | Interface | Medium | Preferences changes you Cancel are already saved and come back at the next start | Fixed | 2026-12-08 | 2026-12-09 |
-| 448 | Interface | Medium | The Match Loudness panel measures every open file on every frame | Fixed | 2026-12-08 | 2026-12-09 |
 | 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Open | 2026-12-08 |  |
 | 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Fixed in part | 2026-12-08 | 2026-12-09 |
@@ -180,7 +177,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Open | 2026-12-09 |  |
 | 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Open | 2026-12-09 |  |
 | 549 | Interface | Low | Ctrl+V over the rack with no rack shown does nothing and says nothing | Open | 2026-12-09 |  |
-| 550 | Interface | Medium | Select Inverse in the Waveform right-click menu does nothing | Fixed | 2026-12-09 | 2026-12-09 |
 | 552 | Interface | Low | The time ruler labels some minute marks "0:60" or "2:60" | Open | 2026-12-09 |  |
 | 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Open | 2026-12-09 |  |
 | 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Open | 2026-12-09 |  |
@@ -292,7 +288,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (20: 15 Medium, 5 Low)
+## Audio engine (19: 14 Medium, 5 Low)
 
 ### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
@@ -350,16 +346,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/engine.rs:1571` (`build_extra_out`'s callback) calls `shared.lock()` and blocks until it is free, while the main output and the inputs wait a bounded time (#2's fix). A long hold (a VST3 made under the lock in `set_rack` or `sync_mix_chains`) makes a second device miss its deadlines: dropouts, and on WASAPI or CoreAudio the stream can be invalidated and reported lost.
 
 **Fix:** use `lock_within(&shared, block_wait(frames, rate))` there and write silence or a fade when it is not had in time. **Test:** with the lock held, the extra output's block returns within its time.
-
-### - [x] 481. Automating one plug-in setting sends every setting of the plug-in each block (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, commit `44676c6f`: `Processor::set_auto(e, path, v)` (default: not handled); `PluginProc` sets only the one parameter (`p.N` to its key) and `Chain::automate` tries it before `update`.. Test: `issue481_plugin_automation_sets_the_parameter_in_place`
-- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
-
-`src/plugins.rs:571` (`PluginProc::update`), called from `Chain::automate` (`src/dsp.rs:4693`) on the audio thread during playback: it calls `set_param` for every entry in `params` (all the plug-in's settings) and compares the whole saved state byte by byte. In the VST3 host each `set_param` searches the settings and the pending queue, so a block costs O(P²), and the queue takes at most `PARAM_QUEUE_CAP` (1024, `vendor/soundcraft-vst3-host/src/ffi/instance.rs:430`), so a setting past the first 1024 is dropped. Example: a VST3 with 2,000 settings and an automated cutoff at index 1,500: the audio thread drops out and the cutoff never reaches the plug-in; each block also re-sends stale values over what the person turns in the plug-in's own window.
-
-**Fix:** give processors a one-setting path (e.g. `Processor::set_auto(path, v)`) that `automate` uses, so a plug-in gets only `set_param(path, v)`; keep the full `update` for the interface thread. **Test:** a stand-in plug-in with many settings sees one `set_param` per automated block.
 
 ### - [ ] 482. Fader, pan and Mute automation act early by the track rack's latency (Medium)
 
@@ -1530,7 +1516,7 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** also require that the effect at `k` is new (`!old.contains(&new[k])`), and compare plug-in ids, not names. **Test:** the example leaves C with A's lane and B with its own.
 
-## Interface (76: 22 Medium, 54 Low)
+## Interface (73: 19 Medium, 54 Low)
 
 ### - [x] 426. Undo after Convert Sample Type keeps the new bit depth (Medium)
 
@@ -1542,26 +1528,6 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/dialogs.rs:2711`: `f.bits` and `f.float` change outside the history (it holds only the label and the audio), so `goto_history` never puts them back. A 24-bit WAV converted to 16-bit and undone has its samples back but `bits` stays 16, and Save writes 16 bits without a word.
 
 **Fix:** keep bits and float with each history step (or in a list like `marker_hist`) and restore them in `goto_history`. **Test:** convert 24 to 16 bit, Undo: bits is 24 again.
-
-### - [x] 447. Preferences changes you Cancel are already saved and come back at the next start (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, commit `44676c6f`: a device or MIDI change while Preferences is open saves only those choices into the preferences as they were when the window opened (`save_device_choices`), never the window's unconfirmed changes. Test: `tests_review::issue447_device_saves_leave_unconfirmed_changes_out`
-- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
-
-`src/prefs_ui.rs:1431` (`audio_device_grid`) and `:1486` (`midi_devices`) call `prefs::save(&self.prefs)` while the window is open, and `self.prefs` then holds the unconfirmed live preview (`apply_prefs_live`, `:519`). Pick another theme, then another output device, then Cancel: the look reverts on screen, but after a restart the cancelled theme is back.
-
-**Fix:** save only the device and MIDI fields into the saved copy (`prefs_before`, or a fresh load), not the whole live prefs. **Test:** change the theme and a device, Cancel: prefs.json keeps the old theme.
-
-### - [x] 448. The Match Loudness panel measures every open file on every frame (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, commit `44676c6f`: Match Loudness keeps each file's measurement by the address of its audio (`extra.loudness_cache`) and measures again only when the audio changes. Test: `tests_review::issue448_match_loudness_measures_each_version_once`
-- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
-
-`src/dock.rs:2087` (`match_loudness_panel`) calls `measure(&f.data)` for each open file on each frame, reading every sample on the interface thread: two 60-minute stereo files (about 690 M samples) make each repaint take hundreds of milliseconds while the panel shows.
-
-**Fix:** cache the measurement per file id and data pointer, as the Diagnostics panel does. **Test:** two frames with no change measure each file once.
 
 ### - [x] 449. Dragging a splitter can crash on a damaged workspace weight (Medium)
 
@@ -1615,16 +1581,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/app.rs:669`-`:677` (`FileView::range`) returns `(0, frames)` whenever `b <= a`; a Shift+click exactly at the cursor stores `Some((t, t))` (`src/ui_wave.rs:2141`). Delete, Cut, Copy, Crop and effects then act on the whole file, and Paste replaces it. Example: click at 2 s, Shift+click on the same pixel, Delete: the whole file goes.
 
 **Fix:** treat `b <= a` as no selection (an empty range), and refuse destructive edits on it. **Test:** Delete with a zero-length selection deletes nothing.
-
-### - [x] 550. Select Inverse in the Waveform right-click menu does nothing (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-09, commit `44676c6f`: the Waveform right-click menu's Select Inverse is queued through `pending_cmd` (`cmd:spectral.invert`), run after the frame's write-back. Test: `tests_review::issue550_select_inverse_from_the_menu_inverts`
-- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
-
-`src/ui_wave.rs:2516` runs `spectral.invert` at once, which sets `f.spec_sel`, but the write-back at the end of the frame (`:2459`) puts back the local copy taken at `:1784`. The same command from the menu bar works.
-
-**Fix:** queue it through `pending_cmd` (run after the write-back), as Cut and Crop are. **Test:** Select Inverse from the context menu inverts the spectral selection.
 
 ### - [x] 556. With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped (Medium)
 
