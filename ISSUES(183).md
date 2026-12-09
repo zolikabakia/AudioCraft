@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-08: 163 open issues** (1 High, 57 Medium, 105 Low; 162 open, 1 fixed in part).
+**On 2026-12-08: 183 open issues** (1 High, 65 Medium, 117 Low; 182 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -40,6 +40,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
 | 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Open | 2026-12-08 |  |
+| 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Open | 2026-12-08 |  |
+| 504 | Security and network | Medium | Opening several files at once from Explorer opens several AudioCraft windows | Open | 2026-12-08 |  |
+| 505 | Security and network | Medium | A new start sends its token and file paths before it knows the listener is AudioCraft | Open | 2026-12-08 |  |
+| 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-08 |  |
+| 507 | Security and network | Medium | On Linux with umask 002 a downloaded decoder is refused right after the download | Open | 2026-12-08 |  |
+| 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-08 |  |
+| 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-08 |  |
+| 510 | Security and network | Low | A decoder probed for its version can fill memory | Open | 2026-12-08 |  |
+| 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-08 |  |
 | 386 | MCP | Medium | After Allow, a change can land on another clip, effect or keyframe than the one shown | Open | 2026-12-08 |  |
 | 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Open | 2026-12-08 |  |
 | 388 | MCP | Medium | The Allow window can hide part of a change | Open | 2026-12-08 |  |
@@ -53,6 +62,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Open | 2026-12-08 |  |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
 | 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
+| 492 | MCP | Medium | In a batch, the Allow window hides the navigation calls that decide what the edit acts on | Open | 2026-12-08 |  |
+| 493 | MCP | Medium | A `clip` argument that isn't a whole number edits the track instead of the clip | Open | 2026-12-08 |  |
+| 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-08 |  |
+| 495 | MCP | Low | At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation | Open | 2026-12-08 |  |
+| 496 | MCP | Low | The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo | Open | 2026-12-08 |  |
+| 497 | MCP | Medium | The Allow window can be clicked by accident the moment it appears | Open | 2026-12-08 |  |
+| 498 | MCP | Medium | Edit tools still run while a dialog waits for the person | Open | 2026-12-08 |  |
+| 499 | MCP | Low | A request found stale near the time limit gets an empty 202 and the assistant waits for ever | Open | 2026-12-08 |  |
+| 500 | MCP | Low | The Origin check accepts a local origin with no port | Open | 2026-12-08 |  |
+| 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Open | 2026-12-08 |  |
+| 502 | MCP | Low | Requests queued when MCP settings change are told "did not answer in time" | Open | 2026-12-08 |  |
 | 399 | Files: open, import, export | High | A damaged workspaces.json crashes AudioCraft on start | Open | 2026-12-08 |  |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Open | 2026-12-08 |  |
@@ -338,7 +358,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** resume the panic as `par::map_min` does (or put the chains back) and report the export as failed. **Test:** a stand-in effect that panics on one block makes the export fail with a message.
 
-## Security and network (12: 3 Medium, 9 Low)
+## Security and network (21: 7 Medium, 14 Low)
 
 ### - [ ] 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
 
@@ -366,6 +386,42 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/ffmpeg.rs:242` (`probe_version`): on the success path `reader.join()` waits for the stdout reader, which ends only when every holder of the pipe has closed it. A wrapper `ffmpeg` that prints its version, exits 0 and leaves a helper holding stdout blocks it as long as the helper lives; Test Selected and Detect in Preferences > Video run it on the interface thread.
 
 **Fix:** get the output over a channel with `recv_timeout(limit - elapsed)` and give up (or keep the partial text) when it runs out. **Test:** a child that exits but leaves the pipe open: the probe returns within the limit.
+
+### - [ ] 503. A half-unpacked decoder in the staging folder is listed as installed and can be run (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/ffmpeg.rs:495`-`:503` (`builds_in`) lists every sub-folder of the decoders folder that is not a catalogue id, `.staging` included, and `exe_below(.., 3)` reaches `.staging/<id>/<build>/bin/ffmpeg`. During an unpack, after AudioCraft is killed mid-unpack, or after a failed rename (item 358), Preferences shows ".staging — installed" and `find()` can return it without `usable()`; an MP3 export then runs a truncated program.
+
+**Fix:** skip names starting with '.' in `builds_in`. **Test:** an ffmpeg under `.staging/<id>/x/bin` is not listed.
+
+### - [ ] 504. Opening several files at once from Explorer opens several AudioCraft windows (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/instance.rs:251` (`claim`): each start finds no live instance, reads the record, sees nothing alive and writes its own; the check and the write are not atomic, so all of them listen and the last write wins, leaving the others' listeners orphaned. Example: three .wav files opened with Enter start three processes within milliseconds and three windows open instead of one with three files.
+
+**Fix:** take the record with an exclusive create (a lock file with `create_new`), or let a start that loses hand over to the winner. **Test:** two `start_at` calls at once on one path: one listens, the other hands over.
+
+### - [ ] 505. A new start sends its token and file paths before it knows the listener is AudioCraft (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/instance.rs:117` (`ask`) writes the request line (token and full paths) first and checks the proof (item 66) only on the answer; `alive()` in `claim` sends the token the same way. Example: AudioCraft crashed leaving `instance.json` with port 50123; another account's program binds 127.0.0.1:50123; the next double-click sends it the token and "/home/me/private/interview.wav", then opens the file itself and nothing is shown.
+
+**Fix:** have the listener speak first (a nonce or the proof's hash) and send nothing until it has proved itself, or ping and check the proof before sending paths. **Test:** a stand-in listener that doesn't prove itself receives no token or path.
+
+### - [ ] 507. On Linux with umask 002 a downloaded decoder is refused right after the download (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/ffmpeg.rs:510`-`:521` (`private_dir`): `create_dir_all` makes `~/.local/share/AudioCraft` under the umask and only the decoders folder and the build's folder are tightened; `trusted_by` checks every folder above the decoder, so a 0775 `AudioCraft` folder fails `mode & 0o022` and `builds_in`/`find()` refuse the build. Example: Ubuntu (umask 002), no `~/.local/share/AudioCraft` yet: the download succeeds, then "no decoder". Adds to item 351.
+
+**Fix:** create or tighten every folder from the data folder down to the build with mode 0700. **Test:** with umask 002 and a fresh XDG_DATA_HOME, a stand-in install is listed by `builds_in`.
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -448,7 +504,52 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** accept a hash-only line only when the list holds exactly one non-empty line. **Test:** a list with a bare hash and a named entry returns the named one.
 
-## MCP (13: 6 Medium, 7 Low)
+### - [ ] 506. A file double-clicked while AudioCraft closes can be lost (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/instance.rs:203`, with `on_exit` (`src/layout.rs:204`): `forget()` runs first, then plug-in teardown takes time while the serve thread still accepts; a start that read the record just before connects, gets 'ok', and exits, and the paths go into a channel nobody reads. Example: closing with several VST3 plug-ins and double-clicking a .sesx at the same moment: the session never opens.
+
+**Fix:** stop the listener (a 'closing' flag the serve thread checks to answer 'no') before or with `forget()`. **Test:** with the flag set, a hand-over returns false.
+
+### - [ ] 508. instance.json (token and proof) can be written outside the private folder (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/instance.rs:40` (`info_path`) uses `prefs::config_dir` (`src/prefs.rs:668`), which takes `APPDATA` or `HOME` as given, without the absolute check item 76 added for the install root. With `HOME=.` or a relative `APPDATA`, the record lands in the working folder, e.g. a shared project folder whose permissions let other accounts read it and hand over paths as the owner.
+
+**Fix:** ignore relative `APPDATA`/`HOME` in `config_dir` (or at least in `info_path`), and don't listen without a private folder. **Test:** with a relative HOME, `info_path` is None.
+
+### - [ ] 509. A new start lets an unchecked process take the foreground (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/instance.rs:160`-`:163`: `AllowSetForegroundWindow(pid)` runs with the record's pid before `ask` checks the proof; after a crash Windows may have reused the pid for another program, which then gets the right to take the focus at each double-click.
+
+**Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
+
+### - [ ] 510. A decoder probed for its version can fill memory (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/ffmpeg.rs:223`-`:227` (`probe_version`) reads the program's whole output into a `Vec` with no limit for up to 5 s; a broken or hostile `ffmpeg` on PATH, in a chosen folder or picked as a file that writes without end grows it to gigabytes (Detect, Test Selected, MP3 export).
+
+**Fix:** read through `take(64 * 1024)` and kill the child at the limit. **Test:** a stand-in that writes without end is probed with bounded memory.
+
+### - [ ] 511. Cancel doesn't stop a decoder download while it unpacks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+
+`src/ffmpeg.rs:608`-`:623` (`install_checked`) runs `tar` with `.output()`, which waits for the end, keeps its output in memory and never looks at `cancel` (only `fetch` does). On a slow disk, Cancel during the unpack does nothing and the build is installed anyway, replacing the old one.
+
+**Fix:** pass `cancel` in, spawn tar and poll `try_wait` as `fetch` does, kill it and remove the staging folder on cancel; send its output to null. **Test:** a cancel during a stand-in unpack leaves no build installed.
+
+## MCP (24: 10 Medium, 14 Low)
 
 ### - [ ] 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
 
@@ -503,6 +604,42 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/mcp.rs:2061`-`:2067` (`note_changes`) treats two snapshots that both have a session as one session's history; opening or making a session resets its history to one step, so `pos < ppos` is logged as "Multitrack: Undo" (or nothing, if the old one was at its first step with the same label). The assistant keeps using session A's track and clip indices and edits session B's by mistake.
 
 **Fix:** put the session's identity (path, or a counter raised when its history is reset) into the snapshot and report "a session was opened" when it changes. **Test:** open another session: get_changes says so.
+
+### - [ ] 492. In a batch, the Allow window hides the navigation calls that decide what the edit acts on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1110` (`mcp_waits_for_person_unchecked`) lists only calls at level 2 and up; level-1 calls in the same batch (`set_selection`, `set_playhead`, view commands) run together at Allow but are not shown. Batches are accepted from clients with no version header (taken as 2025-03-26). Example: [set_selection 0-600 s, run_command edit.delete]: the window shows only 'run "Delete"', the person (who had 0.2 s selected) allows it, and 10 minutes are deleted. Item 387's planned fix doesn't catch this: the change happens inside the allowed batch.
+
+**Fix:** list every state-changing call of a batch (level 1 and up) in the Allow text, or refuse batches that mix navigation with edits. **Test:** a batch with set_selection and a delete shows both in the Allow text.
+
+### - [ ] 493. A `clip` argument that isn't a whole number edits the track instead of the clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:2016` (`mcp_rack`), `:2535` (`env_target`) and `:1918` (`get_automation`) read `clip` with `as_u64()` and fall back to the track when it is 1.0, "1" or -1; `show_lane` (`:2665`) checks only that `clip` is present. `move_clip`'s `to_track` (`:1570`) is ignored the same way. Example: set_effect {track:0, clip:1.0, slot:0, param:"gain", value:-20} sets slot 0 of track 0's rack; the Allow text showed "clip":1.0.
+
+**Fix:** when `clip` or `to_track` is present but not a non-negative integer, return an error. **Test:** set_effect with clip 1.0 is refused and the track's rack is unchanged.
+
+### - [ ] 497. The Allow window can be clicked by accident the moment it appears (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1139`-`:1165`: the window appears in the middle of the screen without warning and its Allow and "Allow all until AudioCraft closes" buttons work from the first frame; a click meant for the timeline under it lands on them. Example: the person is clicking clips; a remove_track request arrives under the pointer and the next click hits "Allow all": the track goes and every later change runs without asking.
+
+**Fix:** ignore the Allow buttons for about 0.5-1 s after the window appears (from `p.at`), or need a press that starts inside the window. **Test:** a click on Allow in the window's first frame does nothing.
+
+### - [ ] 498. Edit tools still run while a dialog waits for the person (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1413`: only `run_command` is refused while `self.dialog` is open (item 206); every other edit tool, `set_selection` and `set_playhead` run under it, and a dialog holding a track, clip or marker index, or applying to the selection on OK, then acts on something else. Item 428 lists only Rename Track and Rename Marker. Example: an effect dialog over a 0.2 s selection; the assistant calls set_selection 0-600; OK processes 10 minutes.
+
+**Fix:** refuse every call at level 1 and up while a dialog is open, as for run_command. **Test:** set_selection and remove_track are refused while a dialog is open.
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
 
@@ -566,6 +703,69 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/mcp.rs:958`-`:991`: when the server can't start (the port taken), the start is tried again on every frame, not every 250 ms as the comment says.
 
 **Fix:** remember the time of the last attempt and wait 250 ms (or longer, growing) before the next. **Test:** with the port taken, attempts are at least 250 ms apart.
+
+### - [ ] 494. Automation on a plug-in setting is limited to 0 up to its current value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:2715` (`automatable`) takes ranges from `Effect::auto_params()`, which gives plug-in settings `v.min(0.0)..v.max(1.0)` (`src/dsp.rs:786`), not the plug-in's own range that set_effect uses (`knobs()` / `plugins::info`). Example: a plug-in cutoff of 20-20000 Hz at 1000: get_automation reports 0-1000, set_automation keyframes [[0,200],[4,8000]] are stored as [[0,200],[4,1000]], and 5 Hz is accepted.
+
+**Fix:** take plug-in ranges from `knobs(&s.effect)` as set_effect does. **Test:** set_automation on a stand-in plug-in keeps a keyframe above the current value within the plug-in's range.
+
+### - [ ] 495. At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:727` (`command_level`) makes every `view.*` command level 1, but `view.volume_automation` (`src/commands.rs:2103`-`:2119`) changes the session, calls `s.touch()` and `session_push`, which also clears Redo. The same kind of problem as item 392 (the metronome), another command. Example: the person undoes three steps; an assistant at level 1 runs it with no Allow window: the three redo steps are gone and the session asks to be saved.
+
+**Fix:** give `view.volume_automation` level 2, as `view.theme_toggle` has. **Test:** `command_level("view.volume_automation")` is 2.
+
+### - [ ] 496. The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1340` (`mcp_undoable`) treats only the `add_marker` tool as not undoable in Waveform; `run_command marker.add`, `marker.delete`, `process.mark_audio` there make no undo step (items 355, 429), nor do `rack.*` commands acting on the open file's rack. Beyond item 393's list. Example: an assistant asks marker.delete in Waveform; the window says it can be undone; after Allow, Ctrl+Z doesn't bring the marker back.
+
+**Fix:** in Waveform, return false for `marker.*`, `process.mark_audio` and `rack.*` commands. **Test:** `mcp_undoable` is false for run_command marker.delete in Waveform.
+
+### - [ ] 499. A request found stale near the time limit gets an empty 202 and the assistant waits for ever (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1034`: a stale request is answered `None`, which the HTTP thread turns into "202 Accepted" with no body; that is safe only once the HTTP thread has given up, but `arrived` is set before its `recv_timeout(REPLY_WAIT)` starts, so near 75 s the app can drop a request the thread still waits on. The stdio bridge prints nothing for a 202, and the client never gets an answer for that id.
+
+**Fix:** answer with `refuse(&r.msg, "timed out")` instead of `None`. **Test:** a request older than REPLY_WAIT gets an error reply.
+
+### - [ ] 500. The Origin check accepts a local origin with no port (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:308` (`local_name`) accepts "http://127.0.0.1", "http://localhost" and "http://[::1]" bare, which is a page on port 80, not AudioCraft's port. The token still guards each call, so it only weakens a second line of defence, like item 397.
+
+**Fix:** for an Origin, require the `:{port}` suffix (a bare name only when the port is 80). **Test:** Origin: http://localhost is refused when the server is on another port.
+
+### - [ ] 501. set_automation and set_curve mark the session changed when nothing changed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:1972` and `:2004` call `s.touch()` before `session_push`; when the keyframes are the same, no History step is made (item 81) but the session is already marked modified and closing asks to save.
+
+**Fix:** leave the touch to `session_push`, which touches when it records a step. **Test:** set_curve with the current curve leaves the session unmodified.
+
+### - [ ] 502. Requests queued when MCP settings change are told "did not answer in time" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+`src/mcp.rs:959`: `self.mcp.server = None` drops the channel with requests still in it; their reply senders go, `recv_timeout` returns at once and the client gets 504 "AudioCraft did not answer in time" instead of the refusal `pending` and `held` get.
+
+**Fix:** drain `server.rx` before dropping it and answer each with `refuse(.., "MCP settings changed")`. **Test:** a request in the channel when the port changes gets "MCP settings changed".
 
 ## Files: open, import, export (26: 1 High, 12 Medium, 13 Low)
 
@@ -1581,7 +1781,7 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 - **Status:** Open
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
-`src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/session.rs:2100`: "Clear every track, clip and master effect's held sound" heads `ChainCache::leads`, not `flush` (`:2241`), and `src/dsp.rs:5004`: "The processor running the `nth` enabled slot" heads `adopt_slot`, not `proc_for` (`:5024`) (added by part 1's second pass, 2026-12-09). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
+`src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/session.rs:2100`: "Clear every track, clip and master effect's held sound" heads `ChainCache::leads`, not `flush` (`:2241`), and `src/dsp.rs:5004`: "The processor running the `nth` enabled slot" heads `adopt_slot`, not `proc_for` (`:5024`) (added by part 1's second pass, 2026-12-09). `src/mcp.rs:2334`: "The (track, clip) indices of a clip tool's arguments." heads `route_out`, not `clip_ref` (`:2722`) (part 3's second pass, 2026-12-09). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
 
 **Fix:** move each comment back above its function. **Test:** none (comments).
 
