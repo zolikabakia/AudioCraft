@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-09: 240 open issues** (2 High, 89 Medium, 149 Low; 239 open, 1 fixed in part).
+**On 2026-12-09: 261 open issues** (2 High, 97 Medium, 162 Low; 260 open, 1 fixed in part).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -226,13 +226,33 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 472 | Tests and startup | Low | EnvGuard restores a key listed twice to the test's value | Open | 2026-12-08 |  |
 | 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Open | 2026-12-08 |  |
 | 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
+| 576 | Tests and startup | Low | `--batch ... --out song.flac` writes a WAV file under that name | Open | 2026-12-09 |  |
+| 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
 | 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
 | 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
 | 439 | Build and release | Low | Uninstall removes nothing when audiocraft.exe is already gone, and says it did | Open | 2026-12-08 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Open | 2026-12-08 |  |
+| 569 | Build and release | Medium | Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s | Open | 2026-12-09 |  |
+| 570 | Build and release | Medium | Every build reruns the build script, even with nothing changed | Open | 2026-12-09 |  |
+| 571 | Build and release | Medium | Install fails when a path has a typographic apostrophe (O’Brien) | Open | 2026-12-09 |  |
+| 572 | Build and release | Medium | With OneDrive backing up the Desktop, the desktop shortcut is never seen | Open | 2026-12-09 |  |
+| 573 | Build and release | Medium | Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there | Open | 2026-12-09 |  |
+| 574 | Build and release | Medium | With non-ASCII letters in the install path, an update isn't recognised (to confirm) | Open | 2026-12-09 |  |
+| 575 | Build and release | Medium | Uninstalling while AudioCraft runs says it was removed but leaves a broken copy | Open | 2026-12-09 |  |
+| 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Open | 2026-12-09 |  |
+| 580 | Build and release | Low | Uninstalling a --dir copy deletes the default copy's shortcuts | Open | 2026-12-09 |  |
+| 581 | Build and release | Low | A failed Start menu shortcut leaves an installed copy with no Settings entry | Open | 2026-12-09 |  |
+| 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Open | 2026-12-09 |  |
+| 586 | Build and release | Low | A --dir folder name with %…% is expanded by cmd in the uninstall line | Open | 2026-12-09 |  |
+| 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Open | 2026-12-09 |  |
 | 433 | CI | Medium | A push while a release publishes can leave that release missing downloads for good | Open | 2026-12-08 |  |
 | 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Open | 2026-12-08 |  |
+| 578 | CI | Medium | Running the Build workflow by hand on any branch publishes a release | Open | 2026-12-09 |  |
+| 579 | CI | Low | Every branch deletion shows a failed Review run | Open | 2026-12-09 |  |
+| 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
+| 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Open | 2026-12-09 |  |
+| 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
 | 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Open | 2026-12-08 |  |
@@ -243,6 +263,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Open | 2026-12-09 |  |
 | 567 | Code quality | Low | `icon::png(0)` panics | Open | 2026-12-09 |  |
 | 568 | Code quality | Low | The Lucide SVG reader misreads exponents and compact arc flags | Open | 2026-12-09 |  |
+| 587 | Code quality | Low | main.rs: a doc comment on the wrong item, a stray allow, and --help missing options | Open | 2026-12-09 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -2018,7 +2039,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** compare screen positions (`axis.frac` or `y`) instead of log2 of frequencies. **Test:** a lasso along 0 Hz keeps its points.
 
-## Tests and startup (21: 2 Medium, 19 Low)
+## Tests and startup (23: 2 Medium, 21 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -2227,7 +2248,88 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** assert the name (whole or cut) is drawn in every view, working out what fits from the clip's width on screen; remove the println. **Test:** a header that draws no name when zoomed out fails the test.
 
-## Build and release (5: 5 Low)
+### - [ ] 576. `--batch ... --out song.flac` writes a WAV file under that name (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`src/main.rs:408` with `commands::run_batch` (`src/commands.rs:2543`): the output is always `audio::save_wav`, whatever --out's extension, and the run reports success; FLAC or MP3 players refuse the file.
+
+**Fix:** refuse an --out that isn't .wav (or export in the named format), and say so in --help. **Test:** `--batch in.wav --do .. --out x.flac` fails with a message.
+
+### - [ ] 585. The installer test claiming list lines can't reach outside the folder never checks it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:700` (`uninstalling_removes_only_what_was_installed`) lists `../outside.txt` but never creates it or checks it afterwards; it also uses a temp folder named only by process id (item 466).
+
+**Fix:** create the sibling `outside.txt` first and assert it still exists. **Test:** an `inside()` that lets `..` through fails the test.
+
+## Build and release (18: 7 Medium, 11 Low)
+
+### - [ ] 569. Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:458` (`finish_line`): the finishing shell waits a fixed `ping -n 3` (about 2 s) before `del uninstall.exe` and `rmdir`, but `main` (`:584`-`:588`) shows "AudioCraft was removed." after `uninstall` started that shell and blocks until OK. Reading it for 5 s leaves uninstall.exe and the folder for good.
+
+**Fix:** let the shell wait until the uninstaller's process has ended (pass its PID), or show the message before starting the shell. **Test:** none (a Windows process race); code review.
+
+### - [ ] 570. Every build reruns the build script, even with nothing changed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`build.rs:68`-`:77` emits `rerun-if-changed` for both `vendor/ffmpeg/bin/ffmpeg.exe` and `vendor/ffmpeg/bin/ffmpeg`; one never exists, and Cargo treats a missing file as changed. Checked 2026-12-09: a second `cargo build -v` with no edits prints "Dirty audiocraft: the file `vendor/ffmpeg/bin/ffmpeg` is missing" and runs the build script again (which reads the 138 MB ffmpeg.exe in `same_file_content`).
+
+**Fix:** emit `rerun-if-changed` only for files that exist, or watch the `vendor/ffmpeg/bin` folder. **Test:** a second `cargo build -v` reports audiocraft Fresh.
+
+### - [ ] 571. Install fails when a path has a typographic apostrophe (O’Brien) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:80` (`ps_quote`) doubles only ASCII `'`, but PowerShell also takes U+2018-U+201B as single quotes, so the literal ends early; the Start menu shortcut script fails and `install` returns the error (`:343`) with the files already written. `pick_folder` (`:215`) quotes the same way.
+
+**Fix:** also double U+2018-U+201B, or pass paths to PowerShell as environment variables. **Test:** `ps_quote("O’Brien")` gives a literal PowerShell reads back unchanged.
+
+### - [ ] 572. With OneDrive backing up the Desktop, the desktop shortcut is never seen (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:76`-`:78` (`desktop_link`) uses `%USERPROFILE%\Desktop`, but with OneDrive folder backup (usual on Windows 11) the desktop is `%USERPROFILE%\OneDrive\Desktop`; the shortcut goes to a hidden local folder, updates check that folder (`:625`) and uninstall deletes it there. The Start menu folder has the same problem in principle.
+
+**Fix:** ask Windows for the folder (`SHGetKnownFolderPath(FOLDERID_Desktop)`, or `[Environment]::GetFolderPath('Desktop')` in the script), and likewise for the Start menu. **Test:** none (a Windows setup); code review.
+
+### - [ ] 573. Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:609`-`:612`: after No, the picked folder itself becomes the install folder, so its own README.md, LICENSE, CHANGELOG.md, docs and licenses are overwritten, and uninstall deletes them (they are on the installed list); `size_of(dir)` (`:350`) walks the whole folder, the whole drive if D:\ was picked.
+
+**Fix:** add an `AudioCraft` subfolder unless the picked folder is empty or already named so. **Test:** installing into a folder with another README.md leaves it untouched.
+
+### - [ ] 574. With non-ASCII letters in the install path, an update isn't recognised (to confirm) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:158` (`installed`) reads `reg query` output with `from_utf8_lossy`, while reg.exe writes to a pipe in the console code page; `InstallLocation` comes back garbled and `is_file()` fails, so the installer asks the first-install question, brings back a deleted desktop shortcut, and installs a --dir copy into the default folder as a second copy. To confirm on a profile such as C:\Users\José.
+
+**Fix:** read the value with the registry API (`RegGetValueW`), or decode with the OEM code page. **Test:** on a profile with non-ASCII letters, an update is offered as an update.
+
+### - [ ] 575. Uninstalling while AudioCraft runs says it was removed but leaves a broken copy (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:371`-`:380` (`uninstall`) never checks `in_use`, and `remove_installed` ignores failed `remove_file`s: audiocraft.exe (locked) stays while ffmpeg.exe, the licences, the shortcuts and the Settings entry go, and the message says "AudioCraft was removed." with nothing left to retry from.
+
+**Fix:** run the same `in_use` check and close-it prompt as install before removing anything, and report files that couldn't be removed. **Test:** uninstall with a locked audiocraft.exe stops before removing anything.
 
 ### - [ ] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
 
@@ -2274,7 +2376,61 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** include `scripts/*.py` in the scan. **Test:** a folder read only by a .py script and missing from build-files.txt makes the check fail.
 
-## CI (2: 1 Medium, 1 Low)
+### - [ ] 577. check-case.py can't find a case mismatch on Windows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`scripts/check-case.py:22` (`exact`) calls `p.resolve()` first, which on Windows returns the on-disk case (`SRC/MAIN.RS` resolves to `src\main.rs`), so every existing path matches; the `mod` and `#[path]` checks go through it too, and CI doesn't run the script. A wrong-case include passes here and breaks the Linux build.
+
+**Fix:** compare against `os.listdir` from the unresolved absolute path, and run the script in the Linux CI job. **Test:** a path written in the wrong case is reported on Windows.
+
+### - [ ] 580. Uninstalling a --dir copy deletes the default copy's shortcuts (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:372`-`:374`: `uninstall` removes the Start menu and desktop shortcuts without checking their target; the shortcut side of item 438.
+
+**Fix:** delete a shortcut only when its target is inside `dir`. **Test:** uninstalling a second copy leaves the default copy's shortcuts.
+
+### - [ ] 581. A failed Start menu shortcut leaves an installed copy with no Settings entry (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:342`-`:344`: `make_shortcut(..)?` stops the install after every file is written and reports "could not be installed"; the copy has no Settings > Apps entry and no uninstall route, and running setup again asks the first-install question.
+
+**Fix:** treat a failed shortcut as a warning (as for the desktop one) and register the uninstall entry regardless. **Test:** with the shortcut failing, the uninstall entry is still written.
+
+### - [ ] 582. check-build-files.py checks only the first part of each path the code reads (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`scripts/check-build-files.py:92`-`:94` keep `split("/")[0]`, and `is_listed` accepts any entry under that name, so `tests/midi` read by a test passes because `tests/fixtures/` is listed; the `!` exclusions are ignored too.
+
+**Fix:** keep the full relative path and check it against entries and exclusions. **Test:** a read of an unlisted `tests/midi` folder is reported.
+
+### - [ ] 586. A --dir folder name with %…% is expanded by cmd in the uninstall line (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`installer/src/main.rs:458` (`finish_line`) quotes the folder in double quotes, but cmd expands `%NAME%` inside quotes, so a folder like `D:\%TEMP%Apps\AudioCraft` is never removed.
+
+**Fix:** double each `%` (or refuse names with `%`). **Test:** `finish_line` of a folder with %TEMP% keeps the name literally.
+
+### - [ ] 588. compare-bench.py crashes on `--names` with fewer than two names (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`scripts/compare-bench.py:32` unpacks `args[i + 1:i + 3]` into two names without a length check: `--names Windows` ends in a ValueError traceback.
+
+**Fix:** check for two names and print the usage otherwise. **Test:** none (a developer script).
+
+## CI (7: 2 Medium, 5 Low)
 
 ### - [ ] 433. A push while a release publishes can leave that release missing downloads for good (Medium)
 
@@ -2285,6 +2441,15 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or check every expected file is attached before treating the version as released. **Test:** none (CI); a read of the workflow.
 
+### - [ ] 578. Running the Build workflow by hand on any branch publishes a release (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`.github/workflows/build.yml:6` allows `workflow_dispatch` from any branch and the `release` job (`:194`-`:200`) doesn't check the ref: it creates v<version> at that branch's commit, and since a released version is never published again, main's build of that version is skipped for good.
+
+**Fix:** add `github.ref == 'refs/heads/main'` to the release job's `if`. **Test:** none (CI); a manual run on a branch makes no release.
+
 ### - [ ] 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
 
 - **Status:** Open
@@ -2294,7 +2459,43 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** link to `blob/$GITHUB_SHA/` instead of main. **Test:** the link uses the commit.
 
-## Code quality (10: 10 Low)
+### - [ ] 579. Every branch deletion shows a failed Review run (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`.github/workflows/review.yml:71`: on a `delete` event `review` is skipped, but `publish-report` runs (`!cancelled()`) and fails downloading the missing `review-report` artifact.
+
+**Fix:** use `if: ${{ !cancelled() && github.event_name != 'delete' }}`. **Test:** none (CI).
+
+### - [ ] 583. The cut fix list points to an artifact that holds the same cut list (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`.github/review-report.py:141`: "full list in the run's review-report artifact", but the artifact is the same cut `review-report.md`; later lint kinds still add their `### code` headings after the cut (`:129`), leaving empty sections.
+
+**Fix:** write the full list to a second file uploaded as the artifact, and add a heading only when an item under it fits. **Test:** none (CI).
+
+### - [ ] 584. A clippy run stopped by an error in vendor/ is reported as run with 0 errors (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`.github/review-report.py:54`-`:70`: the vendor error is filtered out but still counts in `messages`, so `ran` is true and the job passes.
+
+**Fix:** report "clippy did not finish" when the build failed and none of the errors are in the project's own code. **Test:** none (CI).
+
+### - [ ] 589. The test suite runs only on Linux in CI, while most users install the Windows build (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`.github/workflows/build.yml:174`: a release is published once the Linux tests pass; Windows-only code (`cfg(windows)` paths, the installer's quoting) is never tested in CI.
+
+**Fix:** add a windows-latest `cargo test --offline --locked -- --test-threads=1` that the release needs. **Test:** none (CI).
+
+## Code quality (11: 11 Low)
 
 ### - [ ] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
@@ -2381,6 +2582,15 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 `src/lucide.rs:419`: "1e-3" is split into 1 and -3, and "a2 2 0 01-2 2" reads the flags "01" as one number; the current icons avoid both, and the test only checks that a path parses.
 
 **Fix:** read exponents in the number scanner and arc flags as single digits. **Test:** "M3 3a2 2 0 01-2 2" parses to the expected arc.
+
+### - [ ] 587. main.rs: a doc comment on the wrong item, a stray allow, and --help missing options (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+
+`src/main.rs:507`: "The window and taskbar icon…" sits above `mod linux_libs`, not `fn app_icon`; `#[allow(unused_mut)]` at `:464` is on a `let` without `mut`; `--help` (`:97`) leaves out `--probe-plugin`, `--workspace`, `--pitch` and `--selshot`, which `check_args` accepts.
+
+**Fix:** move the comment, drop the allow, list the options. **Test:** none (docs).
 
 ## Checks on real hardware and software (7: 7 Low)
 
