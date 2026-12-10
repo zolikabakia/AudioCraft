@@ -1563,7 +1563,7 @@ fn delete_and_backspace_remove_the_picked_effect_not_a_clip() {
         h.app.rack_selected = Some(0);
         h.app.rack_focus = true;
         let ctx = h.ctx.clone();
-        h.app.run(key, &ctx);
+        h.app.run_key(key, &ctx);
         let (_, slots, _) = h.app.rack_get(t).unwrap();
         assert_eq!(slots.len(), 1, "{key} removed the picked effect");
         let clips_after: usize = h
@@ -4122,7 +4122,7 @@ fn effects_are_copied_and_pasted_between_racks() {
     h.app.pick_rack_slot(RackTarget::Track(0), 2, false, true, 3);
     h.app.rack_selected = Some(2);
     h.app.rack_focus = true;
-    h.app.run("copy", &ctx);
+    h.app.run_key("copy", &ctx);
     assert_eq!(names(&h.app.extra.fx_clipboard), vec![fx[0].name().to_string(), fx[2].name().to_string()], "both picked effects are copied");
     // track 2's rack, its second slot picked: the copies go in there, none is replaced
     if let Some(s) = h.app.session.as_mut() {
@@ -4132,7 +4132,7 @@ fn effects_are_copied_and_pasted_between_racks() {
     h.app.extra.rack_picked = (Some(RackTarget::Track(1)), vec![1]);
     h.app.rack_focus = true;
     let before = rack(&h, 1);
-    h.app.run("paste", &ctx);
+    h.app.run_key("paste", &ctx);
     let want = vec![fx[3].name().to_string(), fx[0].name().to_string(), fx[2].name().to_string(), fx[4].name().to_string()];
     assert_eq!(rack(&h, 1), want, "pasted at the picked slot, the others moved down");
     let pasted = &h.app.session.as_ref().unwrap().tracks[1].rack[1];
@@ -4144,7 +4144,7 @@ fn effects_are_copied_and_pasted_between_racks() {
     h.app.redo();
     // Delete removes every picked effect (the two pasted are picked after a paste)
     h.app.rack_focus = true;
-    h.app.run("delete", &ctx);
+    h.app.run_key("delete", &ctx);
     assert_eq!(rack(&h, 1), before, "Delete removed both picked effects");
     // Ctrl+X cuts: out of track 1's rack, into the clipboard
     if let Some(s) = h.app.session.as_mut() {
@@ -4153,7 +4153,7 @@ fn effects_are_copied_and_pasted_between_racks() {
     h.app.rack_selected = Some(1);
     h.app.extra.rack_picked = (Some(RackTarget::Track(0)), vec![1]);
     h.app.rack_focus = true;
-    h.app.run("cut", &ctx);
+    h.app.run_key("cut", &ctx);
     assert_eq!(rack(&h, 0), vec![fx[0].name().to_string(), fx[2].name().to_string()]);
     assert_eq!(names(&h.app.extra.fx_clipboard), vec![fx[1].name().to_string()]);
 }
@@ -7868,7 +7868,7 @@ fn smallest_named(h: &mut Harness, name: &str, keep: impl Fn(&Rect) -> bool) -> 
 
 /// Where the control AccessKit names `name` sits on screen (the craft icon buttons draw no text,
 /// so tests find them by their accessible name).
-fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
+pub(crate) fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     h.ctx.enable_accesskit();
     let mut raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),

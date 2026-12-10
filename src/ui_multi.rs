@@ -385,18 +385,37 @@ impl App {
             return false;
         }
         let picked = std::mem::take(&mut s.picked_tracks);
-        let before = s.tracks.len();
-        s.tracks.retain(|t| !picked.contains(&t.id));
-        let gone = before - s.tracks.len();
+        // each through `delete_track` (highest place first), which clears what pointed at a
+        // bus that goes; `retain` left sends and outputs pointing at nothing (ISSUES.md #425)
+        let mut at: Vec<usize> = s.tracks.iter().enumerate().filter(|(_, t)| picked.contains(&t.id)).map(|(i, _)| i).collect();
+        at.sort_unstable_by(|a, b| b.cmp(a));
+        let mut gone = 0;
+        for i in at {
+            if s.delete_track(i).is_some() {
+                gone += 1;
+            }
+        }
         if gone == 0 {
             return false;
         }
         s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
         s.clear_selected_clips();
+        self.forget_track_windows();
         self.session_push(if gone == 1 { "Delete Track" } else { "Delete Tracks" });
         self.status = format!("Deleted {gone} track{}", if gone == 1 { "" } else { "s" });
         true
     }
+}
+
+/// A slipped clip's new source offset: the audio moves by the drag (`delta` timeline seconds,
+/// so `delta x speed` source seconds), and the clip's `len x speed` source seconds stay inside
+/// its file (`file_len`). The stretch was left out: a stretched clip slipped past its file's
+/// end, or not at all (ISSUES.md #554).
+pub fn slip_offset(orig_offset: f64, delta: f64, len: f64, speed: f64, file_len: f64) -> f64 {
+    let speed = if speed.is_finite() && speed > 0.0 { speed } else { 1.0 };
+    let maxo = (file_len - len * speed).max(0.0);
+    let o = orig_offset - delta * speed;
+    if o.is_finite() { crate::audio::fit(o, 0.0, if maxo.is_finite() { maxo } else { 0.0 }) } else { orig_offset }
 }
 
 /// The narrowest and widest the track headers get.
@@ -815,6 +834,50 @@ fn snap_split_button(
     )
 }
 
+/// Where a clip header's texts go: the right-hand items (their widths, rightmost first) end at
+/// `right` and go leftwards with a gap, each kept only while at least `min_name` points stay
+/// for the name from `name_x`. Returns where each kept item ends (None: left out) and the width
+/// left for the name.
+pub fn header_layout(name_x: f32, right: f32, items: &[f32], min_name: f32) -> (Vec<Option<f32>>, f32) {
+    const GAP: f32 = 6.0;
+    let mut x = right;
+    let mut out = vec![];
+    let mut full = false;
+    for w in items {
+        if !full && x - w - GAP >= name_x + min_name {
+            out.push(Some(x));
+            x -= w + GAP;
+        } else {
+            // once one does not fit, the rest stay out too (they are further left)
+            full = true;
+            out.push(None);
+        }
+    }
+    (out, (x - GAP - name_x).max(0.0))
+}
+
+/// `text` as it fits in `max_w` points: whole, or cut with "…"; None when not even one letter
+/// and the "…" fit.
+pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Option<String> {
+    let width = |t: &str| p.layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x;
+    if width(text) <= max_w {
+        return Some(text.to_owned());
+    }
+    let chars: Vec<char> = text.chars().collect();
+    // the longest start that fits with the "…" (found by halving: long names are common)
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let t: String = chars[..mid].iter().collect::<String>() + "\u{2026}";
+        if width(&t) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    (lo > 0).then(|| chars[..lo].iter().collect::<String>().trim_end().to_owned() + "\u{2026}")
+}
+
 /// Width of the coloured strip at the left of each track header.
 pub const COLOR_STRIP_W: f32 = 10.0;
 
@@ -1173,6 +1236,15 @@ impl App {
         resp.on_hover_text("Drag to scroll the tracks; drag the top or bottom grip, or use the wheel here, to resize them; double-click to fit all tracks");
     }
 
+    /// Close the Track EQ window: an undo step only for a change made in it; with none, pushing
+    /// renamed the last step, and Undo then undid that (ISSUES.md #559).
+    pub fn close_track_eq(&mut self) {
+        self.track_eq_window = None;
+        if std::mem::take(&mut self.extra.track_eq_changed) {
+            self.session_push("Track EQ");
+        }
+    }
+
     /// The Track EQ window (pencil in the EQ header view): the parametric EQ of one track.
     pub fn track_eq_windows(&mut self, ctx: &egui::Context) {
         let Some(id) = self.track_eq_window else {
@@ -1218,10 +1290,10 @@ impl App {
         if __shut { open = false; }
         if changed {
             s.touch();
+            self.extra.track_eq_changed = true;
         }
         if !open {
-            self.track_eq_window = None;
-            self.session_push("Track EQ");
+            self.close_track_eq();
         }
     }
 
@@ -2323,7 +2395,10 @@ impl App {
                 // arrow and Read), and the volume/pan row last: it has the highest priority
                 // after the name. An open lane keeps its automation row.
                 let vol_fits = head.height() >= 54.0;
-                let auto_fits = head.height() >= 84.0 || lane_h > 0.0;
+                // the automation row needs the same room with the lane open: shown in a
+                // shorter header it lay on the track's name (the lane's own header then holds
+                // the button that hides the lane)
+                let auto_fits = head.height() >= 84.0;
                 // row 2: volume and pan
                 if vol_fits {
                 hui.horizontal(|ui| {
@@ -2831,8 +2906,27 @@ impl App {
                     let lclip = tracks_rect.intersect(lh.expand(3.0));
                     let mut lui = hui.new_child(egui::UiBuilder::new().max_rect(lh));
                     lui.set_clip_rect(lclip);
-                    let w = lh.width();
-                    crate::cmenu::combo(&mut lui, w, "Show Envelopes", |ui| {
+                    // no automation row in a short track header: the lane's hide button sits
+                    // before Show Envelopes
+                    let off = if show_auto { 0.0 } else { 22.0 };
+                    if !show_auto {
+                        let dr = Rect::from_min_size(lh.min, vec2(18.0, 24.0));
+                        let mut dui = lui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(dr)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        dui.set_clip_rect(lclip);
+                        if automation_disclosure(&mut dui, true, "Hide this track's automation lane").clicked() {
+                            tr.show_vol_env = false;
+                            touched = true;
+                            hist = Some("Hide Automation Lane");
+                        }
+                    }
+                    let cr = Rect::from_min_max(pos2(lh.left() + off, lh.top()), lh.max);
+                    let mut cui = lui.new_child(egui::UiBuilder::new().max_rect(cr));
+                    cui.set_clip_rect(lclip);
+                    crate::cmenu::combo(&mut cui, cr.width(), "Show Envelopes", |ui| {
                         if crate::lanes::show_envelopes_menu(ui, tr) {
                             touched = true;
                         }
@@ -3006,7 +3100,13 @@ impl App {
         }
         match want_eq {
             Some(u64::MAX) => self.dialog = Some(crate::app::Dialog::Preferences),
-            Some(id) => self.track_eq_window = Some(id),
+            Some(id) => {
+                // another track's EQ in its place: what was changed in the one before is a step
+                if self.track_eq_window.is_some_and(|w| w != id) && std::mem::take(&mut self.extra.track_eq_changed) {
+                    self.session_push("Track EQ");
+                }
+                self.track_eq_window = Some(id)
+            }
             None => {}
         }
         if let Some(ti) = want_rack {
@@ -3115,35 +3215,31 @@ impl App {
                         cp.text(badge.center(), egui::Align2::CENTER_CENTER, label, FontId::proportional(9.0), Color32::WHITE);
                         name_x = badge.right() + 4.0;
                     }
-                    cp.text(
-                        pos2(name_x, hb.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        &c.name,
-                        FontId::proportional(10.5),
-                        Color32::WHITE,
-                    );
+                    // the header's texts never run into each other (a short or zoomed-out clip
+                    // drew its name over its gain and length): the gain and the stretched length
+                    // at the right while they fit beside some of the name, the name cut to what
+                    // is left
+                    let pct = 100.0 / c.speed.max(1e-6);
+                    let mut right_items: Vec<(String, Color32)> = vec![];
                     if c.gain_db.abs() > 0.05 {
-                        cp.text(
-                            pos2(cr.right() - 22.0, hb.center().y),
-                            egui::Align2::RIGHT_CENTER,
-                            format!("{:+.1} dB", c.gain_db),
-                            FontId::proportional(9.5),
-                            Color32::WHITE,
-                        );
+                        right_items.push((format!("{:+.1} dB", c.gain_db), Color32::WHITE));
                     }
                     // stretched clips show their length as a share of the original
-                    let pct = 100.0 / c.speed.max(1e-6);
                     if (pct - 100.0).abs() > 0.05 {
-                        cp.text(
-                            pos2(
-                                cr.right() - if c.gain_db.abs() > 0.05 { 70.0 } else { 22.0 },
-                                hb.center().y,
-                            ),
-                            egui::Align2::RIGHT_CENTER,
-                            format!("{pct:.1}%"),
-                            FontId::proportional(9.5),
-                            Color32::from_rgb(255, 220, 120),
-                        );
+                        right_items.push((format!("{pct:.1}%"), Color32::from_rgb(255, 220, 120)));
+                    }
+                    let galleys: Vec<_> = right_items.into_iter().map(|(t, col)| cp.layout_no_wrap(t, FontId::proportional(9.5), col)).collect();
+                    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x).collect();
+                    let (spots, name_w) = header_layout(name_x, cr.right() - 22.0, &widths, 36.0);
+                    for (g, spot) in galleys.into_iter().zip(spots) {
+                        if let Some(right) = spot {
+                            let y = hb.center().y - g.size().y / 2.0;
+                            cp.galley(pos2(right - g.size().x, y), g, Color32::WHITE);
+                        }
+                    }
+                    if let Some(name) = fit_end(&cp, &c.name, FontId::proportional(10.5), name_w) {
+                        let g = cp.layout_no_wrap(name, FontId::proportional(10.5), Color32::WHITE);
+                        cp.galley(pos2(name_x, hb.center().y - g.size().y / 2.0), g, Color32::WHITE);
                     }
                     if stretch_handles {
                         for (corner, left) in [(cr.left_top(), true), (cr.right_top(), false)] {
@@ -4553,8 +4649,7 @@ impl App {
                                 .map(|f| f.data.duration())
                         });
                         if let Some(c) = s.clip_mut(id) {
-                            let maxo = (file_len.unwrap_or(c.offset + c.len) - c.len).max(0.0);
-                            c.offset = (orig_offset - (t - grab)).clamp(0.0, maxo);
+                            c.offset = slip_offset(orig_offset, t - grab, c.len, c.speed, file_len.unwrap_or(c.offset + c.len * c.speed));
                             s.touch();
                             self.multi_drag.changed = true;
                         }

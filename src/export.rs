@@ -64,11 +64,10 @@ impl ExportOpts {
             Some((s, e)) if FORMATS.iter().any(|f| f.1.eq_ignore_ascii_case(e)) => s.to_string(),
             _ => name.to_string(),
         };
-        Path::new(&self.folder).join(format!(
-            "{}.{}",
-            if stem.is_empty() { "Untitled" } else { &stem },
-            self.ext()
-        ))
+        // one plain file name: separators and `..` from a session's name never lead outside
+        // the chosen folder (ISSUES.md #407)
+        let stem = if stem.trim().is_empty() { "Untitled".to_string() } else { crate::library::safe_file_stem(&stem) };
+        Path::new(&self.folder).join(format!("{stem}.{}", self.ext()))
     }
     pub fn bits_float(&self) -> (u16, bool) {
         let (_, b, f) = SAMPLE_TYPES

@@ -1,0 +1,33 @@
+# AudioCraft panels drawn with craft-ui, rendered offscreen to PNG, for a before/after
+# comparison (a separate tool: AudioCraft itself does not use craft-ui yet).
+[package]
+name = "craftui-compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+craft-ui = { path = "../../vendor/craft-libs/crates/ui", features = ["app", "testing"] }
+craft-ui-contract = { path = "../../vendor/craft-libs/crates/ui-contract", features = ["suite"] }
+craft-ui-panels = { path = "../../vendor/craft-libs/crates/ui-panels" }
+craft-theme = { path = "../../vendor/craft-libs/crates/theme" }
+craft-behavior = { path = "../../vendor/craft-libs/crates/behavior" }
+egui = "0.37"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# craft-ui is built against storytold's egui fork (see craft-libs docs/craft-framework.md 3.7)
+[patch.crates-io]
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }

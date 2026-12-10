@@ -685,7 +685,7 @@ pub struct Activity {
 /// (position, length, the step's name) and the markers.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
-    session: Option<(usize, usize, String, usize)>,
+    session: Option<(usize, usize, String, usize, u64)>,
     file: Option<(u64, usize, usize, String, usize)>,
 }
 
@@ -1363,6 +1363,15 @@ impl App {
             let unknown: Vec<&str> = obj.keys().map(String::as_str).filter(|k| !known.iter().any(|x| x == k)).collect();
             if !unknown.is_empty() {
                 return Err(format!("{name} takes no argument {}", unknown.join(", ")));
+            }
+        }
+        // a clip or target track that is no whole number is refused: read as absent, an edit
+        // meant for a clip went to its track (ISSUES.md #493)
+        for key in ["clip", "to_track"] {
+            if let Some(v) = args.get(key)
+                && v.as_u64().is_none()
+            {
+                return Err(format!("{key} must be a whole number of 0 or more (an index from list_tracks)"));
             }
         }
         // the person is answering a Save Changes question: only looking is allowed meanwhile
@@ -2058,7 +2067,14 @@ impl App {
         };
         let mut what = vec![];
         if now.session != was.session {
-            if let (Some((pos, len, label, marks)), Some((ppos, plen, _, pmarks))) = (&now.session, &was.session) {
+            if let (Some((_, _, _, _, uid)), Some((_, _, _, _, puid))) = (&now.session, &was.session)
+                && uid != puid
+            {
+                // another session (opened or made): its history starts afresh, which read as an
+                // Undo, and the assistant went on with the old one's indices (ISSUES.md #394)
+                let name = self.session.as_ref().map(|s| s.name.clone()).unwrap_or_default();
+                what.push(format!("Multitrack: another session was opened ({name}); list_tracks again"));
+            } else if let (Some((pos, len, label, marks, _)), Some((ppos, plen, _, pmarks, _))) = (&now.session, &was.session) {
                 if pos < ppos {
                     what.push("Multitrack: Undo".to_string());
                 } else if pos > ppos && len == plen {
@@ -2106,7 +2122,7 @@ impl App {
         Snapshot {
             session: self.session.as_ref().map(|s| {
                 let label = self.session_hist.get(self.session_hist_pos).map(|h| h.0.clone()).unwrap_or_default();
-                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len())
+                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len(), s.uid)
             }),
             file: self.cur().map(|f| {
                 let label = f.history.get(f.hist_pos).map(|h| h.0.clone()).unwrap_or_default();
@@ -2582,6 +2598,9 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
             }
             let a = &mut t.auto.params[pi];
             let binary = a.binary();
+            if !a.min.is_finite() || !a.max.is_finite() {
+                return Err(format!("track {i}'s {} has no usable range to automate", a.label));
+            }
             let (lo, hi) = (a.min.min(a.max), a.max.max(a.min));
             let key = a.key.clone();
             Ok(EnvRef {
@@ -2640,7 +2659,8 @@ fn handles_for(env: &[(f64, f32)], i: usize, k: &KeySpec, e: &EnvRef) -> crate::
 /// The keyframes and their handles, in time order, kept within the envelope's range.
 fn build_env(mut specs: Vec<KeySpec>, e: &EnvRef) -> (Vec<(f64, f32)>, Vec<crate::curves::Handles>) {
     for k in specs.iter_mut() {
-        k.v = (k.v / e.scale).clamp(e.lo, e.hi);
+        // `fit`: a range that is not a number never panics here (ISSUES.md #390)
+        k.v = crate::audio::fit(k.v / e.scale, e.lo, e.hi);
         if let Some(m) = e.tmax {
             k.t = k.t.min(m);
         }
@@ -2712,7 +2732,8 @@ fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f
     }
     for (slot, s) in t.rack.iter().enumerate() {
         let name = s.effect.name().to_string();
-        for (path, label, _, lo, hi) in s.effect.auto_params() {
+        // a setting without a usable range (a plug-in's NaN bounds) is not offered (#390)
+        for (path, label, _, lo, hi) in s.effect.auto_params().into_iter().filter(|p| p.3.is_finite() && p.4.is_finite()) {
             v.push((format!("fx.{slot}.{path}"), format!("{name}: {label}"), name.clone(), lo, hi));
         }
     }

@@ -124,6 +124,57 @@ pub fn fit(hs: &mut Vec<Handles>, n: usize) {
 }
 
 /// Insert a keyframe at its place in time; returns its index. The handles list follows.
+/// `env` thinned to at most `most` keyframes, keeping its shape from start to end (largest
+/// triangle three buckets): the first and last keyframes stay, and each stretch between keeps
+/// the keyframe that bends the line most. `hs` (curve handles) go with a thinned envelope:
+/// they shaped segments that are no longer there. True when keyframes were dropped. Cutting
+/// the end instead lost everything after keyframe `most` (ISSUES.md #599).
+pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bool {
+    let n = env.len();
+    if n <= most {
+        return false;
+    }
+    hs.clear();
+    if most < 3 {
+        env.truncate(most);
+        return true;
+    }
+    let buckets = most - 2;
+    let every = (n - 2) as f64 / buckets as f64;
+    let edge = |b: usize| ((1.0 + b as f64 * every) as usize).min(n - 1);
+    let mut out = Vec::with_capacity(most);
+    out.push(env[0]);
+    let mut a = 0usize;
+    for b in 0..buckets {
+        let start = edge(b).max(a + 1).min(n - 2);
+        let end = edge(b + 1).max(start + 1).min(n - 1);
+        // the next stretch's average (the last keyframe after the last stretch)
+        let (ns, ne) = if b + 1 == buckets { (n - 1, n) } else { (end, edge(b + 2).max(end + 1).min(n)) };
+        let cnt = (ne - ns).max(1) as f64;
+        let (mut ax, mut ay) = (0.0f64, 0.0f64);
+        for p in &env[ns..ne] {
+            ax += p.0;
+            ay += p.1 as f64;
+        }
+        let (ax, ay) = (ax / cnt, ay / cnt);
+        let (px, py) = (env[a].0, env[a].1 as f64);
+        let mut best = start;
+        let mut area = -1.0f64;
+        for (j, p) in env[start..end].iter().enumerate() {
+            let ar = ((px - ax) * (p.1 as f64 - py) - (px - p.0) * (ay - py)).abs();
+            if ar > area {
+                area = ar;
+                best = start + j;
+            }
+        }
+        out.push(env[best]);
+        a = best;
+    }
+    out.push(env[n - 1]);
+    *env = out;
+    true
+}
+
 pub fn insert_key(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, t: f64, v: f32) -> usize {
     fit(hs, env.len());
     let idx = env.iter().position(|e| e.0 > t).unwrap_or(env.len());

@@ -177,7 +177,11 @@ pub fn convert(s: &mut Session, tol_db: f32) -> usize {
                 }
             }
             written += c.env.len() + c.pan_env.len();
+            // the fade shapes stay: they are no issue and are written as log/exp fades; resetting
+            // them turned bent fades straight (ISSUES.md #517)
+            let (fin_shape, fout_shape) = (c.curves.fin_shape, c.curves.fout_shape);
             c.curves = Default::default();
+            (c.curves.fin_shape, c.curves.fout_shape) = (fin_shape, fout_shape);
             c.curves.env_h = vec![Default::default(); c.env.len()];
             c.curves.pan_h = vec![Default::default(); c.pan_env.len()];
         }

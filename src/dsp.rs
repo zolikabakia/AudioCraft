@@ -1351,8 +1351,10 @@ impl Effect {
                     &[],
                     true,
                 );
+                // the knob, and the precise slider under it (beside it, the slider ran past the
+                // window's edge and its value box was cut off)
                 ch |= crate::fx_ui::bank(ui, "Gain", |ui| {
-                    ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
                         let mut b = crate::fx_ui::knob(
                             ui,
                             "Gain",
@@ -1363,10 +1365,8 @@ impl Effect {
                             false,
                             0.0,
                         );
-                        ui.vertical(|ui| {
-                            crate::fx_ui::note(ui, "Level change");
-                            b |= slider(ui, "Precise", &mut *gain_db, -40.0..=24.0, " dB", false);
-                        });
+                        crate::fx_ui::note(ui, "Level change");
+                        b |= slider(ui, "Precise", &mut *gain_db, -40.0..=24.0, " dB", false);
                         b
                     })
                 });
@@ -3758,7 +3758,15 @@ impl Effect {
         ch
     }
 
+    /// A processor for these settings, its buffers made for two channels (a track's rack, and
+    /// most files): see `Processor::prepare`.
     pub fn make(&self, rate: f32) -> Box<dyn Processor> {
+        let mut p = self.make_raw(rate);
+        p.prepare(2);
+        p
+    }
+
+    fn make_raw(&self, rate: f32) -> Box<dyn Processor> {
         #[cfg(test)]
         MAKES.with(|m| m.set(m.get() + 1));
         if matches!(self, Effect::Plugin { .. }) {
@@ -3847,6 +3855,7 @@ impl Effect {
                 mix,
             } => Box::new(DelayFx {
                 len: ((time_ms / 1000.0) * rate).max(1.0) as usize,
+                room: line_room(rate, 5.0),
                 fb: feedback,
                 mix,
                 lines: vec![],
@@ -4075,8 +4084,8 @@ impl Effect {
                     ],
                     -drive * 9.0,
                 )));
-                let _ = mix;
-                Box::new(crate::fx2::Series(chain))
+                // Mix blends the dry guitar with the suite (it was thrown away: ISSUES.md #414)
+                Box::new(crate::fx2::DryWet::new(Box::new(crate::fx2::Series(chain)), mix))
             }
             Effect::Mastering {
                 low_db,
@@ -4300,15 +4309,35 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
     let key = egui::Id::unique(("ac_track_steady", label, slot));
     // a drag keeps the value the slider set, whatever the caller makes of it
     let fed = crate::cw::steady_value(ui, key, *v as f64);
-    // at most five labelled marks (the ends and evenly spaced ones), so a short track's scale
-    // never runs together
-    let every = labels.len().div_ceil(4).max(1);
-    let shown: Vec<(f64, String)> = labels
+    // at most five labelled marks (the ends and evenly spaced ones), fewer on a short track (its
+    // value box takes about 70 points; a mark wants about 36), so its scale never runs together
+    let row_w = ui.available_width().clamp(160.0, 420.0);
+    let marks = (((row_w - 70.0) / 36.0).floor() as usize).clamp(2, 5);
+    let every = labels.len().div_ceil(marks - 1).max(1);
+    let picked: Vec<(f64, String)> = labels
         .iter()
         .enumerate()
         .filter(|(i, _)| i % every == 0 || *i + 1 == labels.len())
         .map(|(_, (p, t))| (*p as f64, t.clone()))
         .collect();
+    // and none right beside another along the track (on a log scale 10k and 20k sat together
+    // at the end): a mark closer than most of an even share to the one before goes, the ends stay
+    let along = |v: f64| -> f64 {
+        let (a, b) = (lo as f64, hi as f64);
+        if log && a > 0.0 && v > 0.0 { (v / a).ln() / (b / a).ln() } else { (v - a) / (b - a) }
+    };
+    let min_gap = 0.6 / (marks as f64 - 1.0).max(1.0);
+    let mut shown: Vec<(f64, String)> = vec![];
+    for (i, m) in picked.iter().enumerate() {
+        let last = i + 1 == picked.len();
+        let near = shown.last().is_some_and(|p: &(f64, String)| (along(m.0) - along(p.0)).abs() < min_gap);
+        if near && last && shown.len() > 1 {
+            shown.pop();
+        } else if near && !last {
+            continue;
+        }
+        shown.push(m.clone());
+    }
     // an id of its own: unnamed, craft tells slider fields in egui's anonymous child scopes
     // apart by their count, which a container's measuring run shifts; the run that took a drag
     // then was not the one drawn, and the drag was cancelled (the Generate Speech sliders)
@@ -4325,7 +4354,7 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
         if !unit.is_empty() {
             f = f.unit(unit.to_owned());
         }
-        ui.allocate_ui_with_layout(egui::vec2(ui.available_width().clamp(160.0, 420.0), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(row_w, 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             // the same height in a dialog's measuring run as when drawn (the labelled marks only
             // count once drawn), so the dialog never cuts off its last row
             ui.set_min_height(44.0);
@@ -4421,6 +4450,53 @@ impl PartialEq for EffectSlot {
 /// change: each running instance must move with its slot, REVIEW item 274).
 pub fn same_instances(a: &[EffectSlot], b: &[EffectSlot]) -> bool {
     a == b && a.iter().zip(b).all(|(x, y)| x.uid == y.uid)
+}
+
+/// A stand-in effect for tests: delays every channel by `lat` frames.
+#[cfg(test)]
+struct DelayAll {
+    lat: usize,
+    lines: Vec<std::collections::VecDeque<f32>>,
+}
+
+#[cfg(test)]
+impl Processor for DelayAll {
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        while self.lines.len() < buf.len() {
+            self.lines.push(std::iter::repeat_n(0.0, self.lat).collect());
+        }
+        for (c, q) in buf.iter_mut().zip(self.lines.iter_mut()) {
+            for x in c.iter_mut() {
+                q.push_back(*x);
+                *x = q.pop_front().unwrap_or(0.0);
+            }
+        }
+    }
+    fn latency(&self) -> usize {
+        self.lat
+    }
+    fn update(&mut self, _e: &Effect) -> bool {
+        true
+    }
+}
+
+/// For tests: a chain for `slot` whose processor only delays the sound by `lat` frames.
+#[cfg(test)]
+pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
+    Chain {
+        procs: vec![(Box::new(DelayAll { lat, lines: vec![] }), 1.0)],
+        dry: vec![],
+        dry_delay: vec![],
+        slots: vec![slot],
+        rate,
+        auto_last: vec![],
+        auto_key: 0,
+        rack_dry: vec![],
+        rack_dry_lat: 0,
+        rack_dry_stale: false,
+        spares: vec![None],
+        asked: vec![0],
+    }
 }
 
 /// A playing plug-in's own editor, and the reader of its state (`Processor::live_editor`).
@@ -4671,7 +4747,7 @@ impl Chain {
     /// same way (a clone of the effect every block allocated on the audio thread; REVIEW 295).
     pub fn automate(&mut self, uid: u64, e: &Effect, path: &str, v: f32) -> Option<bool> {
         let i = self.slots.iter().position(|s| s.uid == uid)?;
-        if self.procs[i].0.update(e) {
+        if self.procs[i].0.set_auto(e, path, v) || self.procs[i].0.update(e) {
             if !self.slots[i].effect.set_auto_param(path, v) {
                 self.slots[i].effect.clone_from(e);
             }
@@ -4688,8 +4764,19 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == tag.uid) else {
             return Err((e, fresh));
         };
-        // only the answer to the latest request, at this chain's rate (REVIEW item 310)
+        // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
+        // older answer's effect becomes the spare, so the next request needs no copy (#352)
         if (tag.rate - self.rate).abs() > 0.5 || self.asked.get(i) != Some(&tag.seq) {
+            // only one of the slot's shape: one from before a band was added fails the next
+            // request's copy and was cloned on every block (ISSUES.md #592)
+            if let Some(x) = self.spares.get_mut(i)
+                && x.is_none()
+                && e.holds_lists()
+                && e.same_shape(&self.slots[i].effect)
+            {
+                *x = Some(e);
+                return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
+            }
             return Err((e, fresh));
         }
         self.asked[i] = 0;
@@ -4702,6 +4789,12 @@ impl Chain {
         if self.procs[i].0.retune(fresh.as_ref()) {
             Ok(fresh)
         } else {
+            // a new plug-in instance plays from here: open editors look again. Raised only in
+            // `make` (on the builder's thread, before this swap), an editor that looked in
+            // between kept the old instance and never looked again (ISSUES.md #342)
+            if matches!(self.slots[i].effect, Effect::Plugin { .. }) {
+                PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             Ok(std::mem::replace(&mut self.procs[i].0, fresh))
         }
     }
@@ -4797,6 +4890,15 @@ impl Chain {
         }
     }
 
+    /// Every processor's buffers made for `channels` channels, here (the interface thread):
+    /// a file with other than two channels then sizes nothing on its first block played
+    /// (see `Processor::prepare`, ISSUES.md #641).
+    pub fn prepare(&mut self, channels: usize) {
+        for (p, _) in self.procs.iter_mut() {
+            p.prepare(channels);
+        }
+    }
+
     /// The rack's dry line was not fed this block (see `rack_dry_stale`).
     pub fn dry_unfed(&mut self) {
         self.rack_dry_stale = true;
@@ -4826,6 +4928,11 @@ impl Chain {
             return false;
         };
         let spare = self.spares.get_mut(i).and_then(|x| x.take());
+        // no spare while a build is out: wait for its answer (it brings the copy back) rather
+        // than copying the effect here on every block (ISSUES.md #352); asked again next block
+        if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
+            return false;
+        }
         let msg = match spare {
             Some(mut sp) => {
                 if sp.copy_numbers_from(e) {
@@ -5108,6 +5215,17 @@ pub trait Processor: Send + AsAny {
     fn update(&mut self, _e: &Effect) -> bool {
         false
     }
+    /// Take one automated setting (`path` of `e`, now `v`) alone, if this processor can: a
+    /// plug-in then gets that one setting instead of all of them every block (ISSUES.md
+    /// #481). False = use `update`.
+    fn set_auto(&mut self, _e: &Effect, _path: &str, _v: f32) -> bool {
+        false
+    }
+    /// Size the buffers kept per channel for `channels` channels, here, off the audio thread
+    /// (`Effect::make` runs on the effect builder's thread or the interface's): the first
+    /// block played then allocates nothing (ISSUES.md #417). `process` still sizes them for
+    /// another channel count.
+    fn prepare(&mut self, _channels: usize) {}
     /// Take the settings of `fresh` (the same effect just built with new settings) and keep
     /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
     /// what makes automated effect settings glide: rebuilding on every change emptied a
@@ -5165,6 +5283,11 @@ impl Processor for FilterChain {
         self.filters.clone_from(&f.filters);
         self.gain = f.gain;
         true
+    }
+    fn prepare(&mut self, channels: usize) {
+        if self.state.len() < channels {
+            self.state.resize(channels, vec![BqState::default(); self.filters.len()]);
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         if self.state.len() < buf.len() {
@@ -5294,8 +5417,25 @@ pub(crate) fn flush_denormal(x: f32) -> f32 {
     if x.abs() < 1e-20 { 0.0 } else { x }
 }
 
+/// The samples a delay line keeps room for: `secs` at `rate` (an automated delay time then
+/// changes the line's length within that room, never allocating on the audio thread:
+/// ISSUES.md #416).
+pub(crate) fn line_room(rate: f32, secs: f32) -> usize {
+    let n = (rate.max(1.0) * secs) as f64;
+    if n.is_finite() { (n as usize).clamp(1, 1 << 24) } else { 1 }
+}
+
+/// A delay line `len` long with room to grow to `room` without allocating.
+pub(crate) fn line_with_room(len: usize, room: usize) -> Vec<f32> {
+    let mut v = Vec::with_capacity(room.max(len));
+    v.resize(len, 0.0);
+    v
+}
+
 struct DelayFx {
     len: usize,
+    /// How long the lines may grow without allocating (see `line_room`).
+    room: usize,
     fb: f32,
     mix: f32,
     lines: Vec<Vec<f32>>,
@@ -5318,9 +5458,14 @@ impl Processor for DelayFx {
         }
         true
     }
+    fn prepare(&mut self, channels: usize) {
+        while self.lines.len() < channels {
+            self.lines.push(line_with_room(self.len, self.room));
+        }
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        if self.lines.len() < buf.len() {
-            self.lines.resize(buf.len(), vec![0.0; self.len]);
+        while self.lines.len() < buf.len() {
+            self.lines.push(line_with_room(self.len, self.room));
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         let mut pos = self.pos;
@@ -5500,10 +5645,20 @@ impl Processor for ModDelay {
         self.pos %= len.max(1);
         true
     }
+    fn prepare(&mut self, channels: usize) {
+        let len = (self.base + self.depth + 4.0) as usize + 1;
+        let room = line_room(self.rate, 0.25);
+        while self.lines.len() < channels {
+            self.lines.push(line_with_room(len, room));
+        }
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let len = (self.base + self.depth + 4.0) as usize + 1;
-        if self.lines.len() < buf.len() {
-            self.lines.resize(buf.len(), vec![0.0; len]);
+        // room for a quarter second: chorus and flanger sweeps change the length within it
+        // (ISSUES.md #416)
+        let room = line_room(self.rate, 0.25);
+        while self.lines.len() < buf.len() {
+            self.lines.push(line_with_room(len, room));
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         let inc = 2.0 * PI * self.lfo_hz / self.rate;
@@ -5988,7 +6143,8 @@ pub fn gen_tone(
     let amp = undb(amp_db);
     let mut d = AudioData::new(rate, channels, n);
     for i in 0..n {
-        let ph = (i as f32 * freq / rate as f32).fract();
+        // in f64: in f32 the phase lost its fraction after a minute (a buzz, ISSUES.md #415)
+        let ph = (i as f64 * freq as f64 / rate.max(1) as f64).fract() as f32;
         let v = match wave {
             Wave::Sine => (2.0 * PI * ph).sin(),
             Wave::Square => {

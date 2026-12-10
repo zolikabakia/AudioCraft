@@ -107,17 +107,20 @@ fn seg_button(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui::Res
 fn bar_number(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f64>, unit: &str, tip: &str) {
     use craft_ui::contract::{Bind, Props as _, Show as _};
     craft_ui::display::Text::new(label.to_owned()).show(ui);
-    let mut n = Some(*v as f64);
-    ui.allocate_ui(egui::vec2(74.0, ui.available_height()), |ui| {
-        craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n))
-            .range(range.clone())
-            .unit(unit.to_owned())
-            .size(craft_theme::ControlSize::Sm)
-            .tooltip(tip.to_owned())
-            .show(ui);
+    // a scrub holds though the value is kept as f32 (see `cw::held`)
+    let key = egui::Id::unique(("ac_bar_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::held_opt(ui, key, *v as f64, |ui, n| {
+        ui.allocate_ui(egui::vec2(74.0, ui.available_height()), |ui| {
+            craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+                .range(range.clone())
+                .unit(unit.to_owned())
+                .size(craft_theme::ControlSize::Sm)
+                .tooltip(tip.to_owned())
+                .show(ui);
+        });
     });
-    if let Some(x) = n.filter(|x| x.is_finite()) {
-        *v = x.clamp(*range.start(), *range.end()) as f32;
+    if let Some(x) = n {
+        *v = crate::audio::fit(x, *range.start(), *range.end()) as f32;
     }
 }
 
@@ -154,6 +157,51 @@ fn midi_lights(ui: &mut egui::Ui, inp: Option<bool>, out: Option<bool>) -> egui:
     resp.response.interact(egui::Sense::hover())
 }
 
+/// The window sends Ctrl+C, Ctrl+X and Ctrl+V as clipboard events, not key presses, and craft-ui
+/// routes those to its own command system, which AudioCraft does not use: Copy, Cut and Paste
+/// never ran from the keyboard (audio, clips or the Effects Rack's effects). While no text field
+/// takes the keys, they go on as the key presses they were, which the keymap runs like any other
+/// shortcut; a text field (the focus last frame) keeps its own clipboard.
+pub(crate) fn clipboard_events_as_keys(ctx: &egui::Context, raw: &mut egui::RawInput, canvas: Option<egui::Id>) {
+    let typing = ctx.text_edit_focused() || (ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.focused()) != canvas);
+    if typing {
+        return;
+    }
+    let key = |key: egui::Key, modifiers: egui::Modifiers, pressed: bool| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
+    // which keys made the event: Windows also sends Shift+Delete as Cut (it is Ripple Delete
+    // here, ISSUES.md #538), Shift+Insert as Paste and Ctrl+Insert as Copy
+    // (the modifiers held: from a key event this frame, else as egui last saw them)
+    let held = raw
+        .events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            egui::Event::Key { modifiers, .. } | egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+            _ => None,
+        })
+        .unwrap_or_else(|| ctx.input(|i| i.modifiers));
+    let shift_only = held.shift && !held.command && !held.ctrl;
+    let mut out = Vec::with_capacity(raw.events.len());
+    for e in raw.events.drain(..) {
+        let k = match &e {
+            egui::Event::Copy => Some((egui::Key::C, egui::Modifiers::COMMAND)),
+            egui::Event::Cut if shift_only => Some((egui::Key::Delete, egui::Modifiers::SHIFT)),
+            egui::Event::Cut => Some((egui::Key::X, egui::Modifiers::COMMAND)),
+            // an image on the system clipboard is still Ctrl+V for AudioCraft's own clipboard (#539)
+            egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some((egui::Key::V, egui::Modifiers::COMMAND)),
+            _ => None,
+        };
+        match k {
+            Some((k, m)) => {
+                out.push(key(k, m, true));
+                out.push(key(k, m, false));
+            }
+            None => out.push(e),
+        }
+    }
+    raw.events = out;
+}
+
 pub fn sub_panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     Frame::new()
         .fill(theme::panel())
@@ -185,6 +233,7 @@ impl eframe::App for App {
     /// menu or a hovered item.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.claim_button_keys(ctx, raw);
+        clipboard_events_as_keys(ctx, raw, self.editor_canvas);
         // craft-ui's root values before every pass: the guidelines' look pinned to AudioCraft's
         // own light or dark choice (the OS's setting says nothing about the app's theme), at
         // the compact density the reference picture's panels keep. The pass's begin hook
@@ -333,6 +382,9 @@ impl eframe::App for App {
                 self.files_focus =
                     on_panels && self.files_drop_rects_last.iter().any(|r| r.contains(p));
             }
+        // the rack draws its place again below; a hidden rack keeps none
+        self.rack_rect_shown = std::mem::replace(&mut self.rack_rect, egui::Rect::NOTHING);
+        self.rack_layer_shown = self.rack_layer.take();
         if self.is_playing() || self.is_recording() || self.engine.lock().files_preview.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -403,8 +455,13 @@ impl eframe::App for App {
         // an export running on its worker: its progress window, and its end
         self.export_service(&ctx);
         // the Effects Rack slot menu's Copy / Cut / Paste Effects
+        if let Some(note) = self.extra.copied_note.take() {
+            ctx.copy_text(note);
+        }
         if let Some(c) = self.rack_clipboard_cmd.take() {
-            self.run(c, &ctx);
+            // the rack's own menu: always its effects (the menu in front hid the rack, so
+            // following the mouse cut the audio, ISSUES.md #540)
+            self.run_at(c, &ctx, true);
         }
         // AI assistants over MCP (Preferences > Control Surface): requests and Allow / Deny
         if self.screenshot.is_none() || cfg!(test) {
@@ -504,7 +561,7 @@ impl App {
         // Space / Enter taken from a focused button (claim_button_keys) run their shortcut
         for e in std::mem::take(&mut self.extra.held_keys) {
             if let Some(a) = crate::shortcuts::action_of_press(&e, ctx) {
-                self.run(&a, ctx);
+                self.run_key(&a, ctx);
             }
         }
         // the Preferences window takes the keys while it is open (Escape cancels it); a text
@@ -514,6 +571,7 @@ impl App {
         if typing || self.prefs_edit.is_some() || self.extra.key_recording.is_some() {
             return;
         }
+
         // editing a clip's file from Essential Sound: Esc goes back to the session
         if self.essential.from_session
             && self.mode == Mode::Waveform
@@ -544,11 +602,40 @@ impl App {
         // the keymap (craft-keymap) says what each press runs: `shortcuts::BINDINGS`
         let cmd = crate::shortcuts::take_pressed(ctx);
         for c in cmd {
-            self.run(&c, ctx);
+            self.run_key(&c, ctx);
         }
     }
 
+    /// Whether an edit key acts on the Effects Rack: the mouse is over the rack's panel (not over
+    /// a window or menu in front of it); with no mouse over the window, whether the rack was the
+    /// last place clicked.
+    pub fn pointer_on_rack(&self, ctx: &egui::Context) -> bool {
+        match ctx.input(|i| i.pointer.hover_pos()) {
+            Some(p) => {
+                // the rack's own layer counts (a floating rack is a window: ISSUES.md #541);
+                // anything else in front of the docked rack (a menu, a dialog) does not
+                let layer = ctx.layer_id_at(p);
+                let ours = layer.is_some_and(|l| Some(l) == self.rack_layer_shown || l.order == egui::Order::Background);
+                ours && self.rack_rect_shown.contains(p)
+            }
+            None => self.rack_focus,
+        }
+    }
+
+    /// A key press's action: Copy, Cut, Paste and Delete act where the mouse is.
+    pub fn run_key(&mut self, c: &str, ctx: &egui::Context) {
+        let on_rack = self.pointer_on_rack(ctx);
+        self.run_at(c, ctx, on_rack);
+    }
+
+    /// An action from a menu, the palette or an assistant: Copy, Cut, Paste and Delete act on the
+    /// editor, wherever the mouse rests (ISSUES.md #545).
     pub fn run(&mut self, c: &str, ctx: &egui::Context) {
+        self.run_at(c, ctx, false);
+    }
+
+    /// `c` with Copy, Cut, Paste and Delete on the Effects Rack's effects (`on_rack`) or the editor.
+    pub fn run_at(&mut self, c: &str, ctx: &egui::Context, on_rack: bool) {
         if self.question_up() {
             self.refuse_while_question();
             return;
@@ -565,15 +652,24 @@ impl App {
             // settle clip-or-keyframe first, so the edit hits only what was picked last
             self.keys_take_selection();
         }
+        // Copy, Cut, Paste and Delete act where the mouse is: over the Effects Rack on its
+        // effects, elsewhere on the editor's audio or clips (with no mouse over the window, on
+        // the rack while it was the last place clicked)
+        let picked = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
         match c {
-            // Ctrl+C / Ctrl+X / Ctrl+V while the Effects Rack has the focus: its effects
-            "copy" if self.rack_focus && self.rack_selected.is_some() => {
+            "copy" | "cut" if on_rack && picked == 0 => {
+                self.status = "Pick an effect in the Effects Rack first (click its name; Ctrl+click adds more).".into();
+            }
+            "copy" if on_rack => {
                 self.copy_effects();
             }
-            "cut" if self.rack_focus && self.rack_selected.is_some() => {
+            "cut" if on_rack => {
                 self.cut_effects();
             }
-            "paste" if self.rack_focus && !self.extra.fx_clipboard.is_empty() => {
+            "paste" if on_rack && self.extra.fx_clipboard.is_empty() => {
+                self.status = "No effects copied yet: pick effects in the Effects Rack and press Ctrl+C.".into();
+            }
+            "paste" if on_rack => {
                 self.paste_effects();
             }
             "palette" => self.palette = Some(String::new()),
@@ -611,7 +707,7 @@ impl App {
                 self.selected_file = None;
                 self.status = "File selection cleared".into();
             }
-            "delete" | "backspace" if self.rack_focus && self.rack_selected.is_some() => {
+            "delete" | "backspace" if on_rack && picked > 0 => {
                 // the effects picked last in the Effects Rack go, not the clip or audio
                 let n = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
                 self.remove_picked_effects(if n > 1 { "Remove Effects" } else { "Remove Effect" });

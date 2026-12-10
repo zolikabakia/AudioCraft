@@ -87,9 +87,9 @@ fn head(ui: &mut egui::Ui, text: &str) {
 /// A labelled slider with its number field on one row, over an f32 setting, greyed out when
 /// `enabled` is false.
 fn panel_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f64>, unit: &str, enabled: bool) {
-    // the value at a place of its own (see `cw::in_place`)
+    // a drag holds whatever the setting makes of the value (see `cw::held`)
     let key = egui::Id::unique(("ac_panel_slider", label, ui.next_auto_id()));
-    let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+    let (x, moved, ()) = crate::cw::held(ui, key, *v as f64, |ui, x| {
         craft_ui::form::Field::new(label.to_owned()).enabled(enabled).show(ui, |ui, _| {
             let mut s = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), range.clone())
                 .layout(craft_ui::form::SliderFieldLayout::Inline)
@@ -100,7 +100,7 @@ fn panel_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::Ra
             s.show(ui);
         });
     });
-    if x.is_finite() {
+    if moved {
         *v = x as f32;
     }
 }
@@ -116,17 +116,20 @@ fn prop_text(ui: &mut egui::Ui, label: &str, value: impl Into<String>) {
 /// An inspector row with a number field (`unit` after it) over `v`; true when it changed.
 fn prop_number(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, unit: &str) -> bool {
     let before = *v;
-    let mut n = Some(*v);
-    craft_ui::form::Field::new(label.to_owned()).show(ui, |ui, _| {
-        let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n)).range(range.clone());
-        if !unit.is_empty() {
-            f = f.unit(unit.to_owned());
-        }
-        f.show(ui);
+    // a scrub holds whatever the caller makes of the value (see `cw::held`)
+    let key = egui::Id::unique(("ac_prop_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::held_opt(ui, key, *v, |ui, n| {
+        craft_ui::form::Field::new(label.to_owned()).show(ui, |ui, _| {
+            let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n)).range(range.clone());
+            if !unit.is_empty() {
+                f = f.unit(unit.to_owned());
+            }
+            f.show(ui);
+        });
     });
     // only what was typed is written back (and kept in range): showing a value outside the
     // field's range never changes it (REVIEW item 139)
-    if let Some(x) = n.filter(|x| x.is_finite() && *x != before) {
+    if let Some(x) = n {
         *v = x.max(*range.start()).min(*range.end());
     }
     *v != before
@@ -939,12 +942,15 @@ impl App {
                                     t.volume_db = v as f32;
                                     changed = true;
                                 }
-                                let mut pan = t.pan as f64;
-                                craft_ui::form::Field::new("Pan").show(ui, |ui, _| {
-                                    craft_ui::value_drag::Slider::new(Bind::bound(&mut pan), -1.0..=1.0).label("Pan").show(ui);
+                                // a drag holds though the pan is kept as f32 (see `cw::held`)
+                                let key = egui::Id::unique(("ac_prop_pan", t.id));
+                                let (pan, moved, ()) = crate::cw::held(ui, key, t.pan as f64, |ui, pan| {
+                                    craft_ui::form::Field::new("Pan").show(ui, |ui, _| {
+                                        craft_ui::value_drag::Slider::new(Bind::bound(pan), -1.0..=1.0).label("Pan").show(ui);
+                                    });
                                 });
-                                if (pan as f32 - t.pan).abs() > 1e-6 && pan.is_finite() {
-                                    t.pan = pan.clamp(-1.0, 1.0) as f32;
+                                if moved {
+                                    t.pan = crate::audio::fit(pan, -1.0, 1.0) as f32;
                                     changed = true;
                                 }
                                 let before = t.stereo;
@@ -961,12 +967,13 @@ impl App {
                                 // the heights resizing a track allows; written back only when moved
                                 // (a 400 px track snapped to 220 px on showing; REVIEW item 139)
                                 let lo = crate::session::MIN_TRACK_H as f64;
-                                let before = t.height as f64;
-                                let mut h = before;
-                                craft_ui::form::Field::new("Height").show(ui, |ui, _| {
-                                    craft_ui::value_drag::Slider::new(Bind::bound(&mut h), lo..=600.0).label("Height").show(ui);
+                                let key = egui::Id::unique(("ac_prop_height", t.id));
+                                let (h, moved, ()) = crate::cw::held(ui, key, t.height as f64, |ui, h| {
+                                    craft_ui::form::Field::new("Height").show(ui, |ui, _| {
+                                        craft_ui::value_drag::Slider::new(Bind::bound(h), lo..=600.0).label("Height").show(ui);
+                                    });
                                 });
-                                if h.is_finite() && h != before {
+                                if moved {
                                     t.height = h.max(lo).min(600.0) as f32;
                                 }
                             });

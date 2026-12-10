@@ -1438,9 +1438,13 @@ impl App {
                 let slot: PitchSlot = Arc::new(std::sync::Mutex::new(None));
                 let out = slot.clone();
                 let d = data.clone();
-                std::thread::spawn(move || {
-                    let r = analyse_pitch(&d);
-                    if let Ok(mut g) = out.lock() {
+                // it stops once its slot is let go (a newer edit's analysis took its place): each
+                // edit started another whole-file analysis that ran on (ISSUES.md #556)
+                let _ = std::thread::Builder::new().name("audiocraft-pitch".into()).spawn(move || {
+                    let wanted = || std::sync::Arc::strong_count(&out) > 1;
+                    if let Some(r) = analyse_pitch_while(&d, wanted)
+                        && let Ok(mut g) = out.lock()
+                    {
                         *g = Some(r);
                     }
                 });
@@ -2138,7 +2142,9 @@ impl App {
                         Some((a, b)) => (a.min(t), b.max(t)),
                         None => (cursor.min(t), cursor.max(t)),
                     };
-                    selection = Some((a, b));
+                    // a Shift+click on the cursor itself selects nothing: a zero-length selection
+                    // counted as the whole file, and Delete took it all (ISSUES.md #542)
+                    selection = (b > a).then_some((a, b));
                 } else {
                     selection = None;
                     cursor = t;
@@ -2451,9 +2457,13 @@ impl App {
                 }
             }
 
-        // write back
+        // write back, to the file this view showed: a command that made another file current
+        // (Copy To New, Save Selection As) gave it this one's view and selection (ISSUES.md #551)
+        if self.current != Some(fid) {
+            return;
+        }
         let playing = self.is_playing();
-        let f = self.cur_mut().unwrap();
+        let Some(f) = self.cur_mut() else { return };
         f.view = view;
         f.selection = selection;
         f.spec_sel = spec_sel;
@@ -2513,7 +2523,8 @@ impl App {
         }
         // the opposite frequencies over the same time range as the spectral selection
         if item(ui, has_spec, "Select Inverse", "") {
-            let _ = self.exec("spectral.invert", &ctx);
+            // after the frame's write-back, which put the old spectral selection back (#550)
+            self.pending_cmd = Some("cmd:spectral.invert");
         }
         crate::cmenu::sep(ui);
         if item(ui, has_sel, "Save Selection As...", "Ctrl+Alt+S") {
@@ -2656,7 +2667,13 @@ impl App {
 /// The pitch (Hz) of the whole file every `hop` seconds: (hop, pitch or None when unvoiced).
 /// Mono mix, low-passed and decimated to about 8 kHz, 40 ms windows; isolated octave jumps and
 /// one-frame blips are smoothed out.
+#[cfg(test)]
 pub fn analyse_pitch(d: &AudioData) -> (f64, Vec<Option<f32>>) {
+    analyse_pitch_while(d, || true).unwrap_or((0.01, vec![]))
+}
+
+/// `analyse_pitch`, given up (None) as soon as `wanted` says the result is no longer wanted.
+pub fn analyse_pitch_while(d: &AudioData, wanted: impl Fn() -> bool) -> Option<(f64, Vec<Option<f32>>)> {
     let hop = 0.01;
     let rate = d.rate.max(1) as usize;
     let dec = (rate / 8000).max(1);
@@ -2679,10 +2696,13 @@ pub fn analyse_pitch(d: &AudioData) -> (f64, Vec<Option<f32>>) {
     let step = ((r as f64) * hop) as usize;
     let mut out: Vec<Option<f32>> = vec![];
     if win < 64 || step == 0 {
-        return (hop, out);
+        return Some((hop, out));
     }
     let mut i = 0;
     while i + win <= mono.len() {
+        if out.len().is_multiple_of(256) && !wanted() {
+            return None;
+        }
         out.push(crate::fx3::detect_pitch(&mono[i..i + win], r, 70.0));
         i += step;
     }
@@ -2707,12 +2727,12 @@ pub fn analyse_pitch(d: &AudioData) -> (f64, Vec<Option<f32>>) {
         sm[k] = Some(w[w.len() / 2]);
     }
     let hop_real = step as f64 / r as f64;
-    (
+    Some((
         hop_real,
         sm.into_iter()
             .map(|m| m.map(|v| 440.0 * 2f32.powf((v - 69.0) / 12.0)))
             .collect(),
-    )
+    ))
 }
 
 /// Picture of how strongly each pixel of a spectral lane is selected (smooth, anti-aliased:

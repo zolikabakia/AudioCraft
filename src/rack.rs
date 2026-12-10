@@ -361,6 +361,7 @@ impl App {
         let n = picked.len();
         self.extra.fx_clipboard = picked;
         self.status = format!("Copied {n} effect{}", if n == 1 { "" } else { "s" });
+        self.extra.copied_note = Some(format!("AudioCraft: {n} effect{} copied", if n == 1 { "" } else { "s" }));
         true
     }
 
@@ -524,9 +525,15 @@ impl App {
                         let new: Vec<u64> = slots.iter().map(|x| x.uid).collect();
                         if old != new {
                             let same_len = old.len() == new.len();
+                            // by place only when the same effect is there: a Reverb put in a
+                            // Delay's slot kept driving the Delay's lanes (ISSUES.md #419)
+                            let old_names: Vec<String> = tr.rack.iter().map(|x| x.effect.name().to_string()).collect();
+                            let new_names: Vec<String> = slots.iter().map(|x| x.effect.name().to_string()).collect();
                             tr.remap_fx_automation(|k| {
                                 let u = old.get(k)?;
-                                new.iter().position(|n| n == u).or(if same_len { Some(k) } else { None })
+                                new.iter().position(|n| n == u).or_else(|| {
+                                    (same_len && !new.contains(u) && old_names.get(k) == new_names.get(k)).then_some(k)
+                                })
                             });
                         }
                         tr.rack = slots;
@@ -836,7 +843,9 @@ impl App {
         egui::Window::new(title.clone())
             .id(egui::Id::unique(("rack_effect", format!("{t:?}"), i)))
             .open(&mut open)
-            .resizable(true)
+            // fitted to its contents, like the effect dialogs: resizing it left the effect's
+            // controls at their size in a bigger or clipped frame
+            .resizable(false)
             .default_width(560.0)
             .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
             if crate::cw::window_header(ui, &title, true) { __shut = true; }
@@ -1011,22 +1020,29 @@ fn rack_value(ui: &mut egui::Ui, text: String, w: f32) {
 
 /// The Mix row: Dry, the craft slider (percent), Wet and the value. Returns the new percent.
 fn mix_row(ui: &mut egui::Ui, pct: f32, enabled: bool) -> f32 {
-    let mut v = pct as f64;
+    let mut out = pct;
     ui.horizontal(|ui| {
         rack_label(ui, "Mix:");
         craft_ui::display::Text::new("Dry").shade(craft_ui::display::Shade::Muted).show(ui);
         let w = (ui.available_width() - 90.0).max(40.0);
-        ui.add_sized(vec2(w, 22.0), |ui: &mut egui::Ui| {
-            craft_ui::value_drag::Slider::new(Bind::bound(&mut v), 0.0..=100.0)
-                .label("Mix")
-                .enabled(enabled)
-                .show(ui)
-                .response
+        // a drag holds though the mix is kept as f32 (see `cw::held`)
+        let key = egui::Id::unique(("ac_rack_mix", ui.next_auto_id()));
+        let (v, moved, ()) = crate::cw::held(ui, key, pct as f64, |ui, v| {
+            ui.add_sized(vec2(w, 22.0), |ui: &mut egui::Ui| {
+                craft_ui::value_drag::Slider::new(Bind::bound(v), 0.0..=100.0)
+                    .label("Mix")
+                    .enabled(enabled)
+                    .show(ui)
+                    .response
+            });
         });
+        if moved {
+            out = crate::audio::fit(v, 0.0, 100.0) as f32;
+        }
         craft_ui::display::Text::new("Wet").shade(craft_ui::display::Shade::Muted).show(ui);
-        rack_value(ui, format!("{:.0} %", v), 40.0);
+        rack_value(ui, format!("{:.0} %", if v.is_finite() { v } else { pct as f64 }), 40.0);
     });
-    if v.is_finite() { v.clamp(0.0, 100.0) as f32 } else { pct }
+    out
 }
 
 /// dB scale under the Input/Output meters.
@@ -1526,7 +1542,9 @@ impl App {
                     && can
                     && self.apply_rack(id)
                 {
-                    slots.clear();
+                    // what Apply left in the rack (the switched-off effects stay): clearing the
+                    // copy here emptied the rack below, with no undo (ISSUES.md #526)
+                    slots = self.rack_get(t).map(|r| r.1).unwrap_or_default();
                 }
                 craft_ui::display::Text::new("Process:").shade(craft_ui::display::Shade::Muted).show(ui);
                 let scopes = [Entry::new(false, "Selection Only"), Entry::new(true, "Entire File")];

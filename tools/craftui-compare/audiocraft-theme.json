@@ -1,0 +1,44 @@
+{
+  "schema": "craft-design-theme",
+  "schema_version": 1,
+  "id": "audiocraft.live.1.00000000.3f800000",
+  "name": "AudioCraft",
+  "version": 1,
+  "variants": "dark",
+  "contrast_intent": "standard",
+  "seeds": {
+    "accent": "#2c60d2",
+    "neutral": "#202020",
+    "status": { "bad": "#eb4050", "good": "#2b9170", "info": "#4ea8ff", "warn": "#f0c846" }
+  },
+  "shape": {
+    "edge": "flat",
+    "radius": { "button": 5, "control": 5, "panel": 0.0, "surface": 6, "window": 8 },
+    "wells": "round"
+  },
+  "dark": {
+    "accent.border": "#152d6378",
+    "accent.soft": "#253d70",
+    "accent.solid": "#2c60d2",
+    "accent.text": "#2d87dc",
+    "line.border": "#3a3a3a",
+    "line.control_edge": "#3a3a3a",
+    "line.divider": "#404040",
+    "line.focus": "#2d87dc",
+    "state.hover": "#343434",
+    "state.pressed": "#2e2e2e",
+    "state.selected": "#204e82",
+    "state.selected_hover": "#243c5c",
+    "surface.background": "#161616",
+    "surface.panel": "#202020",
+    "surface.raised": "#202020",
+    "surface.sunken": "#161616",
+    "surface.control": "#282828",
+    "text.faint": "#646464",
+    "text.muted": "#919191",
+    "text.normal": "#e8e8e8",
+    "text.on_accent": "#ffffff",
+    "text.on_selected": "#ffffff",
+    "surface.chrome": "#141414"
+  }
+}

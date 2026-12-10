@@ -742,6 +742,13 @@ pub struct GapSel {
     pub b: f64,
 }
 
+/// The most keyframes one envelope keeps from a session file: enough for any edit, while a
+/// damaged or hostile file with millions ran the mix refresh out of memory (ISSUES.md #522).
+pub const MAX_KEYFRAMES: usize = 20_000;
+
+/// The most bands a Track EQ keeps from a session file (each runs per sample, #518).
+pub const MAX_EQ_BANDS: usize = 32;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
     pub name: String,
@@ -918,15 +925,32 @@ impl Session {
     /// Make a session read from a file safe to play and edit (REVIEW items 34, 104, 143): a
     /// sample rate and bit depth AudioCraft supports, track heights in range, clips with a
     /// finite positive length (others are left out), sane clip times and speeds, and every
-    /// effect setting at its safe value.
-    pub fn sanitize_loaded(&mut self) {
+    /// effect setting at its safe value. Returns how many envelopes were thinned to
+    /// `MAX_KEYFRAMES` keyframes.
+    pub fn sanitize_loaded(&mut self) -> usize {
         if !(1000..=768_000).contains(&self.rate) {
             self.rate = 48000;
         }
         if !matches!(self.bits, 8 | 16 | 24 | 32) {
             self.bits = 32;
         }
-        fn fix(slots: &mut [EffectSlot]) {
+        // racks no longer than the panel shows, keyframes and EQ bands within reason: a session
+        // file could hold effects that played but could not be seen or removed, a band list
+        // run per sample, and millions of keyframes baked on every mix refresh (#518, #522)
+        fn cap<T>(v: &mut Vec<T>, n: usize) {
+            v.truncate(n);
+        }
+        // a long envelope keeps its shape to the end, thinned (cut, everything past the limit
+        // was lost; ISSUES.md #599)
+        let mut thinned = 0usize;
+        let mut thin = |env: &mut Vec<(f64, f32)>, hs: &mut Vec<crate::curves::Handles>| {
+            if crate::curves::thin(env, hs, MAX_KEYFRAMES) {
+                thinned += 1;
+            }
+            hs.truncate(MAX_KEYFRAMES);
+        };
+        fn fix(slots: &mut Vec<EffectSlot>) {
+            slots.truncate(crate::rack::MAX_SLOTS);
             for s in slots.iter_mut() {
                 s.effect = s.effect.sanitized();
                 s.mix = crate::audio::fit(s.mix, 0.0, 1.0);
@@ -940,7 +964,14 @@ impl Session {
         self.metronome.volume_db = db(self.metronome.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
         self.metronome.pan = db(self.metronome.pan, -1.0, 1.0);
         fix(&mut self.master.rack);
+        thin(&mut self.master.vol_env, &mut self.master.vol_h);
         for t in self.tracks.iter_mut() {
+            cap(&mut t.eq, MAX_EQ_BANDS);
+            thin(&mut t.vol_env, &mut t.auto.vol_h);
+            thin(&mut t.auto.pan_env, &mut t.auto.pan_h);
+            for p in t.auto.params.iter_mut() {
+                thin(&mut p.env, &mut p.hs);
+            }
             t.volume_db = db(t.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
             t.pan = db(t.pan, -1.0, 1.0);
             t.send.level_db = db(t.send.level_db, -96.0, 24.0);
@@ -961,6 +992,10 @@ impl Session {
                 c.fade_in = t_ok(c.fade_in, c.len);
                 c.fade_out = t_ok(c.fade_out, c.len);
                 c.gain_db = db(c.gain_db, -96.0, 48.0);
+                thin(&mut c.env, &mut c.curves.env_h);
+                thin(&mut c.pan_env, &mut c.curves.pan_h);
+                thin(&mut c.curves.fin_pts, &mut c.curves.fin_h);
+                thin(&mut c.curves.fout_pts, &mut c.curves.fout_h);
                 for k in c.env.iter_mut() {
                     k.1 = db(k.1, -96.0, 48.0);
                 }
@@ -970,6 +1005,7 @@ impl Session {
                 fix(&mut c.rack);
             }
         }
+        thinned
     }
 
     /// A fingerprint of everything a save writes (selection, view and other UI state left out).
@@ -1388,6 +1424,10 @@ impl Session {
             left.curves.pan_h = vec![Handles::default(); left.pan_env.len()];
         }
         self.tracks[ti].clips.insert(ci + 1, right);
+        // the right half stays in the left half's group (ISSUES.md #520)
+        if let Some(g) = self.groups.get(&id).copied() {
+            self.groups.insert(nid, g);
+        }
         self.touch();
         Some(nid)
     }
@@ -2030,6 +2070,9 @@ pub struct ChainCache {
     /// an export always holds every track.
     pub route_direct: bool,
     pub direct: Vec<Vec<f32>>,
+    /// The pre-roll's own direct-output buffers (its sound is not played): kept between blocks,
+    /// so a pre-roll never sizes them anew on the audio thread (ISSUES.md #487).
+    pre_direct: Vec<Vec<f32>>,
     /// The output channels the device has (live playback sets it); a track sent to a pair
     /// past them plays through the Master.
     pub out_channels: usize,
@@ -2212,10 +2255,12 @@ impl ChainCache {
         let n = (lead - self.pre_done).min(most.max(1));
         let from = t0 - (lead - self.pre_done) as f64 / rate.max(1.0) as f64;
         let mut buf = std::mem::take(&mut self.pre_buf);
-        let (direct, rd) = (std::mem::take(&mut self.direct), self.route_direct);
+        // the pre-roll's own direct buffers stand in for the real ones (with an empty list
+        // `render_mix` sized them anew on every block, ISSUES.md #487)
+        let pre = std::mem::take(&mut self.pre_direct);
+        let direct = std::mem::replace(&mut self.direct, pre);
         render_mix(mix, self, rate, from, n, &mut buf, tmp, peaks);
-        self.direct = direct;
-        self.route_direct = rd;
+        self.pre_direct = std::mem::replace(&mut self.direct, direct);
         self.pre_buf = buf;
         self.pre_done += n;
         if self.pre_done >= lead {
@@ -2253,6 +2298,24 @@ impl ChainCache {
             c.flush();
         }
     }
+    /// `rack` with the last value each of `lanes` applied to `chain` set on it (the lanes of
+    /// another list are not applied: their values belong to other slots).
+    fn with_lanes(rack: &[EffectSlot], lanes: &[FxAuto], chain: &crate::dsp::Chain) -> Vec<EffectSlot> {
+        let mut want = rack.to_vec();
+        if chain.auto_key != lanes_key(lanes) {
+            return want;
+        }
+        for ((slot, name, path, _), v) in lanes.iter().zip(&chain.auto_last) {
+            if v.is_nan() {
+                continue;
+            }
+            if let Some(s) = want.get_mut(*slot).filter(|s| s.effect.name() == name.as_str()) {
+                s.effect.set_auto_param(path, *v);
+            }
+        }
+        want
+    }
+
     pub fn sync(&mut self, mix: &Mix, rate: f32) {
         if (self.rate - rate).abs() > 0.5 {
             self.chains.clear();
@@ -2271,8 +2334,21 @@ impl ChainCache {
                 self.chains
                     .push((t.rack.clone(), Chain::new(&t.rack, rate)));
             } else if !crate::dsp::same_instances(&self.chains[i].0, &t.rack) {
-                self.chains[i].1.update(&t.rack, rate);
-                self.chains[i].0 = t.rack.clone();
+                // the lanes set the chain's own copy of the rack: compared with the rack as
+                // given, every edit elsewhere (a fader) looked like a rack change and put the
+                // automated settings back to their static values until the lanes came round
+                // again (ISSUES.md #486). The rack with the lanes' last values on it is what
+                // the chain should hold.
+                let want = Self::with_lanes(&t.rack, &t.extra.fx, &self.chains[i].1);
+                if !crate::dsp::same_instances(&self.chains[i].0, &want) {
+                    let keep = std::mem::take(&mut self.chains[i].1.auto_last);
+                    self.chains[i].1.update(&want, rate);
+                    // the values are on the new rack already: no lane is applied again
+                    if self.chains[i].1.auto_key == lanes_key(&t.extra.fx) {
+                        self.chains[i].1.auto_last = keep;
+                    }
+                    self.chains[i].0 = want;
+                }
             }
             // another list of lanes: every lane is applied again (REVIEW item 298)
             let key = lanes_key(&t.extra.fx);
@@ -2599,8 +2675,19 @@ pub fn render_mix(
     if let Some(click) = &mix.metronome
         && let [l, r, ..] = &mut out[..]
     {
+        // made ahead by the Master's latency, as every track is read: it goes through the
+        // same Master rack (made at `t0`, it came late by that latency; ISSUES.md #484). On a
+        // loop, the read-ahead past its end takes the clicks at its start, as the tracks do.
+        let ahead = cache.master.1.latency() as f64 * dt;
+        let wrap = cache.loop_range;
+        let at = |x: f64| -> f64 {
+            match wrap {
+                Some((ls, le)) if le > ls && x >= le => ls + (x - le).rem_euclid(le - ls),
+                _ => x,
+            }
+        };
         for (i, (a, b)) in l.iter_mut().zip(r.iter_mut()).enumerate().take(n) {
-            let v = click.at(t0 + i as f64 * dt);
+            let v = click.at(at(t0 + ahead + i as f64 * dt));
             *a += v * click.gain_l;
             *b += v * click.gain_r;
         }
@@ -2755,6 +2842,10 @@ pub struct Scratch {
 struct TrackSignal {
     any: bool,
     pre: bool,
+    /// The time the block's first frame belongs to as it leaves the track's rack: read ahead
+    /// by the latency of what comes after, but no longer by the rack's own (the rack delayed
+    /// it by that). The fader, pan and Mute after the rack are read here; read at the input's
+    /// time they acted early by the rack's latency (ISSUES.md #482).
     t0: f64,
     /// A post-fader rack with a pre-fader send: the track's sound before its fader is in the
     /// block buffer's channels 2 and 3 (the rack comes after the fader there, so the send takes
@@ -2818,6 +2909,7 @@ fn track_signal(
         let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + read_at, t1 + read_at));
         let rack_live = use_pre.is_none() || !t.fx.pre_fader;
         let lead = after + if rack_live { own } else { 0.0 };
+        let heard_t0 = t0 + after;
         let (t0, t1) = (t0 + lead, t1 + lead);
         // a loop: read times past its end come from its start
         let wrap = scratch.wrap;
@@ -3003,7 +3095,7 @@ fn track_signal(
                 }
                 any = true;
             }
-    TrackSignal { any, pre, t0, tap }
+    TrackSignal { any, pre, t0: heard_t0, tap }
 }
 
 /// Offline mixdown of [a,b) seconds.

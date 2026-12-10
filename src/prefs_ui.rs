@@ -122,6 +122,19 @@ fn slider(
     label: &str,
     suffix: &str,
 ) {
+    slider_step(ui, v, default, r, label, suffix, None);
+}
+
+/// [`slider`] moving by `step` (whole numbers: 1), so a drag gives the values the setting keeps.
+fn slider_step(
+    ui: &mut egui::Ui,
+    v: &mut f32,
+    default: f32,
+    r: std::ops::RangeInclusive<f32>,
+    label: &str,
+    suffix: &str,
+    step: Option<f64>,
+) {
     ui.horizontal(|ui| {
         let lr = ui
             .allocate_ui_with_layout(vec2(190.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -132,11 +145,15 @@ fn slider(
         let name = ui
             .interact(lr, ui.scope_id().with(("pref_slider_name", label)), egui::Sense::click())
             .on_hover_text("Double-click to reset to the default");
-        // the value at a place of its own (see `cw::in_place`)
+        // a drag holds whatever the setting makes of the value (see `cw::held`): the whole
+        // numbers of the requests-a-minute slider let go of it after one step
         let key = egui::Id::unique(("ac_pref_slider", label, ui.next_auto_id()));
-        let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+        let (x, moved, ()) = crate::cw::held(ui, key, *v as f64, |ui, x| {
             let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(x), *r.start() as f64..=*r.end() as f64)
                 .layout(craft_ui::form::SliderFieldLayout::Inline);
+            if let Some(s) = step {
+                f = f.step(s);
+            }
             let unit = suffix.trim();
             if !unit.is_empty() {
                 f = f.unit(unit.to_owned());
@@ -147,7 +164,7 @@ fn slider(
         });
         if name.double_clicked() {
             *v = default;
-        } else if x.is_finite() {
+        } else if moved {
             *v = x as f32;
         }
     });
@@ -207,17 +224,20 @@ impl PrefNumber for f64 {
 /// A craft number field over a preference, held to `lo..=hi`, with its unit after it.
 fn num_field<T: PrefNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, hi: f64, unit: &str) {
     let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
-    let mut n = Some(v.to_f64());
-    let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n))
-        .range(lo..=hi)
-        .sizing(craft_ui::contract::Sizing::Content);
-    let unit = unit.trim();
-    if !unit.is_empty() {
-        f = f.unit(unit.to_owned());
-    }
-    f.show(ui);
-    if let Some(x) = n.filter(|x| x.is_finite()) {
-        *v = T::from_f64(x.clamp(lo, hi));
+    // a scrub holds whatever the setting makes of the value (see `cw::held`)
+    let key = egui::Id::unique(("ac_pref_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::held_opt(ui, key, v.to_f64(), |ui, n| {
+        let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+            .range(lo..=hi)
+            .sizing(craft_ui::contract::Sizing::Content);
+        let unit = unit.trim();
+        if !unit.is_empty() {
+            f = f.unit(unit.to_owned());
+        }
+        f.show(ui);
+    });
+    if let Some(x) = n {
+        *v = T::from_f64(crate::audio::fit(x, lo, hi));
     }
 }
 
@@ -320,6 +340,14 @@ impl App {
         let (mut ok, mut cancel, mut reset) = (false, false, false);
         let mut open = true;
         let mut __shut = false;
+        // a field being typed in or an open list takes this frame's Escape for itself: it never
+        // cancels the whole window (ISSUES.md #451)
+        // (the search field has the keys from the start: with nothing typed in it, Esc still
+        // closes the window)
+        let typing = ctx.text_edit_focused() || ctx.egui_wants_keyboard_input();
+        let list_open = egui::Popup::is_any_open(ctx) || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+        let esc_held = list_open || (typing && !query.is_empty());
+        let query_before = query.clone();
         egui::Window::new("Preferences")
             .id(egui::Id::unique("preferences_window"))
             .open(&mut open)
@@ -427,7 +455,12 @@ impl App {
             self.apply_prefs(p);
             return;
         }
-        let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        // Esc in the search field clears the search (if the field left it), and keeps the window
+        if esc && esc_held && query == query_before && !query.is_empty() {
+            query.clear();
+        }
+        let escaped = esc && !esc_held && query == query_before;
         if cancel || !open || escaped {
             // Cancel: undo the changes that were already showing
             if let Some(before) = self.prefs_before.take()
@@ -734,7 +767,7 @@ impl App {
                     ),
                 );
                 let mut cores = p.cpu_threads as f32;
-                slider(ui, &mut cores, 0.0, 0.0..=crate::par::cores().min(32) as f32, "Most cores to use (0: all)", "");
+                slider_step(ui, &mut cores, 0.0, 0.0..=crate::par::cores().min(32) as f32, "Most cores to use (0: all)", "", Some(1.0));
                 p.cpu_threads = cores.round().max(0.0) as u32;
                 check(ui, &mut p.gpu_renderer, "Draw through the graphics card's own interface (Direct3D 12, Vulkan or Metal)");
                 note(
@@ -1428,7 +1461,7 @@ impl App {
             self.prefs.audio_input = self.engine.in_choice.clone().unwrap_or_default();
             self.prefs.extra_outputs = self.engine.extra_outs.clone();
             self.prefs.extra_inputs = self.engine.extra_ins.clone();
-            crate::prefs::save(&self.prefs);
+            self.save_device_choices();
         }
     }
 
@@ -1483,8 +1516,28 @@ impl App {
             (self.prefs.midi_input, self.prefs.midi_output) = (inp.clone(), out.clone());
             (p.midi_input, p.midi_output) = (inp, out);
             self.open_midi();
-            crate::prefs::save(&self.prefs);
+            self.save_device_choices();
         }
+    }
+
+    /// Save the device and MIDI choices (they switch at once) into the preferences as they were
+    /// when the window opened, never the window's other changes still waiting for OK: a theme
+    /// tried and Cancelled came back at the next start (ISSUES.md #447).
+    pub(crate) fn save_device_choices(&mut self) {
+        let copy = |from: &Prefs, to: &mut Prefs| {
+            to.audio_output = from.audio_output.clone();
+            to.audio_input = from.audio_input.clone();
+            to.extra_outputs = from.extra_outputs.clone();
+            to.extra_inputs = from.extra_inputs.clone();
+            to.midi_input = from.midi_input.clone();
+            to.midi_output = from.midi_output.clone();
+        };
+        let mut base = self.prefs_before.clone().unwrap_or_else(|| self.prefs.clone());
+        copy(&self.prefs, &mut base);
+        if let Some(b) = self.prefs_before.as_mut() {
+            copy(&self.prefs, b);
+        }
+        crate::prefs::save(&base);
     }
 
     /// More devices for more inputs and outputs: an interface that shows up as several stereo
@@ -1615,7 +1668,7 @@ impl App {
             note(ui, crate::mcp::LEVELS[p.mcp_level.min(3) as usize].1);
             check(ui, &mut p.mcp_confirm, "Ask me before each change");
             let mut rate = p.mcp_rate_per_min as f32;
-            slider(ui, &mut rate, defaults().mcp_rate_per_min as f32, 5.0..=600.0, "Most requests a minute", "");
+            slider_step(ui, &mut rate, defaults().mcp_rate_per_min as f32, 5.0..=600.0, "Most requests a minute", "", Some(1.0));
             p.mcp_rate_per_min = rate.round().max(1.0) as u32;
             note(
                 ui,

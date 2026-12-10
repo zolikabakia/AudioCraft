@@ -491,7 +491,12 @@ pub fn move_tab<T>(tabs: &mut Vec<T>, from: usize, to: usize) {
 pub fn resize_pair(gs: &mut [Group], i: usize, sa: f32, sb: f32, d: f32) {
     const MIN: f32 = 56.0;
     let total = sa + sb;
-    if i + 1 >= gs.len() || total < 2.0 * MIN || !d.is_finite() {
+    // a NaN or infinite size (a damaged weight in workspaces.json) leaves the pair as it is:
+    // the clamp below panicked on it (ISSUES.md #449); `!(total >= ..)` is false for NaN
+    if i + 1 >= gs.len() || !total.is_finite() || !sa.is_finite() || !sb.is_finite() || total < 2.0 * MIN || !d.is_finite() {
+        return;
+    }
+    if !gs[i].weight.is_finite() || !gs[i + 1].weight.is_finite() {
         return;
     }
     let na = (sa + d).clamp(MIN, total - MIN);
@@ -500,6 +505,9 @@ pub fn resize_pair(gs: &mut [Group], i: usize, sa: f32, sb: f32, d: f32) {
     match (wa > 0.0, wb > 0.0) {
         (true, true) => {
             let w = wa + wb;
+            if !w.is_finite() {
+                return;
+            }
             gs[i].weight = w * na / total;
             gs[i + 1].weight = w - gs[i].weight;
         }
@@ -974,6 +982,7 @@ impl App {
         let active = grp.tabs.get(grp.active).copied().unwrap_or(grp.tabs[0]);
         if active == PanelId::EffectsRack {
             self.rack_rect = rect;
+            self.rack_layer = Some(gui.layer_id());
         }
         // Used by the drop handler on the next frame: dropping a file on a visible browser
         // imports it there, without placing a clip at the playhead. Keep every visible browser
@@ -2059,15 +2068,18 @@ impl App {
         };
         ui.horizontal(|ui| {
             muted(ui, "Target loudness");
-            let mut n = Some(target as f64);
-            craft_ui::text::NumberField::new("Target loudness", Bind::bound(&mut n))
-                .range(-40.0..=-6.0)
-                .step(0.1)
-                .unit("LUFS")
-                .sizing(craft_ui::contract::Sizing::Content)
-                .show(ui);
-            if let Some(v) = n.filter(|v| v.is_finite()) {
-                target = v.clamp(-40.0, -6.0) as f32;
+            // a scrub holds though the target is kept as f32 (see `cw::held`)
+            let key = egui::Id::unique(("ac_match_target", ui.next_auto_id()));
+            let (n, ()) = crate::cw::held_opt(ui, key, target as f64, |ui, n| {
+                craft_ui::text::NumberField::new("Target loudness", Bind::bound(n))
+                    .range(-40.0..=-6.0)
+                    .step(0.1)
+                    .unit("LUFS")
+                    .sizing(craft_ui::contract::Sizing::Content)
+                    .show(ui);
+            });
+            if let Some(v) = n {
+                target = crate::audio::fit(v, -40.0, -6.0) as f32;
             }
             let can = !self.files.is_empty();
             run = craft_ui::buttons::Button::new("Run")
@@ -2088,7 +2100,17 @@ impl App {
             .files
             .iter()
             .map(|f| {
-                let (lufs, rms, peak) = measure(&f.data);
+                // once per version of the file's audio: every sample was read on every frame,
+                // which made long files' repaints take hundreds of ms (ISSUES.md #448)
+                let key = std::sync::Arc::as_ptr(&f.data) as usize;
+                let (lufs, rms, peak) = match self.extra.loudness_cache.get(&f.id) {
+                    Some((k, m)) if *k == key => *m,
+                    _ => {
+                        let m = measure(&f.data);
+                        self.extra.loudness_cache.insert(f.id, (key, m));
+                        m
+                    }
+                };
                 (f.id, f.name.clone(), lufs, rms, peak)
             })
             .collect();

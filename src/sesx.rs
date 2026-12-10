@@ -54,8 +54,38 @@ fn gain_to_db(g: f64) -> f32 {
     }
 }
 
+thread_local! {
+    /// The file being read was written by AudioCraft (`appBuild="AudioCraft ..."`): its volumes
+    /// are linear gain and its pans percent, whatever their size (ISSUES.md #401, #402).
+    static OWN_FILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the file being read as AudioCraft's own (or not) until dropped.
+struct OwnFile;
+
+impl OwnFile {
+    fn set(own: bool) -> OwnFile {
+        OWN_FILE.with(|o| o.set(own));
+        OwnFile
+    }
+}
+
+impl Drop for OwnFile {
+    fn drop(&mut self) {
+        OWN_FILE.with(|o| o.set(false));
+    }
+}
+
+fn own_file() -> bool {
+    OWN_FILE.with(|o| o.get())
+}
+
 /// Volume values may be stored as linear gain (0..~4) or as dB; pick the sensible reading.
+/// AudioCraft's own files hold linear gain at every level (a track at +14 dB is 5.01).
 fn volume_db(v: f64) -> f32 {
+    if own_file() && v >= 0.0 {
+        return gain_to_db(v);
+    }
     if (0.0..=4.0).contains(&v) {
         gain_to_db(v)
     } else {
@@ -82,9 +112,10 @@ pub fn env_key_value(db: f32) -> f64 {
     (ENV_UNITY * 10f64.powf(db as f64 / (20.0 * ENV_TAPER))).clamp(0.0, 1.0)
 }
 
-/// Pan stored as -100..100 or -1..1.
+/// Pan stored as -100..100 or -1..1; AudioCraft's own files always as whole percent (a pan of
+/// 1 % is 1, which read as -1..1 was hard right).
 fn pan_norm(v: f64) -> f32 {
-    let p = if v.abs() > 1.0 { v / 100.0 } else { v };
+    let p = if own_file() || v.abs() > 1.0 { v / 100.0 } else { v };
     (p as f32).clamp(-1.0, 1.0)
 }
 
@@ -574,6 +605,11 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     } else {
         child(root, "session").ok_or("the file has no <session> element")?
     };
+    let _own = OwnFile::set(
+        sess_node
+            .attr("appBuild")
+            .is_some_and(|b| b.trim_start().to_ascii_lowercase().starts_with("audiocraft")),
+    );
     let rate = attr_f64(sess_node, &["sampleRate"])
         .map(|r| r as u32)
         .filter(|r| (1000..=768_000).contains(r))

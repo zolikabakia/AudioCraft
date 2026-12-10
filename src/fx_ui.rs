@@ -111,16 +111,32 @@ pub fn knob(
     log: bool,
     default: f32,
 ) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(66.0, 76.0), Sense::click_and_drag());
+    // as wide as its label needs (a long one ran into the next knob's), at least 66
+    let label_w = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(10.0), LABEL()).size().x;
+    // tall enough that the value and the name under the dial never touch
+    let size = vec2((label_w + 8.0).max(66.0), 82.0);
+    // a craft group box's measuring run only takes the room: registering the knob there too
+    // (at another place when the row measured differently) made egui warn of a widget used twice
+    if !ui.is_visible() {
+        ui.allocate_space(size);
+        return false;
+    }
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let mut changed = false;
     if resp.dragged() {
         let dy = ui.input(|i| i.pointer.delta().y);
         let fine = ui.input(|i| i.modifiers.shift);
         let span = if fine { 900.0 } else { 180.0 };
-        let nv = denormalize(normalize(*v, lo, hi, log) - dy / span, lo, hi, log);
-        if nv.is_finite() && (nv - *v).abs() > 1e-6 {
-            *v = nv;
-            changed = true;
+        // from the value the knob set itself: a setting kept in whole steps swallowed each
+        // small step of a slow drag (see `cw::drag_from`)
+        let base = crate::cw::drag_from(ui, &resp, *v);
+        let nv = denormalize(normalize(base, lo, hi, log) - dy / span, lo, hi, log);
+        if nv.is_finite() {
+            crate::cw::drag_set(ui, &resp, nv);
+            if (nv - *v).abs() > 1e-6 {
+                *v = nv;
+                changed = true;
+            }
         }
     }
     if resp.double_clicked() {
@@ -158,7 +174,7 @@ pub fn knob(
         Stroke::new(2.0, crate::theme::gray(235)),
     );
     p.text(
-        pos2(c.x, r.bottom() - 16.0),
+        pos2(c.x, r.bottom() - 21.0),
         Align2::CENTER_CENTER,
         format_value(*v, suffix),
         FontId::proportional(11.0),
@@ -292,9 +308,9 @@ impl FxNumber for f32 {
 pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, hi: f64, step: f64, unit: &str) -> bool {
     use craft_ui::contract::{Bind, Props as _, Show as _};
     let before = *v;
-    // the value at a place of its own (see `cw::in_place`)
+    // a scrub holds whatever the setting makes of the value (see `cw::held`)
     let key = egui::Id::unique(("ac_fx_number", label, ui.next_auto_id()));
-    let (n, ()) = crate::cw::in_place(key, Some(v.to_f64()), |n| {
+    let (n, ()) = crate::cw::held_opt(ui, key, v.to_f64(), |ui, n| {
         let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
             .range(lo..=hi)
             .step(step)
@@ -305,7 +321,7 @@ pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, h
         }
         f.show(ui);
     });
-    if let Some(x) = n.filter(|x| x.is_finite()) {
+    if let Some(x) = n {
         *v = T::from_f64(snap_number(x, lo, hi, step));
     }
     *v != before
@@ -323,9 +339,9 @@ pub(crate) fn snap_number(x: f64, lo: f64, hi: f64, step: f64) -> f64 {
 pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u32, step: u32) -> bool {
     use craft_ui::contract::{Bind, Show as _};
     let before = *v;
-    // the value at a place of its own (see `cw::in_place`)
+    // a drag holds whatever the count makes of the value (see `cw::held`)
     let key = egui::Id::unique(("ac_count_slider", label, ui.next_auto_id()));
-    let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+    let (x, moved, ()) = crate::cw::held(ui, key, *v as f64, |ui, x| {
         ui.horizontal(|ui| {
             crate::fx_ui::label(ui, label);
             ui.allocate_ui_with_layout(vec2(200.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -336,10 +352,10 @@ pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u3
             });
         });
     });
-    if x.is_finite() {
+    if moved {
         let s = step.max(1) as f64;
         let snapped = lo as f64 + ((x - lo as f64) / s).round() * s;
-        *v = snapped.clamp(lo as f64, hi as f64) as u32;
+        *v = crate::audio::fit(snapped, lo as f64, hi as f64) as u32;
     }
     *v != before
 }
@@ -372,21 +388,24 @@ pub fn graph(
     let p = ui.painter_at(outer);
     p.rect_filled(outer, 0.0, PANEL());
     p.rect_filled(r, 0.0, PLOT());
-    for (x, text) in x_ticks {
+    // the tick numbers: the first and last always, the others where they fit (on a short
+    // graph every 8 dB from -40 to +24 they ran into each other)
+    let tick_font = FontId::proportional(9.5);
+    let xg: Vec<_> = x_ticks.iter().map(|(_, t)| p.layout_no_wrap(t.clone(), tick_font.clone(), LABEL())).collect();
+    let xs: Vec<(f32, f32, bool)> = x_ticks.iter().zip(&xg).enumerate().map(|(i, ((x, _), g))| (x_of(*x), g.size().x, i == 0 || i + 1 == x_ticks.len())).collect();
+    for (((x, _), g), show) in x_ticks.iter().zip(xg).zip(crate::equi::fit_labels(&xs, 3.0)) {
         let x = x_of(*x);
         p.line_segment(
             [pos2(x, r.top()), pos2(x, r.bottom())],
             Stroke::new(1.0, GRID()),
         );
-        p.text(
-            pos2(x, r.bottom() + 3.0),
-            Align2::CENTER_TOP,
-            text,
-            FontId::proportional(9.5),
-            LABEL(),
-        );
+        if show {
+            p.galley(pos2(x - g.size().x / 2.0, r.bottom() + 3.0), g, LABEL());
+        }
     }
-    for (y, text) in y_ticks {
+    let yg: Vec<_> = y_ticks.iter().map(|(_, t)| p.layout_no_wrap(t.clone(), tick_font.clone(), LABEL())).collect();
+    let ys: Vec<(f32, f32, bool)> = y_ticks.iter().zip(&yg).enumerate().map(|(i, ((y, _), g))| (y_of(*y), g.size().y, i == 0 || i + 1 == y_ticks.len())).collect();
+    for (((y, _), g), show) in y_ticks.iter().zip(yg).zip(crate::equi::fit_labels(&ys, 1.0)) {
         let y = y_of(*y);
         p.line_segment(
             [pos2(r.left(), y), pos2(r.right(), y)],
@@ -396,13 +415,9 @@ pub fn graph(
             [pos2(r.right(), y), pos2(r.right() + 4.0, y)],
             Stroke::new(1.0, GRID_MAJOR()),
         );
-        p.text(
-            pos2(r.right() + 7.0, y),
-            Align2::LEFT_CENTER,
-            text,
-            FontId::proportional(9.5),
-            LABEL(),
-        );
+        if show {
+            p.galley(pos2(r.right() + 7.0, y - g.size().y / 2.0), g, LABEL());
+        }
     }
     if unity {
         let line: Vec<Pos2> = (0..=64)
@@ -416,19 +431,25 @@ pub fn graph(
             Stroke::new(1.0, crate::theme::gray(86)),
         ));
     }
+    // the guides' names: right of the line (left of it near the right edge, where the axis
+    // numbers are), a line lower when one would meet another (equal thresholds put them all on
+    // one spot)
+    let mut placed: Vec<Rect> = vec![];
     for (x, text, col) in markers {
         let x = x_of(*x);
         p.line_segment(
             [pos2(x, r.top()), pos2(x, r.bottom())],
             Stroke::new(1.0, *col),
         );
-        p.text(
-            pos2(x + 3.0, r.top() + 2.0),
-            Align2::LEFT_TOP,
-            text,
-            FontId::proportional(9.5),
-            *col,
-        );
+        let g = p.layout_no_wrap(text.clone(), FontId::proportional(9.5), *col);
+        let w = g.size().x;
+        let left = if x + 3.0 + w > r.right() - 2.0 { x - 3.0 - w } else { x + 3.0 };
+        let mut at = Rect::from_min_size(pos2(left, r.top() + 2.0), g.size());
+        while placed.iter().any(|q| q.expand(1.0).intersects(at)) && at.bottom() + g.size().y < r.bottom() {
+            at = at.translate(vec2(0.0, g.size().y + 1.0));
+        }
+        placed.push(at);
+        p.galley(at.min, g, *col);
     }
     let n = (r.width().max(2.0) as usize).min(2048);
     let mut pts = Vec::with_capacity(n + 1);

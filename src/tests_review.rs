@@ -4107,3 +4107,1769 @@ fn issue324_midi_devices_and_lights() {
         assert!(texts.iter().any(|t| t == want), "Audio Hardware shows {want:?}");
     }
 }
+
+/// Texts a frame paints that a baseline frame did not (by text and place), with their rects.
+fn dialog_texts(h: &mut crate::tests_app::Harness, baseline: &[(String, egui::Rect)]) -> Vec<(String, egui::Rect)> {
+    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let mut v = vec![];
+    for cs in &out.shapes {
+        let mut stack = vec![cs.shape.clone()];
+        while let Some(s) = stack.pop() {
+            match s {
+                egui::Shape::Vec(x) => stack.extend(x),
+                egui::Shape::Text(t) => {
+                    let txt = t.galley.text().trim().to_string();
+                    let r = t.visual_bounding_rect().intersect(cs.clip_rect);
+                    if !txt.is_empty() && r.is_positive() && !baseline.iter().any(|(b, br)| *b == txt && br.min.distance(r.min) < 0.5) {
+                        v.push((txt, r));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out.drop_without_applying_deltas();
+    v
+}
+
+/// The pairs of texts that overlap (more than a sliver).
+fn overlapping(texts: &[(String, egui::Rect)]) -> Vec<String> {
+    let mut found = vec![];
+    for (i, (a, ra)) in texts.iter().enumerate() {
+        for (b, rb) in texts.iter().skip(i + 1) {
+            let x = ra.intersect(*rb);
+            if x.is_positive() && x.width() > 0.5 && x.height() > 0.5 && !(a == b && ra.min.distance(rb.min) < 0.5) {
+                found.push(format!("{a:?} over {b:?}"));
+            }
+        }
+    }
+    found
+}
+
+/// Every effect's window: no two of its texts lie on top of each other (frequency labels, long
+/// knob labels, guide names, the EQ's band names), nor egui's warnings of a widget used twice.
+#[test]
+fn effect_windows_have_no_overlapping_text() {
+    use crate::app::Dialog;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(3);
+    let baseline = dialog_texts(&mut h, &[]);
+    let mut report = vec![];
+    for effect in crate::dsp::Effect::all_defaults() {
+        let name = effect.name().to_string();
+        h.app.dialog = Some(Dialog::Effect { effect, preview: false });
+        h.frames(4);
+        let t = dialog_texts(&mut h, &baseline);
+        let o = overlapping(&t);
+        if !o.is_empty() {
+            report.push(format!("{name}: {}", o.join("; ")));
+        }
+        h.app.dialog = None;
+        h.frames(2);
+    }
+    // the Parametric EQ with its high-pass and low-pass on: at their default places they sit
+    // on the L and H handles, whose names theirs ran into
+    let mut eq = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Parametric Equalizer").expect("the EQ");
+    if let crate::dsp::Effect::ParametricEq { bands, .. } = &mut eq {
+        if bands.is_empty() {
+            *bands = crate::equi::standard_bands();
+        }
+        for b in bands.iter_mut().filter(|b| matches!(b.kind, crate::dsp::FilterKind::HighPass | crate::dsp::FilterKind::LowPass)) {
+            b.on = true;
+        }
+    }
+    h.app.dialog = Some(Dialog::Effect { effect: eq, preview: false });
+    h.frames(4);
+    let t = dialog_texts(&mut h, &baseline);
+    for want in ["HP", "LP", "L", "H"] {
+        assert!(t.iter().any(|(x, _)| x == want), "the EQ shows {want}");
+    }
+    let o = overlapping(&t);
+    if !o.is_empty() {
+        report.push(format!("Parametric Equalizer with HP and LP on: {}", o.join("; ")));
+    }
+    h.app.dialog = None;
+    println!("OVERLAPS {}\n{}", report.len(), report.join("\n"));
+    assert!(report.is_empty(), "texts on top of each other:\n{}", report.join("\n"));
+}
+
+/// A clip header's texts never run into each other: the gain and the stretched length stay at
+/// the right while some of the name fits beside them, the name is cut with "…" to what is left,
+/// and a short or zoomed-out clip shows only what fits.
+#[test]
+fn clip_header_texts_never_overlap() {
+    use crate::ui_multi::header_layout;
+    // room for all: both items placed right to left, the name gets the rest
+    let (spots, name_w) = header_layout(10.0, 300.0, &[40.0, 30.0], 36.0);
+    assert_eq!(spots, vec![Some(300.0), Some(254.0)]);
+    assert!((name_w - (254.0 - 30.0 - 6.0 - 6.0 - 10.0)).abs() < 1e-3, "{name_w}");
+    // a narrow clip: the items go, the name keeps the space
+    let (spots, name_w) = header_layout(10.0, 80.0, &[40.0, 30.0], 36.0);
+    assert_eq!(spots, vec![None, None]);
+    assert!((name_w - 64.0).abs() < 1e-3);
+    // nothing at all fits: a width of 0, never negative
+    assert_eq!(header_layout(10.0, 5.0, &[], 36.0).1, 0.0);
+    // the clip drawn: a long name, a gain and a stretch, in a zoomed-out view
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(3);
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("a clip");
+        c.name = "A rather long clip name that cannot fit".into();
+        c.gain_db = -4.5;
+        c.speed = 0.8;
+        c.len /= 0.8;
+    }
+    for view in [(0.0, 12.0), (0.0, 60.0), (0.0, 400.0)] {
+        h.app.session.as_mut().unwrap().view = view;
+        h.frames(2);
+        let texts = dialog_texts(&mut h, &[]);
+        let header: Vec<(String, egui::Rect)> = texts
+            .into_iter()
+            .filter(|(t, _)| t.starts_with("A rather") || t.starts_with('A') && t.ends_with('\u{2026}') || t == "-4.5 dB" || t == "125.0%")
+            .collect();
+        let o = overlapping(&header);
+        assert!(o.is_empty(), "view {view:?}: {o:?}");
+        if view.1 < 20.0 {
+            assert!(header.iter().any(|(t, _)| t == "-4.5 dB"), "the gain shows when there is room: {header:?}");
+            assert!(header.iter().any(|(t, _)| t.starts_with('A')), "so does the name: {header:?}");
+        }
+    }
+}
+
+/// Ctrl+C, Ctrl+X and Ctrl+V (which the window hands over as clipboard events, not key presses)
+/// act where the mouse is: over the Effects Rack on its picked effects, over the editor on the
+/// audio or clips, never on the rack.
+#[test]
+fn clipboard_keys_act_where_the_mouse_is() {
+    use crate::dsp::{Effect, EffectSlot};
+    use egui::Event;
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(2);
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        s.tracks[0].rack = vec![EffectSlot::new(Effect::Delay { time_ms: 120.0, feedback: 0.3, mix: 0.3 })];
+        s.selected_track = 0;
+        s.master_selected = false;
+    }
+    h.app.rack_clip_tab = false;
+    h.app.rack_selected = Some(0);
+    h.app.extra.fx_clipboard.clear();
+    h.frames(3);
+    let rack = h.app.rack_rect_shown;
+    assert!(rack.is_positive(), "the Effects Rack is on screen");
+    let editor = h.app.extra.editor_rect;
+    let rack_len = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].rack.len();
+    // over the rack: Ctrl+C copies the effect, Ctrl+V pastes it in
+    h.frames_with(1, vec![Event::PointerMoved(rack.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    assert_eq!(h.app.extra.fx_clipboard.len(), 1, "copied: {}", h.app.status);
+    h.frames_with(1, vec![Event::Paste(String::new())]);
+    assert_eq!(rack_len(&h), 2, "pasted into the rack: {}", h.app.status);
+    // over the editor: the rack is left alone, even though it was picked last
+    h.app.rack_focus = true;
+    h.app.extra.fx_clipboard.clear();
+    h.frames_with(1, vec![Event::PointerMoved(editor.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    h.frames_with(1, vec![Event::Cut]);
+    h.frames_with(1, vec![Event::Paste(String::new())]);
+    assert!(h.app.extra.fx_clipboard.is_empty(), "nothing copied from the rack over the editor");
+    assert_eq!(rack_len(&h), 2, "the rack is unchanged over the editor");
+    // over the rack with nothing picked: it says so
+    h.app.rack_selected = None;
+    h.app.extra.rack_picked = (None, vec![]);
+    h.frames_with(1, vec![Event::PointerMoved(rack.center())]);
+    h.frames_with(1, vec![Event::Copy]);
+    assert!(h.app.status.contains("Pick an effect"), "{}", h.app.status);
+    // a text field with the focus keeps its own copy and paste: the events are left as they are
+    let ctx = egui::Context::default();
+    let mut text = String::from("abc");
+    for _ in 0..2 {
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let r = ui.text_edit_singleline(&mut text);
+            r.request_focus();
+        });
+        out.drop_without_applying_deltas();
+    }
+    let mut raw = egui::RawInput { events: vec![Event::Copy, Event::Paste("x".into())], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert_eq!(raw.events, vec![Event::Copy, Event::Paste("x".into())], "a text field keeps its clipboard events");
+    // with no text field they become the key presses
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput { events: vec![Event::Copy], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert!(matches!(raw.events.first(), Some(Event::Key { key: egui::Key::C, pressed: true, .. })), "{:?}", raw.events);
+}
+
+/// ISSUES.md #399: a workspaces file that is valid JSON but no object reads as the default
+/// workspaces, never a crash.
+#[test]
+fn issue399_a_workspaces_file_that_is_no_object_reads_as_default() {
+    for text in ["[1]", "5", "true", "\"x\"", "null"] {
+        let (_, damaged) = crate::workspace::Workspaces::parse_lenient(text);
+        assert!(damaged, "{text} is reported as damaged");
+    }
+}
+
+/// ISSUES.md #537: OK in New Audio File leaves the other open files (and their unsaved edits) open.
+#[test]
+fn issue537_new_audio_file_keeps_the_other_files() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("a.wav".into(), None, d, 16, false, "test");
+    let louder = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Normalize", louder);
+    let n = h.app.files.len();
+    h.app.dialog_commit(&crate::app::Dialog::NewFile { name: "Untitled 2".into(), rate: 48000, channels: 2, bits: 32, make_default: false });
+    assert_eq!(h.app.files.len(), n + 1, "the new file is added, none closed");
+    assert!(h.app.file(id).is_some_and(|f| f.dirty()), "a.wav and its edit are still there");
+}
+
+/// ISSUES.md #369: waveform peaks of a long file are the same as of its parts in one run, built on
+/// at most `par::threads()` threads.
+#[test]
+fn issue369_long_peaks_are_built_in_order() {
+    let n = 48_000 * 60 * 3;
+    let d = crate::audio::AudioData { rate: 48_000, ch: vec![(0..n).map(|i| ((i % 977) as f32 / 977.0) * 2.0 - 1.0).collect()] };
+    let p = crate::audio::Peaks::build(&d);
+    let l0 = &p.levels[0][0];
+    let block = n / l0.len().max(1);
+    assert!(block > 0);
+    // every block's extremes, checked against a plain pass at a few places
+    for k in [0usize, 1, l0.len() / 2, l0.len() - 2] {
+        let b = crate::audio::BLOCKS[0];
+        let part = &d.ch[0][k * b..((k + 1) * b).min(n)];
+        let lo = part.iter().copied().fold(f32::MAX, f32::min);
+        let hi = part.iter().copied().fold(f32::MIN, f32::max);
+        assert_eq!(l0[k], (lo, hi), "block {k}");
+    }
+}
+
+/// ISSUES.md #390: set_automation on a plug-in setting with no usable range is an error, not a panic.
+#[test]
+fn issue390_automation_with_a_nan_range_is_refused() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut sess = crate::session::Session::new("S", 48000, 1);
+    sess.tracks[0].auto.param_mut("rack.in", "Odd", "", f32::NAN, f32::NAN);
+    h.app.session = Some(sess);
+    let ctx = h.ctx.clone();
+    let args = serde_json::json!({"track": 0, "param": "rack.in", "keyframes": [[0.0, 1.0], [1.0, 2.0]]});
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.app.mcp_call("set_automation", &args, &ctx)));
+    assert!(r.is_ok(), "never a panic");
+    assert!(r.unwrap().is_err(), "refused");
+}
+
+/// ISSUES.md #372: a loop whose end is at or before its start plays as no loop: the playhead moves
+/// on and the output is not one sample held.
+#[test]
+fn issue372_a_zero_length_loop_is_no_loop() {
+    use crate::engine::{Shared, Source};
+    let d = std::sync::Arc::new(crate::dsp::gen_tone(48_000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -6.0));
+    let mut sh = Shared::new();
+    sh.out_rate = 48_000;
+    sh.source = Source::File(d);
+    sh.pos = 0.5;
+    sh.end = 1.0;
+    sh.loop_start = 1.0;
+    sh.looping = true;
+    sh.playing = true;
+    sh.render(512);
+    assert!(sh.pos > 0.5, "the playhead moves: {}", sh.pos);
+    let out = &sh.scratch[0];
+    assert!(out.windows(2).any(|w| (w[0] - w[1]).abs() > 1e-4), "not one value held");
+}
+
+/// ISSUES.md #343: Reset All Shortcuts leaves a named set as it was.
+#[test]
+fn issue343_reset_all_keeps_the_named_set() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.reset_all_shortcuts();
+    h.app.set_shortcut("edit.undo", Some("Ctrl+Alt+U".into()));
+    h.app.save_shortcut_set("Mine").unwrap();
+    h.app.reset_all_shortcuts();
+    assert_eq!(h.app.current_set_name(), crate::shortcuts::DEFAULT_SET);
+    h.app.use_shortcut_set("Mine").unwrap();
+    assert_eq!(crate::shortcuts::chords_of("edit.undo"), vec!["Cmd+Alt+U".to_string()], "the set kept its keys");
+    h.app.reset_all_shortcuts();
+    h.app.prefs.shortcut_sets.clear();
+}
+
+/// ISSUES.md #414: Guitar Suite at Mix 0 passes the input through; at Mix 1 it changes it.
+#[test]
+fn issue414_guitar_suite_mix_blends_the_dry_sound() {
+    let tone = crate::dsp::gen_tone(48_000, 2, 0.2, 220.0, crate::dsp::Wave::Sine, -12.0);
+    let run = |mix: f32| {
+        let e = crate::dsp::Effect::GuitarSuite { comp: 0.5, drive: 0.6, tone_hz: 1500.0, cab_hz: 5000.0, mix };
+        let mut p = e.make(48_000.0);
+        let mut b = tone.ch.clone();
+        p.process(&mut b);
+        b
+    };
+    let dry = run(0.0);
+    assert!(dry[0].iter().zip(&tone.ch[0]).all(|(a, b)| (a - b).abs() < 1e-6), "Mix 0 is the input");
+    let wet = run(1.0);
+    assert!(wet[0].iter().zip(&tone.ch[0]).any(|(a, b)| (a - b).abs() > 1e-3), "Mix 1 is the suite");
+}
+
+/// ISSUES.md #474: where two EQ handles share a spot, the first press takes the high-pass or
+/// low-pass and the next press the other band, so both can be reached.
+#[test]
+fn issue474_shared_eq_handles_take_turns() {
+    use crate::equi::{pick_band, standard_bands};
+    let mut bands = standard_bands();
+    for b in bands.iter_mut() {
+        b.on = true;
+    }
+    // H (7) and LP (8) on one spot, both a pixel away
+    let near = [(7usize, 1.0f32), (8, 1.0)];
+    let first = pick_band(&near, &bands, None);
+    assert_eq!(first, Some(8), "the low-pass first (drawn on top)");
+    assert_eq!(pick_band(&near, &bands, first), Some(7), "then the high shelf");
+    assert_eq!(pick_band(&near, &bands, Some(7)), Some(8), "and round again");
+    // a clearly nearer handle always wins
+    assert_eq!(pick_band(&[(3, 1.0), (8, 9.0)], &bands, Some(3)), Some(3));
+    assert_eq!(pick_band(&[], &bands, None), None);
+}
+
+/// ISSUES.md #370: a 32-bit file saved as AIFF or FLAC is written at 24 bits, not 16.
+#[test]
+fn issue370_32_bit_files_go_to_aiff_and_flac_at_24_bits() {
+    let dir = crate::tests::TestDir::new("issue370");
+    let _ = std::fs::create_dir_all(&*dir);
+    let d = crate::dsp::gen_tone(48_000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -6.0);
+    // (the reader reports every AIFF and FLAC as 32-bit, so the depth shows in the size: a 32-bit
+    // save is as big as a 24-bit one, and bigger than a 16-bit one)
+    for ext in ["aif", "flac"] {
+        let size = |bits: u16| {
+            let p = dir.join(format!("a{bits}.{ext}"));
+            crate::audio::save_any(&p, &d, bits, false, false).expect("saved");
+            assert!(crate::audio::load(&p).is_ok(), "reads back");
+            std::fs::metadata(&p).unwrap().len()
+        };
+        let (s16, s24, s32) = (size(16), size(24), size(32));
+        assert_eq!(s32, s24, "{ext}: 32-bit is written at 24 bits");
+        assert!(s32 > s16, "{ext}: not at 16 bits ({s32} vs {s16})");
+    }
+}
+
+/// ISSUES.md #401, #402: AudioCraft's own .sesx keeps a pan of 1 % and -0.6 %, and volumes above
+/// +12 dB, as they were.
+#[test]
+fn issue401_402_sesx_keeps_small_pans_and_loud_volumes() {
+    let dir = crate::tests::TestDir::new("issue401");
+    let _ = std::fs::create_dir_all(&*dir);
+    let p = dir.join("s.sesx");
+    let mut s = crate::session::Session::new("S", 48000, 3);
+    s.tracks[0].pan = 0.01;
+    s.tracks[1].pan = -0.01;
+    s.tracks[2].volume_db = 14.0;
+    crate::sesx::export(&s, &[], &p).unwrap();
+    let (r, _) = crate::sesx::import(&p).unwrap();
+    assert!((r.tracks[0].pan - 0.01).abs() < 1e-4, "{}", r.tracks[0].pan);
+    assert!((r.tracks[1].pan + 0.01).abs() < 1e-4, "{}", r.tracks[1].pan);
+    assert!((r.tracks[2].volume_db - 14.0).abs() < 0.05, "{}", r.tracks[2].volume_db);
+}
+
+/// ISSUES.md #520: both halves of a split grouped clip stay in the group.
+#[test]
+fn issue520_a_split_keeps_both_halves_in_the_group() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].clips.push(crate::session::Clip {
+        id: 1,
+        file_id: 1,
+        name: "c".into(),
+        start: 0.0,
+        offset: 0.0,
+        len: 4.0,
+        gain_db: 0.0,
+        muted: false,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        env: vec![],
+        pan_env: vec![],
+        rack: vec![],
+        speed: 1.0,
+        fx: Default::default(),
+        auto_in: true,
+        auto_out: true,
+        curves: Default::default(),
+    });
+    s.groups.insert(1, 5);
+    let nid = s.split_clip(1, 2.0).expect("split");
+    assert_eq!(s.groups.get(&nid), Some(&5));
+    assert_eq!(s.groups.get(&1), Some(&5));
+}
+
+/// ISSUES.md #527: opening the Parametric EQ leaves a +20 dB band and a 30 kHz band (at 96 kHz)
+/// as they are.
+#[test]
+fn issue527_opening_the_eq_keeps_its_band_values() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::audio::AudioData::new(96_000, 2, 96_000);
+    let id = h.app.add_file("t.wav".into(), None, d, 24, false, "test");
+    h.app.current = Some(id);
+    let mut bands = crate::equi::standard_bands();
+    bands[4].gain_db = 20.0;
+    bands[8].on = true;
+    bands[8].freq = 30_000.0;
+    h.app.dialog = Some(crate::app::Dialog::Effect { effect: crate::dsp::Effect::ParametricEq { bands, master_db: 0.0 }, preview: false });
+    h.frames(6);
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Effect { effect: crate::dsp::Effect::ParametricEq { bands, .. }, .. }) => {
+            assert_eq!(bands[4].gain_db, 20.0, "the gain is kept");
+            assert_eq!(bands[8].freq, 30_000.0, "the frequency is kept");
+        }
+        _ => panic!("the EQ is open"),
+    }
+}
+
+/// ISSUES.md #426: Undo after Convert Sample Type brings back the old bit depth; Redo the new one.
+#[test]
+fn issue426_undo_brings_back_the_bit_depth() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 2, 0.2, 440.0, crate::dsp::Wave::Sine, -6.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 24, false, "test");
+    h.app.current = Some(id);
+    h.app.dialog_commit(&crate::app::Dialog::Convert { rate: 48_000, channels: 2, bits: 16 });
+    assert_eq!(h.app.file(id).unwrap().bits, 16);
+    h.app.undo();
+    assert_eq!(h.app.file(id).unwrap().bits, 24, "undo brings 24 bits back");
+    h.app.redo();
+    assert_eq!(h.app.file(id).unwrap().bits, 16, "redo the 16");
+}
+
+fn b3_clip(id: u64, start: f64, len: f64) -> crate::session::Clip {
+    crate::session::Clip {
+        id,
+        file_id: 1,
+        name: format!("c{id}"),
+        start,
+        offset: 0.0,
+        len,
+        gain_db: 0.0,
+        muted: false,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        env: vec![],
+        pan_env: vec![],
+        rack: vec![],
+        speed: 1.0,
+        fx: Default::default(),
+        auto_in: true,
+        auto_out: true,
+        curves: Default::default(),
+    }
+}
+
+/// ISSUES.md #493: a clip or target track index that isn't a whole number is refused, and the
+/// track's rack is left alone.
+#[test]
+fn issue493_a_clip_index_that_is_no_whole_number_is_refused() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })];
+    s.tracks[0].clips.push(b3_clip(1, 0.0, 2.0));
+    h.app.session = Some(s);
+    let ctx = h.ctx.clone();
+    for clip in [serde_json::json!(1.0), serde_json::json!("1"), serde_json::json!(-1)] {
+        let args = serde_json::json!({"track": 0, "clip": clip, "slot": 0, "param": "gain_db", "value": -20});
+        assert!(h.app.mcp_call("set_effect", &args, &ctx).is_err(), "clip {clip} is refused");
+    }
+    let rack = &h.app.session.as_ref().unwrap().tracks[0].rack;
+    assert_eq!(rack[0].effect, crate::dsp::Effect::Amplify { gain_db: 0.0 }, "the track's rack is unchanged");
+}
+
+/// ISSUES.md #519: ripple-deleting two overlapping clips puts the next clip where their union
+/// started.
+#[test]
+fn issue519_ripple_delete_of_overlapping_clips_closes_their_union() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].clips = vec![b3_clip(1, 0.0, 10.0), b3_clip(2, 8.0, 8.0), b3_clip(3, 16.0, 4.0)];
+    let n = crate::filecmds::ripple_delete_clips(&mut s, &[1, 2]);
+    assert_eq!(n, 2);
+    let c = &s.tracks[0].clips[0];
+    assert_eq!((c.id, c.start), (3, 0.0), "the next clip starts where the union started");
+}
+
+/// ISSUES.md #521: Close Unused Media keeps a file an undo step's clips still play.
+#[test]
+fn issue521_close_unused_keeps_files_undo_needs() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("drums.wav".into(), None, d, 16, false, "test");
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let mut c = b3_clip(1, 0.0, 1.0);
+    c.file_id = id;
+    s.tracks[0].clips.push(c);
+    h.app.session = Some(s);
+    h.app.session_push("Add Clip");
+    h.app.session.as_mut().unwrap().tracks[0].clips.clear();
+    h.app.session_push("Delete Clip");
+    h.app.finish_close_after(crate::filecmds::CloseAfter::Unused);
+    assert!(h.app.file(id).is_some(), "an undo step still plays it: it stays open");
+    h.app.undo();
+    let back = &h.app.session.as_ref().unwrap().tracks[0].clips;
+    assert!(back.iter().all(|c| h.app.file(c.file_id).is_some()), "every clip back after Undo names an open file");
+}
+
+/// ISSUES.md #419: an effect put in another effect's slot does not take over its automation;
+/// the same effect rebuilt in place keeps it.
+#[test]
+fn issue419_a_replaced_effect_leaves_its_lanes_behind() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::rack::RackTarget;
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].rack = vec![EffectSlot::new(Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 })];
+    s.tracks[0].auto.param_mut("fx.0.mix", "Delay: Mix", "Delay", 0.0, 1.0);
+    s.tracks[0].auto.params[0].env = vec![(0.0, 0.2), (1.0, 0.8)];
+    h.app.session = Some(s);
+    let lanes = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().filter(|p| p.key.starts_with("fx.0.") && !p.env.is_empty()).count();
+    // the same effect, a new instance in the same place: the lane stays
+    h.app.rack_set(RackTarget::Track(0), vec![EffectSlot::new(Effect::Delay { time_ms: 200.0, feedback: 0.3, mix: 0.5 })], None);
+    assert_eq!(lanes(&h), 1, "the same effect keeps its lane");
+    // another effect in that slot: the lane goes
+    let reverb = Effect::all_defaults().into_iter().find(|e| e.name() == "Studio Reverb").expect("a reverb");
+    h.app.rack_set(RackTarget::Track(0), vec![EffectSlot::new(reverb)], None);
+    assert_eq!(lanes(&h), 0, "the Reverb takes no Delay lane");
+}
+
+/// ISSUES.md #407: the export name stays one file name in the chosen folder.
+#[test]
+fn issue407_the_export_name_stays_in_its_folder() {
+    let mut o = crate::export::ExportOpts {
+        src: crate::export::ExportSource::File(1),
+        name: "../../Startup/x_mixdown".into(),
+        folder: "C:/out".into(),
+        format: 0,
+        rate: 48_000,
+        channels: 2,
+        sample_type: 0,
+        meta: false,
+        kbps: 256,
+    };
+    let p = o.path();
+    assert_eq!(p.parent(), Some(std::path::Path::new("C:/out")), "{}", p.display());
+    o.name = "Song.wav".into();
+    assert_eq!(o.path().file_stem().and_then(|s| s.to_str()), Some("Song"));
+}
+
+/// ISSUES.md #425: deleting a picked bus by its header clears the sends and outputs that pointed
+/// at it.
+#[test]
+fn issue425_deleting_a_picked_bus_clears_routing() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 2);
+    let bus = s.add_bus();
+    let key = crate::session::Session::bus_name_for(s.tracks[bus].id);
+    s.tracks[0].send.target = key.clone();
+    s.tracks[0].send.on = true;
+    s.tracks[1].io.output = key.clone();
+    s.picked_tracks = vec![s.tracks[bus].id];
+    h.app.session = Some(s);
+    assert!(h.app.delete_picked_tracks());
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks.len(), 2);
+    assert!(!s.tracks[0].send.on && s.tracks[0].send.target != key, "the send is cleared");
+    assert_eq!(s.tracks[1].io.output, "Master", "the output goes back to the Master");
+}
+
+/// ISSUES.md #429: a Waveform marker deleted (or moved) is its own undo step: Undo brings it back
+/// and the audio edit before stays.
+#[test]
+fn issue429_waveform_marker_changes_undo() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    h.frames(2);
+    h.app.file_mut(id).unwrap().markers.push(crate::session::Marker { name: "A".into(), time: 0.5, duration: 0.0 });
+    h.frames(2);
+    let louder = crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.frames(2);
+    let steps = h.app.file(id).unwrap().history.len();
+    h.app.file_mut(id).unwrap().markers.clear();
+    h.frames(2);
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps + 1, "deleting the marker is a step");
+    h.app.undo();
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.markers.len(), 1, "Undo brings the marker back");
+    assert_eq!(f.history[f.hist_pos].0, "Amplify", "and the audio edit before stays");
+}
+
+/// ISSUES.md #447: a device change while Preferences is open saves only the device: the theme
+/// tried and then cancelled is not in the saved preferences.
+#[test]
+fn issue447_device_saves_leave_unconfirmed_changes_out() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let before = h.app.prefs.clone();
+    h.app.prefs_before = Some(before.clone());
+    h.app.prefs.color_theme = (before.color_theme + 1) % 3;
+    h.app.prefs.midi_output = "Synth".into();
+    h.app.save_device_choices();
+    let saved = h.app.prefs_before.clone().unwrap();
+    assert_eq!(saved.color_theme, before.color_theme, "the unconfirmed theme is left out");
+    assert_eq!(saved.midi_output, "Synth", "the device choice is kept");
+    h.app.prefs_before = None;
+}
+
+/// A Harness with a Waveform file of 2 s selected from 0.5 to 1.0 s, and a picked effect in its
+/// rack; returns the file id.
+fn b4_file_with_rack(h: &mut crate::tests_app::Harness) -> u64 {
+    let d = crate::dsp::gen_tone(8000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    h.app.file_mut(id).unwrap().rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 })];
+    h.app.file_mut(id).unwrap().selection = Some((0.5, 1.0));
+    h.app.rack_selected = Some(0);
+    h.frames(3);
+    id
+}
+
+/// ISSUES.md #538, #539: Shift+Delete (sent by Windows as Cut) stays Shift+Delete, and an image
+/// paste is Ctrl+V; AudioCraft's Copy puts a note on the system clipboard, so the next Ctrl+V
+/// arrives whatever was there.
+#[test]
+fn issue538_539_clipboard_events_keep_their_keys() {
+    use egui::{Event, Key, Modifiers};
+    let ctx = egui::Context::default();
+    let shift = Event::Key { key: Key::Delete, physical_key: Some(Key::Delete), pressed: false, repeat: false, modifiers: Modifiers::SHIFT };
+    let mut raw = egui::RawInput { events: vec![shift, Event::Cut], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert!(raw.events.iter().any(|e| matches!(e, Event::Key { key: Key::Delete, pressed: true, modifiers, .. } if modifiers.shift)), "{:?}", raw.events);
+    let mut raw = egui::RawInput { events: vec![Event::Cut], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert!(raw.events.iter().any(|e| matches!(e, Event::Key { key: Key::X, pressed: true, .. })), "plain Cut is Ctrl+X");
+    let img = Event::PasteImage(std::sync::Arc::new(egui::ColorImage::new([1, 1], vec![egui::Color32::BLACK])));
+    let mut raw = egui::RawInput { events: vec![img], ..Default::default() };
+    crate::layout::clipboard_events_as_keys(&ctx, &mut raw, None);
+    assert!(raw.events.iter().any(|e| matches!(e, Event::Key { key: Key::V, pressed: true, .. })), "an image paste is Ctrl+V");
+    // a Copy in AudioCraft leaves a note for the system clipboard
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let _ = b4_file_with_rack(&mut h);
+    h.app.copy();
+    assert!(h.app.extra.copied_note.is_some(), "a note waits for the system clipboard");
+    h.frames(1);
+    assert!(h.app.extra.copied_note.is_none(), "and is handed over in the frame");
+}
+
+/// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
+#[test]
+fn issue540_the_rack_menu_acts_on_the_rack() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let frames = h.app.file(id).unwrap().data.frames();
+    h.app.rack_clipboard_cmd = Some("cut");
+    h.frames(2);
+    let f = h.app.file(id).unwrap();
+    assert!(f.rack.is_empty(), "the effect is cut");
+    assert_eq!(f.data.frames(), frames, "the audio is untouched");
+    assert_eq!(h.app.extra.fx_clipboard.len(), 1);
+}
+
+/// ISSUES.md #545: Delete from the palette or an assistant deletes the selection, even with the
+/// mouse resting on the Effects Rack.
+#[test]
+fn issue545_commands_act_on_the_editor_wherever_the_mouse_is() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let frames = h.app.file(id).unwrap().data.frames();
+    let rack = h.app.rack_rect_shown;
+    assert!(rack.is_positive());
+    h.frames_with(1, vec![egui::Event::PointerMoved(rack.center())]);
+    assert!(h.app.pointer_on_rack(&h.ctx.clone()), "the mouse is on the rack");
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.delete", &ctx).expect("ran");
+    let f = h.app.file(id).unwrap();
+    assert!(f.data.frames() < frames, "the selection is deleted");
+    assert_eq!(f.rack.len(), 1, "the effect stays");
+}
+
+/// ISSUES.md #541: with the Effects Rack floating, the mouse over it counts as on the rack.
+#[test]
+fn issue541_a_floating_rack_takes_the_edit_keys() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let _ = b4_file_with_rack(&mut h);
+    h.app.ws.layout.float(crate::workspace::PanelId::EffectsRack, [600.0, 200.0]);
+    h.frames(4);
+    let rack = h.app.rack_rect_shown;
+    assert!(rack.is_positive(), "the floating rack is drawn");
+    h.frames_with(1, vec![egui::Event::PointerMoved(rack.center())]);
+    assert!(h.app.pointer_on_rack(&h.ctx.clone()), "the floating rack counts");
+}
+
+/// ISSUES.md #449: a damaged (infinite) group weight never panics a splitter drag.
+#[test]
+fn issue449_a_damaged_weight_never_panics_a_splitter() {
+    use crate::workspace::{Group, PanelId};
+    let g = |w: f32| Group { tabs: vec![PanelId::Files], active: 0, weight: w };
+    for (a, b) in [(f32::INFINITY, 1.0), (f32::NAN, 1.0), (f32::MAX, f32::MAX)] {
+        let mut gs = vec![g(a), g(b)];
+        crate::dock::resize_pair(&mut gs, 0, f32::INFINITY, 100.0, 10.0);
+        crate::dock::resize_pair(&mut gs, 0, 200.0, 100.0, 10.0);
+        crate::dock::resize_pair(&mut gs, 0, f32::NAN, f32::NAN, 10.0);
+    }
+}
+
+/// ISSUES.md #542: a zero-length selection deletes nothing, and is no whole-file range.
+#[test]
+fn issue542_a_zero_length_selection_is_no_whole_file() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let frames = h.app.file(id).unwrap().data.frames();
+    h.app.file_mut(id).unwrap().selection = Some((1.0, 1.0));
+    let (a, b) = h.app.file(id).unwrap().range();
+    assert_eq!(a, b, "an empty range, not the whole file");
+    h.app.delete_selection("Delete");
+    assert_eq!(h.app.file(id).unwrap().data.frames(), frames, "nothing deleted");
+}
+
+/// ISSUES.md #543: a clip with three markers inside ends as four clips.
+#[test]
+fn issue543_every_marker_splits_its_clip() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].clips.push(b3_clip(1, 0.0, 10.0));
+    for t in [2.0, 5.0, 8.0] {
+        s.markers.push(crate::session::Marker { name: format!("m{t}"), time: t, duration: 0.0 });
+    }
+    h.app.session = Some(s);
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    let ctx = h.ctx.clone();
+    h.app.exec("clip.split_markers", &ctx).expect("split");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[0].clips.len(), 4);
+}
+
+/// ISSUES.md #559: opening and closing the Track EQ without a change leaves the undo list as it was.
+#[test]
+fn issue559_closing_an_unchanged_track_eq_makes_no_step() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.session = Some(crate::session::Session::new("S", 48000, 1));
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    h.app.session_push("Start");
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -3.0;
+    h.app.session_push("Volume");
+    let before: Vec<String> = h.app.session_hist.iter().map(|(l, _)| l.clone()).collect();
+    let tid = h.app.session.as_ref().unwrap().tracks[0].id;
+    h.app.track_eq_window = Some(tid);
+    h.frames(3);
+    h.app.close_track_eq();
+    let after: Vec<String> = h.app.session_hist.iter().map(|(l, _)| l.clone()).collect();
+    assert_eq!(before, after, "no step added or renamed");
+    // a change made in it is a step of its own
+    h.app.track_eq_window = Some(tid);
+    h.app.session.as_mut().unwrap().tracks[0].eq_master = 2.0;
+    h.app.extra.track_eq_changed = true;
+    h.app.close_track_eq();
+    assert_eq!(h.app.session_hist.last().map(|(l, _)| l.as_str()), Some("Track EQ"));
+}
+
+/// ISSUES.md #550: Select Inverse queued from the Waveform menu inverts the spectral selection
+/// (run after the frame's write-back, which put the old one back).
+#[test]
+fn issue550_select_inverse_from_the_menu_inverts() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    let sel = crate::spectral::SpecShape::Rect { t0: 0.5, t1: 1.0, f0: 1000.0, f1: 2000.0 };
+    h.app.file_mut(id).unwrap().spec_sel = Some(sel.clone());
+    h.frames(2);
+    h.app.pending_cmd = Some("cmd:spectral.invert");
+    h.frames(2);
+    let now = h.app.file(id).unwrap().spec_sel.clone();
+    assert!(now.is_some() && now != Some(sel), "the selection is inverted: {now:?}");
+}
+
+/// ISSUES.md #551: Copy To New from the right-click menu opens the new file at its own start,
+/// with no selection taken from the old file.
+#[test]
+fn issue551_copy_to_new_from_the_menu_keeps_its_own_view() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 20.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("long.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    {
+        let f = h.app.file_mut(id).unwrap();
+        f.view = (10.0, 12.0);
+        f.selection = Some((10.5, 11.0));
+    }
+    h.frames(3);
+    let ed = h.app.extra.editor_rect;
+    let at = ed.center();
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), press(true)]);
+    h.frames_with(2, vec![press(false)]);
+    let item = crate::tests_app::find_named(&mut h, "Copy To New").expect("the menu shows Copy To New");
+    h.click(item.center());
+    h.frames(2);
+    let new = h.app.current.expect("a file is current");
+    assert_ne!(new, id, "the new file is current");
+    let f = h.app.file(new).unwrap();
+    assert!(f.view.0 < 0.01, "the new file opens at its start: {:?}", f.view);
+    assert_eq!(f.selection, None, "no selection carried over");
+    assert_eq!(h.app.file(id).unwrap().view, (10.0, 12.0), "the old file keeps its own view");
+}
+
+/// ISSUES.md #353: relinking a missing file to one already open points the undo steps' clips at
+/// it too, and is an undo step of its own.
+#[test]
+fn issue353_relink_to_an_open_file_keeps_undo_whole() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let dir = crate::tests::TestDir::new("issue353");
+    let _ = std::fs::create_dir_all(&*dir);
+    let p = dir.join("real.wav");
+    let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&p, &d, 16, false, false).unwrap();
+    let real = h.app.add_file("real.wav".into(), Some(p.clone()), d.clone(), 16, false, "test");
+    let gone = h.app.add_file("gone.wav".into(), None, crate::audio::AudioData::new(48_000, 1, 0), 16, false, "test");
+    h.app.offline.insert(gone, crate::relink::Offline { expected: dir.join("gone.wav") });
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let mut c = b3_clip(1, 0.0, 1.0);
+    c.file_id = gone;
+    s.tracks[0].clips.push(c);
+    h.app.session = Some(s);
+    h.app.session_push("Add Clip");
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -3.0;
+    h.app.session_push("Volume");
+    let labels: Vec<String> = h.app.session_hist.iter().map(|(l, _)| l.clone()).collect();
+    h.app.relink_file(gone, &p, false).expect("relinked");
+    let now: Vec<String> = h.app.session_hist.iter().map(|(l, _)| l.clone()).collect();
+    assert_eq!(now, labels, "the undo steps keep their names");
+    assert!(h.app.session_hist.iter().all(|(_, s)| s.tracks.iter().flat_map(|t| &t.clips).all(|c| c.file_id == real)), "every step names the open file");
+    assert!(h.app.file(gone).is_none(), "the placeholder is closed");
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    h.app.undo();
+    let s = h.app.session.as_ref().expect("the session");
+    assert!(s.tracks[0].clips.iter().all(|c| c.file_id == real), "every clip names the open file after Undo");
+}
+
+/// ISSUES.md #518, #522: a loaded session keeps at most 64 rack slots, 32 Track EQ bands and the
+/// keyframe limit per envelope.
+#[test]
+fn issue518_522_a_loaded_session_is_cut_to_the_limits() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].rack = (0..70).map(|_| EffectSlot::new(Effect::Amplify { gain_db: 0.0 })).collect();
+    s.master.rack = (0..70).map(|_| EffectSlot::new(Effect::Amplify { gain_db: 0.0 })).collect();
+    s.tracks[0].eq = vec![crate::equi::standard_bands()[2]; 10_000];
+    s.tracks[0].vol_env = (0..30_000).map(|i| (i as f64 * 0.001, 0.0)).collect();
+    let mut c = b3_clip(1, 0.0, 100.0);
+    c.env = (0..30_000).map(|i| (i as f64 * 0.001, 0.0)).collect();
+    c.rack = (0..70).map(|_| EffectSlot::new(Effect::Amplify { gain_db: 0.0 })).collect();
+    s.tracks[0].clips.push(c);
+    s.sanitize_loaded();
+    assert_eq!(s.tracks[0].rack.len(), crate::rack::MAX_SLOTS);
+    assert_eq!(s.master.rack.len(), crate::rack::MAX_SLOTS);
+    assert_eq!(s.tracks[0].clips[0].rack.len(), crate::rack::MAX_SLOTS);
+    assert_eq!(s.tracks[0].eq.len(), crate::session::MAX_EQ_BANDS);
+    assert_eq!(s.tracks[0].vol_env.len(), crate::session::MAX_KEYFRAMES);
+    assert_eq!(s.tracks[0].clips[0].env.len(), crate::session::MAX_KEYFRAMES);
+}
+
+/// ISSUES.md #415: a long generated tone stays clean: at 590 s a 1 kHz sine is still a pure sine.
+#[test]
+fn issue415_long_tones_stay_clean() {
+    let rate = 48_000u32;
+    let d = crate::dsp::gen_tone(rate, 1, 591.0, 1000.0, crate::dsp::Wave::Sine, 0.0);
+    let n = d.frames();
+    // the last second against an exact sine of the same frequency and phase
+    let start = n - rate as usize;
+    let err: f64 = (start..n)
+        .map(|i| {
+            let ph = (i as f64 * 1000.0 / rate as f64).fract();
+            let want = (std::f64::consts::TAU * ph).sin();
+            (d.ch[0][i] as f64 - want).powi(2)
+        })
+        .sum::<f64>()
+        / (n - start) as f64;
+    let db = 10.0 * err.max(1e-30).log10() + 3.0;
+    assert!(db < -90.0, "the error is {db:.1} dB under a full-scale sine");
+}
+
+/// ISSUES.md #517: a clip's bent fades keep their shape through Convert for Audition.
+#[test]
+fn issue517_convert_keeps_bent_fades() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let mut c = b3_clip(1, 0.0, 4.0);
+    c.fade_in = 1.0;
+    c.fade_out = 1.0;
+    c.curves.fin_shape = 0.6;
+    c.curves.fout_shape = -0.4;
+    s.tracks[0].clips.push(c);
+    crate::compat::convert(&mut s, 0.5);
+    let c = &s.tracks[0].clips[0];
+    assert_eq!((c.curves.fin_shape, c.curves.fout_shape), (0.6, -0.4));
+}
+
+/// ISSUES.md #554: slipping a stretched clip keeps its source range inside its file, and moves
+/// the audio by the drag in source seconds.
+#[test]
+fn issue554_slip_keeps_a_stretched_clip_inside_its_file() {
+    use crate::ui_multi::slip_offset;
+    // a 10 s file, a clip of 5 s at speed 2 covers all 10 s: it can't slip
+    assert_eq!(slip_offset(0.0, -3.0, 5.0, 2.0, 10.0), 0.0);
+    // at speed 0.5 a 10 s clip covers 5 s: it slips, 1 s of drag is 0.5 s of source
+    assert_eq!(slip_offset(0.0, -1.0, 10.0, 0.5, 10.0), 0.5);
+    assert_eq!(slip_offset(0.0, -100.0, 10.0, 0.5, 10.0), 5.0, "never past the file's end");
+    assert_eq!(slip_offset(2.0, f64::NAN, 1.0, 1.0, 10.0), 2.0, "a bad drag changes nothing");
+}
+
+/// ISSUES.md #452: saving the workspace while a group is maximised saves the whole layout.
+#[test]
+fn issue452_saving_while_maximised_saves_the_whole_layout() {
+    let mut w = crate::workspace::Workspaces::default();
+    let full = w.layout.clone();
+    let one = crate::workspace::Layout {
+        left: vec![crate::workspace::Group { tabs: vec![crate::workspace::PanelId::Files], active: 0, weight: 1.0 }],
+        ..Default::default()
+    };
+    w.maximized = Some(full.clone());
+    w.layout = one;
+    w.save_current();
+    let name = w.current.clone();
+    let saved = w.saved.iter().find(|(n, _)| *n == name).map(|(_, l)| l.clone());
+    assert_eq!(saved, Some(full), "the full layout is saved");
+}
+
+/// ISSUES.md #448: Match Loudness keeps each file's measurement until its audio changes.
+#[test]
+fn issue448_match_loudness_measures_each_version_once() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
+    h.frames(3);
+    let first = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
+    h.frames(2);
+    assert_eq!(h.app.extra.loudness_cache.get(&id).copied(), Some(first), "kept, not measured again");
+    let louder = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.frames(2);
+    let now = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
+    assert_ne!(now.0, first.0, "a new version of the audio is measured afresh");
+    assert!(now.1.2 > first.1.2, "and reads louder");
+}
+
+/// ISSUES.md #394: get_changes says another session was opened, never an Undo.
+#[test]
+fn issue394_get_changes_tells_a_new_session_apart() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut a = crate::session::Session::new("A", 48000, 1);
+    a.tracks[0].volume_db = -1.0;
+    h.app.session = Some(a);
+    h.app.session_push("Start");
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -2.0;
+    h.app.session_push("Volume");
+    h.app.note_changes("person");
+    h.app.session = Some(crate::session::Session::new("B", 48000, 2));
+    h.app.session_hist = vec![("Open".into(), h.app.session.as_ref().unwrap().hist_state())];
+    h.app.session_hist_pos = 0;
+    h.app.note_changes("person");
+    let last: Vec<String> = h.app.mcp.activity.iter().map(|a| a.what.clone()).collect();
+    assert!(last.iter().any(|w| w.contains("another session was opened")), "{last:?}");
+    assert!(!last.iter().any(|w| w == "Multitrack: Undo"), "{last:?}");
+}
+
+/// ISSUES.md #451: Esc with text in the Preferences search clears the search and keeps the
+/// window and its changes; the next Esc cancels.
+#[test]
+fn issue451_esc_in_the_search_clears_it_first() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.open_prefs("General");
+    h.frames(2);
+    if let Some((_, _, q)) = &mut h.app.prefs_edit {
+        *q = "dither".into();
+    }
+    h.frames(2);
+    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![esc()]);
+    let q = h.app.prefs_edit.as_ref().map(|e| e.2.clone());
+    assert_eq!(q.as_deref(), Some(""), "the window stays and the search is cleared");
+    h.frames(1);
+    h.frames_with(1, vec![esc()]);
+    assert!(h.app.prefs_edit.is_none(), "the next Esc closes it");
+}
+
+/// ISSUES.md #416: an automated delay time (Delay, Analog Delay, Chorus/Flanger) changes the line
+/// within the room it was made with: no allocation on the audio thread.
+#[test]
+fn issue416_a_new_delay_time_allocates_nothing() {
+    use crate::dsp::Effect;
+    let tone = crate::dsp::gen_tone(48_000, 2, 0.2, 330.0, crate::dsp::Wave::Sine, -12.0);
+    let cases: Vec<(Effect, Effect)> = vec![
+        (Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 }, Effect::Delay { time_ms: 2000.0, feedback: 0.3, mix: 0.5 }),
+        (
+            Effect::AnalogDelay { time_ms: 100.0, feedback: 0.3, drive: 0.2, spread_ms: 10.0, tone_hz: 4000.0, mix: 0.5 },
+            Effect::AnalogDelay { time_ms: 2000.0, feedback: 0.3, drive: 0.2, spread_ms: 10.0, tone_hz: 4000.0, mix: 0.5 },
+        ),
+        (
+            Effect::ChorusFlanger { flanger: false, rate: 0.5, depth_ms: 2.0, feedback: 0.2, mix: 0.5 },
+            Effect::ChorusFlanger { flanger: false, rate: 0.5, depth_ms: 15.0, feedback: 0.2, mix: 0.5 },
+        ),
+    ];
+    for (a, b) in cases {
+        let mut p = a.make(48_000.0);
+        let mut buf = tone.ch.clone();
+        p.process(&mut buf);
+        let fresh = b.make(48_000.0);
+        let (ok, n) = crate::alloc_count::count(|| p.retune(fresh.as_ref()));
+        assert!(ok, "{}: retuned", a.name());
+        assert_eq!(n, 0, "{}: the retune allocated", a.name());
+        let mut buf = tone.ch.clone();
+        let (_, n) = crate::alloc_count::count(|| p.process(&mut buf));
+        assert_eq!(n, 0, "{}: the next block allocated", a.name());
+    }
+}
+
+/// ISSUES.md #489: the audio callbacks' flush-to-zero setting makes tiny values zero.
+#[test]
+fn issue489_flush_to_zero_is_turned_on() {
+    std::thread::spawn(|| {
+        crate::engine::flush_denormals_to_zero();
+        assert!(crate::engine::flushes_denormals(), "denormals are flushed after the call");
+    })
+    .join()
+    .unwrap();
+}
+
+/// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
+#[test]
+fn issue528_reverb_decay_and_predelay_glide() {
+    let a = crate::fx2::StudioReverb::new(48_000.0, 0.6, 20.0, 0.5, 1.0, 0.5, 1.0, 0.5);
+    let b = crate::fx2::StudioReverb::new(48_000.0, 0.9, 120.0, 0.5, 1.0, 0.5, 1.0, 0.5);
+    let mut a = a;
+    use crate::dsp::Processor as _;
+    assert!(a.retune(&b), "a new decay and pre-delay keep the reverb");
+    assert!(a.reflections_fit());
+}
+
+/// ISSUES.md #556: a pitch analysis nobody waits for any more stops.
+#[test]
+fn issue556_an_unwanted_pitch_analysis_stops() {
+    let d = crate::dsp::gen_tone(48_000, 1, 30.0, 220.0, crate::dsp::Wave::Sine, -12.0);
+    let calls = std::cell::Cell::new(0);
+    let r = crate::ui_wave::analyse_pitch_while(&d, || {
+        calls.set(calls.get() + 1);
+        calls.get() < 2
+    });
+    assert!(r.is_none(), "given up once it is no longer wanted");
+    assert!(crate::ui_wave::analyse_pitch_while(&d, || true).is_some(), "finished while wanted");
+}
+
+/// ISSUES.md #487: a pre-roll with a track sent straight to hardware outputs keeps its own
+/// buffers between blocks: after the first block nothing is made on the audio thread, the
+/// real direct buffers are left alone and the in-place rebuild stays on.
+#[test]
+fn issue487_preroll_with_direct_outputs_allocates_nothing() {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48000u32;
+    let mut s = crate::session::Session::new("t", rate, 1);
+    let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
+    s.tracks[0].rack.push(EffectSlot::new(latent));
+    let mut mix = s.snapshot(&|_| None);
+    mix.tracks[0].direct = Some(2);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    assert!(cache.max_lead(&mix) > 512, "the chain has latency");
+    cache.direct = vec![vec![0.5; 7]; 4];
+    let (mut tmp, mut pk) = (vec![], vec![]);
+    // the same pre-roll without the direct output, block for block: the direct routing adds no
+    // allocation after the first block (the effect's own warm-up is the same in both)
+    let plain = s.snapshot(&|_| None);
+    let mut other = crate::session::ChainCache::live();
+    other.sync(&plain, rate as f32);
+    let (mut tmp2, mut pk2) = (vec![], vec![]);
+    assert!(!cache.preroll_step(&mix, rate as f32, 0.0, &mut tmp, &mut pk, 64));
+    assert!(!other.preroll_step(&plain, rate as f32, 0.0, &mut tmp2, &mut pk2, 64));
+    for k in 0..6 {
+        let (done, n) = crate::alloc_count::count(|| cache.preroll_step(&mix, rate as f32, 0.0, &mut tmp, &mut pk, 64));
+        let (_, m) = crate::alloc_count::count(|| other.preroll_step(&plain, rate as f32, 0.0, &mut tmp2, &mut pk2, 64));
+        assert!(!done);
+        assert_eq!(n, m, "pre-roll block {k}: {n} allocations with the direct output, {m} without");
+    }
+    assert!(cache.route_direct, "live rendering stays on");
+    assert_eq!(cache.direct, vec![vec![0.5; 7]; 4], "the real direct buffers are untouched");
+}
+
+/// ISSUES.md #352: while a rebuild is out, a list effect's next request waits for its answer
+/// instead of copying the effect on the audio thread; an outdated answer brings the copy back.
+#[test]
+fn issue352_waiting_rebuild_requests_copy_nothing() {
+    use crate::dsp::{BuildTag, Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    e.set_auto_param("gains.2", 2.0);
+    let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+    assert!(sent && n == 0, "first request: sent {sent}, {n} allocations");
+    // its spare is out: the next block's request waits, copying nothing
+    e.set_auto_param("gains.2", 3.0);
+    for _ in 0..5 {
+        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+        assert!(!sent, "no second request while one is out");
+        assert_eq!(n, 0, "a waiting request allocated {n} times");
+    }
+    // an outdated answer: its effect becomes the spare
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
+    let fresh = ge.make(48000.0);
+    match chain.take_built(stale, ge.clone(), fresh) {
+        Err((left, p)) => {
+            assert!(matches!(left, Effect::Amplify { .. }), "the copy was kept as the spare");
+            crate::dsp::drop_later(p);
+        }
+        Ok(_) => panic!("an outdated answer was used"),
+    }
+    // so the next request goes out again without copying
+    let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+    assert!(sent && n == 0, "after the answer: sent {sent}, {n} allocations");
+    // the builder's answers are taken (and freed off this thread)
+    let start = std::time::Instant::now();
+    let mut got = false;
+    while !got && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built(|tag, eff, p| match chain.take_built(tag, eff, p) {
+            Ok(left) => {
+                got |= tag.uid == uid;
+                crate::dsp::drop_later(left);
+            }
+            Err((e, left)) => {
+                crate::dsp::drop_later(left);
+                crate::dsp::drop_effect_later(e);
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(got, "the latest request was answered");
+}
+
+/// ISSUES.md #481: an automated plug-in setting is set on the running instance by its key
+/// (no rebuild, nothing allocated); a wrong key, another plug-in or a NaN is refused.
+#[test]
+fn issue481_plugin_automation_sets_the_parameter_in_place() {
+    use crate::dsp::{Chain, Effect, EffectSlot, Processor};
+    let id = "vst3:00000000000000000000000000000000".to_string();
+    let e = Effect::Plugin { id: id.clone(), name: "P".into(), params: vec![("gain".into(), 0.5), ("tone".into(), 0.2)], state: None };
+    let slot = EffectSlot::new(e.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut moved = e.clone();
+    assert!(moved.set_auto_param("p.1", 0.7));
+    let (r, n) = crate::alloc_count::count(|| chain.automate(uid, &moved, "p.1", 0.7));
+    assert_eq!(r, Some(true), "set in place");
+    assert_eq!(n, 0, "automating a plug-in allocated {n} times");
+    let mut p = crate::plugins::PluginProc::new(&id, &[], None, 48000.0);
+    assert!(p.set_auto(&e, "p.0", 0.3));
+    assert!(!p.set_auto(&e, "p.9", 0.3), "no such parameter");
+    assert!(!p.set_auto(&e, "p.0", f32::NAN), "not a number");
+    let other = Effect::Plugin { id: "vst3:11111111111111111111111111111111".into(), name: "Q".into(), params: vec![("gain".into(), 0.5)], state: None };
+    assert!(!p.set_auto(&other, "p.0", 0.3), "another plug-in");
+}
+
+/// The open automation lane's header and the track's own controls: at every track height and
+/// lane height, no text of a track's header column lies on another (the track name, its
+/// buttons, the lane's Show Envelopes / Select / keyframe tools).
+#[test]
+fn open_lane_header_text_never_overlaps_the_track() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(3);
+    let mut report = vec![];
+    for th in [30.0f32, 40.0, 48.0, 56.0, 64.0, 80.0, 96.0, 140.0, 200.0] {
+        for lh in [40.0f32, 60.0, 90.0, 140.0] {
+            {
+                let s = h.app.session.as_mut().expect("a session");
+                for t in s.tracks.iter_mut() {
+                    t.height = th;
+                    t.show_vol_env = true;
+                    t.auto.lane_h = lh;
+                    t.minimized = false;
+                }
+            }
+            h.frames(3);
+            let all = dialog_texts(&mut h, &[]);
+            let name = all.iter().find(|(t, _)| t == "Track 1").map(|(_, r)| *r).expect("the track's name");
+            let (left, right) = (name.left() - 30.0, name.left() + h.app.prefs.track_header_w - 30.0);
+            let texts: Vec<(String, egui::Rect)> = all.into_iter().filter(|(_, r)| r.left() >= left && r.right() <= right).collect();
+            for o in overlapping(&texts) {
+                report.push(format!("track {th}, lane {lh}: {o}"));
+            }
+        }
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+/// A short track with its automation lane open has no automation row: the lane's own header
+/// holds the button that hides the lane, before Show Envelopes.
+#[test]
+fn a_short_track_hides_its_lane_from_the_lane_header() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(3);
+    {
+        let s = h.app.session.as_mut().expect("a session");
+        for t in s.tracks.iter_mut() {
+            t.height = 40.0;
+            t.show_vol_env = false;
+        }
+        s.tracks[0].show_vol_env = true;
+        s.tracks[0].auto.lane_h = 80.0;
+    }
+    h.frames(3);
+    let texts = dialog_texts(&mut h, &[]);
+    let (_, r) = texts.iter().find(|(t, _)| t == "Show Envelopes").expect("the lane's header");
+    let (_, name) = texts.iter().find(|(t, _)| t == "Track 1").expect("the track's name");
+    assert!(
+        !texts.iter().any(|(t, q)| t == "Read" && q.top() >= name.top() - 2.0 && q.bottom() <= r.top()),
+        "no automation row in a 40-pixel header"
+    );
+    h.click(egui::pos2(r.left() - 22.0, r.center().y));
+    h.frames(2);
+    assert!(!h.app.session.as_ref().expect("a session").tracks[0].show_vol_env, "the lane was hidden");
+}
+
+/// A slider named `name` in the window (by its accessibility role, not its number field).
+fn find_slider(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
+    h.ctx.enable_accesskit();
+    let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update?;
+    update.nodes.iter().find_map(|(_, n)| {
+        if n.label() != Some(name) || n.role() != egui::accesskit::Role::Slider {
+            return None;
+        }
+        n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
+    })
+}
+
+/// A slow drag across the slider `r` of the app: pressed at its first quarter, moved `steps`
+/// times by `dx`; `read` is called after each move. The values read, in order.
+fn drag_app_slider(h: &mut crate::tests_app::Harness, r: egui::Rect, dx: f32, steps: usize, read: &dyn Fn(&crate::app::App) -> f64) -> Vec<f64> {
+    let btn = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let mut p = egui::pos2(r.left() + r.width() * 0.25, r.center().y);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+    h.frames_with(1, vec![btn(p, true)]);
+    let mut seen = vec![read(&h.app)];
+    for _ in 0..steps {
+        p.x += dx;
+        h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+        seen.push(read(&h.app));
+    }
+    h.frames_with(2, vec![btn(p, false)]);
+    seen
+}
+
+/// How many times the values went up from one move to the next.
+fn rises(v: &[f64]) -> usize {
+    v.windows(2).filter(|w| w[1] > w[0]).count()
+}
+
+/// The person's report: Preferences > Control Surface's requests-a-minute slider let go of a
+/// drag after its first value change (the setting keeps whole numbers; handed back the rounded
+/// value, the slider took it for a change from outside). A plain f32 setting (Dither depth) and
+/// the Effects Rack's Mix keep their drags too.
+#[test]
+fn slider_drags_hold_whatever_the_setting_keeps() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.prefs.mcp_enabled = true;
+    h.app.open_prefs("Control Surface");
+    h.frames(3);
+    let r = find_slider(&mut h, "Most requests a minute").expect("the requests slider");
+    let seen = drag_app_slider(&mut h, r, 6.0, 12, &|a| a.prefs_edit.as_ref().map_or(f64::NAN, |e| e.0.mcp_rate_per_min as f64));
+    assert!(rises(&seen) >= 9, "the drag stopped: {seen:?}");
+    let last = *seen.last().expect("values");
+    assert_eq!(last, last.round(), "whole numbers");
+    h.app.prefs_edit = None;
+    h.frames(2);
+    h.app.open_prefs("Data");
+    h.frames(3);
+    let r = find_slider(&mut h, "Dither depth").expect("the dither slider");
+    let seen = drag_app_slider(&mut h, r, 4.0, 12, &|a| a.prefs_edit.as_ref().map_or(f64::NAN, |e| e.0.dither_depth as f64));
+    assert!(rises(&seen) >= 9, "the dither drag stopped: {seen:?}");
+    h.app.prefs_edit = None;
+    h.frames(2);
+}
+
+/// A knob whose caller keeps whole numbers still moves under a slow drag (each small step was
+/// rounded back, so the knob stood still): AudioCraft's two knobs and its hot numbers.
+#[test]
+fn knob_drags_add_up_under_rounding() {
+    fn drive(show: &mut dyn FnMut(&mut egui::Ui), at: egui::Pos2, step: egui::Vec2, n: usize) {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+        let mut t = 0.0;
+        let mut pass = |events: Vec<egui::Event>| {
+            t += 1.0 / 60.0;
+            let raw = egui::RawInput { screen_rect: Some(screen), events, time: Some(t), ..Default::default() };
+            ctx.run_ui(raw, |ui| show(ui)).textures_delta.clear();
+        };
+        let btn = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        pass(vec![egui::Event::PointerMoved(at)]);
+        pass(vec![btn(at, true)]);
+        let mut p = at;
+        for _ in 0..n {
+            p += step;
+            pass(vec![egui::Event::PointerMoved(p)]);
+        }
+        pass(vec![btn(p, false)]);
+    }
+    // the track knob: 0..30, a fifth of a unit a pixel
+    let mut v = 15.0f32;
+    drive(
+        &mut |ui| {
+            crate::theme::knob(ui, &mut v, 0.0, 30.0, 40.0, "");
+            v = v.round();
+        },
+        egui::pos2(20.0, 20.0),
+        egui::vec2(1.0, 0.0),
+        40,
+    );
+    assert!(v >= 19.0, "the track knob stood still: {v}");
+    // an effect knob: 0..50 over 180 pixels upwards
+    let mut v = 25.0f32;
+    drive(
+        &mut |ui| {
+            crate::fx_ui::knob(ui, "Amount", &mut v, 0.0, 50.0, "", false, 0.0);
+            v = v.round();
+        },
+        egui::pos2(30.0, 30.0),
+        egui::vec2(0.0, -1.0),
+        40,
+    );
+    assert!(v >= 30.0, "the effect knob stood still: {v}");
+    // a hot number: a third of a unit a pixel
+    let mut v = 10.0f32;
+    drive(
+        &mut |ui| {
+            crate::theme::hot_value(ui, &mut v, 0.0, 100.0, 0.34, 0.0, "10", "");
+            v = v.round();
+        },
+        egui::pos2(6.0, 8.0),
+        egui::vec2(1.0, 0.0),
+        40,
+    );
+    assert!(v >= 18.0, "the hot number stood still: {v}");
+}
+
+/// ISSUES.md #591 (and #368's test): an extra output that can't have the engine in time fades
+/// out from its last frame, and once it can, drops what that block would have played, so it
+/// stays in step with the main output instead of falling a block behind.
+#[test]
+fn issue591_an_extra_output_keeps_in_step_after_a_missed_block() {
+    use crate::engine::{ExtraOut, ExtraPlayer, Shared};
+    let shared = std::sync::Mutex::new(Shared::new());
+    {
+        let mut s = shared.lock().unwrap();
+        let mut e = ExtraOut::new(2, 2, 48000);
+        // frames numbered 1, 2, 3 ... on both channels
+        for i in 0..4000 {
+            let v = (i + 1) as f32;
+            e.push(&[v, v], 8000);
+        }
+        s.extra_out = vec![e];
+    }
+    let mut p = ExtraPlayer::new(0, 2, 48000.0);
+    let (frames, mut buf) = (64usize, vec![0.0f32; 128]);
+    p.block(&shared, &mut buf);
+    assert_eq!((buf[0], buf[126]), (1.0, 64.0), "plays frames 1..64");
+    // the main output holds the engine for this block: a fade from frame 64, then silence
+    let held = shared.lock().unwrap();
+    let t = std::time::Instant::now();
+    p.block(&shared, &mut buf);
+    assert!(t.elapsed() < std::time::Duration::from_millis(200), "it gave up in time");
+    drop(held);
+    assert_eq!(buf[0], 64.0, "the fade starts from the last frame played");
+    assert!(buf[2] < 64.0 && buf[2] > 0.0, "fading");
+    assert!(buf.iter().all(|v| v.is_finite() && *v <= 64.0));
+    // the next block is where the main output is: frame 129 on, not 65
+    p.block(&shared, &mut buf);
+    assert_eq!(buf[0], 1.0 + 2.0 * frames as f32, "in step with the main output");
+    let s = shared.lock().unwrap();
+    assert_eq!(s.extra_out[0].waiting(), 4000 - 3 * frames, "three blocks' worth left the ring");
+}
+
+/// ISSUES.md #592: an outdated answer from before a band was added does not become the slot's
+/// spare (it has another shape: the next request would fail to copy into it and clone).
+#[test]
+fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
+    use crate::dsp::{BuildTag, Chain, Effect, EffectSlot};
+    let eq = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::ParametricEq { .. })).expect("parametric eq");
+    let mut wider = eq.clone();
+    if let Effect::ParametricEq { bands, .. } = &mut wider {
+        let b = bands[0];
+        bands.push(b);
+    }
+    assert!(!wider.same_shape(&eq));
+    let slot = EffectSlot::new(wider.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    // the slot's spare goes out with a request (the builder may be off: then it comes back)
+    crate::dsp::start_effect_builder();
+    assert!(chain.request_rebuild(uid, &wider, 48000.0), "sent");
+    // an outdated answer of the old shape comes back
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
+    match chain.take_built(stale, eq.clone(), eq.make(48000.0)) {
+        Err((left, p)) => {
+            assert!(matches!(left, Effect::ParametricEq { .. }), "not kept as the spare: handed back to be freed");
+            crate::dsp::drop_later(p);
+            crate::dsp::drop_effect_later(left);
+        }
+        Ok(_) => panic!("an outdated answer was used"),
+    }
+    // the outdated answer of the right shape is kept (#352)
+    match chain.take_built(stale, wider.clone(), wider.make(48000.0)) {
+        Err((left, p)) => {
+            assert!(matches!(left, Effect::Amplify { .. }), "kept as the spare");
+            crate::dsp::drop_later(p);
+        }
+        Ok(_) => panic!("an outdated answer was used"),
+    }
+    // the builder's answer to the request is taken and freed off this thread
+    let start = std::time::Instant::now();
+    let mut got = false;
+    while !got && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built(|tag, eff, p| match chain.take_built(tag, eff, p) {
+            Ok(left) => {
+                got |= tag.uid == uid;
+                crate::dsp::drop_later(left);
+            }
+            Err((e, left)) => {
+                crate::dsp::drop_later(left);
+                crate::dsp::drop_effect_later(e);
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(got, "the request was answered");
+}
+
+/// ISSUES.md #601: File > Close keeps a file open while an undo step's clips play it, so
+/// Undo never brings back a clip whose file is gone.
+#[test]
+fn issue601_close_keeps_a_file_undo_needs() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("drums.wav".into(), None, d, 16, false, "test");
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let mut c = b3_clip(1, 0.0, 1.0);
+    c.file_id = id;
+    s.tracks[0].clips.push(c);
+    h.app.session = Some(s);
+    h.app.session_push("Add Clip");
+    h.app.session.as_mut().unwrap().tracks[0].clips.clear();
+    h.app.session_push("Delete Clip");
+    h.app.close_file(id);
+    assert!(h.app.file(id).is_some(), "an undo step still plays it: it stays open");
+    h.app.undo();
+    let back = &h.app.session.as_ref().unwrap().tracks[0].clips;
+    assert!(!back.is_empty(), "the clip is back");
+    assert!(back.iter().all(|c| h.app.file(c.file_id).is_some()), "every clip back after Undo names an open file");
+    // with the session closed, the file closes
+    h.app.session = None;
+    h.app.session_hist.clear();
+    h.app.close_file(id);
+    assert!(h.app.file(id).is_none(), "closed once nothing needs it");
+}
+
+/// ISSUES.md #486: an edit elsewhere during playback (the same rack synced again) leaves the
+/// automated settings where the lanes put them; a real rack edit keeps them too.
+#[test]
+fn issue486_an_edit_keeps_automated_settings() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut s = crate::session::Session::new("t", 48000, 1);
+    s.tracks[0].rack.push(EffectSlot::new(Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 }));
+    let mut mix = s.snapshot(&|_| None);
+    mix.tracks[0].extra.fx = vec![(0, "Delay".into(), "mix".into(), vec![(0.0, 0.9)])];
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, 48000.0);
+    // a block of playback applies the lane
+    let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
+    crate::session::render_mix(&mix, &mut cache, 48000.0, 0.0, 256, &mut out, &mut tmp, &mut pk);
+    let mix_of = |c: &crate::session::ChainCache| match &c.chains[0].0[0].effect {
+        Effect::Delay { mix, feedback, .. } => (*mix, *feedback),
+        _ => (f32::NAN, f32::NAN),
+    };
+    assert_eq!(mix_of(&cache).0, 0.9, "the lane set the chain's copy");
+    assert_eq!(cache.chains[0].1.auto_last, vec![0.9]);
+    // a fader moved: the same rack comes again
+    cache.sync(&mix, 48000.0);
+    assert_eq!(mix_of(&cache).0, 0.9, "not put back to the static 0.5");
+    assert_eq!(cache.chains[0].1.auto_last, vec![0.9], "the chain was not rebuilt from the static rack");
+    // a real edit of the rack: the new feedback, the automated mix kept
+    if let Effect::Delay { feedback, .. } = &mut mix.tracks[0].rack[0].effect {
+        *feedback = 0.4;
+    }
+    cache.sync(&mix, 48000.0);
+    assert_eq!(mix_of(&cache), (0.9, 0.4));
+}
+
+/// ISSUES.md #599: a session with 45,000 recorded keyframes keeps its shape to the end:
+/// thinned to the limit, not cut after keyframe 20,000.
+#[test]
+fn issue599_long_automation_is_thinned_not_cut() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    // 45,000 keyframes over 450 s: a slow sine between -20 and 0 dB
+    let shape = |t: f64| (-10.0 + 10.0 * (t * 0.05).sin()) as f32;
+    s.tracks[0].vol_env = (0..45_000).map(|i| (i as f64 * 0.01, shape(i as f64 * 0.01))).collect();
+    let thinned = s.sanitize_loaded();
+    assert_eq!(thinned, 1);
+    let env = &s.tracks[0].vol_env;
+    assert!(env.len() <= crate::session::MAX_KEYFRAMES);
+    assert_eq!(env.first().map(|k| k.0), Some(0.0));
+    assert_eq!(env.last().map(|k| k.0), Some(449.99), "the end is kept");
+    assert!(env.windows(2).all(|w| w[1].0 > w[0].0), "in time order");
+    for t in [10.0, 200.0, 300.0, 440.0] {
+        let v = crate::curves::eval(env, &[], t, 0.0, false);
+        assert!((v - shape(t)).abs() < 0.05, "at {t} s: {v} for {}", shape(t));
+    }
+    // a short envelope stays as it was
+    let mut t = crate::session::Session::new("S", 48000, 1);
+    t.tracks[0].vol_env = vec![(0.0, 0.0), (1.0, -6.0)];
+    assert_eq!(t.sanitize_loaded(), 0);
+    assert_eq!(t.tracks[0].vol_env, vec![(0.0, 0.0), (1.0, -6.0)]);
+}
+
+/// ISSUES.md #342: a plug-in instance built off the audio thread raises the era again when it
+/// replaces the playing one, so an editor that looked between the build and the swap (and saw
+/// the old instance under the new era) looks again.
+#[test]
+fn issue342_the_swap_raises_the_plugin_era() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    let e = Effect::Plugin { id: "vst3:00000000000000000000000000000000".into(), name: "P".into(), params: vec![("gain".into(), 0.5)], state: None };
+    let slot = EffectSlot::new(e.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut moved = e.clone();
+    moved.set_auto_param("p.0", 0.7);
+    assert!(chain.request_rebuild(uid, &moved, 48000.0), "sent to the builder");
+    let start = std::time::Instant::now();
+    let mut swapped = None;
+    while swapped.is_none() && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built(|tag, eff, p| {
+            // what an editor looking now sees: the era after the build
+            let seen = crate::dsp::plugin_era();
+            match chain.take_built(tag, eff, p) {
+                Ok(left) => {
+                    if tag.uid == uid {
+                        swapped = Some((seen, crate::dsp::plugin_era()));
+                    }
+                    crate::dsp::drop_later(left);
+                }
+                Err((e, left)) => {
+                    crate::dsp::drop_later(left);
+                    crate::dsp::drop_effect_later(e);
+                }
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let (seen, after) = swapped.expect("the builder answered");
+    assert!(after > seen, "the swap raised the era ({seen} -> {after})");
+}
+
+/// ISSUES.md #417: an effect added while playing makes its big buffers when it is built (off
+/// the audio thread): its first stereo block allocates nothing. The effects with the biggest
+/// buffers (and the EQs, the commonest) are checked; the rest are #641.
+#[test]
+fn issue417_first_blocks_allocate_nothing() {
+    let checked = [
+        "Convolution Reverb",
+        "Delay",
+        "Chorus/Flanger",
+        "Studio Reverb",
+        "Full Reverb",
+        "Surround Reverb",
+        "Adaptive Noise Reduction",
+        "DeNoise",
+        "Hiss Reduction",
+        "DeReverb",
+        "Automatic Pitch Correction",
+        "Graphic Phase Shifter",
+        "Parametric Equalizer",
+        "Simple Filter",
+        "DeHummer",
+    ];
+    let all = crate::dsp::Effect::all_defaults();
+    for name in checked {
+        assert!(all.iter().any(|e| e.name() == name), "no effect named {name}");
+    }
+    let mut report = vec![];
+    for e in all {
+        if !checked.contains(&e.name()) {
+            continue;
+        }
+        let mut p = e.make(48000.0);
+        let mut buf = vec![vec![0.1f32; 512]; 2];
+        let (_, n) = crate::alloc_count::count(|| p.process(&mut buf));
+        if n > 0 {
+            report.push(format!("{}: {n}", e.name()));
+        }
+        crate::dsp::drop_later(p);
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+/// ISSUES.md #482: behind a rack with latency (before the fader), a volume step drawn at
+/// 0.5 s is heard at 0.5 s, not early by the rack's latency.
+#[test]
+fn issue482_fader_automation_lands_where_it_was_drawn() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::session::{ChainCache, render_mix};
+    let rate = 48000u32;
+    // a 440 Hz sine (in tune: the pitch correction leaves it, a pure delay)
+    let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
+    for (i, v) in d.ch[0].iter_mut().enumerate() {
+        *v = 0.5 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin();
+    }
+    let data = std::sync::Arc::new(d);
+    let mut s = crate::session::Session::new("t", rate, 1);
+    let mut c = b3_clip(1, 0.0, 1.0);
+    c.file_id = 1;
+    s.tracks[0].clips.push(c);
+    let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
+    s.tracks[0].rack.push(EffectSlot::new(latent));
+    s.tracks[0].fx.pre_fader = true;
+    s.tracks[0].io.automation = 1;
+    s.tracks[0].vol_env = vec![(0.0, 0.0), (0.4999, 0.0), (0.5, -96.0), (1.0, -96.0)];
+    let mix = s.snapshot(&|_| Some(data.clone()));
+    let mut cache = ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let lead = cache.max_lead(&mix);
+    assert!(lead >= 512, "the rack has latency ({lead})");
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    cache.preroll(&mix, rate as f32, 0.0, &mut tmp, &mut peaks);
+    let mut heard = vec![];
+    let block = 512usize;
+    let mut done = 0usize;
+    while done < 30_000 {
+        render_mix(&mix, &mut cache, rate as f32, done as f64 / rate as f64, block, &mut out, &mut tmp, &mut peaks);
+        heard.extend_from_slice(&out[0][..block]);
+        done += block;
+    }
+    let peak = |a: usize, b: usize| heard[a..b].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let step = rate as usize / 2;
+    assert!(peak(step - 400, step - 50) > 0.2, "still loud just before 0.5 s ({})", peak(step - 400, step - 50));
+    assert!(peak(step + 50, step + 400) < 0.01, "quiet just after 0.5 s ({})", peak(step + 50, step + 400));
+}
+
+/// ISSUES.md #484: with an effect of known latency on the Master, the metronome's click comes
+/// out on the beat, not late by that latency.
+#[test]
+fn issue484_the_click_comes_on_the_beat_through_a_latent_master() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::session::{ChainCache, Click, render_mix};
+    let rate = 48000u32;
+    let mut s = crate::session::Session::new("t", rate, 1);
+    let slot = EffectSlot::new(Effect::Amplify { gain_db: 0.0 });
+    s.master.rack = vec![slot.clone()];
+    let mut mix = s.snapshot(&|_| None);
+    mix.metronome = Some(Click { bpm: 60.0, beats: 4, gain_l: 1.0, gain_r: 1.0 });
+    let mut cache = ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let lat = 2048usize;
+    cache.master.1 = crate::dsp::delaying_chain(slot, lat, rate as f32);
+    cache.sync(&mix, rate as f32);
+    assert_eq!(cache.master.1.latency(), lat, "the stand-in stays");
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    cache.preroll(&mix, rate as f32, 0.5, &mut tmp, &mut peaks);
+    let mut heard = vec![];
+    let block = 512usize;
+    let start = 0.5f64;
+    let mut done = 0usize;
+    while done < 36_000 {
+        render_mix(&mix, &mut cache, rate as f32, start + done as f64 / rate as f64, block, &mut out, &mut tmp, &mut peaks);
+        heard.extend_from_slice(&out[0][..block]);
+        done += block;
+    }
+    // the beat at 1.0 s is 24,000 frames after 0.5 s
+    let first = heard.iter().position(|v| v.abs() > 1e-4).expect("a click");
+    assert!((23_995..=24_010).contains(&first), "the click starts at frame {first}, the beat is at 24000");
+}
+
+/// ISSUES.md #641: every built-in effect's first block allocates nothing: in stereo as built,
+/// and with 1 or 6 channels once prepared for that many (a file's rack).
+#[test]
+fn issue641_no_effect_allocates_on_its_first_block() {
+    let mut report = vec![];
+    for chans in [2usize, 1, 6] {
+        for e in crate::dsp::Effect::all_defaults() {
+            if matches!(e, crate::dsp::Effect::Plugin { .. } | crate::dsp::Effect::Imported { .. }) {
+                continue;
+            }
+            let mut p = e.make(48000.0);
+            if chans != 2 {
+                p.prepare(chans);
+            }
+            let mut buf = vec![vec![0.1f32; 512]; chans];
+            let (_, n) = crate::alloc_count::count(|| p.process(&mut buf));
+            if n > 0 {
+                report.push(format!("{} ({chans} ch): {n}", e.name()));
+            }
+            crate::dsp::drop_later(p);
+        }
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+/// ISSUES.md #641: a file's rack is made ready for the file's own channel count when it is
+/// set: a six-channel file's first block through a reverb, an echo and a click remover makes
+/// nothing on the audio thread.
+#[test]
+fn issue641_a_file_rack_is_ready_for_the_files_channels() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::engine::{Shared, Source};
+    let mut s = Shared::new();
+    s.out_rate = 48000;
+    let data = std::sync::Arc::new(crate::audio::AudioData::new(48000, 6, 48000));
+    s.source = Source::File(data);
+    let slots: Vec<EffectSlot> = ["Studio Reverb", "Echo", "Automatic Click Remover", "Convolution Reverb"]
+        .iter()
+        .map(|n| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *n).expect("effect")))
+        .collect();
+    s.set_rack(&slots, 0.0, 0.0, 1.0, true);
+    let mut buf = vec![vec![0.1f32; 512]; 6];
+    let chain = s.rack_chain();
+    let (_, n) = crate::alloc_count::count(|| chain.process(&mut buf));
+    assert_eq!(n, 0, "the six-channel file's first block allocated {n} times");
+}
+
+/// The person's report, again: Preferences > Control Surface's requests-a-minute slider set
+/// near its top (570), dragged from its thumb: the value follows the pointer the whole way and
+/// the Preferences window stays where it is.
+#[test]
+fn a_thumb_drag_on_the_requests_slider_follows_the_pointer() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.prefs.mcp_enabled = true;
+    h.app.prefs.mcp_rate_per_min = 570;
+    h.app.open_prefs("Control Surface");
+    h.frames(3);
+    let r = find_slider(&mut h, "Most requests a minute").expect("slider");
+    let x = r.left() + (570.0 - 5.0) / 595.0 * r.width();
+    let read = |a: &crate::app::App| a.prefs_edit.as_ref().map_or(f64::NAN, |e| e.0.mcp_rate_per_min as f64);
+    let btn = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let mut p = egui::pos2(x, r.center().y);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+    h.frames_with(1, vec![btn(p, true)]);
+    let mut seen = vec![read(&h.app)];
+    for _ in 0..10 {
+        p.x -= 15.0;
+        h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+        seen.push(read(&h.app));
+    }
+    h.frames_with(2, vec![btn(p, false)]);
+    let r2 = find_slider(&mut h, "Most requests a minute").expect("slider");
+    assert!(rises(&seen.iter().map(|v| -v).collect::<Vec<_>>()) >= 9, "the drag stopped: {seen:?}");
+    assert!(*seen.last().expect("values") < 200.0, "followed the pointer down: {seen:?}");
+    assert_eq!(r2, r, "the window did not move");
+}

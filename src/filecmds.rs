@@ -619,18 +619,29 @@ pub fn ripple_delete_clips(s: &mut crate::session::Session, ids: &[u64]) -> usiz
             })
         })
         .collect();
-    // latest first, so the earlier ones' positions stay right
-    spots.sort_by(|x, y| y.1.total_cmp(&x.1));
+    // per track, the deleted clips' ranges merged into one union (overlapping clips moved the
+    // later ones twice, by each length: ISSUES.md #519), each merged range closed once, latest
+    // first so the earlier ones' positions stay right
+    spots.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
     let mut n = 0;
+    let mut ranges: Vec<(usize, f64, f64)> = vec![];
     for (ti, start, len, id) in spots {
         let t = &mut s.tracks[ti];
-        let end = start + len;
         let before = t.clips.len();
         t.clips.retain(|c| c.id != id);
         if t.clips.len() == before {
             continue;
         }
         n += 1;
+        let end = start + len;
+        match ranges.last_mut() {
+            Some(r) if r.0 == ti && start <= r.2 + 1e-6 => r.2 = r.2.max(end),
+            _ => ranges.push((ti, start, end)),
+        }
+    }
+    for (ti, start, end) in ranges.into_iter().rev() {
+        let t = &mut s.tracks[ti];
+        let len = end - start;
         for c in t.clips.iter_mut() {
             if c.start >= end - 1e-6 {
                 c.start = (c.start - len).max(0.0);
@@ -940,14 +951,20 @@ impl App {
                     .filter(|id| used.contains(id))
                     .collect(),
             ),
-            CloseAfter::Unused => (
-                false,
-                self.files
-                    .iter()
-                    .map(|f| f.id)
-                    .filter(|id| !used.contains(id))
-                    .collect(),
-            ),
+            CloseAfter::Unused => {
+                // a file an undo step's clips still play is not unused: closing it left Undo
+                // bringing back clips that played silence (ISSUES.md #521)
+                let in_history: std::collections::HashSet<u64> =
+                    self.session_hist.iter().flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))).collect();
+                (
+                    false,
+                    self.files
+                        .iter()
+                        .map(|f| f.id)
+                        .filter(|id| !used.contains(id) && !in_history.contains(id))
+                        .collect(),
+                )
+            }
         }
     }
 

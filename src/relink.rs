@@ -301,10 +301,19 @@ impl App {
                 }
                 s.touch();
             }
+            // the undo steps' clips too: the placeholder closes, and an Undo brought back clips
+            // naming it, which played silence and could not be relinked (ISSUES.md #353)
+            for (_, h) in self.session_hist.iter_mut() {
+                for c in h.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.file_id == id) {
+                    c.file_id = other;
+                }
+            }
             self.offline.remove(&id);
             self.close_file(id);
             self.mix_key.0 = u64::MAX;
             self.refresh_mix(true);
+            // (no step of its own: every step already names the open file, and pushing the same
+            // content would only rename the step before)
             return Ok(());
         }
         let uid = self.session.as_ref().map(|s| s.uid).unwrap_or(0);

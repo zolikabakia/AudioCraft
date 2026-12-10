@@ -196,6 +196,26 @@ impl Shared {
             self.rack_gen += 1;
         }
         self.set_rack_opts(in_db, out_db, mix, power);
+        self.prepare_chains();
+    }
+
+    /// The file rack's chain (for tests).
+    #[cfg(test)]
+    pub fn rack_chain(&mut self) -> &mut Chain {
+        &mut self.rack
+    }
+
+    /// The file rack's and the dialog preview's effects made ready for the channels of the
+    /// file playing (interface thread): its first block then sizes nothing (ISSUES.md #641).
+    /// Called where a file becomes the source and where those chains change.
+    pub fn prepare_chains(&mut self) {
+        if let Source::File(d) = &self.source {
+            let n = d.channels().max(1);
+            self.rack.prepare(n);
+            if let Some((_, c)) = self.preview_chain.as_mut() {
+                c.prepare(n);
+            }
+        }
     }
 
     /// The file rack's gains, mix and power, its effects unchanged.
@@ -240,6 +260,7 @@ impl Shared {
                     None => self.preview_chain = Some((p.clone(), Chain::new(&p, rate))),
                 }
                 self.preview = Some(p);
+                self.prepare_chains();
             }
         }
     }
@@ -417,7 +438,9 @@ impl Shared {
             }
         }
         let scrubbing = scrub_end.is_some();
-        let looping = self.looping && !scrubbing;
+        // a loop shorter than one sample, or reversed, is no loop: it held one sample on every
+        // frame (a constant value at the speakers, ISSUES.md #372)
+        let looping = self.looping && !scrubbing && self.end - self.loop_start >= 1.0 / (rate as f64).max(1.0);
         let end = scrub_end.unwrap_or(self.end);
         let dt = 1.0 / rate as f64;
         let mut frames = n;
@@ -919,6 +942,45 @@ fn device_gone(e: &cpal::Error) -> bool {
     )
 }
 
+/// Turn on flush-to-zero and denormals-are-zero for this thread's float maths (x86: MXCSR's FTZ
+/// and DAZ bits; aarch64: FPCR's FZ bit): an effect tail fading below 1e-38 otherwise costs many
+/// times more per sample on the audio thread, while the session is silent (ISSUES.md #489).
+/// Cheap; the audio callbacks call it on every block.
+pub fn flush_denormals_to_zero() {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[allow(deprecated)]
+        // SAFETY: reads and writes this thread's SSE control register; setting FTZ and DAZ only
+        // changes how tiny results round, never memory
+        unsafe {
+            use std::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+            let c = _mm_getcsr();
+            if c & 0x8040 != 0x8040 {
+                _mm_setcsr(c | 0x8040);
+            }
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: reads and writes this thread's floating-point control register's FZ bit
+        unsafe {
+            let mut fpcr: u64;
+            std::arch::asm!("mrs {}, fpcr", out(reg) fpcr);
+            if fpcr & (1 << 24) == 0 {
+                fpcr |= 1 << 24;
+                std::arch::asm!("msr fpcr, {}", in(reg) fpcr);
+            }
+        }
+    }
+}
+
+/// Whether this thread flushes denormals to zero (for tests).
+#[cfg(test)]
+pub fn flushes_denormals() -> bool {
+    let tiny = std::hint::black_box(1e-38f32);
+    std::hint::black_box(tiny * 0.01) == 0.0
+}
+
 /// How long an output block waits for the engine's lock: most of the block's own length, so a
 /// short hold by the interface costs nothing, while a long one (effect tails flushed after
 /// Stop) still leaves the sound card a faded block in time (REVIEW items 2, 303).
@@ -982,6 +1044,69 @@ pub fn safe_out(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-4.0, 4.0) } else { 0.0 }
 }
 
+/// An extra output device's callback: the engine's lock waited for as long as the main
+/// output's (ISSUES.md #368); a block not had in time fades out from its last frame instead of
+/// clicking, and the next block drops what it would have played, so the device stays in step
+/// with the main one instead of falling a block further behind each time (ISSUES.md #591).
+pub struct ExtraPlayer {
+    k: usize,
+    chans: usize,
+    rate: f64,
+    /// The last frame played, per channel: what a missed block fades out from.
+    tail: [f32; MAX_CHANNELS],
+    /// Frames of blocks given up on, still to drop from the ring.
+    missed: usize,
+}
+
+impl ExtraPlayer {
+    pub fn new(k: usize, chans: usize, rate: f64) -> ExtraPlayer {
+        ExtraPlayer { k, chans: chans.max(1), rate, tail: [0.0; MAX_CHANNELS], missed: 0 }
+    }
+
+    /// Fill one block of the device's interleaved buffer.
+    pub fn block<T: cpal::SizedSample + cpal::FromSample<f32>>(&mut self, shared: &Mutex<Shared>, data: &mut [T]) {
+        let chans = self.chans;
+        let frames = data.len() / chans;
+        let Some(mut s) = lock_within(shared, block_wait(frames, self.rate)) else {
+            const FADE: usize = 64;
+            for (i, fr) in data.chunks_mut(chans).enumerate() {
+                let g = if i < FADE { 1.0 - i as f32 / FADE as f32 } else { 0.0 };
+                for (c, smp) in fr.iter_mut().enumerate() {
+                    *smp = T::from_sample(self.tail.get(c).copied().unwrap_or(0.0) * g);
+                }
+            }
+            self.tail = [0.0; MAX_CHANNELS];
+            self.missed = self.missed.saturating_add(frames);
+            return;
+        };
+        match s.extra_out.get_mut(self.k).filter(|e| e.chans == chans) {
+            Some(e) => {
+                if self.missed > 0 {
+                    e.skip(std::mem::take(&mut self.missed));
+                }
+                let n = chans.min(MAX_CHANNELS);
+                let mut fr32 = [0.0f32; MAX_CHANNELS];
+                for fr in data.chunks_mut(chans) {
+                    let m = fr.len().min(n);
+                    e.pop_into(&mut fr32[..m]);
+                    for (o, v) in fr.iter_mut().zip(&fr32[..m]) {
+                        *o = T::from_sample(*v);
+                    }
+                    for o in fr.iter_mut().skip(m) {
+                        *o = T::from_sample(0.0f32);
+                    }
+                    self.tail[..m].copy_from_slice(&fr32[..m]);
+                }
+            }
+            None => {
+                data.iter_mut().for_each(|v| *v = T::from_sample(0.0f32));
+                self.tail = [0.0; MAX_CHANNELS];
+                self.missed = 0;
+            }
+        }
+    }
+}
+
 /// The ring between the main output's callback and an extra output device's: the main device
 /// writes each frame's numbered outputs `first..first + chans`, the extra device plays them.
 pub struct ExtraOut {
@@ -1031,6 +1156,13 @@ impl ExtraOut {
             self.primed = false;
             out.iter_mut().for_each(|v| *v = T::from_sample(0.0f32));
         }
+    }
+
+    /// Drop up to `frames` whole frames from the front: what a block the extra device gave up
+    /// on would have played, so it stays in step with the main device (ISSUES.md #591).
+    pub fn skip(&mut self, frames: usize) {
+        let n = frames.min(self.ring.len() / self.chans.max(1)) * self.chans;
+        self.ring.drain(..n);
     }
 
     /// Room in the ring (for tests: it never grows).
@@ -1564,22 +1696,14 @@ impl Engine {
         let lost = self.lost.clone();
         let era = lost.token();
         let chans = device_channels(config.channels);
+        let rate = config.sample_rate.max(1) as f64;
+        let mut player = ExtraPlayer::new(k, chans, rate);
         device
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                    let mut s = match shared.lock() {
-                        Ok(g) => g,
-                        Err(p) => p.into_inner(),
-                    };
-                    match s.extra_out.get_mut(k).filter(|e| e.chans == chans) {
-                        Some(e) => {
-                            for fr in data.chunks_mut(chans) {
-                                e.pop_into(fr);
-                            }
-                        }
-                        None => data.iter_mut().for_each(|v| *v = T::from_sample(0.0f32)),
-                    }
+                    flush_denormals_to_zero();
+                    player.block(&shared, data);
                 },
                 move |e| {
                     eprintln!("audio output error (extra device): {e}");
@@ -1629,6 +1753,7 @@ impl Engine {
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                    flush_denormals_to_zero();
                     let frames = data.len() / chans.max(1);
                     // the engine's lock, waited for three quarters of this buffer at most
                     // (`block_wait`): a short hold by the interface costs nothing, a long one

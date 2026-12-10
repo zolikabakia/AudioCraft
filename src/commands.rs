@@ -1840,19 +1840,12 @@ impl App {
                 if marks.is_empty() {
                     return Err("Add markers first: split points come from the marker list.".into());
                 }
-                let ids: Vec<u64> = self
-                    .session
-                    .as_ref()
-                    .map(|s| {
-                        s.tracks
-                            .iter()
-                            .flat_map(|t| t.clips.iter().map(|c| c.id))
-                            .collect()
-                    })
-                    .unwrap_or_default();
                 let mut cuts = 0usize;
                 if let Some(s) = self.session.as_mut() {
                     for t in &marks {
+                        // the clips as they are now: a split's right part is a new clip that
+                        // the next marker may fall in (only the first marker split, #543)
+                        let ids: Vec<u64> = s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
                         for cid in &ids {
                             if s.split_clip(*cid, *t).is_some() {
                                 cuts += 1;

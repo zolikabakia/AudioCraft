@@ -360,6 +360,10 @@ pub struct AudioFile {
     /// The markers each history step had (beside `history`), so Undo and Redo bring the
     /// markers back with the audio (REVIEW item 138).
     pub marker_hist: Vec<Vec<Marker>>,
+    /// The bit depth and float flag each history step had (beside `history`), so Undo after
+    /// Convert Sample Type saves at the old depth again (ISSUES.md #426). Steps not listed keep
+    /// the file's.
+    pub fmt_hist: Vec<(u16, bool)>,
     /// The step at `hist_pos` was just made: marker changes made with it (an edit that moved
     /// the markers) belong to it, not to a step of their own.
     pub fresh_step: bool,
@@ -397,6 +401,7 @@ impl AudioFile {
         self.marker_hist.truncate(self.hist_pos + 1);
         self.history.push(("Edit Markers".to_string(), data));
         self.marker_hist.push(self.markers.clone());
+        self.note_fmt();
         self.hist_pos += 1;
         // the markers are kept in the file's metadata: the file differs from what is saved
         if self.saved_pos == Some(self.hist_pos - 1) {
@@ -517,6 +522,7 @@ impl AudioFile {
             fades: None,
             disk_id: Default::default(),
             marker_hist: vec![vec![]],
+            fmt_hist: vec![],
             // the markers it opens with (cue points, set just after) belong to its first step
             fresh_step: true,
         };
@@ -615,6 +621,7 @@ impl AudioFile {
         self.history.push((label.to_string(), data.clone()));
         self.marker_hist.resize(self.history.len() - 1, self.markers.clone());
         self.marker_hist.push(self.markers.clone());
+        self.note_fmt();
         self.hist_pos += 1;
         self.fresh_step = true;
         // the history keeps the steps Preferences > Memory asks for, within a memory budget
@@ -631,11 +638,27 @@ impl AudioFile {
             if !self.marker_hist.is_empty() {
                 self.marker_hist.remove(0);
             }
+            if !self.fmt_hist.is_empty() {
+                self.fmt_hist.remove(0);
+            }
             self.hist_pos -= 1;
             self.saved_pos = self.saved_pos.and_then(|s| s.checked_sub(1));
         }
         self.set_data(data);
     }
+    /// The format of the step just pushed (the last in `history`), the steps before it kept.
+    fn note_fmt(&mut self) {
+        let n = self.history.len().saturating_sub(1);
+        self.fmt_hist.resize(n, (self.bits, self.float));
+        self.fmt_hist.push((self.bits, self.float));
+    }
+
+    /// Record the format of the steps so far before it changes (Convert Sample Type).
+    pub fn keep_fmt(&mut self) {
+        let n = self.history.len();
+        self.fmt_hist.resize(n, (self.bits, self.float));
+    }
+
     pub fn set_data(&mut self, data: Arc<AudioData>) {
         self.data = data;
         self.version += 1;
@@ -662,18 +685,27 @@ impl AudioFile {
             if let Some(m) = self.marker_hist.get(pos) {
                 self.markers = m.clone();
             }
+            if let Some(&(bits, float)) = self.fmt_hist.get(pos) {
+                (self.bits, self.float) = (bits, float);
+            }
             self.fresh_step = false;
         }
     }
-    /// Frame range of the selection or the whole file.
+    /// Frame range of the selection or the whole file. A selection of no length (made any way)
+    /// is the empty range at its place, never the whole file (ISSUES.md #542).
     pub fn range(&self) -> (usize, usize) {
         let r = self.data.rate as f64;
+        let n = self.data.frames();
         match self.selection {
-            Some((a, b)) if b > a => (
-                (a * r).round() as usize,
-                ((b * r).round() as usize).min(self.data.frames()),
-            ),
-            _ => (0, self.data.frames()),
+            Some((a, b)) if b > a => {
+                let s = ((a * r).round() as usize).min(n);
+                (s, ((b * r).round() as usize).min(n).max(s))
+            }
+            Some((a, _)) => {
+                let s = ((a * r).round() as usize).min(n);
+                (s, s)
+            }
+            None => (0, n),
         }
     }
     pub fn size_bytes(&self) -> u64 {
@@ -1091,6 +1123,11 @@ pub struct App {
     pub track_eq_window: Option<u64>,
     /// Where the Effects Rack panel was drawn last frame.
     pub rack_rect: egui::Rect,
+    /// Where the Effects Rack was drawn last frame (`rack_rect` is drawn afresh each frame).
+    pub rack_rect_shown: egui::Rect,
+    /// The layer the Effects Rack is drawn on (a floating rack's window), this frame and last.
+    pub rack_layer: Option<egui::LayerId>,
+    pub rack_layer_shown: Option<egui::LayerId>,
     /// Where visible, active Files/Favorites browsers were drawn last frame. Audio dropped
     /// here is only added to the browser; audio dropped on the timeline still becomes a clip.
     pub files_drop_rects: Vec<egui::Rect>,
@@ -1283,6 +1320,9 @@ impl App {
             snapping: true,
             track_eq_window: None,
             rack_rect: egui::Rect::NOTHING,
+            rack_rect_shown: egui::Rect::NOTHING,
+            rack_layer: None,
+            rack_layer_shown: None,
             files_drop_rects: vec![],
             sysmon: Default::default(),
             status_items: [true, true, true, true, true, true, false],
@@ -2330,6 +2370,7 @@ impl App {
                         f.cursor = 0.0;
                         f.history = vec![("Open".to_string(), data)];
                         f.marker_hist = vec![f.markers.clone()];
+                        f.fmt_hist = vec![(f.bits, f.float)];
                         f.fresh_step = true;
                         f.hist_pos = 0;
                         f.saved_pos = Some(0);
@@ -2909,6 +2950,17 @@ impl App {
                 self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
                 return;
             }
+        // an undo step's clips play it too: closed, Undo brought back clips that played silence
+        // and Relink could not find (ISSUES.md #601)
+        if self.session.is_some()
+            && self.session_hist.iter().any(|(_, h)| h.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)))
+        {
+            self.message(
+                "File in use",
+                "An earlier step of the multitrack session's history uses this file: Undo would bring back clips that play it. Close the session first, or keep the file open.",
+            );
+            return;
+        }
         self.stop();
         self.files.retain(|f| f.id != id);
         self.files_sel.retain(|f| *f != id);
@@ -3167,6 +3219,7 @@ impl App {
                 && let Some((t, c)) = s.selected_clip.and_then(|id| s.find_clip(id)) {
                     self.clip_clipboard = Some(s.tracks[t].clips[c].clone());
                     self.status = "Clip copied".into();
+                    self.extra.copied_note = Some("AudioCraft: a clip copied".into());
                 }
             return;
         }
@@ -3175,6 +3228,7 @@ impl App {
                 let (a, b) = f.range();
                 self.clipboard = Some(f.data.slice(a, b));
                 self.status = "Copied".into();
+                self.extra.copied_note = Some("AudioCraft: audio copied".into());
             }
     }
     pub fn cut(&mut self) {
@@ -3198,6 +3252,11 @@ impl App {
             return;
         }
         let (a, b) = f.range();
+        // nothing selected in a zero-length selection: nothing to delete (#542)
+        if b <= a {
+            f.selection = None;
+            return;
+        }
         // Preferences > Data: a short crossfade at the seam, so a delete never clicks
         let fade = crate::prefs::smooth_delete_frames(f.data.rate);
         let d = f.data.without_smooth(a, b, fade);
@@ -4559,6 +4618,7 @@ The take is still open; save it with File > Save As."
                             s.end = s.end.min(data.duration());
                         }
                         s.source = Source::File(data);
+                        s.prepare_chains();
                         s.reset_meters();
                         self.meter_hold = [0.0; 2];
                         self.meter_hold_time = [0.0; 2];
@@ -5439,7 +5499,7 @@ The take is still open; save it with File > Save As."
         }
         s.tracks = tracks;
         // rate, bits, heights, clip times and every effect setting at safe values
-        s.sanitize_loaded();
+        let thinned = s.sanitize_loaded();
         // busses that route into each other in a loop: one goes to the Master, as it plays
         s.break_bus_loops();
         // clip groups draw their ids from the same counter (REVIEW item 227)
@@ -5459,6 +5519,12 @@ The take is still open; save it with File > Save As."
         self.add_recent(path);
         self.refresh_mix(true);
         self.media_offline_notice(missing, &unreadable);
+        if thinned > 0 {
+            self.status = format!(
+                "{thinned} automation envelope(s) had more than {} keyframes: thinned to that many, keeping their shape (saving keeps the thinned version)",
+                crate::session::MAX_KEYFRAMES
+            );
+        }
         // settings this build doesn't know are said, never dropped without a word (REVIEW 222)
         if !unknown.is_empty() {
             let more = if unknown.len() > 4 { format!(" and {} more", unknown.len() - 4) } else { String::new() };
