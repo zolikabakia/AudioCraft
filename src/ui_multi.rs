@@ -2395,7 +2395,10 @@ impl App {
                 // arrow and Read), and the volume/pan row last: it has the highest priority
                 // after the name. An open lane keeps its automation row.
                 let vol_fits = head.height() >= 54.0;
-                let auto_fits = head.height() >= 84.0 || lane_h > 0.0;
+                // the automation row needs the same room with the lane open: shown in a
+                // shorter header it lay on the track's name (the lane's own header then holds
+                // the button that hides the lane)
+                let auto_fits = head.height() >= 84.0;
                 // row 2: volume and pan
                 if vol_fits {
                 hui.horizontal(|ui| {
@@ -2903,8 +2906,27 @@ impl App {
                     let lclip = tracks_rect.intersect(lh.expand(3.0));
                     let mut lui = hui.new_child(egui::UiBuilder::new().max_rect(lh));
                     lui.set_clip_rect(lclip);
-                    let w = lh.width();
-                    crate::cmenu::combo(&mut lui, w, "Show Envelopes", |ui| {
+                    // no automation row in a short track header: the lane's hide button sits
+                    // before Show Envelopes
+                    let off = if show_auto { 0.0 } else { 22.0 };
+                    if !show_auto {
+                        let dr = Rect::from_min_size(lh.min, vec2(18.0, 24.0));
+                        let mut dui = lui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(dr)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        dui.set_clip_rect(lclip);
+                        if automation_disclosure(&mut dui, true, "Hide this track's automation lane").clicked() {
+                            tr.show_vol_env = false;
+                            touched = true;
+                            hist = Some("Hide Automation Lane");
+                        }
+                    }
+                    let cr = Rect::from_min_max(pos2(lh.left() + off, lh.top()), lh.max);
+                    let mut cui = lui.new_child(egui::UiBuilder::new().max_rect(cr));
+                    cui.set_clip_rect(lclip);
+                    crate::cmenu::combo(&mut cui, cr.width(), "Show Envelopes", |ui| {
                         if crate::lanes::show_envelopes_menu(ui, tr) {
                             touched = true;
                         }

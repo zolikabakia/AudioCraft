@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-09: 277 open issues** (0 High, 84 Medium, 193 Low; 259 open, 18 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-10: 278 open issues** (0 High, 85 Medium, 193 Low; 249 open, 19 fixed in part, 10 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -17,16 +17,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Open | 2026-12-08 |  |
 | 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
-| 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Open | 2026-12-09 |  |
+| 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Fixed | 2026-12-09 | 2026-12-10 |
 | 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-09 |  |
-| 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Open | 2026-12-09 |  |
+| 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Fixed | 2026-12-09 | 2026-12-10 |
 | 485 | Audio engine | Medium | Clip effects with latency are not compensated, and their last samples are lost | Open | 2026-12-09 |  |
-| 486 | Audio engine | Medium | Any edit during playback briefly puts automated effects back to their static settings | Open | 2026-12-09 |  |
+| 486 | Audio engine | Medium | Any edit during playback briefly puts automated effects back to their static settings | Fixed | 2026-12-09 | 2026-12-10 |
 | 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 488 | Audio engine | Low | A panic in one worker of a parallel export is dropped, and the export reports success | Open | 2026-12-09 |  |
 | 490 | Audio engine | Medium | A plug-in on a file with more than two channels processes only channels 1-2 | Open | 2026-12-09 |  |
-| 591 | Audio engine | Medium | An extra output device now plays dropouts and falls behind the main one under load (#368's change) | Open | 2026-12-09 |  |
-| 592 | Audio engine | Medium | After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) | Open | 2026-12-09 |  |
+| 591 | Audio engine | Medium | An extra output device now plays dropouts and falls behind the main one under load (#368's change) | Fixed | 2026-12-09 | 2026-12-09 |
+| 592 | Audio engine | Medium | After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) | Fixed | 2026-12-09 | 2026-12-09 |
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
 | 594 | Audio engine | Low | Building waveform peaks can still crash when no thread can start (#369 in part) | Open | 2026-12-09 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
@@ -105,21 +105,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Open | 2026-12-09 |  |
 | 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Open | 2026-12-09 |  |
 | 590 | Files: open, import, export | Low | Every AIFF and FLAC file opens as 32-bit, whatever its depth | Open | 2026-12-09 |  |
-| 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Open | 2026-12-09 |  |
+| 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
 | 600 | Files: open, import, export | Medium | A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) | Open | 2026-12-09 |  |
-| 601 | Files: open, import, export | Medium | File > Close still breaks Undo for a file an undo step uses (#521 in part) | Open | 2026-12-09 |  |
+| 601 | Files: open, import, export | Medium | File > Close still breaks Undo for a file an undo step uses (#521 in part) | Fixed | 2026-12-09 | 2026-12-09 |
 | 602 | Files: open, import, export | Low | A copied clip can paste back silent after a relink or Close Unused Media | Open | 2026-12-09 |  |
 | 603 | Files: open, import, export | Low | The export name typed is shortened or replaced without a word | Open | 2026-12-09 |  |
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Open | 2026-12-09 |  |
 | 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Open | 2026-12-09 |  |
 | 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Open | 2026-12-09 |  |
-| 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Open | 2026-12-08 |  |
+| 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Fixed | 2026-12-08 | 2026-12-10 |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
 | 416 | Effects and plug-ins | Medium | Automating a delay time resizes delay lines on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 417 | Effects and plug-ins | Medium | Effects added while playing build their big buffers on the audio thread | Open | 2026-12-08 |  |
+| 417 | Effects and plug-ins | Medium | Effects added while playing build their big buffers on the audio thread | Fixed | 2026-12-08 | 2026-12-10 |
 | 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Open | 2026-12-08 |  |
 | 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Open | 2026-12-08 |  |
 | 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Open | 2026-12-08 |  |
@@ -242,7 +242,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Open | 2026-12-09 |  |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
-| 640 | Tests and startup | Low | #487's test fails when run on its own | Open | 2026-12-09 |  |
+| 640 | Tests and startup | Low | #487's test fails when run on its own | Fixed | 2026-12-09 | 2026-12-10 |
+| 641 | Effects and plug-ins | Medium | More effects still make buffers on their first block while playing (#417 in part) | Fixed | 2026-12-10 | 2026-12-10 |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
 | 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
 | 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
@@ -347,18 +348,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** use `lock_within(&shared, block_wait(frames, rate))` there and write silence or a fade when it is not had in time. **Test:** with the lock held, the extra output's block returns within its time.
 
-### - [ ] 482. Fader, pan and Mute automation act early by the track rack's latency (Medium)
+### - [x] 482. Fader, pan and Mute automation act early by the track rack's latency (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `track_signal` returns the time the rack's output belongs to (`t0 + after`, without the rack's own latency); the fader, pan, volume lane and Mute after the rack are read there.. Test: `issue482_fader_automation_lands_where_it_was_drawn` (fails without the fix: the step was heard 1,024 samples early)
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2538`-`:2546` (`render_mix`): `tt = t0 + i*dt` uses `TrackSignal.t0`, which `track_signal` shifts by `lead = after + own` (`:2820`-`:2821`). The audio has already come through the rack, which delayed it by `own`, so it belongs to `t0 + after`; the fader, pan, volume lane and Mute lane are read `own` too late in the timeline, i.e. heard early. Example: a 4,096-sample look-ahead limiter (85 ms at 48 kHz) and a volume duck drawn at 10.000 s: the duck is heard 85 ms before the word it was drawn on.
 
 **Fix:** read the post-rack gains and Mute at the time the audio belongs to (`sig.t0 - own`); pass it in `TrackSignal`. **Test:** with a stand-in rack of known latency, a volume step lands on the sample it was drawn on.
 
-### - [ ] 484. With a latent effect on the Master, the metronome is late by its latency (Medium)
+### - [x] 484. With a latent effect on the Master, the metronome is late by its latency (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): The click is made at `t0 + master latency` (as every track is read ahead), wrapped on a loop like the tracks, so it comes out of the Master rack on the beat.. Test: `issue484_the_click_comes_on_the_beat_through_a_latent_master` (fails without the fix: the click starts 2,049 frames late)
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2599`-`:2606`: every track is read ahead by `lead_after`, which includes the Master chain's latency (`:2116`), but the click is added at `t0 + i*dt` with no read-ahead and then goes through the same Master chain (`:2609`). Example: a Master limiter with 2,048 samples of look-ahead at 44.1 kHz: the click comes 46 ms after the beat, and takes recorded against it drag.
@@ -374,9 +377,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** add the largest clip-chain latency of a track to its `own` lead (or read each clip ahead by its chain's latency), and keep the clip chain running for `latency` frames after the clip ends. **Test:** a clip with a stand-in latent clip effect lines up with an unprocessed copy, ending included.
 
-### - [ ] 486. Any edit during playback briefly puts automated effects back to their static settings (Medium)
+### - [x] 486. Any edit during playback briefly puts automated effects back to their static settings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `ChainCache::sync` compares the chain's copy with the given rack after putting the lanes' last values on it (`with_lanes`): an edit elsewhere no longer counts as a rack change; a real change updates the chain with the lane values on and keeps `auto_last`.. Test: `issue486_an_edit_keeps_automated_settings`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2273`-`:2276` (`ChainCache::sync`): automation changes the cache's own copy of the rack (`entry.0`, `:2959`), so afterwards `same_instances(&self.chains[i].0, &t.rack)` is false and every `sync` calls `chain.update(&t.rack)` with the static values, which also clears `auto_last` (`src/dsp.rs:4884`). The effect plays at its static setting until the lane is applied again (a block later, or several for effects the builder must rebuild). Example: an EQ band automated to +12 dB, static 0 dB: moving any fader during playback makes the EQ jump to 0 dB and back; for plug-ins it is a burst of static `set_param` calls.
@@ -402,18 +406,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** run the plug-in per channel pair or prepare it for the file's channel count; at least delay the other channels by `latency()`, or refuse plug-ins on such files with a message. **Test:** a stand-in plug-in with latency on a six-channel file keeps every channel in step.
 
-### - [ ] 591. An extra output device now plays dropouts and falls behind the main one under load (#368's change) (Medium)
+### - [x] 591. An extra output device now plays dropouts and falls behind the main one under load (#368's change) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): The extra output's callback is `ExtraPlayer::block`: a block it can't have in time fades out from its last frame (64 frames) and counts the frames missed; the next block drops them from the ring (`ExtraOut::skip`), so the device stays in step with the main one.. Test: `issue591_an_extra_output_keeps_in_step_after_a_missed_block`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/engine.rs:1612`-`:1620` (`build_extra_out`): the callback gives up after 3/4 of its block while the main render holds the lock, writes plain silence with no fade, and doesn't pop its ring, so each missed block adds a block of delay, up to `extra_cap` (250 ms). Example: Multitrack at about 80% DSP load with a second device: clicks on it, and it drifts tens of ms behind. #368 has no test.
 
 **Fix:** count the missed frames and drop that many from the ring at the next lock, fade out from the last frame, and wait longer when the holder is the main render; add the test #368 asked for. **Test:** an extra output that misses a block stays in step with the main one afterwards.
 
-### - [ ] 592. After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) (Medium)
+### - [x] 592. After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `Chain::take_built` keeps an outdated answer's effect as the spare only when it has the slot's shape (`same_shape`); another shape is handed back to be freed off the audio thread.. Test: `issue592_an_outdated_answer_of_another_shape_is_not_kept`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/dsp.rs:4715`-`:4721` (`Chain::take_built`): an outdated answer's effect becomes the spare without checking it has the slot's shape; the next `request_rebuild` fails `copy_numbers_from`, puts it back and clones the effect, on every block the lane moves, until the next interface edit.
@@ -1002,7 +1008,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [ ] 599. Opening a session cuts automation past 20,000 keyframes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `sanitize_loaded` thins an envelope past `MAX_KEYFRAMES` over its whole length (`curves::thin`, largest triangle three buckets; first and last keyframes kept, handles dropped) instead of cutting its end, returns how many were thinned, and opening a session says so in the status bar. Still open: the limit is not applied when keyframes are recorded.. Test: `issue599_long_automation_is_thinned_not_cut`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/session.rs:957`-`:989` (#522's fix): every envelope is cut to its first `MAX_KEYFRAMES` (20,000), but real sessions can hold more: the .sesx export and Convert for Audition bake curves to up to 64 points per segment, and Audition's Write-mode automation over a long session gets there. Everything after keyframe 20,000 is gone, the lane holds its last value, and a save makes the loss permanent.
@@ -1018,9 +1025,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** limit the total keyframes per session (or clips and lanes) in `sanitize_loaded`, or limit the baked output in `snapshot_with`. **Test:** such a session loads within the total limit.
 
-### - [ ] 601. File > Close still breaks Undo for a file an undo step uses (#521 in part) (Medium)
+### - [x] 601. File > Close still breaks Undo for a file an undo step uses (#521 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-09, branch `review/verify-older` (not committed yet): `close_file` refuses (with a message) while a session history step's clips use the file; closing the session first clears the history, so Close Session and Media still closes it.. Test: `issue601_close_keeps_a_file_undo_needs`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/app.rs:2945` (`close_file`, File > Close and the Files panel) checks only the clips the session has now; #521's fix changed only Close Unused Media. Delete a file's only clip, close the file, Ctrl+Z: the clip comes back silent and Relink can't find it.
@@ -1238,11 +1246,12 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** drop lanes whose slot index is `MAX_SLOTS` or more in `sanitize_loaded`. **Test:** a session with 70 effects and a lane on effect 67 loads without that lane.
 
-## Effects and plug-ins (30: 9 Medium, 21 Low)
+## Effects and plug-ins (31: 10 Medium, 21 Low)
 
-### - [ ] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
+### - [x] 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `Chain::take_built` raises `PLUGIN_ERA` when a built plug-in instance replaces the playing one (as well as `make`), so an editor that looked between the build and the swap looks again.. Test: `issue342_the_swap_raises_the_plugin_era`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/dsp.rs:3766` (#133's fix): `PLUGIN_ERA` goes up in `Effect::make`, which runs on the effect builder's thread before the audio thread puts the new instance in place (`ChainCache::take_built`, `Chain::take_built`). If `plug_reattach` (`src/plugdock.rs:381`-`:394`) runs in between, it still finds the old instance, stores `looked = Some(key)` with the new era, and never looks again: after a setting change that `update` can't apply while playing, the editor drives an instance that no longer plays and its knobs do nothing audible.
@@ -1269,9 +1278,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** make each line its largest size (the 5 s `safe_value` limit) when the processor is built, and change only the read length in `retune`. **Test:** a time sweep under the counting allocator: no allocation while playing.
 
-### - [ ] 417. Effects added while playing build their big buffers on the audio thread (Medium)
+### - [x] 417. Effects added while playing build their big buffers on the audio thread (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `Processor::prepare(channels)` makes the per-channel buffers at build time; `Effect::make` calls it for two channels. Done for the Convolver (and its late tail and the FFT Filter's), Spectral (noise reductions, DeReverb), Automatic Pitch Correction (line, history, pitch search buffers), Delay, Chorus/Flanger, Studio/Full/Surround Reverb, the Graphic Phase Shifter and the EQ filter chains, with `Series`/`DryWet` passing it on; `process` still sizes for another channel count. The other effects that still allocate on their first block are #641.. Test: `issue417_first_blocks_allocate_nothing`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 The first `process` sizes large buffers: the Convolver's frequency delay line (`src/fx2.rs:1394`, `if self.ch.len() != nc`, several MB for the 6 s cathedral), Spectral's channels (`src/fx2.rs:1637`), Automatic Pitch Correction's line (`src/fx3.rs:485`), the Delay / Chorus / Flanger lines (`src/dsp.rs:5323`, `:5506`); again whenever the channel count changes. Adding a cathedral Convolution Reverb while playing drops out as it comes in.
@@ -1515,6 +1525,16 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 `src/rack.rs:534`: the fallback checks only that the names match, not that the effect now at that slot is new; plug-ins match by display name, so a VST3 and a CLAP build of one plug-in inherit each other's lanes. Example: [Delay A, Delay B] set to [Delay B, Delay C]: both lanes go to B and C gets none.
 
 **Fix:** also require that the effect at `k` is new (`!old.contains(&new[k])`), and compare plug-in ids, not names. **Test:** the example leaves C with A's lane and B with its own.
+
+### - [x] 641. More effects still make buffers on their first block while playing (#417 in part) (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `prepare` for Phaser, Analog Delay/Echo, DeEsser, Multiband, the filter banks (Graphic EQ, Notch, Scientific), Exciter, Click Remover, the loudness meters, Phase Correction and the convolver's transform buffers (FFT Filter); the Studio Reverb no longer shrinks its working list; `Chain::prepare` and `Shared::prepare_chains` make the file rack and the dialog preview ready for the playing file's channel count where a file becomes the source or the rack changes.. Test: `issue641_no_effect_allocates_on_its_first_block` (every built-in effect, 1, 2 and 6 channels), `issue641_a_file_rack_is_ready_for_the_files_channels`
+- **Found:** 2026-12-10, while fixing #417 (every built-in effect's first stereo block under the counting allocator)
+
+#417's fix makes the biggest buffers when an effect is built (`Processor::prepare`, called by `Effect::make` for two channels): the Convolution, Studio, Full and Surround Reverbs, Delay, Chorus/Flanger, the noise reductions, DeReverb, Automatic Pitch Correction, Graphic Phase Shifter and the EQ filters. Their first block allocates nothing. These still allocate on their first block (allocations counted): Analog Delay 5 and Echo 5 (delay lines of seconds), FFT Filter 6, Automatic Click Remover 8, Mastering 4, Vocal Enhancer 4, Phaser 3, Graphic Equalizer 3, Notch Filter 3, Scientific Filter 3, Guitar Suite 3, Loudness Meter 2, Loudness Radar Meter 2, Automatic Phase Correction 2, DeEsser 1, Multiband Compressor 1. A file with other than two channels still sizes every effect's buffers on its first block.
+
+**Fix:** a `prepare` for each of these (what `process` sizes lazily, made at build time), and `Chain::prepare(channels)` called where a file's rack is built for the file's channel count. **Test:** `issue417_first_blocks_allocate_nothing` over every built-in effect, and over a 1- and a 6-channel block after `prepare` with that count.
 
 ## Interface (73: 19 Medium, 54 Low)
 
@@ -2442,9 +2462,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** handle the open-files event (e.g. through winit's macOS hooks) and pass the paths to `open_path`; then declare the document types again. **Test:** needs a Mac: a file opened from Finder opens in AudioCraft.
 
-### - [ ] 640. #487's test fails when run on its own (Low)
+### - [x] 640. #487's test fails when run on its own (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): In 0.29.9 the test was changed to compare each pre-roll block with the same pre-roll without a direct output (the pitch effect's own warm-up allocations are the same in both), so it no longer depends on what earlier tests warmed up.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing` run on its own passes
 - **Found:** 2026-12-09, commit `84fa68f5` (verifying the 0.29.3-0.29.8 fixes)
 
 `tests_review::issue487_preroll_with_direct_outputs_allocates_nothing` fails every time run alone at `84fa68f5` ("the second pre-roll block allocated 1 times", `src/tests_review.rs:5187`) and passes in the full suite, where earlier tests have already made that allocation. Either the #487 fix leaves one first-use allocation on the audio thread, or the test measures something earlier tests warm up.

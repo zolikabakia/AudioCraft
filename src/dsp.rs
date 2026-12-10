@@ -3758,7 +3758,15 @@ impl Effect {
         ch
     }
 
+    /// A processor for these settings, its buffers made for two channels (a track's rack, and
+    /// most files): see `Processor::prepare`.
     pub fn make(&self, rate: f32) -> Box<dyn Processor> {
+        let mut p = self.make_raw(rate);
+        p.prepare(2);
+        p
+    }
+
+    fn make_raw(&self, rate: f32) -> Box<dyn Processor> {
         #[cfg(test)]
         MAKES.with(|m| m.set(m.get() + 1));
         if matches!(self, Effect::Plugin { .. }) {
@@ -4444,6 +4452,53 @@ pub fn same_instances(a: &[EffectSlot], b: &[EffectSlot]) -> bool {
     a == b && a.iter().zip(b).all(|(x, y)| x.uid == y.uid)
 }
 
+/// A stand-in effect for tests: delays every channel by `lat` frames.
+#[cfg(test)]
+struct DelayAll {
+    lat: usize,
+    lines: Vec<std::collections::VecDeque<f32>>,
+}
+
+#[cfg(test)]
+impl Processor for DelayAll {
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        while self.lines.len() < buf.len() {
+            self.lines.push(std::iter::repeat_n(0.0, self.lat).collect());
+        }
+        for (c, q) in buf.iter_mut().zip(self.lines.iter_mut()) {
+            for x in c.iter_mut() {
+                q.push_back(*x);
+                *x = q.pop_front().unwrap_or(0.0);
+            }
+        }
+    }
+    fn latency(&self) -> usize {
+        self.lat
+    }
+    fn update(&mut self, _e: &Effect) -> bool {
+        true
+    }
+}
+
+/// For tests: a chain for `slot` whose processor only delays the sound by `lat` frames.
+#[cfg(test)]
+pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
+    Chain {
+        procs: vec![(Box::new(DelayAll { lat, lines: vec![] }), 1.0)],
+        dry: vec![],
+        dry_delay: vec![],
+        slots: vec![slot],
+        rate,
+        auto_last: vec![],
+        auto_key: 0,
+        rack_dry: vec![],
+        rack_dry_lat: 0,
+        rack_dry_stale: false,
+        spares: vec![None],
+        asked: vec![0],
+    }
+}
+
 /// A playing plug-in's own editor, and the reader of its state (`Processor::live_editor`).
 pub type LiveEditor = (Box<dyn soundcraft_dsp::PluginEditor>, Option<Box<dyn soundcraft_dsp::PluginStateReader>>);
 
@@ -4712,9 +4767,12 @@ impl Chain {
         // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
         // older answer's effect becomes the spare, so the next request needs no copy (#352)
         if (tag.rate - self.rate).abs() > 0.5 || self.asked.get(i) != Some(&tag.seq) {
+            // only one of the slot's shape: one from before a band was added fails the next
+            // request's copy and was cloned on every block (ISSUES.md #592)
             if let Some(x) = self.spares.get_mut(i)
                 && x.is_none()
                 && e.holds_lists()
+                && e.same_shape(&self.slots[i].effect)
             {
                 *x = Some(e);
                 return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
@@ -4731,6 +4789,12 @@ impl Chain {
         if self.procs[i].0.retune(fresh.as_ref()) {
             Ok(fresh)
         } else {
+            // a new plug-in instance plays from here: open editors look again. Raised only in
+            // `make` (on the builder's thread, before this swap), an editor that looked in
+            // between kept the old instance and never looked again (ISSUES.md #342)
+            if matches!(self.slots[i].effect, Effect::Plugin { .. }) {
+                PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             Ok(std::mem::replace(&mut self.procs[i].0, fresh))
         }
     }
@@ -4823,6 +4887,15 @@ impl Chain {
             for q in held.iter_mut() {
                 fit(q, l);
             }
+        }
+    }
+
+    /// Every processor's buffers made for `channels` channels, here (the interface thread):
+    /// a file with other than two channels then sizes nothing on its first block played
+    /// (see `Processor::prepare`, ISSUES.md #641).
+    pub fn prepare(&mut self, channels: usize) {
+        for (p, _) in self.procs.iter_mut() {
+            p.prepare(channels);
         }
     }
 
@@ -5148,6 +5221,11 @@ pub trait Processor: Send + AsAny {
     fn set_auto(&mut self, _e: &Effect, _path: &str, _v: f32) -> bool {
         false
     }
+    /// Size the buffers kept per channel for `channels` channels, here, off the audio thread
+    /// (`Effect::make` runs on the effect builder's thread or the interface's): the first
+    /// block played then allocates nothing (ISSUES.md #417). `process` still sizes them for
+    /// another channel count.
+    fn prepare(&mut self, _channels: usize) {}
     /// Take the settings of `fresh` (the same effect just built with new settings) and keep
     /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
     /// what makes automated effect settings glide: rebuilding on every change emptied a
@@ -5205,6 +5283,11 @@ impl Processor for FilterChain {
         self.filters.clone_from(&f.filters);
         self.gain = f.gain;
         true
+    }
+    fn prepare(&mut self, channels: usize) {
+        if self.state.len() < channels {
+            self.state.resize(channels, vec![BqState::default(); self.filters.len()]);
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         if self.state.len() < buf.len() {
@@ -5374,6 +5457,11 @@ impl Processor for DelayFx {
             self.pos %= self.len;
         }
         true
+    }
+    fn prepare(&mut self, channels: usize) {
+        while self.lines.len() < channels {
+            self.lines.push(line_with_room(self.len, self.room));
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         while self.lines.len() < buf.len() {
@@ -5556,6 +5644,13 @@ impl Processor for ModDelay {
         }
         self.pos %= len.max(1);
         true
+    }
+    fn prepare(&mut self, channels: usize) {
+        let len = (self.base + self.depth + 4.0) as usize + 1;
+        let room = line_room(self.rate, 0.25);
+        while self.lines.len() < channels {
+            self.lines.push(line_with_room(len, room));
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let len = (self.base + self.depth + 4.0) as usize + 1;

@@ -9,6 +9,72 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.29.13 (2026-12-10)
+
+### Fixed (ISSUES.md)
+- **Metronome:** with an effect that delays the sound on the Master (a look-ahead limiter),
+  the click comes on the beat instead of late by that delay (484).
+- **Adding effects while playing:** every built-in effect now makes its buffers when it is
+  built, and a file's effects are made ready for the file's own channel count, so no effect
+  sizes anything on the audio thread when it starts playing (641).
+
+## 0.29.12 (2026-12-10)
+
+### Fixed (ISSUES.md)
+- **Adding effects while playing:** the Convolution, Studio, Full and Surround Reverbs, the
+  delays, chorus and flanger, the noise reductions, DeReverb, Automatic Pitch Correction, the
+  Graphic Phase Shifter and the EQs make their buffers when they are built, so adding one
+  while playing no longer drops out (417; the remaining effects are 641).
+- **Automation behind a latent rack:** with a pre-fader rack that delays the sound, volume,
+  pan and Mute automation are heard where they were drawn instead of early by the rack's
+  latency (482).
+- **Tests:** #487's test passes run on its own (640).
+
+## 0.29.11 (2026-12-10)
+
+### Fixed (ISSUES.md)
+- **Automation:** moving a fader or making any other edit while playing no longer puts
+  automated effect settings back to their static values for a moment (486).
+- **Opening sessions:** an envelope with more than 20,000 keyframes is thinned along its
+  whole length instead of losing everything after keyframe 20,000; the status bar says when
+  this happened (599, in part).
+- **Plug-in windows:** an open plug-in window no longer stays on an old instance after the
+  playing one is replaced while playing (342).
+
+## 0.29.10 (2026-12-09)
+
+### Fixed
+- **Sliders, number fields and knobs:** a drag no longer stops after the first value change
+  when the setting keeps whole numbers or rounds what it gets (Preferences > Control Surface's
+  requests-a-minute slider, Most cores, the Properties panel's Pan and Height, the Effects
+  Rack's Mix, the brush bar, Match Loudness, dialog number fields, effect counts); knobs and
+  blue drag numbers add up slow drags instead of standing still.
+
+### Fixed (ISSUES.md)
+- **Extra output devices:** a block missed under load fades out instead of clicking, and the
+  device stays in step with the main output instead of falling behind (591).
+- **EQ automation:** after a band is added while playing, automating the EQ no longer copies
+  it on the audio thread (592).
+- **File > Close:** a file an undo step still uses stays open, so Undo never brings back a
+  clip without its file (601).
+
+## 0.29.9 (2026-12-09)
+
+### Fixed
+- **Automation lanes:** a short track with its automation lane open no longer shows its
+  automation row (Read and the lane button) on top of the track's name and volume; the lane's
+  own header then holds the button that hides the lane.
+
+### Fixed (ISSUES.md)
+- **Extra output devices:** a second output waits a limited time for the engine and plays
+  silence for a block it can't have, instead of waiting without limit (368).
+- **Pre-roll:** a track sent to a hardware output pair no longer allocates memory on the audio
+  thread for every pre-roll block (487).
+- **Plug-in automation:** an automated plug-in setting is sent alone, not every setting of the
+  plug-in on every block (481).
+- **Effects with lists (EQs):** live automation no longer copies the effect on the audio thread
+  while a rebuild is under way (352).
+
 ## 0.29.8 (2026-12-09)
 
 ### Fixed (ISSUES.md)

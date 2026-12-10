@@ -349,6 +349,57 @@ pub fn keep_steady(ui: &egui::Ui, key: egui::Id, fed: f64, now: f64) {
     }
 }
 
+/// A craft value control (slider, number field) over `from_caller`, run so a drag or a scrub
+/// holds whatever the caller makes of the value it sets (rounds it to whole numbers, keeps it
+/// as f32, limits it): the control works on a place of its own ([`in_place`]) and, while the
+/// pointer is held, is handed back its own value ([`steady_value`]). Handed the caller's
+/// version, craft-ui took it for a change from outside and let go of the drag after its first
+/// step. Returns the control's value and whether it moved this pass.
+pub fn held<R>(ui: &mut egui::Ui, key: egui::Id, from_caller: f64, f: impl FnOnce(&mut egui::Ui, &mut f64) -> R) -> (f64, bool, R) {
+    let fed = steady_value(ui, key, from_caller);
+    let (x, r) = in_place(key, fed, |x| f(ui, x));
+    keep_steady(ui, key, fed, x);
+    (x, x.is_finite() && x != fed, r)
+}
+
+/// [`held`] for a number field, whose value may be empty: the new value when it changed.
+pub fn held_opt<R>(
+    ui: &mut egui::Ui,
+    key: egui::Id,
+    from_caller: f64,
+    f: impl FnOnce(&mut egui::Ui, &mut Option<f64>) -> R,
+) -> (Option<f64>, R) {
+    let fed = steady_value(ui, key, from_caller);
+    let (n, r) = in_place(key, Some(fed), |n| f(ui, n));
+    match n.filter(|x| x.is_finite()) {
+        Some(x) => {
+            keep_steady(ui, key, fed, x);
+            (Some(x).filter(|x| *x != fed), r)
+        }
+        None => (None, r),
+    }
+}
+
+/// The value a drag control of AudioCraft's own (a knob, a hot number) moves from this pass:
+/// while its drag runs, the value it set itself the pass before, so a caller that rounds or
+/// limits the value can't swallow the small steps of a slow drag (each rounded back, the knob
+/// stood still). Call it while `resp` is dragged.
+pub fn drag_from(ui: &egui::Ui, resp: &egui::Response, value: f32) -> f32 {
+    let key = resp.id.with("ac_drag_from");
+    if resp.drag_started() {
+        ui.data_mut(|d| d.remove::<f32>(key));
+        return value;
+    }
+    ui.data(|d| d.get_temp::<f32>(key)).filter(|x| x.is_finite()).unwrap_or(value)
+}
+
+/// After a drag control moved: the value it set, for [`drag_from`] next pass.
+pub fn drag_set(ui: &egui::Ui, resp: &egui::Response, now: f32) {
+    if resp.dragged() && now.is_finite() {
+        ui.data_mut(|d| d.insert_temp(resp.id.with("ac_drag_from"), now));
+    }
+}
+
 /// A bare slider over `v` in `range` (`egui::Slider` without its value): a craft slider named
 /// `name` for assistive technology.
 pub fn slider(ui: &mut egui::Ui, name: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {

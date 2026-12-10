@@ -169,6 +169,12 @@ impl LoudnessMeter {
 }
 
 impl Processor for LoudnessMeter {
+    fn prepare(&mut self, channels: usize) {
+        if self.hp.len() < channels {
+            self.hp.resize(channels, (0.0, 0.0));
+            self.sh.resize(channels, (0.0, 0.0));
+        }
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         // cleared (a new file): measure afresh
         let era = RESET.load(Ordering::Relaxed);
@@ -469,6 +475,17 @@ impl AutoPitch {
 }
 
 impl Processor for AutoPitch {
+    fn prepare(&mut self, channels: usize) {
+        if self.line.len() != channels {
+            self.line = vec![vec![0.0; AUTO_PITCH_LINE]; channels];
+        }
+        // the history the search reads (two windows and a block) and the search's own
+        // buffers, made by one search over silence here
+        self.hist.reserve(self.win * 2 + 8192);
+        let max_lag = ((self.rate / 60.0) as usize).min(self.win / 2);
+        let zeros = vec![0.0f32; self.win];
+        difference_into(&zeros, self.win / 2, max_lag, &self.plans, &mut self.scratch);
+    }
     /// The read heads sit half the delay line back (REVIEW item 242); the line is made on
     /// the first block, so its fixed size is used.
     fn latency(&self) -> usize {
@@ -482,7 +499,7 @@ impl Processor for AutoPitch {
         let n = buf[0].len();
         let size = AUTO_PITCH_LINE;
         if self.line.len() != nch {
-            self.line = vec![vec![0.0; size]; nch];
+            self.prepare(nch);
         }
         let hop = self.win / 4;
         // attack: 1 slow .. 10 fast
@@ -711,7 +728,39 @@ impl PhaseCurve {
     }
 }
 
+impl PhaseCurve {
+    /// The input, output queue and overlap-add buffers of `nch` channels, at the size they
+    /// reach while playing (ISSUES.md #417).
+    fn fit_channels(&mut self, nch: usize) {
+        let n = self.n;
+        self.inp = (0..nch).map(|_| Vec::with_capacity(n + 1)).collect();
+        self.outq = (0..nch)
+            .map(|_| {
+                let mut q = std::collections::VecDeque::with_capacity(n + 8192);
+                q.extend(std::iter::repeat_n(0.0, n));
+                q
+            })
+            .collect();
+        self.acc = (0..nch)
+            .map(|_| {
+                let mut a = Vec::with_capacity(n + self.hop);
+                a.resize(n, 0.0);
+                a
+            })
+            .collect();
+        self.fr.reserve(n);
+    }
+}
+
 impl Processor for PhaseCurve {
+    fn prepare(&mut self, channels: usize) {
+        if self.rate_set == 0.0 {
+            self.set_rate(48000.0);
+        }
+        if self.inp.len() != channels {
+            self.fit_channels(channels);
+        }
+    }
     fn latency(&self) -> usize {
         self.n
     }
@@ -724,11 +773,7 @@ impl Processor for PhaseCurve {
         let nch = buf.len();
         let n = self.n;
         if self.inp.len() != nch {
-            self.inp = vec![vec![]; nch];
-            self.outq = (0..nch)
-                .map(|_| std::iter::repeat_n(0.0, n).collect())
-                .collect();
-            self.acc = vec![vec![0.0; n]; nch];
+            self.fit_channels(nch);
         }
         let len = buf.first().map(|c| c.len()).unwrap_or(0);
         if nch == 2 && self.channel == 0 && buf[1].len() == len && self.inp[0].len() == self.inp[1].len() {
@@ -880,6 +925,15 @@ impl PhaseCorrection {
 }
 
 impl Processor for PhaseCorrection {
+    fn prepare(&mut self, _channels: usize) {
+        // the history (8192 frames kept, a block on top) and the lag search's buffers, made
+        // by one search over silence here (ISSUES.md #641)
+        for h in self.hist.iter_mut() {
+            h.reserve(8192 + 8192);
+        }
+        let z = vec![0.0f32; 8192 + 8192];
+        let _ = Self::best_lag_with(&z, &z, self.max, &mut self.lag_scratch);
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         if buf.len() < 2 {
             return;

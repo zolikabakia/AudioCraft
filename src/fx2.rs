@@ -57,6 +57,9 @@ impl Phaser {
 }
 
 impl Processor for Phaser {
+    fn prepare(&mut self, channels: usize) {
+        ensure(&mut self.state, channels, || (vec![0.0; 12], 0.0));
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<Phaser>() else {
             return false;
@@ -141,6 +144,13 @@ impl AnalogDelay {
 }
 
 impl Processor for AnalogDelay {
+    fn prepare(&mut self, channels: usize) {
+        for ci in self.lines.len()..channels {
+            self.lines.push(crate::dsp::line_with_room(self.len[ci % 2], self.room));
+        }
+        ensure(&mut self.pos, channels, || 0);
+        ensure(&mut self.lp, channels, BqState::default);
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<AnalogDelay>() else {
             return false;
@@ -235,6 +245,9 @@ impl DeEsser {
 }
 
 impl Processor for DeEsser {
+    fn prepare(&mut self, channels: usize) {
+        ensure(&mut self.st, channels, || (BqState::default(), BqState::default()));
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<DeEsser>() else {
             return false;
@@ -354,6 +367,9 @@ impl Multiband {
 }
 
 impl Processor for Multiband {
+    fn prepare(&mut self, channels: usize) {
+        ensure(&mut self.st, channels, || [BqState::default(); 2]);
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<Multiband>() else {
             return false;
@@ -738,6 +754,10 @@ impl Bank {
 }
 
 impl Processor for Bank {
+    fn prepare(&mut self, channels: usize) {
+        let bands = self.f.len();
+        ensure(&mut self.st, channels, || vec![BqState::default(); bands]);
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<Bank>() else {
             return false;
@@ -928,6 +948,9 @@ impl Processor for Fir {
         self.conv.ir = f.conv.ir.clone();
         true
     }
+    fn prepare(&mut self, channels: usize) {
+        self.conv.prepare(channels);
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         self.conv.process(buf);
     }
@@ -1028,11 +1051,18 @@ impl Processor for StudioReverb {
         self.dry = f.dry;
         self.tail.retune(&f.tail)
     }
+    fn prepare(&mut self, channels: usize) {
+        let len = self.pre_len + 4000;
+        ensure(&mut self.pre, channels, || vec![0.0; len]);
+        ensure(&mut self.scratch, channels, || Vec::with_capacity(PREPARED_BLOCK));
+        self.tail.prepare(channels);
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
         let len = self.pre_len + 4000;
         ensure(&mut self.pre, buf.len(), || vec![0.0; len]);
-        self.scratch.resize(buf.len(), vec![]);
+        // never shrunk: fewer channels use the first ones (a shrink freed one here)
+        ensure(&mut self.scratch, buf.len(), Vec::new);
         let base = self.pos;
         for (ci, c) in buf.iter().enumerate() {
             let line = &mut self.pre[ci];
@@ -1053,7 +1083,8 @@ impl Processor for StudioReverb {
         }
         self.pos = (base + n) % len;
         let mut wet = std::mem::take(&mut self.scratch);
-        self.tail.process(&mut wet);
+        let nch = buf.len().min(wet.len());
+        self.tail.process(&mut wet[..nch]);
         for (c, w) in buf.iter_mut().zip(wet.iter()) {
             for (x, y) in c.iter_mut().zip(w.iter()) {
                 *x = *x * self.dry + y * self.wet * 2.0;
@@ -1362,9 +1393,58 @@ impl Convolver {
     }
 }
 
+impl Convolver {
+    /// The frequency delay lines for `nc` channels (several MB for a long room). Every channel
+    /// starts together, so they fill their blocks together (in pairs).
+    fn fit_channels(&mut self, nc: usize) {
+        let (parts, b) = (self.ir.parts(), self.ir.block);
+        let bins = b + 1;
+        self.ch = (0..nc)
+            .map(|_| ConvCh {
+                input: vec![0.0; 2 * b],
+                fdl_re: vec![vec![0.0; bins]; parts],
+                fdl_im: vec![vec![0.0; bins]; parts],
+                head: 0,
+                out: vec![0.0; b],
+            })
+            .collect();
+        self.fill = 0;
+    }
+}
+
+/// The most frames a block is expected to hold: what the late tail's buffers are made for.
+const PREPARED_BLOCK: usize = 8192;
+
 impl Processor for Convolver {
     fn latency(&self) -> usize {
         self.ir.block
+    }
+    fn prepare(&mut self, channels: usize) {
+        if self.ir.parts() == 0 || self.ir.re.is_empty() {
+            return;
+        }
+        if self.ch.len() != channels {
+            self.fit_channels(channels);
+        }
+        let (n, bins) = (2 * self.ir.block, self.ir.block + 1);
+        self.work.reserve(n);
+        self.spec.reserve(n);
+        for (r, i) in self.acc.iter_mut() {
+            r.reserve(bins);
+            i.reserve(bins);
+        }
+        if let Some(tail) = self.tail.as_mut() {
+            tail.prepare(channels);
+            let b = self.ir.block;
+            while self.tbuf.len() < channels {
+                self.tbuf.push(Vec::with_capacity(PREPARED_BLOCK));
+            }
+            while self.tail_q.len() < channels {
+                let mut q = std::collections::VecDeque::with_capacity(b + PREPARED_BLOCK);
+                q.extend(std::iter::repeat_n(0.0, b));
+                self.tail_q.push(q);
+            }
+        }
     }
     fn update(&mut self, e: &crate::dsp::Effect) -> bool {
         // a new mix keeps the room and its tail; another room is built anew
@@ -1382,7 +1462,6 @@ impl Processor for Convolver {
             return;
         }
         let b = self.ir.block;
-        let bins = b + 1;
         let nc = buf.len();
         if let Some(tail) = self.tail.as_mut() {
             self.tbuf.resize(nc, vec![]);
@@ -1399,17 +1478,7 @@ impl Processor for Convolver {
             }
         }
         if self.ch.len() != nc {
-            // every channel starts together, so they fill their blocks together (in pairs)
-            self.ch = (0..nc)
-                .map(|_| ConvCh {
-                    input: vec![0.0; 2 * b],
-                    fdl_re: vec![vec![0.0; bins]; parts],
-                    fdl_im: vec![vec![0.0; bins]; parts],
-                    head: 0,
-                    out: vec![0.0; b],
-                })
-                .collect();
-            self.fill = 0;
+            self.fit_channels(nc);
         }
         let (wet_g, dry_g) = (self.mix, 1.0 - self.mix);
         let len = buf.iter().map(|c| c.len()).min().unwrap_or(0);
@@ -1632,6 +1701,20 @@ impl Spectral {
 }
 
 impl Processor for Spectral {
+    fn prepare(&mut self, channels: usize) {
+        if self.ch.len() != channels {
+            // every channel starts together, so they reach each frame together (in pairs)
+            self.ch = (0..channels).map(|_| self.new_ch()).collect();
+        }
+        // the frame's transform, the two spectra and the output queues at their full size
+        let (n, half) = (self.n, self.n / 2);
+        self.work.reserve(n);
+        self.ys.0.reserve(half + 1);
+        self.ys.1.reserve(half + 1);
+        for c in self.ch.iter_mut() {
+            c.outq.reserve(n + PREPARED_BLOCK);
+        }
+    }
     fn latency(&self) -> usize {
         // a frame to fill, then the overlap-add queue holds one frame less a hop (measured:
         // `delayed_effects_are_compensated_when_applied`)
@@ -1642,8 +1725,7 @@ impl Processor for Spectral {
         let hop = self.hop;
         let nch = buf.len();
         if self.ch.len() != nch {
-            // every channel starts together, so they reach each frame together (in pairs)
-            self.ch = (0..nch).map(|_| self.new_ch()).collect();
+            self.prepare(nch);
         }
         let len = buf.iter().map(|c| c.len()).min().unwrap_or(0);
         let mut i = 0;
@@ -1769,6 +1851,19 @@ fn declick_with(x: &mut [f32], sensitivity: f32, res: &mut Vec<f32>, total: &mut
 }
 
 impl Processor for ClickRemover {
+    fn prepare(&mut self, channels: usize) {
+        // each channel's line holds the past, the look-ahead and a block; the working buffers
+        // one such stretch
+        let most = CLICK_CTX + CLICK_LOOK + PREPARED_BLOCK;
+        while self.line.len() < channels {
+            let mut l = Vec::with_capacity(most);
+            l.resize(CLICK_CTX + CLICK_LOOK, 0.0);
+            self.line.push(l);
+        }
+        self.work.reserve(most);
+        self.res.reserve(most);
+        self.total.reserve(most + 1);
+    }
     fn latency(&self) -> usize {
         CLICK_LOOK
     }
@@ -1810,6 +1905,11 @@ impl Processor for Series {
         }
         ok
     }
+    fn prepare(&mut self, channels: usize) {
+        for p in self.0.iter_mut() {
+            p.prepare(channels);
+        }
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         for p in self.0.iter_mut() {
             p.process(buf);
@@ -1845,6 +1945,12 @@ impl Processor for DryWet {
         }
         self.mix = f.mix;
         true
+    }
+    fn prepare(&mut self, channels: usize) {
+        self.inner.prepare(channels);
+        while self.dry.len() < channels {
+            self.dry.push(Vec::with_capacity(PREPARED_BLOCK));
+        }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         if self.mix >= 1.0 {
@@ -1919,6 +2025,9 @@ impl Exciter {
 }
 
 impl Processor for Exciter {
+    fn prepare(&mut self, channels: usize) {
+        ensure(&mut self.st, channels, BqState::default);
+    }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<Exciter>() else {
             return false;

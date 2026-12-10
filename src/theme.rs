@@ -2882,8 +2882,14 @@ pub fn knob(
     if resp.dragged() {
         let d = -resp.drag_delta().y + resp.drag_delta().x;
         let range = max - min;
-        *value = (*value + d * range / 150.0).clamp(min, max);
-        resp.mark_changed();
+        // from the value the knob set itself (see `cw::drag_from`)
+        let base = crate::cw::drag_from(ui, &resp, *value);
+        let nv = crate::audio::fit(base + d * range / 150.0, min, max);
+        if nv.is_finite() {
+            crate::cw::drag_set(ui, &resp, nv);
+            *value = nv;
+            resp.mark_changed();
+        }
     }
     if resp.double_clicked() {
         *value = if min < 0.0 && max > 0.0 { 0.0 } else { min };
@@ -2946,8 +2952,14 @@ pub fn hot_value(
     if resp.dragged() {
         let d = resp.drag_delta().x - resp.drag_delta().y;
         if d != 0.0 {
-            *value = (*value + d * per_px).clamp(min, max);
-            resp.mark_changed();
+            // from the value the number set itself (see `cw::drag_from`)
+            let base = crate::cw::drag_from(ui, &resp, *value);
+            let nv = crate::audio::fit(base + d * per_px, min, max);
+            if nv.is_finite() {
+                crate::cw::drag_set(ui, &resp, nv);
+                *value = nv;
+                resp.mark_changed();
+            }
         }
     }
     if resp.double_clicked() {

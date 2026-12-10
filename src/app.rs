@@ -2950,6 +2950,17 @@ impl App {
                 self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
                 return;
             }
+        // an undo step's clips play it too: closed, Undo brought back clips that played silence
+        // and Relink could not find (ISSUES.md #601)
+        if self.session.is_some()
+            && self.session_hist.iter().any(|(_, h)| h.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)))
+        {
+            self.message(
+                "File in use",
+                "An earlier step of the multitrack session's history uses this file: Undo would bring back clips that play it. Close the session first, or keep the file open.",
+            );
+            return;
+        }
         self.stop();
         self.files.retain(|f| f.id != id);
         self.files_sel.retain(|f| *f != id);
@@ -4607,6 +4618,7 @@ The take is still open; save it with File > Save As."
                             s.end = s.end.min(data.duration());
                         }
                         s.source = Source::File(data);
+                        s.prepare_chains();
                         s.reset_meters();
                         self.meter_hold = [0.0; 2];
                         self.meter_hold_time = [0.0; 2];
@@ -5487,7 +5499,7 @@ The take is still open; save it with File > Save As."
         }
         s.tracks = tracks;
         // rate, bits, heights, clip times and every effect setting at safe values
-        s.sanitize_loaded();
+        let thinned = s.sanitize_loaded();
         // busses that route into each other in a loop: one goes to the Master, as it plays
         s.break_bus_loops();
         // clip groups draw their ids from the same counter (REVIEW item 227)
@@ -5507,6 +5519,12 @@ The take is still open; save it with File > Save As."
         self.add_recent(path);
         self.refresh_mix(true);
         self.media_offline_notice(missing, &unreadable);
+        if thinned > 0 {
+            self.status = format!(
+                "{thinned} automation envelope(s) had more than {} keyframes: thinned to that many, keeping their shape (saving keeps the thinned version)",
+                crate::session::MAX_KEYFRAMES
+            );
+        }
         // settings this build doesn't know are said, never dropped without a word (REVIEW 222)
         if !unknown.is_empty() {
             let more = if unknown.len() > 4 { format!(" and {} more", unknown.len() - 4) } else { String::new() };

@@ -85,10 +85,13 @@ fn new_file_craft_body(
             Field::new("Channels").show(ui, |ui, _| {
                 Select::new("Channels", Bind::bound(channels), &chans).show(ui);
                 if custom {
-                    let mut n = Some(*channels as f64);
-                    NumberField::new("Custom channels", Bind::bound(&mut n)).show(ui);
-                    if let Some(v) = n.filter(|v| v.is_finite()) {
-                        *channels = v.round().clamp(1.0, 32.0) as usize;
+                    // a scrub holds though the count is whole (see `cw::held`)
+                    let key = egui::Id::unique(("ac_custom_channels", ui.next_auto_id()));
+                    let (n, ()) = crate::cw::held_opt(ui, key, *channels as f64, |ui, n| {
+                        NumberField::new("Custom channels", Bind::bound(n)).show(ui);
+                    });
+                    if let Some(v) = n {
+                        *channels = crate::audio::fit(v.round(), 1.0, 32.0) as usize;
                     }
                 }
             });
@@ -387,13 +390,15 @@ fn new_session_craft_body(
             Field::new("Number of Tracks")
                 .help(Help::Text("You can add more later".into()))
                 .show(ui, |ui, _| {
-                    let mut n = Some(*f.tracks as f64);
-                    let out = NumberField::new("Number of Tracks", Bind::bound(&mut n))
-                        .range(1.0..=64.0)
-                        .show(ui);
+                    let key = egui::Id::unique(("ac_new_session_tracks", ui.next_auto_id()));
+                    let (n, out) = crate::cw::held_opt(ui, key, *f.tracks as f64, |ui, n| {
+                        NumberField::new("Number of Tracks", Bind::bound(n))
+                            .range(1.0..=64.0)
+                            .show(ui)
+                    });
                     escaped |= out.escaped;
-                    if let Some(v) = n.filter(|v| v.is_finite()) {
-                        *f.tracks = v.round().clamp(1.0, 64.0) as usize;
+                    if let Some(v) = n {
+                        *f.tracks = crate::audio::fit(v.round(), 1.0, 64.0) as usize;
                     }
                 });
             let rates: Vec<Entry<u32>> =
@@ -757,7 +762,11 @@ impl App {
         self.extra.stretch_shown = None;
         if let Some(f) = self.cur() {
             let data = f.data.clone();
-            self.engine.lock().source = crate::engine::Source::File(data.clone());
+            {
+                let mut s = self.engine.lock();
+                s.source = crate::engine::Source::File(data.clone());
+                s.prepare_chains();
+            }
             self.engine.flush_effects();
             let mut s = self.engine.lock();
             s.pos = t.clamp(0.0, data.duration());
@@ -812,6 +821,7 @@ impl App {
         {
             let mut s = self.engine.lock();
             s.source = crate::engine::Source::File(part.data.clone());
+            s.prepare_chains();
             s.end = part.data.duration();
             s.pos = at;
             s.loop_start = 0.0;
@@ -834,6 +844,7 @@ impl App {
             let mut s = self.engine.lock();
             let frac = if s.end > 0.0 { (s.pos / s.end).clamp(0.0, 1.0) } else { 0.0 };
             s.source = crate::engine::Source::File(data.clone());
+            s.prepare_chains();
             s.end = data.duration();
             s.pos = frac * s.end;
             s.loop_start = 0.0;
@@ -853,6 +864,7 @@ impl App {
         {
             let mut s = self.engine.lock();
             s.source = crate::engine::Source::File(data.clone());
+            s.prepare_chains();
             s.pos = 0.0;
             s.end = data.duration();
             s.loop_start = 0.0;
@@ -1696,12 +1708,14 @@ impl App {
                     let time_fmt = self.time_format;
                     craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
                         craft_note(ui, "Changes the rate written in the file header; no samples are resampled.");
-                        let mut n = Some(*rate as f64);
-                        Field::new("Sample Rate").show(ui, |ui, _| {
-                            NumberField::new("Sample Rate", Bind::bound(&mut n)).range(1000.0..=384000.0).unit("Hz").show(ui);
+                        let key = egui::Id::unique(("ac_interpret_rate", ui.next_auto_id()));
+                        let (n, ()) = crate::cw::held_opt(ui, key, *rate as f64, |ui, n| {
+                            Field::new("Sample Rate").show(ui, |ui, _| {
+                                NumberField::new("Sample Rate", Bind::bound(n)).range(1000.0..=384000.0).unit("Hz").show(ui);
+                            });
                         });
-                        if let Some(v) = n.filter(|v| v.is_finite()) {
-                            *rate = v.round().clamp(1000.0, 384000.0) as u32;
+                        if let Some(v) = n {
+                            *rate = crate::audio::fit(v.round(), 1000.0, 384000.0) as u32;
                         }
                         craft_note(ui, format!("Current: {old} Hz, {}", crate::audio::fmt_time(cur_len)));
                         // the outcomes can be typed too: a new length or pitch sets the rate
@@ -1716,16 +1730,17 @@ impl App {
                                 *rate = r;
                             }
                         let st_now = 12.0 * (*rate as f64 / old.max(1) as f64).log2();
-                        let mut st = Some((st_now * 100.0).round() / 100.0);
-                        let st_shown = st;
-                        Field::new("Pitch").show(ui, |ui, _| {
-                            NumberField::new("Pitch", Bind::bound(&mut st)).range(-48.0..=48.0).step(0.1).unit("st").show(ui);
+                        // a scrub holds though the rate it sets is whole (see `cw::held`)
+                        let key = egui::Id::unique(("ac_interpret_pitch", ui.next_auto_id()));
+                        let (st, ()) = crate::cw::held_opt(ui, key, (st_now * 100.0).round() / 100.0, |ui, st| {
+                            Field::new("Pitch").show(ui, |ui, _| {
+                                NumberField::new("Pitch", Bind::bound(st)).range(-48.0..=48.0).step(0.1).unit("st").show(ui);
+                            });
                         });
-                        if st != st_shown
-                            && let Some(s) = st.filter(|s| s.is_finite())
-                                && let Some(r) = set_rate(old as f64 * 2f64.powf(s / 12.0)) {
-                                    *rate = r;
-                                }
+                        if let Some(s) = st
+                            && let Some(r) = set_rate(old as f64 * 2f64.powf(s / 12.0)) {
+                                *rate = r;
+                            }
                     });
                 }
                 Dialog::FrequencySplit { bands, cross } => {
@@ -1738,12 +1753,14 @@ impl App {
                         *bands = b;
                         for i in 0..bands.saturating_sub(1).min(cross.len()) {
                             let label = format!("Crossover {}", i + 1);
-                            let mut n = Some(cross[i] as f64);
-                            Field::new(label.clone()).show(ui, |ui, _| {
-                                NumberField::new(label.clone(), Bind::bound(&mut n)).range(20.0..=top).unit("Hz").show(ui);
+                            let key = egui::Id::unique(("ac_split_cross", i, ui.next_auto_id()));
+                            let (n, ()) = crate::cw::held_opt(ui, key, cross[i] as f64, |ui, n| {
+                                Field::new(label.clone()).show(ui, |ui, _| {
+                                    NumberField::new(label.clone(), Bind::bound(n)).range(20.0..=top).unit("Hz").show(ui);
+                                });
                             });
-                            if let Some(v) = n.filter(|v| v.is_finite()) {
-                                cross[i] = v.clamp(20.0, top) as f32;
+                            if let Some(v) = n {
+                                cross[i] = crate::audio::fit(v, 20.0, top) as f32;
                             }
                         }
                         let names = ["Low / High", "Low / Mid / High", "Low / Low-Mid / High-Mid / High"];

@@ -127,10 +127,16 @@ pub fn knob(
         let dy = ui.input(|i| i.pointer.delta().y);
         let fine = ui.input(|i| i.modifiers.shift);
         let span = if fine { 900.0 } else { 180.0 };
-        let nv = denormalize(normalize(*v, lo, hi, log) - dy / span, lo, hi, log);
-        if nv.is_finite() && (nv - *v).abs() > 1e-6 {
-            *v = nv;
-            changed = true;
+        // from the value the knob set itself: a setting kept in whole steps swallowed each
+        // small step of a slow drag (see `cw::drag_from`)
+        let base = crate::cw::drag_from(ui, &resp, *v);
+        let nv = denormalize(normalize(base, lo, hi, log) - dy / span, lo, hi, log);
+        if nv.is_finite() {
+            crate::cw::drag_set(ui, &resp, nv);
+            if (nv - *v).abs() > 1e-6 {
+                *v = nv;
+                changed = true;
+            }
         }
     }
     if resp.double_clicked() {
@@ -302,9 +308,9 @@ impl FxNumber for f32 {
 pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, hi: f64, step: f64, unit: &str) -> bool {
     use craft_ui::contract::{Bind, Props as _, Show as _};
     let before = *v;
-    // the value at a place of its own (see `cw::in_place`)
+    // a scrub holds whatever the setting makes of the value (see `cw::held`)
     let key = egui::Id::unique(("ac_fx_number", label, ui.next_auto_id()));
-    let (n, ()) = crate::cw::in_place(key, Some(v.to_f64()), |n| {
+    let (n, ()) = crate::cw::held_opt(ui, key, v.to_f64(), |ui, n| {
         let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
             .range(lo..=hi)
             .step(step)
@@ -315,7 +321,7 @@ pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, h
         }
         f.show(ui);
     });
-    if let Some(x) = n.filter(|x| x.is_finite()) {
+    if let Some(x) = n {
         *v = T::from_f64(snap_number(x, lo, hi, step));
     }
     *v != before
@@ -333,9 +339,9 @@ pub(crate) fn snap_number(x: f64, lo: f64, hi: f64, step: f64) -> f64 {
 pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u32, step: u32) -> bool {
     use craft_ui::contract::{Bind, Show as _};
     let before = *v;
-    // the value at a place of its own (see `cw::in_place`)
+    // a drag holds whatever the count makes of the value (see `cw::held`)
     let key = egui::Id::unique(("ac_count_slider", label, ui.next_auto_id()));
-    let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+    let (x, moved, ()) = crate::cw::held(ui, key, *v as f64, |ui, x| {
         ui.horizontal(|ui| {
             crate::fx_ui::label(ui, label);
             ui.allocate_ui_with_layout(vec2(200.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -346,10 +352,10 @@ pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u3
             });
         });
     });
-    if x.is_finite() {
+    if moved {
         let s = step.max(1) as f64;
         let snapped = lo as f64 + ((x - lo as f64) / s).round() * s;
-        *v = snapped.clamp(lo as f64, hi as f64) as u32;
+        *v = crate::audio::fit(snapped, lo as f64, hi as f64) as u32;
     }
     *v != before
 }

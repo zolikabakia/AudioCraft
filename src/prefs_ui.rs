@@ -122,6 +122,19 @@ fn slider(
     label: &str,
     suffix: &str,
 ) {
+    slider_step(ui, v, default, r, label, suffix, None);
+}
+
+/// [`slider`] moving by `step` (whole numbers: 1), so a drag gives the values the setting keeps.
+fn slider_step(
+    ui: &mut egui::Ui,
+    v: &mut f32,
+    default: f32,
+    r: std::ops::RangeInclusive<f32>,
+    label: &str,
+    suffix: &str,
+    step: Option<f64>,
+) {
     ui.horizontal(|ui| {
         let lr = ui
             .allocate_ui_with_layout(vec2(190.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -132,11 +145,15 @@ fn slider(
         let name = ui
             .interact(lr, ui.scope_id().with(("pref_slider_name", label)), egui::Sense::click())
             .on_hover_text("Double-click to reset to the default");
-        // the value at a place of its own (see `cw::in_place`)
+        // a drag holds whatever the setting makes of the value (see `cw::held`): the whole
+        // numbers of the requests-a-minute slider let go of it after one step
         let key = egui::Id::unique(("ac_pref_slider", label, ui.next_auto_id()));
-        let (x, ()) = crate::cw::in_place(key, *v as f64, |x| {
+        let (x, moved, ()) = crate::cw::held(ui, key, *v as f64, |ui, x| {
             let mut f = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(x), *r.start() as f64..=*r.end() as f64)
                 .layout(craft_ui::form::SliderFieldLayout::Inline);
+            if let Some(s) = step {
+                f = f.step(s);
+            }
             let unit = suffix.trim();
             if !unit.is_empty() {
                 f = f.unit(unit.to_owned());
@@ -147,7 +164,7 @@ fn slider(
         });
         if name.double_clicked() {
             *v = default;
-        } else if x.is_finite() {
+        } else if moved {
             *v = x as f32;
         }
     });
@@ -207,17 +224,20 @@ impl PrefNumber for f64 {
 /// A craft number field over a preference, held to `lo..=hi`, with its unit after it.
 fn num_field<T: PrefNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, hi: f64, unit: &str) {
     let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
-    let mut n = Some(v.to_f64());
-    let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n))
-        .range(lo..=hi)
-        .sizing(craft_ui::contract::Sizing::Content);
-    let unit = unit.trim();
-    if !unit.is_empty() {
-        f = f.unit(unit.to_owned());
-    }
-    f.show(ui);
-    if let Some(x) = n.filter(|x| x.is_finite()) {
-        *v = T::from_f64(x.clamp(lo, hi));
+    // a scrub holds whatever the setting makes of the value (see `cw::held`)
+    let key = egui::Id::unique(("ac_pref_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::held_opt(ui, key, v.to_f64(), |ui, n| {
+        let mut f = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+            .range(lo..=hi)
+            .sizing(craft_ui::contract::Sizing::Content);
+        let unit = unit.trim();
+        if !unit.is_empty() {
+            f = f.unit(unit.to_owned());
+        }
+        f.show(ui);
+    });
+    if let Some(x) = n {
+        *v = T::from_f64(crate::audio::fit(x, lo, hi));
     }
 }
 
@@ -747,7 +767,7 @@ impl App {
                     ),
                 );
                 let mut cores = p.cpu_threads as f32;
-                slider(ui, &mut cores, 0.0, 0.0..=crate::par::cores().min(32) as f32, "Most cores to use (0: all)", "");
+                slider_step(ui, &mut cores, 0.0, 0.0..=crate::par::cores().min(32) as f32, "Most cores to use (0: all)", "", Some(1.0));
                 p.cpu_threads = cores.round().max(0.0) as u32;
                 check(ui, &mut p.gpu_renderer, "Draw through the graphics card's own interface (Direct3D 12, Vulkan or Metal)");
                 note(
@@ -1648,7 +1668,7 @@ impl App {
             note(ui, crate::mcp::LEVELS[p.mcp_level.min(3) as usize].1);
             check(ui, &mut p.mcp_confirm, "Ask me before each change");
             let mut rate = p.mcp_rate_per_min as f32;
-            slider(ui, &mut rate, defaults().mcp_rate_per_min as f32, 5.0..=600.0, "Most requests a minute", "");
+            slider_step(ui, &mut rate, defaults().mcp_rate_per_min as f32, 5.0..=600.0, "Most requests a minute", "", Some(1.0));
             p.mcp_rate_per_min = rate.round().max(1.0) as u32;
             note(
                 ui,

@@ -107,17 +107,20 @@ fn seg_button(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui::Res
 fn bar_number(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f64>, unit: &str, tip: &str) {
     use craft_ui::contract::{Bind, Props as _, Show as _};
     craft_ui::display::Text::new(label.to_owned()).show(ui);
-    let mut n = Some(*v as f64);
-    ui.allocate_ui(egui::vec2(74.0, ui.available_height()), |ui| {
-        craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(&mut n))
-            .range(range.clone())
-            .unit(unit.to_owned())
-            .size(craft_theme::ControlSize::Sm)
-            .tooltip(tip.to_owned())
-            .show(ui);
+    // a scrub holds though the value is kept as f32 (see `cw::held`)
+    let key = egui::Id::unique(("ac_bar_number", label, ui.next_auto_id()));
+    let (n, ()) = crate::cw::held_opt(ui, key, *v as f64, |ui, n| {
+        ui.allocate_ui(egui::vec2(74.0, ui.available_height()), |ui| {
+            craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+                .range(range.clone())
+                .unit(unit.to_owned())
+                .size(craft_theme::ControlSize::Sm)
+                .tooltip(tip.to_owned())
+                .show(ui);
+        });
     });
-    if let Some(x) = n.filter(|x| x.is_finite()) {
-        *v = x.clamp(*range.start(), *range.end()) as f32;
+    if let Some(x) = n {
+        *v = crate::audio::fit(x, *range.start(), *range.end()) as f32;
     }
 }
 

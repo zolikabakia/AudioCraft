@@ -1020,22 +1020,29 @@ fn rack_value(ui: &mut egui::Ui, text: String, w: f32) {
 
 /// The Mix row: Dry, the craft slider (percent), Wet and the value. Returns the new percent.
 fn mix_row(ui: &mut egui::Ui, pct: f32, enabled: bool) -> f32 {
-    let mut v = pct as f64;
+    let mut out = pct;
     ui.horizontal(|ui| {
         rack_label(ui, "Mix:");
         craft_ui::display::Text::new("Dry").shade(craft_ui::display::Shade::Muted).show(ui);
         let w = (ui.available_width() - 90.0).max(40.0);
-        ui.add_sized(vec2(w, 22.0), |ui: &mut egui::Ui| {
-            craft_ui::value_drag::Slider::new(Bind::bound(&mut v), 0.0..=100.0)
-                .label("Mix")
-                .enabled(enabled)
-                .show(ui)
-                .response
+        // a drag holds though the mix is kept as f32 (see `cw::held`)
+        let key = egui::Id::unique(("ac_rack_mix", ui.next_auto_id()));
+        let (v, moved, ()) = crate::cw::held(ui, key, pct as f64, |ui, v| {
+            ui.add_sized(vec2(w, 22.0), |ui: &mut egui::Ui| {
+                craft_ui::value_drag::Slider::new(Bind::bound(v), 0.0..=100.0)
+                    .label("Mix")
+                    .enabled(enabled)
+                    .show(ui)
+                    .response
+            });
         });
+        if moved {
+            out = crate::audio::fit(v, 0.0, 100.0) as f32;
+        }
         craft_ui::display::Text::new("Wet").shade(craft_ui::display::Shade::Muted).show(ui);
-        rack_value(ui, format!("{:.0} %", v), 40.0);
+        rack_value(ui, format!("{:.0} %", if v.is_finite() { v } else { pct as f64 }), 40.0);
     });
-    if v.is_finite() { v.clamp(0.0, 100.0) as f32 } else { pct }
+    out
 }
 
 /// dB scale under the Input/Output meters.

@@ -1,6 +1,6 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(277).md](ISSUES(277).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSUES(278).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
 **On 2026-12-09: 391 fixed**: 363 numbered issues (25 High, 170 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
