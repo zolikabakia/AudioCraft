@@ -48,6 +48,7 @@ mod procs;
 mod rack;
 mod relink;
 mod session;
+mod sessions;
 mod sesx;
 mod shortcuts;
 mod spectral;

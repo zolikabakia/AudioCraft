@@ -9,6 +9,32 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.30.0 (2026-12-10)
+
+### Added
+- **Several sessions open at once:** opening or making a multitrack session keeps the one you
+  were editing open, unchanged (unsaved changes, undo history, pre-renders and its video
+  included), instead of closing it and its media. The Files panel lists every open session;
+  double-click one to edit it again, or use File > Switch to Next Open Session. Opening
+  several sessions together opens them all.
+- Closing: a file another open session uses stays open (File > Close, Close Unused Media,
+  Close Session and Its Media). Closing the session you edit brings forward the one opened
+  last. Close All and quitting ask about every open session with unsaved changes and save
+  each to its own file.
+
+### Changed
+- Opening a session no longer asks to save the open one first (it stays open).
+- A video now goes with the session it was opened in: a newly opened session starts without
+  the previous session's video, and the video comes back with its session.
+
+## 0.29.14 (2026-12-10)
+
+### Fixed
+- **Pre-render:** a bus track with clips of its own (other tracks play into it) now
+  pre-renders those clips too when Pre-render is on; its input from the other tracks and its
+  effects stay live. Before, such a bus was skipped, so the pre-render bar stayed empty over
+  its clips (a session starting with them showed only the later tracks as ready).
+
 ## 0.29.13 (2026-12-10)
 
 ### Fixed (ISSUES.md)

@@ -224,7 +224,8 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `file.relink` | Relink Media... |  | Find media the session cannot find (offline files) or point any session file at another file: search a folder only, or it and every folder inside it, by name (optionally any audio extension, any case), or locate each file by hand. |
 | `file.close_all` | Close All |  | Close every file and the session; anything unsaved is asked about first (Yes, Yes To All, No, No To All, Cancel). |
 | `file.close_unused` | Close Unused Media |  | Close the files that no clip of the session uses. |
-| `file.close_session_media` | Close Session and Its Media |  | Close the session and the files its clips use; unsaved changes are asked about first. |
+| `file.close_session_media` | Close Session and Its Media |  | Close the session and the files its clips use (files another open session uses stay open); unsaved changes are asked about first. The session opened last among the others becomes the one edited. |
+| `file.next_session` | Switch to Next Open Session |  | Edit the next of the open sessions (in the order they were opened); the one edited now stays open as it is. A double-click on a session in the Files panel does the same for that session. |
 | `file.save_selection_as` | Save Selection As... |  | Save only the selected range of the current file as a new WAV file. |
 | `file.save_all` | Save All |  | Save every file and the session that have unsaved changes. |
 | `file.revert` | Revert to Saved |  | Throw away the changes to the current file and load it again from disk (one Undo takes it back). |

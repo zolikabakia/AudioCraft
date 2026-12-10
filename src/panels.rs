@@ -382,23 +382,40 @@ impl App {
         }
         egui::ScrollArea::vertical().id_salt("files_list").auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
             ui.set_min_width(row_w);
-            if let Some(s) = &self.session {
+            // every open session, in the order they were opened: the one being edited in blue
+            // (a click shows it), the others waiting (a double-click makes one the session edited)
+            self.keep_session_order();
+            let mut switch_to: Option<u64> = None;
+            for s in self.session_rows() {
                 let (r, resp) = ui.allocate_exact_size(vec2(row_w, FILE_ROW_H), Sense::click());
-                let on = self.mode == Mode::Multitrack;
+                let on = s.current && self.mode == Mode::Multitrack;
                 if on {
                     ui.painter().rect_filled(r, 0.0, theme::own_or(crate::theme::gray(44), theme::hover()));
                 } else if resp.hovered() {
                     ui.painter().rect_filled(r, 0.0, theme::own_or(crate::theme::gray(45), theme::hover()));
                 }
-                let name_col = if on { theme::time_blue() } else { theme::text() };
-                theme::paint_icon(ui.painter(), Rect::from_min_size(r.min + vec2(4.0, (FILE_ROW_H - 12.0) / 2.0), vec2(12.0, 12.0)), Icon::Multitrack, theme::text());
-                ui.painter().text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, format!("{}{}", s.name, if s.dirty { " *" } else { "" }), FontId::proportional(12.0), name_col);
+                let name_col = if on { theme::time_blue() } else if s.current { theme::text() } else { theme::text_dim() };
+                theme::paint_icon(ui.painter(), Rect::from_min_size(r.min + vec2(4.0, (FILE_ROW_H - 12.0) / 2.0), vec2(12.0, 12.0)), Icon::Multitrack, if s.current { theme::text() } else { theme::text_dim() });
+                let name = format!("{}{}", s.name, if s.dirty { " *" } else { "" });
+                let name_w = (widths[0] - 20.0).max(10.0);
+                let shown = middle_ellipsis(ui.painter(), &name, FontId::proportional(12.0), name_w);
+                ui.painter().with_clip_rect(Rect::from_min_max(pos2(r.left() + 22.0, r.top()), pos2(r.left() + 22.0 + name_w, r.bottom()))).text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, shown, FontId::proportional(12.0), name_col);
                 ui.painter().text(pos2(r.left() + col_x(3), r.center().y), egui::Align2::LEFT_CENTER, format!("{} Hz", s.rate), FontId::proportional(11.0), theme::text_dim());
                 let bits = if s.bits == 32 { "32f".to_string() } else { format!("{}", s.bits) };
                 ui.painter().text(pos2(r.left() + col_x(5), r.center().y), egui::Align2::LEFT_CENTER, bits, FontId::proportional(11.0), theme::text_dim());
-                if resp.clicked() {
-                    self.pending_cmd = Some("multi");
+                let place = s.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Not saved yet".into());
+                let tip = if s.current { place } else { format!("{place}\nDouble-click to edit this session") };
+                let resp = resp.on_hover_text(tip);
+                if s.current {
+                    if resp.clicked() {
+                        self.pending_cmd = Some("multi");
+                    }
+                } else if resp.double_clicked() {
+                    switch_to = Some(s.uid);
                 }
+            }
+            if let Some(uid) = switch_to {
+                self.switch_session(uid);
             }
             for f in &self.files {
                 let (r, resp) = ui.allocate_exact_size(vec2(row_w, FILE_ROW_H), Sense::click_and_drag());

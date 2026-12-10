@@ -1979,7 +1979,7 @@ fn item307_the_file_on_screen_stays_when_another_session_opens() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// REVIEW item 306: a replaced session's media that fails to load opens nothing over the new one.
+/// REVIEW item 306: a waiting session's media that fails to load opens nothing over the new one.
 #[test]
 fn item306_a_replaced_sessions_failed_media_opens_no_relink() {
     use crate::tests_app::{Harness, wait_for};
@@ -1991,7 +1991,8 @@ fn item306_a_replaced_sessions_failed_media_opens_no_relink() {
     wait_for(&mut h, &|h| h.app.imports.is_empty());
     h.frames(2);
     assert!(h.app.relink.is_none(), "no Relink Media over session B");
-    assert!(h.app.offline.is_empty(), "no ghost offline file");
+    // A is still open (waiting): only its own file may be marked offline, for when it comes back
+    assert!(h.app.offline.keys().all(|id| h.app.parked_uses(*id)), "no ghost offline file");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -5872,4 +5873,172 @@ fn a_thumb_drag_on_the_requests_slider_follows_the_pointer() {
     assert!(rises(&seen.iter().map(|v| -v).collect::<Vec<_>>()) >= 9, "the drag stopped: {seen:?}");
     assert!(*seen.last().expect("values") < 200.0, "followed the pointer down: {seen:?}");
     assert_eq!(r2, r, "the window did not move");
+}
+
+/// The person's session (Colors): a bus that holds the session's first clips (other tracks
+/// play into it) has Pre-render on: its own clips are rendered too, so the pre-render bar is
+/// ready from the session's start, and playback with the renders sounds as it does live (the
+/// bus's input from the other tracks and its effects stay live).
+#[test]
+fn a_bus_with_clips_pre_renders_its_own_clips() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(2);
+    let bus_id = {
+        let s = h.app.session.as_mut().unwrap();
+        // Track 2 (clips from 0 s) becomes a bus with a rack; Track 1 (from 0.5 s) plays into it
+        let bus_id = s.tracks[1].id;
+        s.tracks[1].bus = true;
+        s.tracks[1].rack.push(EffectSlot::new(Effect::Amplify { gain_db: -6.0 }));
+        s.tracks[1].fx.pre_fader = true;
+        s.tracks[0].io.output = crate::session::Session::bus_name_for(bus_id);
+        s.tracks[0].prerender = true;
+        s.tracks[1].prerender = true;
+        s.touch();
+        bus_id
+    };
+    h.app.finish_prerenders();
+    assert!(h.app.prerender.contains_key(&bus_id), "the bus's own clips were rendered");
+    let g = h.app.prerender_gauge().expect("gauge");
+    assert_eq!(g.tracks, 2);
+    assert_eq!(g.ready, vec![(0.0, 9.5)], "ready from the session's start: {g:?}");
+    // playback with the renders sounds as it does live
+    let s = h.app.session.as_ref().unwrap();
+    let files = &h.app.files;
+    let pre = &h.app.prerender;
+    let look = |id: u64| files.iter().find(|f| f.id == id).map(|f| f.data.clone());
+    let with = s.snapshot_with(&look, &|t| pre.get(&t).map(|c| c.range()));
+    assert!(with.tracks[1].pre.is_some(), "the mix carries the bus's render");
+    let live = s.snapshot(&look);
+    let a = crate::session::mixdown(&with, s.rate, 0.0, 6.0);
+    let b = crate::session::mixdown(&live, s.rate, 0.0, 6.0);
+    let peak = b.ch[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let diff = a.ch[0].iter().zip(&b.ch[0]).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));
+    assert!(peak > 0.05, "there is sound ({peak})");
+    assert!(diff < 1e-3, "rendered playback matches live playback (diff {diff})");
+}
+
+/// Several sessions open at once: opening another session puts the one being edited aside
+/// (open, unsaved changes, undo history and video kept); the Files panel lists both and a
+/// double-click on the waiting one makes it the session edited again, as it was. The video
+/// goes with its session: the new session starts without the old one's video.
+#[test]
+fn sessions_wait_side_by_side_and_come_back_on_a_double_click() {
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    let dir = std::env::temp_dir().join(format!("ac-multi-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(2);
+    // B on disk; the open session gets an edit with an undo step, and a video
+    let b = dir.join("B.acsession");
+    h.app.session.as_mut().unwrap().path = Some(b.clone());
+    h.app.session.as_mut().unwrap().name = "B".into();
+    h.app.save_session(false);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.path = None;
+        s.name = "Work".into();
+        s.tracks[0].volume_db = -7.0;
+        s.touch();
+    }
+    h.app.session_push("Track Volume");
+    let hist_len = h.app.session_hist.len();
+    h.app.video = VideoState::Ready(Box::new(VideoMedia::new(dir.join("clip.mp4"), VideoInfo { duration: 1.0, width: 4, height: 4, fps: 10.0 })));
+    h.app.screenshot = None;
+    h.app.open_paths_asking(vec![b.clone()]);
+    h.frames(2);
+    assert!(h.app.close_queue.is_none(), "nothing asked");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(b.as_path()), "B is the session edited");
+    assert!(matches!(h.app.video, VideoState::Empty), "the old session's video went with it");
+    assert_eq!(h.app.extra.parked.len(), 1);
+    let rows = h.app.session_rows();
+    assert_eq!(rows.iter().map(|r| (r.name.clone(), r.current)).collect::<Vec<_>>(), vec![("Work".to_string(), false), ("B".to_string(), true)], "both listed, in the order opened");
+    // the Files panel's row for "Work": a double-click brings it back
+    h.frames(2);
+    let r = crate::tests_app::find_named(&mut h, "Work *").or_else(|| text_rect(&mut h, "Work *")).expect("the Work row");
+    let dbl = |pos| {
+        let b = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        vec![egui::Event::PointerMoved(pos), b(true), b(false), b(true), b(false)]
+    };
+    h.frames_with(1, dbl(r.center()));
+    h.frames(2);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.name, "Work", "back to the work");
+    assert!(s.dirty && s.tracks[0].volume_db == -7.0, "as it was, unsaved");
+    assert_eq!(h.app.session_hist.len(), hist_len, "with its undo history");
+    assert!(matches!(&h.app.video, VideoState::Ready(m) if m.path == dir.join("clip.mp4")), "and its video");
+    assert_eq!(h.app.extra.parked.len(), 1, "B waits now");
+    // Undo works on the session that came back
+    h.app.undo();
+    assert_ne!(h.app.session.as_ref().unwrap().tracks[0].volume_db, -7.0, "its own undo step");
+    // File > Switch to Next Open Session: B again, then back to the work
+    let ctx = h.ctx.clone();
+    assert!(h.app.exec("file.next_session", &ctx).is_ok());
+    assert_eq!(h.app.session.as_ref().unwrap().name, "B");
+    assert!(h.app.exec("file.next_session", &ctx).is_ok());
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work");
+    h.app.screenshot = Some(dir.join("shot.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The text `t` drawn in the window, if it is (the Files panel paints its rows).
+fn text_rect(h: &mut crate::tests_app::Harness, t: &str) -> Option<egui::Rect> {
+    dialog_texts(h, &[]).into_iter().find(|(x, _)| x == t).map(|(_, r)| r)
+}
+
+/// With several sessions open: a file another open session plays stays open (File > Close,
+/// Close Unused, Close Session and Its Media); closing the session edited brings the one
+/// opened last forward; Save Changes asks about every open session when quitting and saves
+/// each to its own file; Close All closes them all.
+#[test]
+fn closing_with_several_sessions_open() {
+    use crate::dock::CloseItem;
+    use crate::filecmds::CloseAfter;
+    let dir = std::env::temp_dir().join(format!("ac-multi-close-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.screenshot = None;
+    let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let wav = dir.join("a.wav");
+    crate::audio::save_wav(&wav, &d, 16, false).unwrap();
+    let id = h.app.add_file("a.wav".into(), Some(wav.clone()), d, 16, false, "test");
+    // session A plays the file; then session B is made: A waits
+    let mut a = crate::session::Session::new("A", 48000, 1);
+    let mut c = b3_clip(1, 0.0, 1.0);
+    c.file_id = id;
+    a.tracks[0].clips.push(c);
+    a.path = Some(dir.join("A.acsession"));
+    h.app.session = Some(a);
+    h.app.session_push("Add Clip");
+    h.app.session.as_mut().unwrap().touch();
+    assert!(h.app.park_session());
+    h.app.session = Some(crate::session::Session::new("B", 48000, 1));
+    h.app.session_push("New Session");
+    // A's file stays open while A is open
+    h.app.close_file(id);
+    assert!(h.app.file(id).is_some(), "File > Close keeps a file another session plays");
+    h.app.finish_close_after(CloseAfter::Unused);
+    assert!(h.app.file(id).is_some(), "Close Unused keeps it too");
+    // quitting asks about every open session with changes
+    h.app.session.as_mut().unwrap().touch();
+    let items = h.app.unsaved_items();
+    let a_uid = h.app.extra.parked[0].session.uid;
+    assert!(items.contains(&CloseItem::Parked(a_uid)), "the waiting session is asked about: {items:?}");
+    // its Save saves A to A's file, and B stays the session edited
+    h.app.save_parked(a_uid, false);
+    assert!(dir.join("A.acsession").is_file(), "A saved to its own file");
+    assert!(!h.app.parked_unsaved(a_uid), "A has no unsaved changes now");
+    assert_eq!(h.app.session.as_ref().unwrap().name, "B");
+    // closing B (and its media): A comes forward, and its file is still open
+    h.app.finish_close_after(CloseAfter::SessionAndMedia);
+    assert_eq!(h.app.session.as_ref().map(|s| s.name.clone()), Some("A".to_string()), "A comes forward");
+    assert!(h.app.extra.parked.is_empty());
+    assert!(h.app.file(id).is_some());
+    // Close All: every session goes
+    assert!(h.app.park_session());
+    h.app.session = Some(crate::session::Session::new("C", 48000, 1));
+    h.app.finish_close_after(CloseAfter::All);
+    assert!(h.app.session.is_none() && h.app.extra.parked.is_empty(), "every session closed");
+    assert!(h.app.file(id).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
 }

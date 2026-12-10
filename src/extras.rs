@@ -100,6 +100,10 @@ pub struct BatchRun {
 }
 
 pub struct Extras {
+    /// The open sessions that are not the one being edited (see `sessions.rs`).
+    pub parked: Vec<crate::sessions::ParkedSession>,
+    /// Every open session's `uid`, in the order they were opened (the Files panel's order).
+    pub session_order: Vec<u64>,
     pub seeker: Option<crate::video::FrameSeeker>,
     /// Full-frame-rate frames while playing.
     pub play_stream: Option<crate::video::PlayStream>,
@@ -259,6 +263,8 @@ pub struct Extras {
 impl Default for Extras {
     fn default() -> Self {
         Extras {
+            parked: Vec::new(),
+            session_order: Vec::new(),
             seeker: None,
             play_stream: None,
             video_lead: 0.0,

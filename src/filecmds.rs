@@ -79,7 +79,13 @@ pub const MORE_COMMANDS: &[Cmd] = more![
         "file.close_session_media",
         "Close Session and Its Media",
         "",
-        "Close the session and the files its clips use; unsaved changes are asked about first."
+        "Close the session and the files its clips use (files another open session uses stay open); unsaved changes are asked about first. The session opened last among the others becomes the one edited."
+    ),
+    (
+        "file.next_session",
+        "Switch to Next Open Session",
+        "",
+        "Edit the next of the open sessions (in the order they were opened); the one edited now stays open as it is. A double-click on a session in the Files panel does the same for that session."
     ),
     (
         "file.save_selection_as",
@@ -916,6 +922,20 @@ impl App {
         {
             items.insert(0, CloseItem::Session);
         }
+        // Close All closes the other open sessions too: each with changes is asked about
+        if matches!(after, CloseAfter::All) {
+            let parked: Vec<CloseItem> = self
+                .extra
+                .parked
+                .iter()
+                .filter(|p| p.session.worth_asking())
+                .map(|p| CloseItem::Parked(p.session.uid))
+                .collect();
+            let at = items.iter().position(|i| *i == CloseItem::Session).map_or(0, |k| k + 1);
+            for (k, it) in parked.into_iter().enumerate() {
+                items.insert(at + k, it);
+            }
+        }
         if self.close_queue.is_some() {
             // a question is up already (a session waiting to open, a file): one at a time
             self.status = "Answer the Save Changes question first".into();
@@ -941,6 +961,9 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        // what the other open sessions play (or an undo step of theirs) stays open, except
+        // when everything closes
+        let parked = |id: &u64| self.parked_uses(*id);
         match after {
             CloseAfter::All => (true, self.files.iter().map(|f| f.id).collect()),
             CloseAfter::SessionAndMedia => (
@@ -948,7 +971,7 @@ impl App {
                 self.files
                     .iter()
                     .map(|f| f.id)
-                    .filter(|id| used.contains(id))
+                    .filter(|id| used.contains(id) && !parked(id))
                     .collect(),
             ),
             CloseAfter::Unused => {
@@ -961,7 +984,7 @@ impl App {
                     self.files
                         .iter()
                         .map(|f| f.id)
-                        .filter(|id| !used.contains(id) && !in_history.contains(id))
+                        .filter(|id| !used.contains(id) && !in_history.contains(id) && !parked(id))
                         .collect(),
                 )
             }
@@ -973,7 +996,12 @@ impl App {
         let (session, files) = self.close_targets(after);
         self.close_after = None;
         self.stop();
-        if session && self.session.is_some() {
+        if matches!(after, CloseAfter::All) {
+            // the other open sessions close too (their questions were asked)
+            self.extra.parked.clear();
+        }
+        let closed_session = session && self.session.is_some();
+        if closed_session {
             self.forget_session_work();
             self.session = None;
             self.session_hist.clear();
@@ -984,6 +1012,10 @@ impl App {
         let n = files.len();
         for id in files {
             self.close_file(id);
+        }
+        if closed_session {
+            // its video goes with it; the session opened last among the others comes forward
+            self.session_closed();
         }
         if self.session.is_none() && self.mode == Mode::Multitrack {
             self.mode = Mode::Waveform;
@@ -1146,6 +1178,16 @@ impl App {
                     return Err("There is no multitrack session, so no file is in use.".into());
                 }
                 self.close_with_prompt(CloseAfter::Unused);
+            }
+            "file.next_session" => {
+                self.keep_session_order();
+                let order = self.extra.session_order.clone();
+                if order.len() < 2 {
+                    return Err("Only one session is open.".into());
+                }
+                let cur = self.session.as_ref().map(|s| s.uid);
+                let at = cur.and_then(|u| order.iter().position(|x| *x == u)).map_or(0, |i| (i + 1) % order.len());
+                self.switch_session(order[at]);
             }
             "file.close_session_media" => {
                 if self.session.is_none() {

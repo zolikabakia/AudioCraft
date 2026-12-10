@@ -1280,6 +1280,8 @@ impl App {
                     "file.close_session_media",
                     &ctx,
                 );
+                let several = this.extra.parked.len() + usize::from(has_session) > 1;
+                this.menu_cmd(ui, several, "Switch to Next Open Session", "file.next_session", &ctx);
                 this.menu_cmd(ui, has_session, "Relink Media...", "file.relink", &ctx);
                 crate::cmenu::sep(ui);
                 if crate::cmenu::item(ui, has_file || has_session, "Save", "Ctrl+S", "")
