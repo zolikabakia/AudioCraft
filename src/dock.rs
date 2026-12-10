@@ -2712,7 +2712,7 @@ impl App {
 
 impl App {
     /// What still has unsaved changes, as close-prompt items.
-    fn unsaved_items(&self) -> Vec<CloseItem> {
+    pub(crate) fn unsaved_items(&self) -> Vec<CloseItem> {
         let mut v: Vec<CloseItem> = self
             .files
             .iter()
@@ -2723,6 +2723,8 @@ impl App {
             && s.worth_asking() {
                 v.push(CloseItem::Session);
             }
+        // the other open sessions with changes are asked about too
+        v.extend(self.extra.parked.iter().filter(|p| p.session.worth_asking()).map(|p| CloseItem::Parked(p.session.uid)));
         v
     }
 
@@ -2737,6 +2739,7 @@ impl App {
                 .as_ref()
                 .map(|s| s.worth_asking())
                 .unwrap_or(false),
+            CloseItem::Parked(uid) => self.parked_unsaved(uid),
         }
     }
 
@@ -2784,7 +2787,6 @@ impl App {
                             }
                         }
                         *quit = true;
-                        self.pending = None;
                     }
                     None => self.close_queue = Some((items, true)),
                 }
@@ -2837,6 +2839,7 @@ impl App {
                 .as_ref()
                 .map(|s| s.name.clone())
                 .unwrap_or_default(),
+            CloseItem::Parked(uid) => self.parked_name(uid),
         };
         let more = queue.len() > 1;
         // 0 yes, 1 yes to all, 2 save as new, 3 no, 4 no to all, 5 cancel
@@ -2957,6 +2960,7 @@ impl App {
                 app.save_file(id, as_new);
             }
             CloseItem::Session => app.save_session(as_new),
+            CloseItem::Parked(uid) => app.save_parked(uid, as_new),
         };
         match choice {
             Some(0) | Some(2) => {
@@ -2999,9 +3003,8 @@ impl App {
                 }
             }
             Some(5) => {
-                // Cancel: nothing more closes, and a session waiting to open stays closed
+                // Cancel: nothing more closes
                 self.close_after = None;
-                self.pending = None;
                 self.extra.close_also.clear();
                 return;
             }
@@ -3049,38 +3052,7 @@ impl App {
                 self.close_file(id);
             }
         }
-        // the one action waiting for this answer (there is never more than one), checked
-        // against what it works on now; still unsaved (the question was never answered), it is
-        // asked again
-        let let_go = self.session_let_go || !self.item_unsaved(CloseItem::Session);
         self.session_let_go = false;
-        match self.pending.take() {
-            _ if quit => {}
-            None => {}
-            Some(crate::app::Pending::Insert { file }) => {
-                if self.file(file).is_none() {
-                    self.message(
-                        "Not inserted",
-                        "The file to insert was closed while the question was up, so nothing was inserted and the session was kept as it was.",
-                    );
-                } else if let_go {
-                    self.insert_into_session_now(file, true);
-                } else {
-                    self.pending = Some(crate::app::Pending::Insert { file });
-                    self.close_queue = Some((vec![CloseItem::Session], false));
-                }
-            }
-            Some(crate::app::Pending::Open { session, files }) => {
-                // the answer came: the load is tried (rule R3), nothing checked on disk before
-                // it; a session that did not open opens its files on their own and says so
-                if let_go {
-                    self.open_session_with(&session, files);
-                } else {
-                    self.pending = Some(crate::app::Pending::Open { session, files });
-                    self.close_queue = Some((vec![CloseItem::Session], false));
-                }
-            }
-        }
         if quit {
             self.closing = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -3093,6 +3065,8 @@ impl App {
 pub enum CloseItem {
     File(u64),
     Session,
+    /// Another open session (not the one being edited), by its `uid`.
+    Parked(u64),
 }
 
 /// (approximate loudness LUFS, RMS dB, peak dB) of the whole file.

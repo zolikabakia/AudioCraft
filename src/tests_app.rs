@@ -6191,8 +6191,8 @@ fn send_delays_bus_loops_and_prerender_keys() {
     assert_ne!(h.app.prerender_key(&u), k1, "its knob renders again");
 }
 
-/// Fourth review. A session double-clicked into the running window asks about unsaved changes
-/// first (Cancel keeps the open one, Don't Save opens the new one), and nothing is opened while
+/// Fourth review. A session double-clicked into the running window opens beside the unsaved
+/// work (which stays open, put aside, as it was; nothing is asked), and nothing is opened while
 /// exporting. Held-back sound plays out after a clip ends; a pre-fader send before a post-fader
 /// rack waits for the rack's latency; a pre-render keeps its polarity once and follows the
 /// automation switch.
@@ -6221,20 +6221,16 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
     h.app.extra.open_requests = Some(rx);
     tx.send(vec![a.clone()]).unwrap();
     h.frames(2);
-    assert_eq!(h.app.pending_open(), Some(a.as_path()), "the session waits for the answer");
-    assert!(h.app.close_queue.is_some() || shows_text(&mut h, "Save changes"), "the save prompt is up");
-    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "nothing replaced yet");
-    // Cancel: the open session stays, the double-clicked one is let go
-    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
-    assert!(h.app.pending.is_none());
-    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "Cancel keeps the work");
-    // again, and Don't Save: the new session opens
+    // it opens at once; the unsaved work stays open, put aside, as it was
+    assert!(h.app.close_queue.is_none(), "nothing to ask: nothing is replaced");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(a.as_path()), "the new session is the one edited");
+    assert_eq!(h.app.extra.parked.len(), 1);
+    assert_eq!(h.app.extra.parked[0].session.name, "Work");
+    assert!(h.app.extra.parked[0].session.dirty, "its changes are kept");
+    // handed over again: already open, not opened twice
     tx.send(vec![a.clone()]).unwrap();
     h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
-    h.frames(3);
-    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(a.as_path()), "Don't Save opens it");
+    assert_eq!(h.app.extra.parked.len(), 1, "not opened twice");
     // busy exporting: nothing opens, and it says why
     let (_keep, done) = std::sync::mpsc::channel();
     h.app.extra.video_export = Some(crate::extras::VideoExportJob {
@@ -6352,7 +6348,6 @@ fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
     h.app.close_after = Some(crate::filecmds::CloseAfter::All);
     h.app.open_paths_asking(vec![a.clone()]);
     assert_eq!(h.app.close_queue, Some(q), "the question is untouched");
-    assert!(h.app.pending.is_none());
     // the reason waits behind the question (never over it)
     // the reason shows at once (the question steps aside while it is read)
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("Answer the Save Changes question")));
@@ -6360,34 +6355,21 @@ fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
     h.app.close_after = None;
     h.app.dialog = None;
     h.app.extra.dialog_queue.clear();
-    // the session question up; Ctrl+W on an edited file joins it, after the session
+    // the session opens beside the unsaved work, which stays open (put aside); a
+    // double-click on it in the Files panel brings it back
     h.app.open_paths_asking(vec![a.clone()]);
-    assert_eq!(h.app.pending_open(), Some(a.as_path()));
-    let fid = h.app.files[0].id;
-    if let Some(f) = h.app.file_mut(fid) {
-        f.saved_pos = None;
-    }
-    assert!(h.app.item_unsaved(CloseItem::File(fid)), "the file has unsaved changes"); {
-        h.app.request_close_file(fid);
-        let q = h.app.close_queue.clone().unwrap().0;
-        assert_eq!(q.first(), Some(&CloseItem::Session), "the session question stays first: {q:?}");
-        assert!(q.contains(&CloseItem::File(fid)));
-    }
-    // a question that ends without the session being answered: asked again, never replaced
-    h.app.close_queue = Some((vec![], false));
-    h.frames(2);
-    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "not replaced without an answer");
-    assert_eq!(h.app.pending_open(), Some(a.as_path()));
-    assert_eq!(h.app.close_queue.as_ref().map(|q| q.0.clone()), Some(vec![CloseItem::Session]), "asked again");
-    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
-    h.app.close_queue = None;
+    assert!(h.app.close_queue.is_none(), "nothing asked");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(a.as_path()));
+    let work = h.app.extra.parked.iter().find(|p| p.session.name == "Work").map(|p| p.session.uid).expect("the work is still open");
+    assert!(h.app.switch_session(work));
+    assert_eq!(h.app.session.as_ref().unwrap().name, "Work", "back as it was");
     // the session already open: not reloaded over its edits
     h.app.session.as_mut().unwrap().path = Some(a.clone());
     let edited = h.app.session.as_ref().unwrap().tracks[0].volume_db;
     h.app.open_paths_asking(vec![a.clone()]);
     assert_eq!(h.app.session.as_ref().unwrap().tracks[0].volume_db, edited, "edits kept");
     assert!(h.app.status.contains("already open"), "{}", h.app.status);
-    assert!(h.app.close_queue.is_none() && h.app.pending.is_none());
+    assert!(h.app.close_queue.is_none());
     // .xml: a session only when it holds one
     let markers = dir.join("markers.xml");
     std::fs::write(&markers, "<?xml version=\"1.0\"?><markers><marker/></markers>").unwrap();
@@ -6396,12 +6378,13 @@ fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
     assert!(!crate::library::is_session_file(&markers));
     assert!(crate::library::is_session_file(&sx));
     assert!(crate::library::is_session_file(std::path::Path::new("x.SESX")));
-    // several sessions: the first opens, the others are named
+    // several sessions: each opens (C is not there, so it says so), the first is shown
     h.app.screenshot = Some(dir.join("shot.png"));
     let b = dir.join("B.acsession");
     std::fs::copy(&a, &b).unwrap();
     h.app.open_paths_asking(vec![b.clone(), dir.join("C.sesx")]);
-    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, m)) if t == "One session at a time" && m.contains("C.sesx")));
+    assert!(!h.app.extra.parked.iter().any(|p| p.session.path.as_deref() == Some(dir.join("C.sesx").as_path())), "C is not there");
+    assert!(matches!(&h.app.dialog, Some(Dialog::Message(..) | Dialog::RecentUnopened { .. })) || h.app.extra.dialog_queue.iter().any(|d| matches!(d, Dialog::Message(..))), "C's failure is said");
     assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(b.as_path()));
     h.app.dialog = None;
     let _ = std::fs::remove_dir_all(&dir);
@@ -6578,17 +6561,15 @@ fn every_way_to_open_a_session_asks_first() {
         s.touch();
     }
     h.app.screenshot = None;
-    // a drop (or Open Recent): straight into open_path, which now asks first
+    // a drop (or Open Recent): straight into open_path, which opens it beside the work
     h.app.open_path(&a);
-    assert_eq!(h.app.pending_open(), Some(a.as_path()), "asked, not replaced");
+    assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(a.as_path()), "opened");
+    let work = h.app.extra.parked.iter().find(|p| p.session.name == "Work" && p.session.dirty).map(|p| p.session.uid).expect("the unsaved work stays open");
+    assert!(h.app.switch_session(work));
     assert_eq!(h.app.session.as_ref().unwrap().name, "Work");
-    // and while that question is up, another drop is refused
-    let before = h.app.files.len();
-    h.frames(1);
-    h.app.open_paths_asking(vec![dir.join("x.wav")]);
-    assert_eq!(h.app.files.len(), before);
+    // the rest is about one session: the one opened beside it goes
+    h.app.extra.parked.clear();
     h.app.close_queue = None;
-    h.app.pending = None;
     h.app.dialog = None;
     // Ctrl+W during Close Session's question: that file closes once answered
     let fid = h.app.files[0].id;
@@ -6601,6 +6582,7 @@ fn every_way_to_open_a_session_asks_first() {
         h.app.request_close_file(fid);
         assert!(h.app.extra.close_also.contains(&fid));
         // Don't Save Any answers both
+        h.frames(2);
         let r = find_all_named(&mut h, "Don't Save Any").into_iter().next().expect("Don't Save Any");
         h.click(r.center());
         h.frames(3);
@@ -6676,15 +6658,13 @@ fn every_entry_point_opens_through_one_door() {
         s.touch();
     }
     h.app.screenshot = None;
-    // a drop of the session and an audio file: asked first, nothing goes into "Work"
+    // a drop of the session and an audio file: opened at once, nothing goes into "Work"
     let work_tracks = h.app.session.as_ref().unwrap().tracks.len();
     h.app.open_paths_asking(vec![wav.clone(), a.clone()]);
-    assert_eq!(h.app.pending_open(), Some(a.as_path()));
-    assert!(matches!(&h.app.pending, Some(crate::app::Pending::Open { files, .. }) if files == &vec![wav.clone()]));
-    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), work_tracks, "the old session gets nothing");
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
+    assert!(
+        h.app.extra.parked.iter().any(|p| p.session.name == "Work" && p.session.tracks.len() == work_tracks),
+        "the old session gets nothing and stays open"
+    );
     wait_for(&mut h, &|h| h.app.pending_placements.is_empty() && h.app.files.iter().all(|f| f.data.frames() > 0));
     h.frames(2);
     let s = h.app.session.as_ref().unwrap();
@@ -6693,15 +6673,17 @@ fn every_entry_point_opens_through_one_door() {
     let fid = h.app.files.iter().find(|f| f.path.as_deref() == Some(wav.as_path())).map(|f| f.id).expect("the audio");
     assert!(s.tracks.last().unwrap().clips.iter().any(|c| c.file_id == fid), "the clip is in the new session");
     assert_eq!(h.app.mode, Mode::Multitrack);
-    // several sessions in one call: the first opens, the rest are named
+    // several sessions in one call: all open, the first is the one shown
     h.app.screenshot = Some(dir.join("shot.png"));
     let b = dir.join("B.acsession");
     std::fs::copy(&a, &b).unwrap();
     let c = dir.join("C.acsession");
     std::fs::copy(&a, &c).unwrap();
     h.app.open_paths_asking(vec![b.clone(), c.clone()]);
-    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, m)) if t == "One session at a time" && m.contains("C.acsession")));
+    assert!(h.app.extra.parked.iter().any(|p| p.session.path.as_deref() == Some(c.as_path())), "C is open too");
     assert_eq!(h.app.session.as_ref().unwrap().path.as_deref(), Some(b.as_path()));
+    // the rest is about one session: the others go
+    h.app.extra.parked.clear();
     h.app.dialog = None;
     // refused while busy: the editor stays where it is (Open Recent used to switch first)
     let (_keep, done) = std::sync::mpsc::channel();
@@ -6737,6 +6719,7 @@ fn every_entry_point_opens_through_one_door() {
         }
         h.app.close_with_prompt(crate::filecmds::CloseAfter::SessionAndMedia);
         h.app.request_close_file(used);
+        h.frames(2);
         let r = find_all_named(&mut h, "Don't Save Any").into_iter().next().expect("Don't Save Any");
         h.click(r.center());
         h.frames(3);
@@ -7026,15 +7009,11 @@ fn one_check_for_what_is_on_screen() {
     assert!(h.app.dialog.is_none() && h.app.extra.mismatch_queue.len() == 1, "waits for Relink Media");
     h.app.relink = None;
     h.app.extra.mismatch_queue.clear();
-    // Insert into > New Multitrack Session asks about the unsaved session first
+    // Insert into > New Multitrack Session: at once, the unsaved session stays open beside it
     h.app.current = Some(fid);
-    let tracks_before = h.app.session.as_ref().unwrap().tracks.len();
+    let parked_before = h.app.extra.parked.len();
     h.app.insert_current_into_multitrack(true);
-    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
-    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), tracks_before, "nothing replaced yet");
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
+    assert_eq!(h.app.extra.parked.len(), parked_before + 1, "the unsaved session is put aside, not replaced");
     h.frames(2);
     let s = h.app.session.as_ref().unwrap();
     assert_eq!(s.name, "Untitled Session", "the new session");
@@ -7073,22 +7052,16 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     dirty(&mut h);
     h.app.screenshot = None;
     let name = h.app.session.as_ref().unwrap().name.clone();
-    // 1. the file being inserted is closed while the question is up: Don't Save keeps all
+    // 1. Insert into > New Multitrack Session: at once, beside the unsaved session (kept open)
     let fid = h.app.files[0].id;
     h.app.current = Some(fid);
     h.app.insert_current_into_multitrack(true);
-    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
-    h.app.files.retain(|f| f.id != fid);
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
-    h.frames(2);
-    assert_eq!(h.app.session.as_ref().unwrap().name, name, "the session is kept, not replaced by an empty one");
+    assert!(h.app.close_queue.is_none(), "nothing asked");
+    assert!(h.app.extra.parked.iter().any(|p| p.session.name == name && p.session.dirty), "the unsaved session stays open");
     assert!(
-        matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not inserted" && b.contains("closed while the question was up")),
-        "said in a message, not only the status bar"
+        h.app.session.as_ref().unwrap().tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == fid)),
+        "the file is in the new session"
     );
-    h.app.dialog = None;
     // 2. Enter answers Save, the save fails: its message stays on screen
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -7124,29 +7097,6 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     assert!(h.app.extra.dialog_queue.iter().any(|d| matches!(d, Dialog::Message(t, _) if t == "Later")));
     h.app.extra.dialog_queue.clear();
     h.app.dialog = None;
-    // 7. an insert and an open waiting together: the insert, and no question about it
-    let fid = h.app.files[0].id;
-    let other = dir.join("Other.acsession");
-    let saved_path = h.app.session.as_ref().unwrap().path.clone();
-    h.app.session.as_mut().unwrap().path = Some(other.clone());
-    h.app.save_session(false);
-    h.app.session.as_mut().unwrap().path = saved_path;
-    dirty(&mut h);
-    h.app.current = Some(fid);
-    h.app.insert_current_into_multitrack(true);
-    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }));
-    // a second request while one waits is refused, with a message (never queued behind it)
-    h.app.open_paths_asking(vec![other.clone()]);
-    assert_eq!(h.app.pending, Some(crate::app::Pending::Insert { file: fid }), "still the insert");
-    assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Not opened"));
-    h.app.dialog = None;
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
-    h.frames(2);
-    assert_eq!(h.app.session.as_ref().unwrap().name, "Untitled Session", "the insert ran");
-    assert!(h.app.close_queue.is_none(), "no question about the session just made");
-    assert!(h.app.pending.is_none());
     h.app.screenshot = Some(dir.join("shot.png"));
     // 4. whitespace on both sides of the =
     for (head, want) in [
@@ -7171,7 +7121,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
 /// file is gone opens its files on their own and says so.
 #[test]
 fn one_thing_on_top_and_one_action_waiting() {
-    use crate::app::{Dialog, Pending};
+    use crate::app::Dialog;
     use crate::dock::CloseItem;
     let dir = std::env::temp_dir().join(format!("ac-twelfth-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -7230,15 +7180,11 @@ fn one_thing_on_top_and_one_action_waiting() {
     crate::audio::save_wav(&wav, &d, 16, false).unwrap();
     let gone = dir.join("gone.acsession");
     h.app.session.as_mut().unwrap().path = None;
-    h.app.pending = Some(Pending::Open { session: gone.clone(), files: vec![wav.clone()] });
-    h.app.close_queue = Some((vec![CloseItem::Session], false));
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
+    h.app.open_session_with(&gone, vec![wav.clone()]);
     h.frames(2);
     assert!(h.app.files.iter().any(|f| f.path.as_deref() == Some(wav.as_path())), "its file opened on its own");
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("opened on their own")));
-    assert!(h.app.pending.is_none() && h.app.close_queue.is_none(), "asked once, nothing left waiting");
+    assert!(h.app.close_queue.is_none(), "nothing left waiting");
     h.app.screenshot = Some(dir.join("shot.png"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -7249,7 +7195,7 @@ fn one_thing_on_top_and_one_action_waiting() {
 /// and assistants' edits are refused. A missing session's message counts what really opened.
 #[test]
 fn nothing_gets_past_the_question() {
-    use crate::app::{Dialog, Pending};
+    use crate::app::Dialog;
     use crate::dock::CloseItem;
     let dir = std::env::temp_dir().join(format!("ac-thirteenth-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -7297,11 +7243,7 @@ fn nothing_gets_past_the_question() {
     let real = dir.join("real.wav");
     let d = crate::dsp::gen_tone(48000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&real, &d, 16, false).unwrap();
-    h.app.pending = Some(Pending::Open { session: dir.join("gone.acsession"), files: vec![real.clone(), dir.join("not-there.wav")] });
-    h.app.close_queue = Some((vec![CloseItem::Session], false));
-    h.frames(2);
-    let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
-    h.click(r.center());
+    h.app.open_session_with(&dir.join("gone.acsession"), vec![real.clone(), dir.join("not-there.wav")]);
     h.frames(2);
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, b)) if t == "Not opened" && b.contains("1 of the 2")), "counted by what opened");
     assert_eq!(h.app.mode, crate::app::Mode::Waveform, "shown in the Waveform Editor");
@@ -9925,12 +9867,11 @@ fn a_recent_session_that_fails_to_open_stays_and_offers_removal() {
     );
 }
 
-/// Opening another session (Open, Open Recent) or starting a new one closes the media of the
-/// session it replaces: the Files panel held every session's files opened in this run. Kept:
-/// files the new session uses (one copy), files with unsaved edits, and the file going into a
-/// new session.
+/// Opening another session keeps the one being edited open, with its media (several sessions
+/// are open at once); closing a session and its media closes only the files no other open
+/// session uses, and never one the person opened themselves.
 #[test]
-fn a_new_or_opened_session_closes_the_last_sessions_media() {
+fn a_waiting_session_keeps_its_media_until_it_closes() {
     let base = std::env::temp_dir().join(format!("ac-swap-media-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
@@ -9982,15 +9923,24 @@ fn a_new_or_opened_session_closes_the_last_sessions_media() {
     wait_for(&mut h, &|h| h.app.imports.is_empty());
     assert_eq!(
         names(&h),
-        vec!["b.wav", "c.wav", "edited.wav", "shared.wav"],
-        "A's a.wav closed; shared.wav kept once (B uses it); edited.wav kept (unsaved edits); c.wav (opened by the person) kept"
+        vec!["a.wav", "b.wav", "c.wav", "edited.wav", "shared.wav"],
+        "A waits, open, with its media; B's come in"
     );
+    assert_eq!(h.app.extra.parked.len(), 1, "A is still open");
+    // A becomes the session edited again and closes with its media: a.wav goes; shared.wav
+    // stays (B uses it), and so does c.wav (the person opened it)
+    let a_uid = h.app.extra.parked[0].session.uid;
+    assert!(h.app.switch_session(a_uid));
+    if let Some(f) = h.app.files.iter_mut().find(|f| f.name == "edited.wav") {
+        f.saved_pos = Some(f.hist_pos);
+    }
+    h.app.finish_close_after(crate::filecmds::CloseAfter::SessionAndMedia);
+    assert_eq!(h.app.session.as_ref().and_then(|s| s.path.clone()).as_deref(), Some(sess_b.as_path()), "B comes forward");
+    let left = names(&h);
+    assert!(!left.contains(&"a.wav".to_string()), "A's own file closed: {left:?}");
+    assert!(left.contains(&"shared.wav".to_string()) && left.contains(&"b.wav".to_string()), "B's files stay: {left:?}");
+    assert!(left.contains(&"c.wav".to_string()), "the person's own file stays: {left:?}");
     h.app.close_file(mine);
-    // a new session from a file: B's media closes, the file going in stays
-    let cid = add(&mut h, &c);
-    h.app.insert_into_session_now(cid, true);
-    assert_eq!(names(&h), vec!["c.wav", "edited.wav"], "B's media closed, c.wav in the new session");
-    assert!(h.app.session_media().contains(&cid));
     let _ = std::fs::remove_dir_all(&base);
 }
 

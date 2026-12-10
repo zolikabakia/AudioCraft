@@ -1137,10 +1137,6 @@ pub struct App {
     pub status_items: [bool; 7],
     /// Unsaved things still to ask about on closing, and whether the app quits afterwards.
     pub close_queue: Option<(Vec<crate::dock::CloseItem>, bool)>,
-    /// The one action waiting for the Save Changes answer about the open session: a session to
-    /// open (with the files that came with it) or Insert into > New Multitrack Session. It runs
-    /// once the open session's changes are saved or let go; Cancel forgets it.
-    pub pending: Option<Pending>,
     /// The person answered Don't Save for the session (so the session above may replace it).
     pub session_let_go: bool,
     /// Files panel playback: loop, auto-play on selection, and the file playing.
@@ -1343,7 +1339,6 @@ impl App {
             rack_drag: None,
             last_cmd: None,
             close_after: None,
-            pending: None,
             session_let_go: false,
             file_rack_io: true,
             hosted: None,
@@ -2002,7 +1997,7 @@ impl App {
         };
         // a Save Changes question is up (closing, Close All, quitting), or an action already
         // waits for one: opening now would cut across it, so the person answers it first
-        if self.close_queue.is_some() || self.close_after.is_some() || self.closing || self.pending.is_some() {
+        if self.close_queue.is_some() || self.close_after.is_some() || self.closing {
             self.message(
                 "Not opened",
                 &format!("Answer the Save Changes question first, then open {} again.", names(&paths)),
@@ -2031,40 +2026,14 @@ impl App {
             }
             return;
         };
-        // one session is open at a time: the first one asked for; the others are named
-        if sessions.len() > 1 {
-            self.message(
-                "One session at a time",
-                &format!(
-                    "Only one session can be open at a time. Opening {}; not opened: {}.",
-                    names(&sessions[..1]),
-                    names(&sessions[1..])
-                ),
-            );
+        // every session asked for opens (the one being edited stays open, put aside; one
+        // already open comes forward instead of being read again over its edits, whatever the
+        // letter case or slashes, by text only: rule R3); the first one asked for is shown, and
+        // the files that came with them go into it
+        for q in sessions.iter().skip(1) {
+            self.open_one_session(q, vec![]);
         }
-        // the same session whatever the letter case or slashes (F:\Music\Song.sesx,
-        // f:/music/song.sesx); text only (rule R3): no disk look before loading
-        let same = self
-            .session
-            .as_ref()
-            .and_then(|s| s.path.as_deref())
-            .is_some_and(|q| crate::library::same_path(q, &p));
-        if same {
-            // already open: never reloaded from disk over the edits in it; files that came with
-            // it go into it
-            self.switch_mode(Mode::Multitrack);
-            self.status = format!("{} is already open", names(&[p]));
-            self.add_into_session(others);
-            return;
-        }
-        if self.item_unsaved(crate::dock::CloseItem::Session) && self.screenshot.is_none() {
-            // asked first; the files that came with it wait and go into the new session
-            self.pending = Some(Pending::Open { session: p, files: others });
-            self.session_let_go = false;
-            self.close_queue = Some((vec![crate::dock::CloseItem::Session], false));
-        } else {
-            self.open_session_with(&p, others);
-        }
+        self.open_one_session(&p, others);
     }
 
     /// Open session `p` (its checks done) and put `files` into it, each on a track of its own
@@ -2119,7 +2088,7 @@ impl App {
 
     /// Audio that came with a session goes into it: each file on a new track after the
     /// session's tracks, from the start (videos go to the Video panel).
-    fn add_into_session(&mut self, files: Vec<PathBuf>) {
+    pub(crate) fn add_into_session(&mut self, files: Vec<PathBuf>) {
         // the files the session already uses (a project folder holds the session and its own
         // audio): they are in it already, and never added twice
         let mut used: std::collections::HashSet<u64> = self
@@ -2692,21 +2661,12 @@ impl App {
         }
     }
 
-    /// The session waiting to open once the Save Changes question is answered, if any (tests).
-    #[cfg(test)]
-    pub fn pending_open(&self) -> Option<&std::path::Path> {
-        match &self.pending {
-            Some(Pending::Open { session, .. }) => Some(session.as_path()),
-            _ => None,
-        }
-    }
-
-    /// The Save Changes question is up, being answered, or an action waits for it (or AudioCraft
+    /// The Save Changes question is up or being answered (or AudioCraft
     /// is quitting): the one gate that keeps everything else still meanwhile. The menu bar and
     /// toolbar are disabled, shortcuts and commands (the palette, Preferences, assistants'
     /// edits) are refused, and nothing is inserted into the session the answer is about.
     pub fn question_up(&self) -> bool {
-        self.close_queue.is_some() || self.pending.is_some() || self.extra.answering_close || self.closing
+        self.close_queue.is_some() || self.extra.answering_close || self.closing
     }
 
     /// Say that an action waits for the Save Changes question.
@@ -2950,6 +2910,14 @@ impl App {
                 self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
                 return;
             }
+        // another open session plays it (or an undo step of one does)
+        if self.parked_uses(id) {
+            self.message(
+                "File in use",
+                "Another open session uses this file (listed in the Files panel). Close that session first, or keep the file open.",
+            );
+            return;
+        }
         // an undo step's clips play it too: closed, Undo brought back clips that played silence
         // and Relink could not find (ISSUES.md #601)
         if self.session.is_some()
@@ -4197,7 +4165,9 @@ The take is still open; save it with File > Save As."
         // a post-fader rack runs live after the fader (the fader and its automation come
         // first): the render then holds only the clips and their effects, so the mix (and a
         // pre-fader send's dry sound) is the same with Pre-render on or off
-        if !tr.fx.pre_fader {
+        // a bus's rack also takes what the other tracks send it, live: its render holds only
+        // its own clips (and their effects), as with a post-fader rack
+        if !tr.fx.pre_fader || t.bus {
             tr.rack.clear();
             tr.eq_on = false;
             tr.fx = crate::dsp::RackOpts::default();
@@ -4207,8 +4177,10 @@ The take is still open; save it with File > Save As."
         tr.vol_env.clear();
         tr.auto.pan_env.clear();
         tr.auto.params.retain(|p| p.key != "mute");
-        // rendered on its own, straight out (its routing applies when it plays)
+        // rendered on its own, straight out (its routing applies when it plays), as a plain
+        // track (a bus's inputs are not in the render)
         tr.io.output = "Master".into();
+        tr.bus = false;
         tr.send.on = false;
         tr
     }
@@ -4292,7 +4264,7 @@ The take is still open; save it with File > Save As."
             return false;
         };
         let tracks: Vec<crate::session::Track> =
-            s.tracks.iter().filter(|t| t.prerender && !t.bus).cloned().collect();
+            s.tracks.iter().filter(|t| t.prerender && (!t.bus || !t.clips.is_empty())).cloned().collect();
         if tracks.is_empty() {
             return false;
         }
@@ -4404,8 +4376,9 @@ The take is still open; save it with File > Save As."
     /// playhead shows its moving stretch.
     pub fn prerender_gauge(&self) -> Option<PrerenderGauge> {
         let s = self.session.as_ref()?;
-        // a bus is never pre-rendered (its input is the other tracks, live): it counts for nothing
-        let pre: Vec<&crate::session::Track> = s.tracks.iter().filter(|t| t.prerender && !t.bus).collect();
+        // a bus's own clips are pre-rendered too (its input from the other tracks stays live):
+        // left out, a bus holding the session's first clips left that stretch never ready
+        let pre: Vec<&crate::session::Track> = s.tracks.iter().filter(|t| t.prerender && (!t.bus || !t.clips.is_empty())).collect();
         if pre.is_empty() {
             return None;
         }
@@ -5228,13 +5201,12 @@ The take is still open; save it with File > Save As."
         s.name = crate::library::bare_name(&s.name);
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
-        let old_media = self.session_media();
-        self.forget_session_work();
+        // the session being edited stays open, put aside with its media (the Files panel
+        // lists it; a double-click brings it back)
+        self.park_session();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
-        // the replaced session's media close (REVIEW item 117)
-        self.release_session_media(old_media, &[]);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
@@ -5278,30 +5250,6 @@ The take is still open; save it with File > Save As."
         ids.sort_unstable();
         ids.dedup();
         ids
-    }
-
-    /// Another session has taken the place of the one that used `old_media`: close that
-    /// session's media, as Close Session and Its Media does, so the Files panel holds the new
-    /// session's files and not the last one's too (REVIEW item 117). Kept open: files the new
-    /// session uses (opening a session reuses files already open), files with unsaved edits
-    /// (never closed without asking), and `keep` (a file on its way into the new session).
-    pub fn release_session_media(&mut self, old_media: Vec<u64>, keep: &[u64]) {
-        let now = self.session_media();
-        // only what the old session brought in itself; never a file the person opened, the one
-        // on screen in the Waveform editor, or one with undo steps (REVIEW item 259)
-        let gone: Vec<u64> = old_media
-            .into_iter()
-            .filter(|id| !now.contains(id) && !keep.contains(id))
-            .filter(|id| self.extra.session_brought.contains(id) && self.current != Some(*id))
-            .filter(|id| self.file(*id).is_some_and(|f| !f.dirty() && f.history.len() <= 1))
-            .collect();
-        for id in &gone {
-            self.close_file(*id);
-            self.offline.remove(id);
-            self.extra.session_brought.remove(id);
-        }
-        // the new session's media are the ones still awaited as such (REVIEW item 306)
-        self.extra.session_media.retain(|id| now.contains(id));
     }
 
     /// Why a mix can't be rendered yet: some of the session's media are still loading (their
@@ -5508,13 +5456,12 @@ The take is still open; save it with File > Save As."
         s.path = Some(path.to_path_buf());
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
-        let old_media = self.session_media();
-        self.forget_session_work();
+        // the session being edited stays open, put aside with its media (the Files panel
+        // lists it; a double-click brings it back)
+        self.park_session();
         self.session_hist = vec![("Open Session".into(), s.hist_state())];
         self.session_hist_pos = 0;
         self.session = Some(s);
-        // the replaced session's media close (REVIEW item 117)
-        self.release_session_media(old_media, &[]);
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
@@ -5664,15 +5611,10 @@ The take is still open; save it with File > Save As."
             self.message("Not inserted", "Answer the Save Changes question first, then insert again.");
             return;
         }
-        // a new session replaces one with unsaved changes only after Save Changes
-        if new_session && self.item_unsaved(crate::dock::CloseItem::Session) && self.screenshot.is_none() {
-            if self.close_queue.is_some() || self.close_after.is_some() || self.closing || self.pending.is_some() {
-                self.message("Not inserted", "Answer the Save Changes question first, then insert again.");
-                return;
-            }
-            self.pending = Some(Pending::Insert { file: fid });
-            self.session_let_go = false;
-            self.close_queue = Some((vec![crate::dock::CloseItem::Session], false));
+        // a new session never replaces the one being edited (it stays open, put aside), so
+        // nothing needs saving first; only an answer already pending comes first
+        if new_session && (self.close_queue.is_some() || self.close_after.is_some() || self.closing) {
+            self.message("Not inserted", "Answer the Save Changes question first, then insert again.");
             return;
         }
         self.insert_into_session_now(fid, new_session);
@@ -5689,15 +5631,13 @@ The take is still open; save it with File > Save As."
         self.current = Some(fid);
         let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000);
         if new_session || self.session.is_none() {
-            let old_media = self.session_media();
-            if self.session.is_some() {
-                self.forget_session_work();
-            }
-            let s = Session::new("Untitled Session", rate, 6);
+            // the session being edited stays open, put aside
+            let name = self.untitled_session_name();
+            self.park_session();
+            let s = Session::new(&name, rate, 6);
             self.session_hist = vec![("New Session".into(), s.hist_state())];
             self.session_hist_pos = 0;
             self.session = Some(s);
-            self.release_session_media(old_media, &[fid]);
         }
         let (track, at) = self
             .session
@@ -6291,17 +6231,6 @@ impl PreCache {
         }
         grew
     }
-}
-
-/// The one action that waits for the Save Changes answer about the open session. There is only
-/// ever one: a second request while it waits is refused with a message, never queued behind
-/// it, so no waiting action can undo what another relies on.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Pending {
-    /// Open this session, then put these files into it.
-    Open { session: PathBuf, files: Vec<PathBuf> },
-    /// Insert into > New Multitrack Session with this file.
-    Insert { file: u64 },
 }
 
 /// A track number meaning "a new track after the last", chosen when the clip lands.

@@ -2905,9 +2905,12 @@ fn track_signal(
         // the pre-render is checked at the very times it would be read: with a post-fader
         // rack (which runs live, latency and all) that is ahead by the rack's latency too
         let own = lead_own.get(ti).copied().unwrap_or(0) as f64 * dt;
-        let read_at = if t.fx.pre_fader { after } else { after + own };
+        // a bus's render holds only its own clips: its rack runs live, on them and on what the
+        // other tracks send it (the render is added to that input, never in its place)
+        let baked_rack = t.fx.pre_fader && !t.bus;
+        let read_at = if baked_rack { after } else { after + own };
         let use_pre = t.pre.as_ref().filter(|p| p.covers(t0 + read_at, t1 + read_at));
-        let rack_live = use_pre.is_none() || !t.fx.pre_fader;
+        let rack_live = use_pre.is_none() || !baked_rack;
         let lead = after + if rack_live { own } else { 0.0 };
         let heard_t0 = t0 + after;
         let (t0, t1) = (t0 + lead, t1 + lead);
@@ -2923,7 +2926,13 @@ fn track_signal(
         if let Some(pr) = use_pre {
             if let [tl, tr, ..] = &mut tmp[..] {
                 for (i, (a, b)) in tl.iter_mut().zip(tr.iter_mut()).enumerate().take(n) {
-                    (*a, *b) = pr.frame_at(at(t0 + i as f64 * dt));
+                    let (l, r) = pr.frame_at(at(t0 + i as f64 * dt));
+                    if t.bus {
+                        *a += l;
+                        *b += r;
+                    } else {
+                        (*a, *b) = (l, r);
+                    }
                 }
             }
             any = true;
