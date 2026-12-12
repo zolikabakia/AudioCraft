@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSUES(278).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(192).md](ISSUES(192).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-09: 391 fixed**: 363 numbered issues (25 High, 170 Medium, 168 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-12: 479 fixed**: 451 numbered issues (25 High, 234 Medium, 192 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 21 | 24 | 52 |
-| Security and network | 2 | 13 | 15 | 30 |
-| MCP | 1 | 24 | 15 | 40 |
-| Files: open, import, export | 8 | 48 | 35 | 91 |
-| Effects and plug-ins | 5 | 25 | 26 | 56 |
-| Interface | 1 | 28 | 20 | 49 |
-| Tests and startup | 0 | 4 | 16 | 20 |
-| Build and release | 0 | 5 | 6 | 11 |
-| CI | 1 | 1 | 1 | 3 |
-| Code quality | 0 | 0 | 4 | 4 |
+| Audio engine | 7 | 32 | 27 | 66 |
+| Security and network | 2 | 22 | 15 | 39 |
+| MCP | 1 | 31 | 15 | 47 |
+| Files: open, import, export | 8 | 56 | 40 | 104 |
+| Effects and plug-ins | 5 | 32 | 27 | 64 |
+| Interface | 1 | 40 | 27 | 68 |
+| Tests and startup | 0 | 5 | 17 | 22 |
+| Build and release | 0 | 12 | 12 | 24 |
+| CI | 1 | 3 | 1 | 5 |
+| Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **170** | **168** | **363** |
+| **All numbered** | **25** | **234** | **192** | **451** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (52: 7 High, 21 Medium, 24 Low)
+## Audio engine (66: 7 High, 32 Medium, 27 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -200,6 +200,72 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: `Processor::set_auto(e, path, v)` (default: not handled); `PluginProc` sets only the one parameter (`p.N` to its key) and `Chain::automate` tries it before `update`.. Test: `issue481_plugin_automation_sets_the_parameter_in_place`
 - **Verified:** 2026-12-09: code review: `Chain::automate` (`src/dsp.rs:4693`) tries `Processor::set_auto` first, and `PluginProc::set_auto` (`src/plugins.rs`) sends only the moved setting (`set_param(key, v)`) after checking the plug-in id, the index and a finite value; the full `update` is only the fallback for other effects. The stand-in plug-in that could count `set_param` calls is private to `plugins.rs`
 
+### 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-11, commit `614d5152`: The main output callback stores its block length (`Engine::out_block_us`); `lock_for_input` waits `input_wait`: the input block's own `block_wait`, and at least 1.1 output blocks (capped at 200 ms), so the render's own hold no longer turns real input into silence. Test: `issue340_an_input_block_waits_out_one_output_block`
+- **Verified:** 2026-12-12: mutation: `input_wait` back to `block_wait` alone → `issue340_an_input_block_waits_out_one_output_block` fails (the wait is shorter than one output block)
+
+### 341. Flushing effects pauses playback while a take records, and can let old audio into the cleared effects (Medium)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-11, commit `614d5152`: `flush_outside` takes an `after` closure run under the lock that puts the chains back (`Engine::flush_effects_then`; play, play with pre-roll and the Stretch preview set `pos`/`end` there), and when it paused playback it makes up the paused time with `skip_frames`, as for a missed output block. Test: `issue341_a_flush_keeps_playback_in_step_and_sets_the_start_with_the_chains`
+- **Verified:** 2026-12-12: mutation: the paused time not made up (`skip_frames` call removed from `flush_outside`) → `issue341_a_flush_keeps_playback_in_step_and_sets_the_start_with_the_chains` fails ("the paused time is made up for"); the start set under the same lock (`after` run on the guard) can't be seen by a one-thread test: code review of `Engine::flush_outside` (`src/engine.rs:1570`)
+
+### 350. Blocks missed while stopped are skipped from the start of the next Play (Medium)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-11, commit `614d5152`: The output callback remembers its play run after each block (`Shared::run_mark`: the position while playing, None when stopped); missed blocks are made up for (`catch_up`) only when the same run still plays from that position, so a hold while stopped, or while the interface set a new start, skips nothing. Test: `blocks_missed_while_stopped_never_skip_the_next_play`
+- **Verified:** 2026-12-12: mutation: `catch_up` skips whatever the run → `blocks_missed_while_stopped_never_skip_the_next_play` fails (1.1 s instead of 1.0)
+
+### 367. Input blocks missed before Record are written into the new take as silence (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-11, commit `614d5152`: Each take has an id (`RecBuf::id`); the input callbacks keep `Owed { frames, take }` with the take recording at their last lock, and write missed frames only into that same take; with no take, or another one, they are dropped. Test: `blocks_missed_before_record_never_start_the_take_with_silence`; `an_input_block_never_waits_long_and_the_take_keeps_its_timing` still passes
+- **Verified:** 2026-12-12: mutation: owed frames written into whatever take records now (take id check removed) → `blocks_missed_before_record_never_start_the_take_with_silence` fails (512 frames of silence)
+
+### 482. Fader, pan and Mute automation act early by the track rack's latency (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: `track_signal` returns the time the rack's output belongs to (`t0 + after`, without the rack's own latency); the fader, pan, volume lane and Mute after the rack are read there. Test: `issue482_fader_automation_lands_where_it_was_drawn` (fails without the fix: the step was heard 1,024 samples early)
+- **Verified:** 2026-12-12: mutation: fader, pan and Mute read at the rack's input time (`t0 + lead`) → `issue482_fader_automation_lands_where_it_was_drawn` fails (still loud just before 0.5 s)
+
+### 484. With a latent effect on the Master, the metronome is late by its latency (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: The click is made at `t0 + master latency` (as every track is read ahead), wrapped on a loop like the tracks, so it comes out of the Master rack on the beat. Test: `issue484_the_click_comes_on_the_beat_through_a_latent_master` (fails without the fix: the click starts 2,049 frames late)
+- **Verified:** 2026-12-12: mutation: the click made at `t0` (no Master latency) → `issue484_the_click_comes_on_the_beat_through_a_latent_master` fails (click at frame 26049, beat at 24000)
+
+### 485. Clip effects with latency are not compensated, and their last samples are lost (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `track_signal` reads a clip with a non-neutral clip chain ahead by that chain's latency and keeps running the chain until the clip's end in timeline time, so it lines up with the other clips and its last samples come out. Test: `issue485_a_latent_clip_effect_is_compensated_to_the_end`
+- **Verified:** 2026-12-12: mutation: the clip read with no look-ahead for its chain's latency → `issue485_a_latent_clip_effect_is_compensated_to_the_end` fails (1024 frames late)
+
+### 486. Any edit during playback briefly puts automated effects back to their static settings (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: `ChainCache::sync` compares the chain's copy with the given rack after putting the lanes' last values on it (`with_lanes`): an edit elsewhere no longer counts as a rack change; a real change updates the chain with the lane values on and keeps `auto_last`. Test: `issue486_an_edit_keeps_automated_settings`
+- **Verified:** 2026-12-12: mutation: the chain compared with the rack without the lanes' values (`with_lanes` not used) → `issue486_an_edit_keeps_automated_settings` fails (0.9 put back to 0.5)
+
+### 490. A plug-in on a file with more than two channels processes only channels 1-2 (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `PluginProc` hands the plug-in only its two prepared channels and holds channels 3 and up back by its latency (lines made in `prepare`, rotated on the audio thread), so a multichannel file stays in step. Test: `issue490_a_latent_plugin_keeps_a_six_channel_file_in_step`
+- **Verified:** 2026-12-12: mutation: channels 3 and up not held back in `PluginProc::process` → `issue490_a_latent_plugin_keeps_a_six_channel_file_in_step` fails
+
+### 591. An extra output device now plays dropouts and falls behind the main one under load (#368's change) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-09, commit `f51ebda9`: The extra output's callback is `ExtraPlayer::block`: a block it can't have in time fades out from its last frame (64 frames) and counts the frames missed; the next block drops them from the ring (`ExtraOut::skip`), so the device stays in step with the main one. Test: `issue591_an_extra_output_keeps_in_step_after_a_missed_block`
+- **Verified:** 2026-12-12: mutation: the extra output keeps the missed frames (`ExtraOut::skip` not called) → `issue591_an_extra_output_keeps_in_step_after_a_missed_block` fails (65 vs 129)
+
+### 592. After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-09, commit `f51ebda9`: `Chain::take_built` keeps an outdated answer's effect as the spare only when it has the slot's shape (`same_shape`); another shape is handed back to be freed off the audio thread. Test: `issue592_an_outdated_answer_of_another_shape_is_not_kept`
+- **Verified:** 2026-12-12: mutation: the `same_shape` check removed from `Chain::take_built` → `issue592_an_outdated_answer_of_another_shape_is_not_kept` fails
+
 ### 18. Monitored input piles up with no output stream (Low)
 
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
@@ -348,7 +414,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, commit `6557d8fc`: the output callback's comment says three quarters of the buffer (`block_wait`), one note for items 2, 303 and 315. Test: none (comment only; read)
 - **Verified:** 2026-12-07, commit `1f49d571` (verification round)
 
-## Security and network (30: 2 High, 13 Medium, 15 Low)
+### 375. If the input probe thread can't start, the input count stays at 2 for the session (Low)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-12, commit `614d5152`: `probe_input_channels` waits on a probe only when its thread started; `take_probe_answer` drops a probe that ended without an answer, so it is asked again, up to three times (`note_probe_failed`), then two inputs are assumed; choosing another input resets the count. Test: `engine::multichannel_tests::issue375_a_probe_without_an_answer_is_asked_again`
+- **Verified:** 2026-12-12: mutation: a probe without an answer gives up at once (2 inputs) → `issue375_a_probe_without_an_answer_is_asked_again` fails
+
+### 488. A panic in one worker of a parallel export is dropped, and the export reports success (Low)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: The parallel render hands each part through a slot: a worker's panic is resumed in the caller after all are joined (the export thread ends and the export says it failed), and a part whose thread is refused is rendered on the calling thread. Test: `issue488_a_worker_panic_in_a_parallel_render_reaches_the_caller`
+- **Verified:** 2026-12-12: mutation: a worker's panic dropped in the join loop → `issue488_a_worker_panic_in_a_parallel_render_reaches_the_caller` fails ("the export sees the failure")
+
+### 594. Building waveform peaks can still crash when no thread can start (#369 in part) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, commit `614d5152`: `par::map_min` starts its parts with `par::spawn_scoped` and works on any refused part on the calling thread; tests can refuse a thread's starts (`par::refuse_threads`). Test: `par::tests::issue594_map_works_when_no_thread_starts` (the #369 test still does not count threads)
+- **Verified:** 2026-12-12: mutation: a refused part dropped in `par::map_min` → `par::tests::issue594_map_works_when_no_thread_starts` fails (empty result)
+
+## Security and network (39: 2 High, 22 Medium, 15 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -445,6 +529,60 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-04, commit `c11a0041`: `trusted_by` follows a link: the link's owner and folders, then the real file and every folder on its real path pass the owner and permission rules. Test: `tests_review::item191_trust_follows_the_process_not_home` (Unix; type-checked for Linux here)
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
+### 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-11, commit `614d5152`: `ffmpeg::absolute_only` keeps only full paths of the chosen decoder folders (`ffmpeg::find` and `video::chosen_folders`), and a program found there must pass `trusted()` (Unix) in `find` and `detect_decoder_in`. Test: `issue376_relative_decoder_folders_are_ignored`
+- **Verified:** 2026-12-12: mutation: `absolute_only` keeps relative folders → `issue376_relative_decoder_folders_are_ignored` fails; the test passes on Linux CI (run of `614d5152`). Older decoder tests fail on Linux since this fix: see #642
+
+### 377. Video import still takes PATH's ffmpeg without checking it runs or can be trusted (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-11, commit `614d5152`: `ffmpeg::installed()` offers the PATH build only when `trusted()` and `usable()` (it runs and prints a version), so `video::detect_decoder` no longer takes a stub. Test: `issue377_a_stub_ffmpeg_on_path_is_not_offered`
+- **Verified:** 2026-12-12: mutation: the PATH build offered without `usable()` → `issue377_a_stub_ffmpeg_on_path_is_not_offered` fails (the stub was offered)
+
+### 378. A version probe can still hang the interface after its 5 s limit (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-11, commit `614d5152`: `probe_version` reads the output on a helper that sends it in pieces over a channel; the wait for it ends at the limit (`recv_timeout`) instead of joining the reader, so a program the probed one left holding the pipe no longer holds the interface. Test: `issue378_a_held_pipe_never_stretches_the_version_probe` (a script that prints a version and leaves `ping`/`sleep` holding its output)
+- **Verified:** 2026-12-12: code review + Linux CI (run of `614d5152`): `probe_version` (`src/ffmpeg.rs:285`-`:313`) reads through a channel with `recv_timeout` until its deadline and never joins the reader; `issue378_a_held_pipe_never_stretches_the_version_probe` passes on Linux, where the fake program leaves `sleep` holding the pipe. On Windows the test's `ping` does not hold the pipe, so a mutation there is not caught
+
+### 504. Opening several files at once from Explorer opens several AudioCraft windows (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `claim` looks at and writes `instance.json` under a lock file made with `create_new` (`instance.lock`, taken over when older than 10 s), and returns `Claimed::Other` when another running AudioCraft holds the record; the start then hands its files over (`main`). The record's owner is compared by the pid being written. Test: `two_starts_at_once_never_both_listen` (two processes' claims at once: one Ours, one Other; without the lock both were Ours)
+- **Verified:** 2026-12-12: mutation: `claim` without the lock file → `two_starts_at_once_never_both_listen` fails
+
+### 505. A new start sends its token and file paths before it knows the listener is AudioCraft (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: A new start first sends only a challenge (`{"hello": nonce}`); the listener answers `proof <sha256(proof|nonce)>`, and only after that answer matches is the request (token and paths) sent. Old clients that send the request directly still work. Test: `a_listener_that_cannot_prove_itself_learns_nothing`; the existing hand-over tests pass through the new exchange
+- **Verified:** 2026-12-12: mutation: the request sent before the challenge in `ask` → `a_listener_that_cannot_prove_itself_learns_nothing` fails
+
+### 507. On Linux with umask 002 a downloaded decoder is refused right after the download (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `private_root` creates the decoders folder and makes it and AudioCraft's data folder above it 0700 before a download. Test: `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix; runs on Linux CI)
+- **Verified:** 2026-12-12: code review + Linux CI (run of `614d5152`): `private_root` (`src/ffmpeg.rs:609`) makes the decoders folder and the data folder above it 0700 before a download (`:645`); `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix) passes on Linux
+
+### 512. A session can still make AudioCraft contact a network server through a device path (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `library::network_host` also names the server of `DeviceNS`/`Verbatim` prefixes: `UNC` (the next component) and `GLOBALROOT` (the name after Mup or a redirector, else any such path counts), so `foreign_share` keeps them untouched. Test: `issue512_device_paths_to_a_server_are_network_paths` (Windows)
+- **Verified:** 2026-12-12: mutation: `network_host` names no server for `DeviceNS`/`Verbatim` prefixes → `issue512_device_paths_to_a_server_are_network_paths` fails
+
+### 513. Importing Application Settings can set this computer's MCP token to one the file chose (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: Import Application Settings always puts this computer's token back after `prefs::load()`, and `import_settings` blanks every token in what it writes (`without_secrets`). Test: `issue513_514_imported_settings_bring_no_token_and_no_instance_file` (the import function; the App's token restore by reading)
+- **Verified:** 2026-12-12: mutation: `without_secrets` not applied on import → `issue513_514_imported_settings_bring_no_token_and_no_instance_file` fails
+
+### 514. A settings file can still write instance.json by changing its letter case (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `not_settings` compares with `NOT_SETTINGS` ignoring letter case, in `import_settings` and `export_settings`. Test: `issue513_514_imported_settings_bring_no_token_and_no_instance_file`
+- **Verified:** 2026-12-12: mutation: `not_settings` compares with letter case → `issue513_514_imported_settings_bring_no_token_and_no_instance_file` fails (2 files written instead of 1)
+
 ### 9. Access tokens do not come from the system's random source (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -536,7 +674,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the start listens and writes `instance.json` right after its own hand-over check, before the window is made (`instance::listen_early` in `main`); files handed over before the window exists wait in its channel, and `listen` (once the window is there) takes that listener and wakes the window for them. Test: `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` (files taken with no window, delivered after it arrives; a second start leaves the record to it)
 - **Verified:** 2026-12-08: code review: `main` calls `instance::listen_early` right after the hand-over check and before the window is built, and `listen` takes its listener once the window exists; the start itself can't run under `cfg(test)`, and `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` passes (files taken with no window, delivered later)
 
-## MCP (40: 1 High, 24 Medium, 15 Low)
+## MCP (47: 1 High, 31 Medium, 15 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -690,6 +828,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: `mcp_call` refuses a `clip` or `to_track` that is not a whole number of 0 or more before any tool runs. Test: `tests_review::issue493_a_clip_index_that_is_no_whole_number_is_refused`
 - **Verified:** 2026-12-09: `tests_verify::v493_a_clip_that_is_no_whole_number_is_refused_for_that` (written 2026-12-09 at a level that lets set_effect run, #622) fails with the fix undone in a copy of main at `e197d021`
 
+### 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-11, commit `614d5152`: `mcp_describe` adds the clip's name and id, the effect's name and id (by slot, in the rack the call names) and, for set_curve, the keyframe's time; `mcp_run_allowed` compares the text again, so an index that came to mean another target is refused. Test: `allow_runs_only_what_was_shown` (a clip put before the one to remove: refused, nothing removed)
+- **Verified:** 2026-12-12: mutation: the clip's name and id left out of `mcp_describe` → `allow_runs_only_what_was_shown` fails
+
+### 387. The assistant can change the selection while its command waits for Allow (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-11, commit `614d5152`: A run_command's description holds the selection and playhead it will act on (Multitrack or Waveform); a change of either while it waits makes Allow refuse it. Test: `allow_runs_only_what_was_shown` (edit.delete waits, the selection changes: refused)
+- **Verified:** 2026-12-12: mutation: run_command's description without the selection and playhead → `allow_runs_only_what_was_shown` fails ("the selection it acts on is shown")
+
+### 388. The Allow window can hide part of a change (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-11, commit `614d5152`: `describe_call` lists every argument as `key = value`, each in full (only a single value over 300 characters is shortened, with its length); set_track lists its arguments too. Test: `allow_runs_only_what_was_shown` (a 64-character name and stretch_percent = 1000 both shown)
+- **Verified:** 2026-12-12: mutation: the description cut at 80 characters (the old behaviour) → `allow_runs_only_what_was_shown` fails
+
+### 389. A change can run after the assistant was told 504 and retried (Medium)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-11, commit `614d5152`: `McpPending.arrived` comes from the request; a waiting change expires at the earlier of 60 s after it was queued and REPLY_WAIT after it arrived, and `mcp_run_allowed` refuses one past REPLY_WAIT. Test: `allow_runs_only_what_was_shown` (arrived 80 s ago: refused, no track added)
+- **Verified:** 2026-12-12: mutation: `mcp_run_allowed` runs a change past `REPLY_WAIT` → `allow_runs_only_what_was_shown` fails
+
+### 492. In a batch, the Allow window hides the navigation calls that decide what the edit acts on (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `mcp_waits_for_person_unchecked` lists a batch's level-1 calls (selection, playhead, view) with its changes, in the order they run, when the batch holds a change. Test: `a_batchs_navigation_is_shown_with_its_change`
+- **Verified:** 2026-12-12: mutation: level-1 calls left out of a batch's description → `a_batchs_navigation_is_shown_with_its_change` fails
+
+### 497. The Allow window can be clicked by accident the moment it appears (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `McpPending.shown` is set when the window is first drawn; the Allow and Allow all buttons (and Enter) work only `ALLOW_ARMS` (0.7 s) later. Test: `the_allow_buttons_wait_a_moment`
+- **Verified:** 2026-12-12: mutation: Allow armed at once → `the_allow_buttons_wait_a_moment` fails (a click the moment it appears allowed it)
+
+### 498. Edit tools still run while a dialog waits for the person (Medium)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `mcp_call` refuses every call of level 1 and up (edits, set_selection, set_playhead) while `self.dialog` is open; looking still works. Test: `assistants_only_look_while_a_dialog_waits`
+- **Verified:** 2026-12-12: mutation: edits allowed while a dialog waits → `assistants_only_look_while_a_dialog_waits` fails
+
 ### 6. MCP: request line and headers read without a size bound (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -780,7 +960,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (91: 8 High, 48 Medium, 35 Low)
+## Files: open, import, export (104: 8 High, 56 Medium, 40 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1139,6 +1319,54 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: a .sesx written by AudioCraft has its volumes read as linear gain at every level. Test: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes`
 - **Verified:** 2026-12-09: `tests_review::issue401_402_sesx_keeps_small_pans_and_loud_volumes` fails with the fix undone in a copy of main at `e197d021`
 
+### 358. A decoder download that can't be put in place deletes the build already there (Medium)
+
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+- **Fixed:** 2026-12-11, commit `614d5152`: `swap_in` moves the old build aside (`.<id>.old` beside it), moves the new one in, and deletes the old one only then; when the move fails it puts the old one back and removes the staging folder. Test: `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works`
+- **Verified:** 2026-12-12: mutation: the old build deleted instead of moved aside in `swap_in` → `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works` fails
+
+### 359. A downloaded decoder that doesn't run still replaces a working one (Medium)
+
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+- **Fixed:** 2026-12-11, commit `614d5152`: `install_checked` checks that the staged build runs (`usable`) before `swap_in` touches the old one; `download_with` no longer checks afterwards. Test: `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works`
+- **Verified:** 2026-12-12: mutation: `swap_in` skips the `runs` check → `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works` fails
+
+### 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-11, commit `614d5152`: After unpacking, `no_shared_write` takes group and world write off everything below the staging folder (links left as they are), so `trusted()` accepts the build. Test: `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix; runs on Linux CI)
+- **Verified:** 2026-12-12: code review + Linux CI (run of `614d5152`): `install_checked` runs `no_shared_write(&stage)` after tar and before `swap_in` (`src/ffmpeg.rs:738`); `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix) passes on Linux
+
+### 371. A file that fails partway through decoding opens as if complete (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-11, commit `614d5152`: `audio::take_blocks` (the decode loop, split out of `load`) returns why only part was read (an error after some audio, or skipped reads) and `LoadedFile`/`PreparedImport` carry it as `partial`; the import shows a message and sets `AudioFile::partial_read`; `save_file_at` refuses a plain Save over the file's own path while it is set (Save As can, asking before replacing); `mark_saved` clears it. Test: `issue371_a_read_that_stops_halfway_is_flagged_and_save_keeps_the_original`
+- **Verified:** 2026-12-12: mutation: Save writes over a partly read file (`partial_read` check removed from `save_file_at`) → `issue371_a_read_that_stops_halfway_is_flagged_and_save_keeps_the_original` fails; `take_blocks` is tested directly. The line that sets the flag on import (`src/app.rs:2417`; `src/relink.rs:361` for Relink) was read: no test opens a file that fails partway
+
+### 400. Imported settings choose which program AudioCraft runs as the video decoder (Medium)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-11, commit `614d5152`: `import_settings` puts this computer's `LOCAL_PREFS` (decoder exe, folder, repos; MCP enabled, level, confirm, port, rate) back into an imported preferences.json (or leaves them out), and Import Application Settings restores them in the running prefs after loading. Test: `issue400_imported_settings_keep_this_computers_decoder_and_mcp`
+- **Verified:** 2026-12-12: mutation: `keep_local_prefs` not called on import → `issue400_imported_settings_keep_this_computers_decoder_and_mcp` fails (`mcp_enabled` came from the file)
+
+### 404. Relinking a file can throw away edits made while its audio is read (Medium)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-11, commit `614d5152`: `extra.relinks` keeps the file's audio version at the request; `finish_relink` refuses (noted in the row) when the version changed meanwhile. Test: `issue404_an_edit_during_a_relink_survives`
+- **Verified:** 2026-12-12: mutation: the relink ignores the version (`edited` always false) → `issue404_an_edit_during_a_relink_survives` fails
+
+### 600. A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `sanitize_loaded` then counts every envelope's keyframes (`Session::each_envelope`) and thins each in proportion when the total passes `MAX_SESSION_KEYFRAMES` (200,000), keeping at least its ends. Test: `issue600_a_sessions_keyframes_stay_within_the_total`
+- **Verified:** 2026-12-12: mutation: the session-wide keyframe limit removed → `issue600_a_sessions_keyframes_stay_within_the_total` fails
+
+### 601. File > Close still breaks Undo for a file an undo step uses (#521 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-09, commit `f51ebda9`: `close_file` refuses (with a message) while a session history step's clips use the file; closing the session first clears the history, so Close Session and Media still closes it. Test: `issue601_close_keeps_a_file_undo_needs`
+- **Verified:** 2026-12-12: mutation: `close_file` ignores the session history → `issue601_close_keeps_a_file_undo_needs` fails
+
 ### 8. Recent files and workspaces are not written atomically (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1350,7 +1578,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): `video::decode_in_parts` makes the channels once; every part but the last decodes straight into its own range of them (`stream_sound` hands each frame over as it comes; a short part leaves silence, a long one is cut, so the joins stay sample-accurate), and the open-ended last part is decoded on its own and appended into room kept for it: only that part is ever held beside the joined sound. Test: `tests_review::issue317_video_parts_decode_into_the_joined_channels` (stand-in parts: each writes in place, by pointer; the last part's append moves nothing; a failed part fails the whole; wild lengths don't panic)
 - **Verified:** 2026-12-08: `tests_review::issue317_video_parts_decode_into_the_joined_channels` fails without the room kept for the last part ("part 0, channel 0 wrote in place")
 
-## Effects and plug-ins (56: 5 High, 25 Medium, 26 Low)
+### 403. A group id near u64::MAX in a session gives every new track and clip the same id (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, commit `614d5152`: `sanitize_loaded` (both loaders) ends with `renumber_wild_groups`: group ids past `session::MAX_ID` get fresh ids above the largest in-range id (shared ones stay shared), and `next_id` is brought below the limit; app.rs's MAX_ID names the session's. Test: `issue403_a_huge_group_id_is_renumbered`
+- **Verified:** 2026-12-12: mutation: `renumber_wild_groups` not called in `sanitize_loaded` → `issue403_a_huge_group_id_is_renumbered` fails
+
+### 405. After a split, each part keeps a fade that can be longer than itself (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, commit `614d5152`: `split_clip` calls `keep_fades_apart` on both halves after their lengths are set (Ripple Delete splits through it too). Test: `issue405_split_parts_keep_fades_that_fit`
+- **Verified:** 2026-12-12: mutation: `keep_fades_apart` not called on the right half, then on the left half (two runs) → `issue405_split_parts_keep_fades_that_fit` fails both times (an 8 s fade on a 1 s part)
+
+### 413. Video playback and export threads still panic when the system refuses a thread (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, commit `614d5152`: `PlayStream::launch`, `FrameSeeker::new` and the stderr reader in `mux_audio_with` start their threads with `par::spawn` (a named `Builder::spawn` that returns an error); a refusal means no stream, no seeking previews or an unread error report, never a panic. No `std::thread::spawn` is left outside tests. Test: By reading (thread limits); `par::spawn`'s refusal is tested by `issue594_map_works_when_no_thread_starts`
+- **Verified:** 2026-12-12: code review: `PlayStream::launch`, `FrameSeeker::new` and `mux_audio_with`'s stderr reader start through `par::spawn` (`src/video.rs:1461`, `:1297`, `:1208`) and go on without the thread on a refusal; no `std::thread::spawn` is left outside tests. `par::spawn` refusing is tested by `par::tests::issue594_map_works_when_no_thread_starts`
+
+### 525. More thread starts in video import and the version probe panic when the system refuses a thread (Low)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: `import_stream` runs its sound part on the calling thread when `par::spawn_scoped` is refused; `decode_in_parts` treats a refused part as a failed read (None); `probe_version` stops the program and answers None when its reader thread can't start. Test: By reading (thread limits)
+- **Verified:** 2026-12-12: code review: `import_stream` runs the sound part itself when `spawn_scoped` is refused (`src/video.rs:1017`), `decode_in_parts` counts a refused part as a failed read (`:806`), and `probe_version` stops the program and answers None without its reader (`src/ffmpeg.rs:265`-`:283`)
+
+### 603. The export name typed is shortened or replaced without a word (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, commit `7a59a1c6`: `ExportOpts::name_note` says in the dialog when the saved name differs from the one typed (shortened to 120 characters, or characters a file name can't hold); a name of only dots or spaces is saved as "Untitled". Test: `issue603_a_changed_export_name_is_said`
+- **Verified:** 2026-12-12: mutation: `name_note` says nothing → `issue603_a_changed_export_name_is_said` fails
+
+## Effects and plug-ins (64: 5 High, 32 Medium, 27 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -1539,6 +1797,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: after Apply the Effects Rack panel takes the rack Apply left (its switched-off effects) instead of clearing its copy, so the closing store no longer empties the rack. Test: none (drawing code; read: the copy now equals the stored rack, so no store follows)
 - **Verified:** 2026-12-09: code review: after a successful Apply the panel takes the rack Apply left (`slots = self.rack_get(t)`, `src/rack.rs:1540`), so the closing check sees it equal to the stored rack and writes nothing; the panel's drawing code isn't reached by a test
 
+### 342. An open plug-in editor can stay on the old instance after the playing one is replaced (Medium)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: `Chain::take_built` raises `PLUGIN_ERA` when a built plug-in instance replaces the playing one (as well as `make`), so an editor that looked between the build and the swap looks again. Test: `issue342_the_swap_raises_the_plugin_era`
+- **Verified:** 2026-12-12: mutation: `PLUGIN_ERA` not raised at the swap in `Chain::take_built` → `issue342_the_swap_raises_the_plugin_era` fails (era 2 -> 2)
+
+### 360. A remembered VST3 is loaded from folders no longer in use (Medium)
+
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+- **Fixed:** 2026-12-11, commit `614d5152`: `locate_vst3` loads a listed bundle only when `may_load_listed` finds it inside a folder in use now (`AUDIOCRAFT_PLUGIN_PATH`, else the host's standard folders, plus the person's folders; no `..`, absolute paths, case ignored on Windows); otherwise the scan finds it or not.. Test: `issue360_a_listed_vst3_loads_only_from_a_folder_in_use` (folder rule; the load itself needs a real plug-in)
+- **Verified:** 2026-12-12: mutation: `may_load_listed` accepts any folder → `issue360_a_listed_vst3_loads_only_from_a_folder_in_use` fails ("a folder no longer in use")
+
+### 417. Effects added while playing build their big buffers on the audio thread (Medium)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: `Processor::prepare(channels)` makes the per-channel buffers at build time; `Effect::make` calls it for two channels. Done for the Convolver (and its late tail and the FFT Filter's), Spectral (noise reductions, DeReverb), Automatic Pitch Correction (line, history, pitch search buffers), Delay, Chorus/Flanger, Studio/Full/Surround Reverb, the Graphic Phase Shifter and the EQ filter chains, with `Series`/`DryWet` passing it on; `process` still sizes for another channel count. The other effects that still allocate on their first block are #641. Test: `issue417_first_blocks_allocate_nothing`
+- **Verified:** 2026-12-12: mutation: `Effect::make` without `prepare(2)` → `issue417_first_blocks_allocate_nothing` and `issue641_no_effect_allocates_on_its_first_block` fail (Parametric Equalizer, Simple Filter, DeHummer: 3 allocations each)
+
+### 595. New delays reserve seconds of memory on the audio thread on their first block (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: Since #417/#641 every processor's lines are made by `Processor::prepare` when it is built (`Effect::make`, for the file's channels by `Shared::prepare_chains`): Delay, Analog Delay and Chorus/Flanger make their lines with their room there, not in `process`. Test: `issue641_no_effect_allocates_on_its_first_block` (every built-in effect's first block, 1, 2 and 6 channels)
+- **Verified:** 2026-12-12: mutation: Analog Delay's `prepare` makes no lines (so `process` makes them on the first block) → `issue641_no_effect_allocates_on_its_first_block` fails (Analog Delay, Echo)
+
+### 607. Analog Delay can still allocate on the audio thread when time plus spread passes 5.5 s (#416 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: The Analog Delay's room is 6 s, and `retune` never grows a line past the capacity it was made with (a time and spread longer than it are held at its length). Test: `issue607_a_long_time_and_spread_allocate_nothing` (100 ms + 10 ms to 5000 ms + 2000 ms: no allocation)
+- **Verified:** 2026-12-12: mutation: `retune` grows a line past its room → `issue607_a_long_time_and_spread_allocate_nothing` fails (1 allocation)
+
+### 608. Guitar Suite allocates on the audio thread when its Mix drops below 1 (#414's fix) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `DryWet::prepare` (from #641) makes the dry buffers when the effect is built, so the first block below Mix 1 only copies into them. Test: `issue608_guitar_suite_mix_below_one_allocates_nothing`
+- **Verified:** 2026-12-12: mutation: `DryWet::prepare` makes no dry buffers → `issue608_guitar_suite_mix_below_one_allocates_nothing` fails (3 allocations)
+
+### 641. More effects still make buffers on their first block while playing (#417 in part) (Medium)
+
+- **Found:** 2026-12-10, while fixing #417 (every built-in effect's first stereo block under the counting allocator)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: `prepare` for Phaser, Analog Delay/Echo, DeEsser, Multiband, the filter banks (Graphic EQ, Notch, Scientific), Exciter, Click Remover, the loudness meters, Phase Correction and the convolver's transform buffers (FFT Filter); the Studio Reverb no longer shrinks its working list; `Chain::prepare` and `Shared::prepare_chains` make the file rack and the dialog preview ready for the playing file's channel count where a file becomes the source or the rack changes. Test: `issue641_no_effect_allocates_on_its_first_block` (every built-in effect, 1, 2 and 6 channels), `issue641_a_file_rack_is_ready_for_the_files_channels`
+- **Verified:** 2026-12-12: mutation: `Effect::make` without `prepare(2)` → `issue641_no_effect_allocates_on_its_first_block` fails (with #417); Analog Delay's own `prepare` emptied → the same test fails (with #595)
+
 ### 5. Effects rack dry/wet copies the block on the audio thread (Low)
 
 - **Found:** 2026-12-03, commit `76a2b79` (first reading of the code)
@@ -1695,7 +1995,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.9 (see CHANGELOG): an open editor looks for its playing instance (`live_addr`, which takes the engine's lock) only when something that decides it changed (`LiveKey`: the plug-in instances built so far, `dsp::plugin_era`, bumped by `Effect::make` for every plug-in; the mode, the open file, a preview, its slot); otherwise a frame takes no lock for it. Test: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` (with the lock held elsewhere a frame with nothing changed does not wait; after a new plug-in instance it looks again)
 - **Verified:** 2026-12-08: `tests_review::issue133_editors_look_for_their_instance_only_after_a_change` fails when every frame looks ("waited 1.5s for the lock")
 
-## Interface (49: 1 High, 28 Medium, 20 Low)
+### 422. `change_speed` has no ratio limit (hardening) (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-12, commit `614d5152`: `change_speed` limits the ratio to `1/STRETCH_MAX..=1/STRETCH_MIN` and takes 1 for a value that is not finite.. Test: `issue422_change_speed_is_bounded`
+- **Verified:** 2026-12-12: mutation: the ratio limited to 0.01-100 instead of 0.1-10 → `issue422_change_speed_is_bounded` fails (4,800,000 frames)
+
+## Interface (68: 1 High, 40 Medium, 27 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -1873,6 +2179,78 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-09, commit `44676c6f`: the Waveform right-click menu's Select Inverse is queued through `pending_cmd` (`cmd:spectral.invert`), run after the frame's write-back. Test: `tests_review::issue550_select_inverse_from_the_menu_inverts`
 - **Verified:** 2026-12-09: `tests_verify::v550_select_inverse_clicked_in_the_menu_inverts` (written 2026-12-09: clicks the item in the right-click menu; the old test queued the command itself, #622) fails with the fix undone in a copy of main at `70b01131`
 
+### 450. With Brightness or Saturation moved, every colour lookup rebuilds the whole palette (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: `theme::palette` goes through `palette_for(kind, b, s)`, which keeps the adjusted palette made last on its thread with its key (theme, Brightness bits, Saturation bits) and builds it again only when one changes. Test: `issue450_the_adjusted_palette_is_built_once_per_setting`
+- **Verified:** 2026-12-12: mutation: the cached palette never used → `issue450_the_adjusted_palette_is_built_once_per_setting` fails (built twice)
+
+### 611. Undo and Redo can change a file's save format chosen outside Convert Sample Type (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `AudioFile::choose_format` sets the format for every undo step since the last Convert Sample Type (steps before a conversion keep theirs); the Properties panel's Save Format and the insert-into-Multitrack conversion use it. Test: `issue611_a_chosen_save_format_survives_undo`
+- **Verified:** 2026-12-12: mutation: `choose_format` leaves the per-step formats → `issue611_a_chosen_save_format_survives_undo` fails (Undo put back 24-bit)
+
+### 612. Closing the Track EQ can still rename another edit's undo step (#559 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `close_track_eq` (and switching the window to another track) pushes "Track EQ" only when the session differs from the undo step shown (`session_unrecorded`); the flag is cleared wherever the window is reset (track gone, session closed or put aside). Test: `issue612_closing_the_track_eq_never_renames_another_step`
+- **Verified:** 2026-12-12: mutation: `session_unrecorded` always true → `issue612_closing_the_track_eq_never_renames_another_step` fails (the move renamed "Track EQ")
+
+### 613. On Windows, Shift+Delete can still run Cut (#538 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `clipboard_events_as_keys` follows the modifiers through the frame's events in order (ModifiersChanged, keys, buttons) and decides each Cut by the modifiers held at it. Test: `issue613_shift_delete_sent_as_cut_is_ripple_delete` (`[ModifiersChanged(SHIFT), Cut]`)
+- **Verified:** 2026-12-12: mutation: `ModifiersChanged` not followed → `issue613_shift_delete_sent_as_cut_is_ripple_delete` fails (Cut instead of Ripple Delete)
+
+### 614. A zero-length selection now makes Crop empty the file and Cut empty the clipboard (#542 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: `AudioFile::selects_nothing` (a selection with no frame in it); Crop, Copy, Cut, `process` and `transform` do nothing then. Test: `issue614_a_zero_length_selection_changes_nothing`
+- **Verified:** 2026-12-12: mutation: `selects_nothing` always false → `issue614_a_zero_length_selection_changes_nothing` fails (the file was cropped empty)
+
+### 615. Relink leaves the old per-step formats, so Undo can set the wrong bit depth (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: Relink resets `fmt_hist` to the relinked file's format together with `history` and `marker_hist`, as opening does. Test: By reading: one reset beside the history reset (`src/relink.rs`)
+- **Verified:** 2026-12-12: code review: Relink sets `fmt_hist` to the relinked file's format beside `history` and `marker_hist` (`src/relink.rs:357`)
+
+### 616. Esc in a Preferences text field other than the search still cancels the window (#451 in part) (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-11, commit `614d5152`: Preferences remembers where the window and its search field were drawn; Esc is held when the focused widget is a field inside the window other than the search, and the search is cleared only when no other field has the keys and no list is open. Test: `issue616_esc_in_another_field_keeps_preferences_open`; `issue451_esc_in_the_search_clears_it_first` still passes
+- **Verified:** 2026-12-12: mutation: Esc in another field cancels the window again (`other_field` false) → `issue616_esc_in_another_field_keeps_preferences_open` fails
+
+### 625. Dragging a fade handle can drop a later edit and bring back an undone fade (Medium)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: `AudioFile::fades` keeps a weak pointer to the step the handles made; `live_fades` holds only while that very step is the current one (no label or position check), so a later "Fade" step is never taken for it and an undo-limit trim cannot shift it. Test: `issue625_a_later_fade_step_is_not_taken_for_the_handle_fades`
+- **Verified:** 2026-12-12: mutation: a later step labelled Fade taken for the handles' step → `issue625_a_later_fade_step_is_not_taken_for_the_handle_fades` fails
+
+### 626. Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside (Medium)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: `cancel_dialog` clears `key_recording` and `key_conflict`. Test: `issue626_a_cancelled_dialog_ends_key_recording`
+- **Verified:** 2026-12-12: mutation: `cancel_dialog` leaves `key_recording` and `key_conflict` set → `issue626_a_cancelled_dialog_ends_key_recording` fails
+
+### 628. The Stretch and Pitch preview can play audio from an old selection, edit or file (Medium)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: `stretch_schedule` keeps `extra.stretch_source` (file id, audio version, selection); when it changes the rendered pieces are let go and `stretch_gen` is raised, as for new settings. Test: `issue628_the_stretch_preview_follows_a_new_selection_and_an_edit`
+- **Verified:** 2026-12-12: mutation: the preview's source never compared → `issue628_the_stretch_preview_follows_a_new_selection_and_an_edit` fails (no new pieces in 60 s)
+
+### 630. A Waveform recording can be inserted into another file (Medium)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: Recording keeps `recording_file` (the current file when a Waveform recording begins); `place_take` (split from `finish_recording`) inserts into that file, or makes a new file when it was closed; the live take is drawn only on that file. Test: `issue630_a_take_goes_into_the_file_it_was_recorded_into`
+- **Verified:** 2026-12-12: mutation: the take goes into the current file → `issue630_a_take_goes_into_the_file_it_was_recorded_into` fails
+
+### 633. Edits made while a file is still importing are lost (Medium)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-11, commit `614d5152`: `AudioFile::importing` is set on every import placeholder and cleared when its import event arrives; `push`, `set_fades` and `marker_catch_up` refuse edits meanwhile, and `tick_imports` says "<name> is still loading: the edit was not made". Test: `issue633_an_edit_while_a_file_imports_is_refused_and_said`
+- **Verified:** 2026-12-12: mutation: `push` allowed during an import → `issue633_an_edit_while_a_file_imports_is_refused_and_said` fails
+
 ### 39. The Leveler graph panics for a negative maximum gain (Low)
 
 - **Found:** 2026-12-03, commit `a09fb33` (part-by-part reading by hand)
@@ -1993,7 +2371,49 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the Help window's commands are full-width rows with the text at the left (`cw::list_row`). Test: screenshot `--shot-dialog help` checked by eye
 - **Verified:** 2026-12-08: screenshot `--shot-dialog help`: full-width rows, names at the left
 
-## Tests and startup (20: 4 Medium, 16 Low)
+### 552. The time ruler labels some minute marks "0:60" or "2:60" (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: `fmt_ruler` rounds to whole seconds before splitting minutes and seconds, and `draw_ruler` makes each tick from a whole step count (`k * minor`). Test: `issue552_minute_marks_never_read_60_seconds`
+- **Verified:** 2026-12-12: mutation: the old split (minutes first, then rounded seconds) → `issue552_minute_marks_never_read_60_seconds` fails ("2:60")
+
+### 563. The spectrogram and pitch jobs crash the app when no thread can be started (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: The spectrogram job starts through `par::spawn`; a refusal leaves no job, so it is tried again at a later frame (the pitch job already used `Builder`). Test: By reading (thread limits)
+- **Verified:** 2026-12-12: code review: the spectrogram job starts through `par::spawn` and is kept only when it started (`src/ui_wave.rs:333`-`:342`), so a refusal is tried again on a later frame
+
+### 564. `count_slider` clamps with bounds from its parameters (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: Already so: `count_slider` snaps and limits with `crate::audio::fit` (checked 2026-12-12). Test: By reading: `src/fx_ui.rs` `count_slider`
+- **Verified:** 2026-12-12: code review: `count_slider` (`src/fx_ui.rs:340`) snaps and limits with `crate::audio::fit`, never `clamp`
+
+### 627. Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-12, commit `614d5152`: The quietest-window search steps by `(win / 2).max(1)`; `apply_essential` is `pub(crate)` for the test. Test: `issue627_essential_sound_finishes_on_a_very_low_rate`
+- **Verified:** 2026-12-12: mutation: the search steps by `win / 2` again → `issue627_essential_sound_finishes_on_a_very_low_rate` hangs (the reported bug) until the run is stopped
+
+### 634. The Export dialog checks the output path on disk every frame (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-12, commit `7a59a1c6`: The Export dialog asks the disk whether its file exists through `export_path_exists`: once when the path changes, then at most every two seconds, not twice a frame. Test: By reading (a network timeout)
+- **Verified:** 2026-12-12: code review: the Export dialog asks the disk through `export_path_exists` (`src/dialogs.rs:590`, used at `:973`): once per path, then at most every 2 s
+
+### 637. Editing a View field in Selection/View moves the playhead to the selection start (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-12, commit `7a59a1c6`: The Selection/View write-back moves the playhead to the selection start only when the selection changed (both editors). Test: `issue637_a_view_change_keeps_the_playhead`
+- **Verified:** 2026-12-12: mutation: the playhead moved on any change → `issue637_a_view_change_keeps_the_playhead` fails
+
+### 638. Typing a marker name makes one undo step per character (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-12, commit `614d5152`: While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
+- **Verified:** 2026-12-12: mutation: typing no longer holds the catch-ups → `issue638_typing_a_marker_name_is_one_undo_step` fails (4 steps instead of 1)
+
+## Tests and startup (22: 5 Medium, 17 Low)
 
 ### 4. CI never ran the tests, and 4 fail on Linux (Medium)
 
@@ -2018,6 +2438,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Found:** 2026-12-04, commit `ff4c6c64` (`/code-review` of the second fix batch, `2f1e7276..ff4c6c64`)
 - **Fixed:** 2026-12-04, commit `c11a0041`: `bundled_in` takes the program's own folders (`ffmpeg::own_folders`, `Resources` on macOS only) instead of the running exe's. Test: `tests_review::item26_release_finds_no_planted_ffmpeg`
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 462. The tests for items 92 and 93 pass for the wrong reason (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-11, commit `614d5152`: Item 92's test saves a real one-track session with a real effect and changes only the effect, asserting the refusal names `FutureFx`; item 93's check takes the saved track with only its id changed (the track itself reads), asserting "ids out of range", and the largest allowed id reads. Test: `item92_a_partly_unreadable_session_is_refused`, `item104_wild_session_numbers_open_safely_or_are_refused`
+- **Verified:** 2026-12-12: code review: `item92_a_partly_unreadable_session_is_refused` changes only the effect of a real saved session and asserts the refusal names `FutureFx`; `item104_wild_session_numbers_open_safely_or_are_refused` changes only the track id (the track still reads) and asserts "ids out of range", with the largest allowed id accepted
 
 ### 77. No test reaches the real listener (Low)
 
@@ -2116,7 +2542,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): Relink Media's Browse and Locate ask through `sysui::Ask` (`ask_folder`, `ask_file`), answered "cancel" in tests. Test: `tests_review::issue335_only_sysui_opens_file_dialogs` (no source file but sysui.rs calls `pick_*` or `save_file`)
 - **Verified:** 2026-12-08: `tests_review::issue335_only_sysui_opens_file_dialogs` fails with `pick_folder` back in `relink.rs` ("relink.rs:612")
 
-## Build and release (11: 5 Medium, 6 Low)
+### 640. #487's test fails when run on its own (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (verifying the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-10, commit `f51ebda9`: In 0.29.9 the test was changed to compare each pre-roll block with the same pre-roll without a direct output (the pitch effect's own warm-up allocations are the same in both), so it no longer depends on what earlier tests warmed up. Test: `issue487_preroll_with_direct_outputs_allocates_nothing` run on its own passes
+- **Verified:** 2026-12-12: the test passes run on its own (`cargo test -- --exact tests_review::issue487_preroll_with_direct_outputs_allocates_nothing`)
+
+## Build and release (24: 12 Medium, 12 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
 
@@ -2149,6 +2581,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 - **Fixed:** 2026-12-05, commit `8617e7b0`: `tools/appimage/SOURCE.md` records where the tools come from, their SHA-256 and the runtime's parts and licences (libfuse LGPL 2.1 and others); `build-appimage.sh` checks `SHA256SUMS` first and puts the list in the AppImage; README corrected. Test: `tests_review::item179_the_appimage_tools_are_checked`
 - **Verified:** 2026-12-07, commit `daa8dfc6` (fifth fix batch, 0.23.13-0.25.3)
+
+### 569. Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `uninstall` no longer starts the finishing shell; `main` calls `finish_uninstall` only after the closing message is answered (or at once with --quiet), so the shell's wait starts as the uninstaller closes. Test: By reading (a Windows process race): the spawn now follows the message box in `main`
+- **Verified:** 2026-12-12: code review: `finish_uninstall` is called only after the closing message (`installer/src/main.rs:785`, `:793`), and `uninstall` no longer starts the shell
+
+### 570. Every build reruns the build script, even with nothing changed (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `build.rs` emits `rerun-if-changed` only for the ffmpeg files that exist, plus the `vendor/ffmpeg/bin` folder (or `vendor/ffmpeg`) so an added binary still reruns it, and `build.rs` itself. Test: checked 2026-12-11: a second `cargo build -v` reports `Fresh audiocraft`
+- **Verified:** 2026-12-12: two `cargo test --no-run -v` in a row both report `Fresh audiocraft`
+
+### 571. Install fails when a path has a typographic apostrophe (O’Brien) (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `ps_quote` doubles U+2018-U+201B as well as `'`, as PowerShell reads each doubled quote back as one. Test: `issue571_typographic_quotes_stay_inside_the_literal` (installer)
+- **Verified:** 2026-12-12: mutation: `ps_quote` doubles only `'` → `issue571_typographic_quotes_stay_inside_the_literal` fails (installer)
+
+### 572. With OneDrive backing up the Desktop, the desktop shortcut is never seen (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `desktop_link` and `start_menu_link` ask Windows for the folders (`SHGetKnownFolderPath` with FOLDERID_Desktop and FOLDERID_Programs; the old environment paths only if that fails), so a OneDrive Desktop is used for the shortcut, the update check and uninstall. Test: `issue572_the_desktop_is_the_folder_windows_names` (installer; the folder Windows names, not a OneDrive setup)
+- **Verified:** 2026-12-12: code review: `desktop_link` and `start_menu_link` ask `known_folder` (FOLDERID_Desktop, FOLDERID_Programs) first (`installer/src/main.rs:96`-`:112`); on a computer whose Desktop is not in OneDrive both ways give the same folder, so a mutation is not caught here
+
+### 573. Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: After No, the picked folder goes through `install_folder_in`: an `AudioCraft` folder inside it unless it is empty, already named AudioCraft or holds an audiocraft.exe. Test: `issue573_a_picked_folder_keeps_its_own_files` (installer)
+- **Verified:** 2026-12-12: mutation: the picked folder always used as it is → `issue573_a_picked_folder_keeps_its_own_files` fails (installer)
+
+### 574. With non-ASCII letters in the install path, an update isn't recognised (to confirm) (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: On Windows `installed` reads InstallLocation and DisplayVersion with `RegGetValueW` (`reg_text`, UTF-16) instead of decoding `reg query` output. Test: By reading; not confirmed on a profile with non-ASCII letters
+- **Verified:** 2026-12-12: code review: `installed` reads InstallLocation and DisplayVersion with `reg_text` (`RegGetValueW`, UTF-16; `installer/src/main.rs:202`-`:227`); not tried on a profile with non-ASCII letters
+
+### 575. Uninstalling while AudioCraft runs says it was removed but leaves a broken copy (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-11, commit `614d5152`: `uninstall` first runs `closed_for_uninstall` (the `in_use` check) and removes nothing while AudioCraft runs; `main` asks to close it first; `remove_installed` returns the listed files that stayed, and `main` names them instead of saying it was removed. Test: `issue575_a_running_audiocraft_stops_the_uninstall` (installer)
+- **Verified:** 2026-12-12: mutation: `closed_for_uninstall` always Ok → `issue575_a_running_audiocraft_stops_the_uninstall` fails (installer)
 
 ### 167. An unreadable payload file is packed empty (Low)
 
@@ -2186,7 +2660,43 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the stored uninstall command quotes the folder as Windows reads it back (`arg_quote` doubles trailing backslashes). Test: `installer: tests::the_stored_folder_reads_back`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## CI (3: 1 High, 1 Medium, 1 Low)
+### 437. The installer opens AudioCraft on a relative file path that no longer points anywhere (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-12, commit `614d5152`: The file handed to AudioCraft is made absolute (`absolute_arg`) before AudioCraft starts in its own folder. Test: `issue437_a_relative_file_is_made_absolute` (installer)
+- **Verified:** 2026-12-12: mutation: the argument left relative → `issue437_a_relative_file_is_made_absolute` fails (installer)
+
+### 438. Uninstalling one copy removes another copy's Settings > Apps entry (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-12, commit `614d5152`: `uninstall` deletes the Settings entry only when its InstallLocation names the folder (`owns_entry`, read with `registered_dir`); a --dir install beside a registered copy writes no entry and no shortcuts (`install(.., own_entry)`) and says which copy keeps them.. Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
+- **Verified:** 2026-12-12: mutation: `owns_entry` always true → `issue438_uninstall_touches_only_its_own_copy` fails ("the first copy's entry stays"; installer)
+
+### 439. Uninstall removes nothing when audiocraft.exe is already gone, and says it did (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-12, commit `614d5152`: `uninstall` decides from `is_installed_copy` (audiocraft.exe or the installed-files list), so the listed files, uninstall.exe and the folder still go when the program itself is gone; an uninstall without --dir finds its folder the same way. Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
+- **Verified:** 2026-12-12: mutation: `is_installed_copy` looks only for audiocraft.exe → `issue438_uninstall_touches_only_its_own_copy` fails ("the list says it is a copy"; installer)
+
+### 580. Uninstalling a --dir copy deletes the default copy's shortcuts (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: A shortcut is removed only when its target (read with `shortcut_target`) is inside the folder, or its target can't be read and the folder is the registered copy (`removes_shortcut`). Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
+- **Verified:** 2026-12-12: mutation: `removes_shortcut` always true → `issue438_uninstall_touches_only_its_own_copy` fails ("the first copy's shortcut stays"; installer)
+
+### 581. A failed Start menu shortcut leaves an installed copy with no Settings entry (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: A Start menu or desktop shortcut that can't be made is a warning shown after the install; the Settings entry is written regardless. Test: By reading (the registry is not touched by tests): `install` returns the warnings
+- **Verified:** 2026-12-12: code review: a shortcut that can't be made is pushed to `warnings` and the Settings entry is still written (`installer/src/main.rs:433`-`:466`); `main` shows the warnings
+
+### 586. A --dir folder name with %…% is expanded by cmd in the uninstall line (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: The finishing step runs in PowerShell (`finish_script`): it waits for the uninstaller's process (`Wait-Process -Id`), and the paths are `ps_quote` literals, so `%TEMP%` in a folder name stays as written; the folder goes only when empty. Test: `issue586_the_finishing_step_takes_the_folder_literally` (installer)
+- **Verified:** 2026-12-12: mutation: the folder in plain double quotes in `finish_script` → `issue586_the_finishing_step_takes_the_folder_literally` fails (installer)
+
+## CI (5: 1 High, 3 Medium, 1 Low)
 
 ### 159. Published release downloads are replaced by builds of later code (High)
 
@@ -2201,13 +2711,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the issue step sets `GH_REPO: ${{ github.repository }}`. Test: the next push's run log
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
+### 433. A push while a release publishes can leave that release missing downloads for good (Medium)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-12, commit `614d5152`: The workflow-wide `concurrency` is gone: each build and test job (and matrix leg) has its own group per branch with `cancel-in-progress: true`, while the FFmpeg mirror and the release jobs have groups with `cancel-in-progress: false`; a release found missing downloads is filled in from the same commit's builds only (another commit's fail the job with the list). Test: By reading (CI): `.github/workflows/build.yml`; the release step passes `bash -n`
+- **Verified:** 2026-12-12: code review of `.github/workflows/build.yml`: no workflow-wide `concurrency`; build and test jobs cancel per branch, the FFmpeg mirror and the release never (`cancel-in-progress: false`), and a release missing downloads is completed only from its own commit's builds
+
+### 578. Running the Build workflow by hand on any branch publishes a release (Medium)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: The release job's `if` adds `github.ref == 'refs/heads/main'`. Test: By reading (CI): `.github/workflows/build.yml`
+- **Verified:** 2026-12-12: code review: the release job's `if` is `success() && github.ref == 'refs/heads/main'` (`.github/workflows/build.yml:218`)
+
 ### 175. A clippy that cannot build reports an all-clear (Low)
 
 - **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the clippy step keeps its exit status; `review-report.py` says "clippy did not run" when cargo ended without `build-finished` (or failed with no compiler message), the job fails after uploading the report, and the issue is still updated. Test: checked by hand: an empty clippy.json gives "clippy did not run", a clean one "0 lint findings"
 - **Verified:** 2026-12-07, commit `1f49d571` (verification round)
 
-## Code quality (4: 4 Low)
+## Code quality (5: 5 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -2234,6 +2756,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(278).md](ISSU
 - **Found:** 2026-12-07, branch `review/verify-low` (verifying item 190)
 - **Fixed:** 2026-12-07, commit `6557d8fc`: the doc line is back above `pub fn even_out`; `cut_lead` keeps only its own. Test: none (comment only; read)
 - **Verified:** 2026-12-07, commit `1f49d571` (verification round)
+
+### 567. `icon::png(0)` panics (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, commit `614d5152`: `icon::png` makes a size of 0 one pixel. Test: `issue567_an_icon_of_size_0_does_not_panic`
+- **Verified:** 2026-12-12: mutation: no minimum size → `issue567_an_icon_of_size_0_does_not_panic` fails (panic: chunk size must be non-zero)
 
 ## Dependencies (1: 1 Low)
 
