@@ -29,3 +29,8 @@
 __pycache__/
 # ffmpeg binary (138 MB, over GitHub's 100 MB limit)
 /vendor/ffmpeg/bin/
+# installer build output, AI tool requests/answers and pasted screenshots (local only)
+/installer/target/
+/questions.json
+/checks/
+/attachments/
