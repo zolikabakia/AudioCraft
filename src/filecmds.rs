@@ -892,9 +892,15 @@ impl App {
         ]
     }
 
+    /// The filters of the dialogs that pick audio only (Insert Files, Open Append): audio
+    /// first (ISSUES #523: they opened showing only session files).
+    pub fn audio_dialog_filters() -> [(&'static str, &'static [&'static str]); 2] {
+        [("Audio files", audio::AUDIO_EXTS), ("All files", &["*"])]
+    }
+
     fn pick_audio_files(&self) -> Option<Vec<PathBuf>> {
         let mut dlg = rfd::FileDialog::new();
-        for (name, exts) in Self::media_dialog_filters() {
+        for (name, exts) in Self::audio_dialog_filters() {
             dlg = dlg.add_filter(name, exts);
         }
         dlg.ask_files()
@@ -977,8 +983,13 @@ impl App {
             CloseAfter::Unused => {
                 // a file an undo step's clips still play is not unused: closing it left Undo
                 // bringing back clips that played silence (ISSUES.md #521)
-                let in_history: std::collections::HashSet<u64> =
-                    self.session_hist.iter().flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))).collect();
+                // a copied clip's file too: its paste would play silence (ISSUES #602)
+                let in_history: std::collections::HashSet<u64> = self
+                    .session_hist
+                    .iter()
+                    .flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)))
+                    .chain(self.clip_clipboard.as_ref().map(|c| c.file_id))
+                    .collect();
                 (
                     false,
                     self.files
@@ -1023,8 +1034,31 @@ impl App {
         self.status = match after {
             CloseAfter::All => "Closed everything".into(),
             CloseAfter::SessionAndMedia => format!("Closed the session and {n} files"),
-            CloseAfter::Unused => format!("Closed {n} unused files"),
+            // the files kept because Undo (or a copied clip) still needs them are named
+            // (ISSUES #604: they stayed open without a word)
+            CloseAfter::Unused => match self.kept_for_undo() {
+                kept if kept.is_empty() => format!("Closed {n} unused files"),
+                kept => format!("Closed {n} unused files; kept open because Undo or a copied clip uses them: {}", kept.join(", ")),
+            },
         };
+    }
+
+    /// The open files no clip of the session plays now but an undo step (or the copied clip)
+    /// does: Close Unused Media keeps them.
+    pub(crate) fn kept_for_undo(&self) -> Vec<String> {
+        let now: std::collections::HashSet<u64> =
+            self.session.iter().flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))).collect();
+        let later: std::collections::HashSet<u64> = self
+            .session_hist
+            .iter()
+            .flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)))
+            .chain(self.clip_clipboard.as_ref().map(|c| c.file_id))
+            .collect();
+        self.files
+            .iter()
+            .filter(|f| !now.contains(&f.id) && later.contains(&f.id) && !self.parked_uses(f.id))
+            .map(|f| f.name.clone())
+            .collect()
     }
 
     pub(crate) fn selected_clip_ids(&self) -> Vec<u64> {
@@ -1260,9 +1294,19 @@ impl App {
                 if !f.dirty() {
                     return Err("The file has no unsaved changes.".into());
                 }
+                // the markers the saved state had (what the file on disk holds)
+                let saved_markers = f.saved_pos.and_then(|s| f.marker_hist.get(s).cloned());
                 let lf =
                     audio::load(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))?;
                 if let Some(f) = self.cur_mut() {
+                    // the sample type and markers come back with the audio (ISSUES #412: a
+                    // converted file looked saved after Revert, and the next Save wrote float)
+                    f.keep_fmt();
+                    (f.bits, f.float) = (lf.bits, lf.float);
+                    if let Some(m) = saved_markers {
+                        f.markers = m;
+                    }
+                    f.partial_read = lf.partial.is_some();
                     f.push("Revert", lf.data);
                     f.saved_pos = Some(f.hist_pos);
                     f.selection = None;
@@ -1422,6 +1466,13 @@ impl App {
                     .as_ref()
                     .map(|s| (s.selected_track, s.cursor))
                     .unwrap_or((0, 0.0));
+                // a session picked here is not audio to insert: it replaced the open session
+                let (sessions, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
+                    .into_iter()
+                    .partition(|p| crate::app::has_session_ext(p) || crate::library::is_session_file(p));
+                if !sessions.is_empty() {
+                    self.status = format!("{} session file(s) left out: Insert Files inserts audio (open a session with File > Open)", sessions.len());
+                }
                 for p in paths {
                     let known = self.file_at(&p);
                     let fid = match known {

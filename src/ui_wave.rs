@@ -1147,6 +1147,9 @@ impl App {
             let lh = sa.height() / chs as f32;
             let h = (lh as usize).clamp(16, 1024);
             let mut hk = std::collections::hash_map::DefaultHasher::new();
+            // the file and its audio version (an address can be another file's after a close;
+            // ISSUES #557)
+            std::hash::Hash::hash(&self.cur().map(|f| (f.id, f.version)), &mut hk);
             std::hash::Hash::hash(
                 &(
                     Arc::as_ptr(&data) as usize,
@@ -1433,9 +1436,15 @@ impl App {
         }
 
         // ---------- spectral pitch display: the pitch of the sound over time, on a musical scale
+        // the display closed: its analysis stops (it ran on to the end, holding the audio;
+        // ISSUES #621)
+        if pitch_area.is_none_or(|pa| pa.height() < 8.0) {
+            self.drag_state.pitch_job = None;
+        }
         if let Some(pa) = pitch_area.filter(|pa| pa.height() >= 8.0) {
-            // the pitch of the whole file is worked out once, in the background
-            let key = Arc::as_ptr(&data) as usize;
+            // the pitch of the whole file is worked out once, in the background, for each file
+            // and version of its audio
+            let key = self.cur().map(|f| (f.id.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ f.version) as usize).unwrap_or(Arc::as_ptr(&data) as usize);
             if self
                 .drag_state
                 .pitch_job
@@ -1448,7 +1457,7 @@ impl App {
                 let d = data.clone();
                 // it stops once its slot is let go (a newer edit's analysis took its place): each
                 // edit started another whole-file analysis that ran on (ISSUES.md #556)
-                let _ = std::thread::Builder::new().name("audiocraft-pitch".into()).spawn(move || {
+                let started = crate::par::spawn("audiocraft-pitch", move || {
                     let wanted = || std::sync::Arc::strong_count(&out) > 1;
                     if let Some(r) = analyse_pitch_while(&d, wanted)
                         && let Ok(mut g) = out.lock()
@@ -1456,7 +1465,10 @@ impl App {
                         *g = Some(r);
                     }
                 });
-                self.drag_state.pitch_job = Some((key, slot));
+                // no thread now: asked again at a later frame, not waited on for ever
+                if started.is_ok() {
+                    self.drag_state.pitch_job = Some((key, slot));
+                }
             }
             let track: Option<(f64, Vec<Option<f32>>)> = self
                 .drag_state

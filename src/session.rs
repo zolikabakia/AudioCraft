@@ -979,6 +979,14 @@ impl Session {
         thin(&mut self.master.vol_env, &mut self.master.vol_h);
         for t in self.tracks.iter_mut() {
             cap(&mut t.eq, MAX_EQ_BANDS);
+            // lanes of effects past the slots a rack keeps go with them (ISSUES #606)
+            t.auto.params.retain(|p| {
+                p.key
+                    .strip_prefix("fx.")
+                    .and_then(|r| r.split('.').next())
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .is_none_or(|slot| slot < crate::rack::MAX_SLOTS)
+            });
             thin(&mut t.vol_env, &mut t.auto.vol_h);
             thin(&mut t.auto.pan_env, &mut t.auto.pan_h);
             for p in t.auto.params.iter_mut() {

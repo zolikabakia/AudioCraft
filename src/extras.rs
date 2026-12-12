@@ -253,6 +253,8 @@ pub struct Extras {
     /// Preferences > Video: "Other:" was chosen (kept while the path box is still empty or
     /// holds a found decoder; ISSUES.md #336).
     pub video_other: bool,
+    /// Space and Enter presses `claim_button_keys` took: only their releases are taken too.
+    pub claimed_keys: Vec<egui::Key>,
     /// The Generate Speech preview is playing (on the separate preview player).
     pub speech_previewing: bool,
     /// A Save All under way: it waits while a save's question or message is on screen.
@@ -355,6 +357,7 @@ impl Default for Extras {
             color_asked: None,
             decoder_list: None,
             video_other: false,
+            claimed_keys: Vec::new(),
             speech_previewing: false,
             save_all: None,
             session_target: None,

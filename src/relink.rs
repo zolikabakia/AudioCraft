@@ -308,6 +308,10 @@ impl App {
                     c.file_id = other;
                 }
             }
+            // and a copied clip of it pastes the open file too (ISSUES #602)
+            if let Some(c) = self.clip_clipboard.as_mut().filter(|c| c.file_id == id) {
+                c.file_id = other;
+            }
             self.offline.remove(&id);
             self.close_file(id);
             self.mix_key.0 = u64::MAX;
@@ -339,6 +343,12 @@ impl App {
         let edited = self.file(event.id).is_some_and(|f| f.version != version);
         let note = match event.result {
             Ok(_) if edited => "it was edited while its audio was read: not relinked (relink it again to replace the edit)".to_string(),
+            // the path became another open file meanwhile: the clips go to that one, never a
+            // second open file for one disk file (rule P2, ISSUES #516)
+            Ok(_) if self.file_at(&event.path).is_some_and(|o| o != event.id) => match self.relink_file(event.id, &event.path, false) {
+                Ok(()) => "Relinked".to_string(),
+                Err(e) => e,
+            },
             Ok(prepared) => match self.file_mut(event.id) {
                 Some(f) => {
                     let data = Arc::new(prepared.data);
@@ -423,7 +433,16 @@ impl App {
             .filter_map(|(i, r)| r.found.get(r.pick).map(|p| (i, r.file_id, p.clone())))
             .collect();
         let mut notes: Vec<(usize, String)> = vec![];
+        // one disk file for one open file: a second row picking a path another row (or a relink
+        // still reading) takes waits for it (ISSUES #516: both rows became open files with one
+        // path, and saving one left the other stale)
+        let mut taken: Vec<PathBuf> = self.extra.relinks.values().map(|(p, _, _)| p.clone()).collect();
         for (i, id, p) in todo {
+            if taken.iter().any(|t| crate::library::same_path(t, &p)) {
+                notes.push((i, "another missing file is being linked to this one: Relink again once it is done, and this one's clips use it too".into()));
+                continue;
+            }
+            taken.push(p.clone());
             match self.relink_file(id, &p, check) {
                 Ok(()) => notes.push((i, "Relinking...".into())),
                 Err(e) => notes.push((i, e)),

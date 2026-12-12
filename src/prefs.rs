@@ -712,9 +712,16 @@ pub fn load() -> Prefs {
     let (prefs, bad) = parse_lenient(&text);
     if !bad.is_empty() {
         // the file as it was is kept beside it before any save writes over the bad fields
-        let _ = crate::audio::write_private(&p.with_extension("json.bad"), text.as_bytes());
+        keep_original(&p, &text);
     }
     prefs
+}
+
+/// Keep the settings file `p` as it is on disk beside it (`.json.bad`): its own bytes, never
+/// the text read from them, which replaced bytes that were no UTF-8 (ISSUES #562).
+pub(crate) fn keep_original(p: &Path, text: &str) {
+    let bytes = std::fs::read(p).unwrap_or_else(|_| text.as_bytes().to_vec());
+    let _ = crate::audio::write_private(&p.with_extension("json.bad"), &bytes);
 }
 
 /// Preferences from `text`, field by field (REVIEW item 150): a field this build can't read

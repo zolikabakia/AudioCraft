@@ -354,6 +354,21 @@ pub fn env_of(s: &Session, t: EnvTarget) -> Option<Envelope<'_>> {
     }
 }
 
+/// Keyframes in time order, each keeping its curve handles (when the handles are one per
+/// keyframe; otherwise the keyframes alone).
+pub(crate) fn sort_keys_with_handles(env: &mut Vec<(f64, f32)>, hs: &mut Vec<crate::curves::Handles>) {
+    if env.windows(2).all(|w| w[0].0 <= w[1].0) {
+        return;
+    }
+    if hs.len() == env.len() {
+        let mut pairs: Vec<((f64, f32), crate::curves::Handles)> = env.iter().copied().zip(hs.iter().copied()).collect();
+        pairs.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+        (*env, *hs) = pairs.into_iter().unzip();
+    } else {
+        env.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+}
+
 pub fn env_mut(s: &mut Session, t: EnvTarget) -> Option<EnvelopeMut<'_>> {
     match t {
         EnvTarget::ClipVol(id) => s.clip_mut(id).map(|c| (&mut c.env, &mut c.curves.env_h)),
@@ -902,7 +917,7 @@ impl App {
         let Some(s) = self.session.as_mut() else {
             return;
         };
-        let Some((env, _)) = env_mut(s, v.target) else {
+        let Some((env, hs)) = env_mut(s, v.target) else {
             return;
         };
         let moving: Vec<usize> = start.iter().map(|s| s.0).collect();
@@ -940,8 +955,9 @@ impl App {
             };
             env[j] = (t, val);
         }
-        // keep the order (the clamps above already do, this guards odd input)
-        env.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // keep the order (the clamps above already do, this guards odd input), each keyframe
+        // with its own curve handles (ISSUES #432: the handles stayed where they were)
+        sort_keys_with_handles(env, hs);
         s.touch();
     }
 

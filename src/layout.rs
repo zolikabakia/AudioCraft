@@ -367,6 +367,10 @@ impl eframe::App for App {
             self.files_preview = None;
         }
         self.sync_engine();
+        // the rack's place as last frame drew it, before the keys ask about it (they read it
+        // from two frames back; ISSUES #548); it draws its place again below, a hidden rack none
+        self.rack_rect_shown = std::mem::replace(&mut self.rack_rect, egui::Rect::NOTHING);
+        self.rack_layer_shown = self.rack_layer.take();
         self.handle_keys(&ctx);
         self.handle_dropped(&ctx);
         // The drop handler used last frame's hit areas. Rebuild them below from visible,
@@ -381,7 +385,7 @@ impl eframe::App for App {
                     .layer_id_at(p)
                     .map(|l| l.order == egui::Order::Background)
                     .unwrap_or(true);
-                if self.rack_focus && on_panels && !self.rack_rect.contains(p) {
+                if self.rack_focus && on_panels && !self.rack_rect_shown.contains(p) {
                     self.rack_focus = false;
                 }
                 // Backspace clears the Files selection only while the Files panel was the last
@@ -389,9 +393,6 @@ impl eframe::App for App {
                 self.files_focus =
                     on_panels && self.files_drop_rects_last.iter().any(|r| r.contains(p));
             }
-        // the rack draws its place again below; a hidden rack keeps none
-        self.rack_rect_shown = std::mem::replace(&mut self.rack_rect, egui::Rect::NOTHING);
-        self.rack_layer_shown = self.rack_layer.take();
         if self.is_playing() || self.is_recording() || self.engine.lock().files_preview.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -443,6 +444,10 @@ impl eframe::App for App {
         // left, not one per character, each clearing Redo (ISSUES #638)
         let typing = ctx.text_edit_focused();
         let down = ctx.input(|i| i.pointer.any_down()) || typing;
+        // the Waveform editor is not shown: its pitch analysis stops (ISSUES #621)
+        if self.mode != Mode::Waveform {
+            self.drag_state.pitch_job = None;
+        }
         self.session_hist_catch_up(down);
         // the Waveform editor's markers in its file's undo history (REVIEW item 138)
         if self.mode == Mode::Waveform
@@ -530,7 +535,7 @@ impl App {
     /// instead of playing. Outside text fields and open menus (dialogs included), a Space or Enter press
     /// the keymap binds is taken out of the input before any control sees it, and runs its
     /// shortcut in `handle_keys` (Space plays and stops, whatever was clicked last).
-    fn claim_button_keys(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+    pub(crate) fn claim_button_keys(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let typing = craft_ui::runtime::windows::WindowHost::of(ctx).typing();
         // dialogs are no exception: a focused slider or button in an effect's dialog took Space
         // while the person previewed (only text fields, open menus and pickers keep it)
@@ -545,6 +550,7 @@ impl App {
         }
         let mut taken = Vec::new();
         let mut took_space = false;
+        let claimed = &mut self.extra.claimed_keys;
         raw.events.retain(|e| {
             let egui::Event::Key { key, pressed, .. } = e else { return true };
             if !matches!(key, egui::Key::Space | egui::Key::Enter) {
@@ -556,9 +562,20 @@ impl App {
                 }
                 took_space |= *key == egui::Key::Space;
                 taken.push(e.clone());
+                if !claimed.contains(key) {
+                    claimed.push(*key);
+                }
+                return false;
             }
-            // the release goes too: a button presses on the release of Space
-            false
+            // the release of a press taken goes too (a button presses on the release of
+            // Space); one whose press passed through stays (ISSUES #454)
+            match claimed.iter().position(|k| k == key) {
+                Some(i) => {
+                    claimed.remove(i);
+                    false
+                }
+                None => true,
+            }
         });
         if took_space {
             raw.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == " "));
@@ -864,14 +881,24 @@ impl App {
         let Some(req) = theme::take_panel_request(ctx) else {
             return;
         };
+        // a panel the person moves, floats or docks is theirs to keep (not one shown for a
+        // video only: `Workspaces::shown_for_media`)
+        if !req.starts_with("panel.close:")
+            && let Some(p) = req.rsplit(':').next().and_then(crate::workspace::PanelId::from_title)
+        {
+            self.ws.keep_panel(p);
+        }
         if let Some(key) = req.strip_prefix("panel.close:") {
             if let Some(p) = crate::workspace::PanelId::from_title(key) {
                 self.ws.layout.remove(p);
+                // kept for the next start, as float and dock are (ISSUES #460)
+                self.ws.persist();
                 self.status = format!("{key} panel closed (the Window menu shows it again)");
             }
         } else if let Some(key) = req.strip_prefix("panel.undock:") {
             if let Some(p) = crate::workspace::PanelId::from_title(key) {
                 self.ws.layout.undock(p);
+                self.ws.persist();
                 self.status = format!(
                     "{key} moved to a window of its own (close the window to dock it back)"
                 );
@@ -909,11 +936,13 @@ impl App {
         } else if let Some(key) = req.strip_prefix("panel.undock_group:") {
             if let Some(p) = crate::workspace::PanelId::from_title(key) {
                 self.ws.layout.undock_group(p);
+                self.ws.persist();
                 self.status = format!("{key}'s group moved to a window of its own");
             }
         } else if let Some(key) = req.strip_prefix("panel.close_others:") {
             if let Some(p) = crate::workspace::PanelId::from_title(key) {
                 let n = self.ws.layout.close_others_in_group(p);
+                self.ws.persist();
                 self.status =
                     format!("{n} other panel(s) closed (the Window menu shows them again)");
             }
@@ -941,9 +970,18 @@ impl App {
                     self.meter_clip = [false; 2];
                     self.meter_hold = [0.0; 2];
                 }
-                "panel.time_decimal" => self.time_format = TimeFormat::Decimal,
-                "panel.time_samples" => self.time_format = TimeFormat::Samples,
-                "panel.time_seconds" => self.time_format = TimeFormat::Seconds,
+                // through `set_time_format`, as View > Time Display does: kept in the
+                // preferences, so it sticks (ISSUES #456)
+                "panel.time_decimal" | "panel.time_samples" | "panel.time_seconds" => {
+                    let want = match req.as_str() {
+                        "panel.time_samples" => TimeFormat::Samples,
+                        "panel.time_seconds" => TimeFormat::Seconds,
+                        _ => TimeFormat::Decimal,
+                    };
+                    if let Some(i) = TimeFormat::ALL.iter().position(|(f, _)| *f == want) {
+                        self.set_time_format(i);
+                    }
+                }
                 id => {
                     if let Err(e) = self.exec(id, ctx) {
                         self.status = e;
@@ -2726,7 +2764,8 @@ impl App {
                 if theme::icon_button_sized(ui, Icon::ZoomOutAmp, false, "Zoom Out (Amplitude)", sz)
                     .clicked()
                 {
-                    self.drag_state.amp_zoom = (self.drag_state.amp_zoom / 1.5).max(1.0);
+                    // the same floor as the Zoom panel and View > Zoom Out (Amplitude) (ISSUES #457)
+                    self.drag_state.amp_zoom = (self.drag_state.amp_zoom / 1.5).max(0.25);
                 }
                 if theme::icon_button_sized(ui, Icon::ZoomInAmp, false, "Zoom In (Amplitude)", sz)
                     .clicked()

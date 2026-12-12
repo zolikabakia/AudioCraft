@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-12: 278 open issues** (0 High, 85 Medium, 193 Low; 172 open, 20 fixed in part, 86 fixed and not verified yet).
+**On 2026-12-12: 278 open issues** (0 High, 85 Medium, 193 Low; 117 open, 23 fixed in part, 138 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -58,25 +58,25 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Fixed | 2026-12-08 | 2026-12-11 |
 | 388 | MCP | Medium | The Allow window can hide part of a change | Fixed | 2026-12-08 | 2026-12-11 |
 | 389 | MCP | Medium | A change can run after the assistant was told 504 and retried | Fixed | 2026-12-08 | 2026-12-11 |
-| 391 | MCP | Low | get_changes misses edits once a file's history is full | Open | 2026-12-08 |  |
-| 392 | MCP | Low | At "Navigate & play" the assistant can change the saved session through the metronome | Open | 2026-12-08 |  |
-| 393 | MCP | Low | The Allow window promises Ctrl+Z for commands that have no undo | Open | 2026-12-08 |  |
-| 395 | MCP | Low | get_changes can drop changes without saying so | Open | 2026-12-08 |  |
-| 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Open | 2026-12-08 |  |
-| 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
-| 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
+| 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
+| 392 | MCP | Low | At "Navigate & play" the assistant can change the saved session through the metronome | Fixed | 2026-12-08 | 2026-12-12 |
+| 393 | MCP | Low | The Allow window promises Ctrl+Z for commands that have no undo | Fixed | 2026-12-08 | 2026-12-12 |
+| 395 | MCP | Low | get_changes can drop changes without saying so | Fixed | 2026-12-08 | 2026-12-12 |
+| 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Fixed | 2026-12-08 | 2026-12-12 |
+| 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed | 2026-12-08 | 2026-12-12 |
+| 398 | MCP | Low | A failed MCP server start is retried every frame | Fixed | 2026-12-08 | 2026-12-12 |
 | 492 | MCP | Medium | In a batch, the Allow window hides the navigation calls that decide what the edit acts on | Fixed | 2026-12-09 | 2026-12-11 |
 | 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
-| 495 | MCP | Low | At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation | Open | 2026-12-09 |  |
-| 496 | MCP | Low | The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo | Open | 2026-12-09 |  |
+| 495 | MCP | Low | At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation | Fixed | 2026-12-09 | 2026-12-12 |
+| 496 | MCP | Low | The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo | Fixed | 2026-12-09 | 2026-12-12 |
 | 497 | MCP | Medium | The Allow window can be clicked by accident the moment it appears | Fixed | 2026-12-09 | 2026-12-11 |
 | 498 | MCP | Medium | Edit tools still run while a dialog waits for the person | Fixed | 2026-12-09 | 2026-12-11 |
-| 499 | MCP | Low | A request found stale near the time limit gets an empty 202 and the assistant waits for ever | Open | 2026-12-09 |  |
-| 500 | MCP | Low | The Origin check accepts a local origin with no port | Open | 2026-12-09 |  |
-| 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Open | 2026-12-09 |  |
-| 502 | MCP | Low | Requests queued when MCP settings change are told "did not answer in time" | Open | 2026-12-09 |  |
+| 499 | MCP | Low | A request found stale near the time limit gets an empty 202 and the assistant waits for ever | Fixed | 2026-12-09 | 2026-12-12 |
+| 500 | MCP | Low | The Origin check accepts a local origin with no port | Fixed | 2026-12-09 | 2026-12-12 |
+| 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed | 2026-12-09 | 2026-12-12 |
+| 502 | MCP | Low | Requests queued when MCP settings change are told "did not answer in time" | Fixed | 2026-12-09 | 2026-12-12 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
-| 597 | MCP | Low | A lane on a setting with a non-finite range gets "the effect is no longer there" | Open | 2026-12-09 |  |
+| 597 | MCP | Low | A lane on a setting with a non-finite range gets "the effect is no longer there" | Fixed | 2026-12-09 | 2026-12-12 |
 | 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Fixed | 2026-12-08 | 2026-12-11 |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Fixed | 2026-12-08 | 2026-12-11 |
@@ -84,35 +84,35 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Fixed | 2026-12-08 | 2026-12-11 |
-| 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Open | 2026-12-08 |  |
-| 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Open | 2026-12-08 |  |
+| 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-12 |
+| 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Fixed | 2026-12-08 | 2026-12-12 |
 | 400 | Files: open, import, export | Medium | Imported settings choose which program AudioCraft runs as the video decoder | Fixed | 2026-12-08 | 2026-12-11 |
 | 403 | Files: open, import, export | Low | A group id near u64::MAX in a session gives every new track and clip the same id | Fixed | 2026-12-08 | 2026-12-12 |
 | 404 | Files: open, import, export | Medium | Relinking a file can throw away edits made while its audio is read | Fixed | 2026-12-08 | 2026-12-11 |
 | 405 | Files: open, import, export | Low | After a split, each part keeps a fade that can be longer than itself | Fixed | 2026-12-08 | 2026-12-12 |
-| 406 | Files: open, import, export | Low | A video whose sound runs far past its claimed length fills memory | Open | 2026-12-08 |  |
-| 408 | Files: open, import, export | Low | A .sesx save lowers envelope volumes above +6 dB without a word | Open | 2026-12-08 |  |
-| 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Open | 2026-12-08 |  |
-| 410 | Files: open, import, export | Low | An import can stay "loading" for ever when reading its metadata panics | Open | 2026-12-08 |  |
-| 411 | Files: open, import, export | Low | On Unix, opening a session that is a FIFO or device never finishes | Open | 2026-12-08 |  |
-| 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Open | 2026-12-08 |  |
+| 406 | Files: open, import, export | Low | A video whose sound runs far past its claimed length fills memory | Fixed | 2026-12-08 | 2026-12-12 |
+| 408 | Files: open, import, export | Low | A .sesx save lowers envelope volumes above +6 dB without a word | Fixed | 2026-12-08 | 2026-12-12 |
+| 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-12 |
+| 410 | Files: open, import, export | Low | An import can stay "loading" for ever when reading its metadata panics | Fixed | 2026-12-08 | 2026-12-12 |
+| 411 | Files: open, import, export | Low | On Unix, opening a session that is a FIFO or device never finishes | Fixed | 2026-12-08 | 2026-12-12 |
+| 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Fixed | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
-| 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Open | 2026-12-09 |  |
+| 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Fixed | 2026-12-09 | 2026-12-12 |
 | 521 | Files: open, import, export | Medium | Close Unused Media closes files that undo steps still need | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 523 | Files: open, import, export | Low | Insert Files and Open Append open their dialog showing only session files | Open | 2026-12-09 |  |
-| 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Open | 2026-12-09 |  |
+| 523 | Files: open, import, export | Low | Insert Files and Open Append open their dialog showing only session files | Fixed | 2026-12-09 | 2026-12-12 |
+| 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Fixed | 2026-12-09 | 2026-12-12 |
 | 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Fixed | 2026-12-09 | 2026-12-12 |
-| 590 | Files: open, import, export | Low | Every AIFF and FLAC file opens as 32-bit, whatever its depth | Open | 2026-12-09 |  |
+| 590 | Files: open, import, export | Low | Every AIFF and FLAC file opens as 32-bit, whatever its depth | Fixed | 2026-12-09 | 2026-12-12 |
 | 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
 | 600 | Files: open, import, export | Medium | A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) | Fixed | 2026-12-09 | 2026-12-11 |
 | 601 | Files: open, import, export | Medium | File > Close still breaks Undo for a file an undo step uses (#521 in part) | Fixed | 2026-12-09 | 2026-12-09 |
-| 602 | Files: open, import, export | Low | A copied clip can paste back silent after a relink or Close Unused Media | Open | 2026-12-09 |  |
-| 603 | Files: open, import, export | Low | The export name typed is shortened or replaced without a word | Open | 2026-12-09 |  |
-| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Open | 2026-12-09 |  |
-| 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Open | 2026-12-09 |  |
-| 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Open | 2026-12-09 |  |
+| 602 | Files: open, import, export | Low | A copied clip can paste back silent after a relink or Close Unused Media | Fixed | 2026-12-09 | 2026-12-12 |
+| 603 | Files: open, import, export | Low | The export name typed is shortened or replaced without a word | Fixed | 2026-12-09 | 2026-12-12 |
+| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed | 2026-12-09 | 2026-12-12 |
+| 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Fixed | 2026-12-09 | 2026-12-12 |
+| 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Fixed | 2026-12-09 | 2026-12-12 |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Fixed | 2026-12-08 | 2026-12-10 |
 | 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Fixed | 2026-12-08 | 2026-12-11 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -145,28 +145,28 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Open | 2026-12-09 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
-| 347 | Interface | Low | Preferences > Video shows "Other:" after a Cancel while the decoder is automatic | Open | 2026-12-08 |  |
-| 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Open | 2026-12-08 |  |
-| 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Open | 2026-12-08 |  |
-| 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Open | 2026-12-08 |  |
+| 347 | Interface | Low | Preferences > Video shows "Other:" after a Cancel while the decoder is automatic | Fixed | 2026-12-08 | 2026-12-12 |
+| 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Fixed | 2026-12-08 | 2026-12-12 |
+| 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Fixed | 2026-12-08 | 2026-12-12 |
+| 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed | 2026-12-08 | 2026-12-12 |
 | 426 | Interface | Medium | Undo after Convert Sample Type keeps the new bit depth | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 427 | Interface | Low | The Media Browser hides most session files | Open | 2026-12-08 |  |
-| 428 | Interface | Low | Rename Track and Rename Marker apply to whatever is at the old index | Open | 2026-12-08 |  |
+| 427 | Interface | Low | The Media Browser hides most session files | Fixed | 2026-12-08 | 2026-12-12 |
+| 428 | Interface | Low | Rename Track and Rename Marker apply to whatever is at the old index | Fixed | 2026-12-08 | 2026-12-12 |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
-| 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
+| 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed | 2026-12-08 | 2026-12-12 |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Fixed | 2026-12-08 | 2026-12-11 |
 | 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 453 | Interface | Low | A docked Mixer panel's menu can't close, undock or move it | Open | 2026-12-08 |  |
-| 454 | Interface | Low | Space and Enter releases are dropped even when their press wasn't taken | Open | 2026-12-08 |  |
-| 455 | Interface | Low | Save All in the Save Changes question closes nothing outside quitting or Close | Open | 2026-12-08 |  |
-| 456 | Interface | Low | A time display picked from the Selection/View panel menu doesn't stick | Open | 2026-12-08 |  |
-| 457 | Interface | Low | Zoom Out (Amplitude) stops at different limits depending on where it's clicked | Open | 2026-12-08 |  |
-| 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Open | 2026-12-08 |  |
-| 459 | Interface | Low | Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved | Open | 2026-12-08 |  |
-| 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Open | 2026-12-08 |  |
+| 454 | Interface | Low | Space and Enter releases are dropped even when their press wasn't taken | Fixed | 2026-12-08 | 2026-12-12 |
+| 455 | Interface | Low | Save All in the Save Changes question closes nothing outside quitting or Close | Fixed | 2026-12-08 | 2026-12-12 |
+| 456 | Interface | Low | A time display picked from the Selection/View panel menu doesn't stick | Fixed | 2026-12-08 | 2026-12-12 |
+| 457 | Interface | Low | Zoom Out (Amplitude) stops at different limits depending on where it's clicked | Fixed | 2026-12-08 | 2026-12-12 |
+| 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Fixed | 2026-12-08 | 2026-12-12 |
+| 459 | Interface | Low | Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved | Fixed | 2026-12-08 | 2026-12-12 |
+| 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Fixed | 2026-12-08 | 2026-12-12 |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Open | 2026-12-08 |  |
 | 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Open | 2026-12-08 |  |
@@ -174,19 +174,19 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Open | 2026-12-09 |  |
 | 546 | Interface | Low | Import Markers in the Waveform editor makes no undo step | Open | 2026-12-09 |  |
-| 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Open | 2026-12-09 |  |
-| 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Open | 2026-12-09 |  |
-| 549 | Interface | Low | Ctrl+V over the rack with no rack shown does nothing and says nothing | Open | 2026-12-09 |  |
+| 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Fixed | 2026-12-09 | 2026-12-12 |
+| 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Fixed | 2026-12-09 | 2026-12-12 |
+| 549 | Interface | Low | Ctrl+V over the rack with no rack shown does nothing and says nothing | Fixed | 2026-12-09 | 2026-12-12 |
 | 552 | Interface | Low | The time ruler labels some minute marks "0:60" or "2:60" | Fixed | 2026-12-09 | 2026-12-12 |
 | 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Open | 2026-12-09 |  |
 | 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Open | 2026-12-09 |  |
 | 556 | Interface | Medium | With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Open | 2026-12-09 |  |
+| 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 558 | Interface | Low | Each visible grouped clip rebuilds the group numbers every frame | Open | 2026-12-09 |  |
 | 559 | Interface | Medium | Closing the Track EQ without a change renames the last undo step, and Undo then undoes it | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 560 | Interface | Low | The Mixer's R button arms a track with no input | Open | 2026-12-09 |  |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
-| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Open | 2026-12-09 |  |
+| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-12 |
 | 563 | Interface | Low | The spectrogram and pitch jobs crash the app when no thread can be started | Fixed | 2026-12-09 | 2026-12-12 |
 | 564 | Interface | Low | `count_slider` clamps with bounds from its parameters | Fixed | 2026-12-09 | 2026-12-12 |
 | 565 | Interface | Low | A lasso drawn along 0 Hz on the linear scale adds no points | Open | 2026-12-09 |  |
@@ -198,9 +198,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 616 | Interface | Medium | Esc in a Preferences text field other than the search still cancels the window (#451 in part) | Fixed | 2026-12-09 | 2026-12-11 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
-| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Open | 2026-12-09 |  |
-| 620 | Interface | Low | Match Loudness can show a stale measurement | Open | 2026-12-09 |  |
-| 621 | Interface | Low | A pitch analysis runs on after the pitch display is closed (#556 in part) | Open | 2026-12-09 |  |
+| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed | 2026-12-09 | 2026-12-12 |
+| 620 | Interface | Low | Match Loudness can show a stale measurement | Fixed | 2026-12-09 | 2026-12-12 |
+| 621 | Interface | Low | A pitch analysis runs on after the pitch display is closed (#556 in part) | Fixed | 2026-12-09 | 2026-12-12 |
 | 625 | Interface | Medium | Dragging a fade handle can drop a later edit and bring back an undone fade | Fixed | 2026-12-09 | 2026-12-11 |
 | 626 | Interface | Medium | Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside | Fixed | 2026-12-09 | 2026-12-11 |
 | 627 | Interface | Low | Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less | Fixed | 2026-12-09 | 2026-12-12 |
@@ -210,10 +210,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 632 | Interface | Low | With Spline Curves on, a long envelope slows every frame quadratically | Open | 2026-12-09 |  |
 | 633 | Interface | Medium | Edits made while a file is still importing are lost | Fixed | 2026-12-09 | 2026-12-11 |
-| 634 | Interface | Low | The Export dialog checks the output path on disk every frame | Open | 2026-12-09 |  |
+| 634 | Interface | Low | The Export dialog checks the output path on disk every frame | Fixed | 2026-12-09 | 2026-12-12 |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
 | 636 | Interface | Low | Export Video with Mix can replace an existing video without asking | Open | 2026-12-09 |  |
-| 637 | Interface | Low | Editing a View field in Selection/View moves the playhead to the selection start | Open | 2026-12-09 |  |
+| 637 | Interface | Low | Editing a View field in Selection/View moves the playhead to the selection start | Fixed | 2026-12-09 | 2026-12-12 |
 | 638 | Interface | Low | Typing a marker name makes one undo step per character | Fixed | 2026-12-09 | 2026-12-12 |
 | 639 | Interface | Low | The Effects menu shows fixed shortcut text | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
@@ -791,61 +791,68 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The change snapshot holds the open file's audio version, so an edit at a full history (step and count unchanged) is listed; the session side still compares the step, the count and the label (two same-named steps at a full session history can still be missed).. Test: `issue391_an_edit_at_a_full_history_is_listed`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:2061`-`:2084` (`note_changes`) compares only `hist_pos` and the history length for a file; when `push()` drops the oldest step (undo limit or the memory budget, which long files reach quickly) both stay the same and the edit is never listed. In Multitrack the label check saves it, unless two steps in a row have the same name.
 
 **Fix:** compare the step's label or a step counter in the file branch too, and a counter that only grows (`session.revision`) for the session. **Test:** an edit at a full history is listed.
 
-### - [ ] 392. At "Navigate & play" the assistant can change the saved session through the metronome (Low)
+### - [x] 392. At "Navigate & play" the assistant can change the saved session through the metronome (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `command_level` gives `view.toggle_metronome` level 2 (asked like any edit).. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:727` (`command_level`) gives every `view.*` command level 1, but `view.toggle_metronome` flips `session.metronome.on`, which is saved in the session and its history, and calls `touch()`: the session becomes dirty and is saved with the metronome on, without the Allow window.
 
 **Fix:** list `view.toggle_metronome` with `view.theme_toggle` and `view.spectral_log` as level 2. **Test:** `command_level("view.toggle_metronome") == Some(2)`.
 
-### - [ ] 393. The Allow window promises Ctrl+Z for commands that have no undo (Low)
+### - [x] 393. The Allow window promises Ctrl+Z for commands that have no undo (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `mcp_undoable` is false for transport.record, transport.record_ready, window.workspace_save, window.workspace_reset, view.theme_toggle and view.spectral_log.. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1330`-`:1343` (`mcp_undoable`) treats only `file.*`, the file rack and Waveform markers as not undoable; `transport.record`, `transport.record_ready`, `window.workspace_save`, `window.workspace_reset`, `view.theme_toggle` and `view.spectral_log` (level 2 for that very reason, items 31 and 86) are shown "It can be undone with Ctrl+Z".
 
 **Fix:** return false for those commands too. **Test:** `mcp_undoable` is false for each of them.
 
-### - [ ] 395. get_changes can drop changes without saying so (Low)
+### - [x] 395. get_changes can drop changes without saying so (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): get_changes gives at most 100 changes after `since` from the oldest, with `more` and `latest` naming the last one given; `missed` counts changes after `since` no longer kept; a `since` past the latest is answered as after a restart (`restarted`). The tool's description says so.. Test: `issue395_get_changes_says_what_it_could_not_list`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1503`: with more than 100 changes after `since`, only the newest 100 are returned while `latest` moves past the rest; once the 500-entry list wraps, or after a restart resets the count to 1, a `since` from before returns nothing until that many new changes have happened.
 
 **Fix:** return the oldest change number still kept, or a `missed` flag, and treat a `since` above `latest` as a restart. **Test:** 150 changes after `since`: the answer says some were missed.
 
-### - [ ] 396. add_clip can make a 257th track, and moving or removing a clip ignores its group (Low)
+### - [x] 396. add_clip can make a 257th track, and moving or removing a clip ignores its group (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): add_clip refuses a new track past 256; move_clip moves a grouped clip's whole group by the same time (on their own tracks; another track is refused with a note); remove_clip refuses one clip of a group.. Test: `issue396_assistant_clip_edits_keep_the_limits_and_groups`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs` (`add_clip`) does not check the 256-track limit that `add_track` checks (`:1514`, `:1829`); `move_clip` and `remove_clip` move or delete one clip of a group. Reported by part 3's review as minor and not written up in full.
 
 **Fix:** check the limit in `add_clip`; move or remove the clip's group as the interface does, or say it is grouped. **Test:** add_clip at 256 tracks fails; move_clip on a grouped clip moves the group.
 
-### - [ ] 397. The MCP server accepts `Origin: null` (Low)
+### - [x] 397. The MCP server accepts `Origin: null` (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Origin check no longer lets `null` through: it must name this computer and AudioCraft's port like any other origin.. Test: `mcp::tests::only_this_computer_names_pass`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:374` lets a request with `Origin: null` through (sandboxed frames and `file:` pages send it). The bearer token still guards every call, so this is defence in depth only.
 
 **Fix:** refuse `Origin: null` like any other foreign origin. **Test:** a request with Origin null gets 403.
 
-### - [ ] 398. A failed MCP server start is retried every frame (Low)
+### - [x] 398. A failed MCP server start is retried every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `retry_at` keeps the time and the settings of a failed start; the start is tried again only after 250 ms for the same settings (at once for new ones).. Test: `issue398_a_failed_mcp_start_waits_before_trying_again`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:958`-`:991`: when the server can't start (the port taken), the start is tried again on every frame, not every 250 ms as the comment says.
@@ -861,54 +868,60 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** take plug-in ranges from `knobs(&s.effect)` as set_effect does. **Test:** set_automation on a stand-in plug-in keeps a keyframe above the current value within the plug-in's range.
 
-### - [ ] 495. At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation (Low)
+### - [x] 495. At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `command_level` gives `view.volume_automation` level 2.. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:727` (`command_level`) makes every `view.*` command level 1, but `view.volume_automation` (`src/commands.rs:2103`-`:2119`) changes the session, calls `s.touch()` and `session_push`, which also clears Redo. The same kind of problem as item 392 (the metronome), another command. Example: the person undoes three steps; an assistant at level 1 runs it with no Allow window: the three redo steps are gone and the session asks to be saved.
 
 **Fix:** give `view.volume_automation` level 2, as `view.theme_toggle` has. **Test:** `command_level("view.volume_automation")` is 2.
 
-### - [ ] 496. The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo (Low)
+### - [x] 496. The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): In the Waveform editor `mcp_undoable` is false for `marker.*`, `rack.*` and `process.mark_audio` run through run_command.. Test: `issue496_waveform_marker_commands_are_not_promised_undo`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1340` (`mcp_undoable`) treats only the `add_marker` tool as not undoable in Waveform; `run_command marker.add`, `marker.delete`, `process.mark_audio` there make no undo step (items 355, 429), nor do `rack.*` commands acting on the open file's rack. Beyond item 393's list. Example: an assistant asks marker.delete in Waveform; the window says it can be undone; after Allow, Ctrl+Z doesn't bring the marker back.
 
 **Fix:** in Waveform, return false for `marker.*`, `process.mark_audio` and `rack.*` commands. **Test:** `mcp_undoable` is false for run_command marker.delete in Waveform.
 
-### - [ ] 499. A request found stale near the time limit gets an empty 202 and the assistant waits for ever (Low)
+### - [x] 499. A request found stale near the time limit gets an empty 202 and the assistant waits for ever (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): A request found past `REPLY_WAIT` is answered with `refuse(.., "timed out")` instead of an empty reply.. Test: `issue499_a_stale_request_gets_an_error_answer`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1034`: a stale request is answered `None`, which the HTTP thread turns into "202 Accepted" with no body; that is safe only once the HTTP thread has given up, but `arrived` is set before its `recv_timeout(REPLY_WAIT)` starts, so near 75 s the app can drop a request the thread still waits on. The stdio bridge prints nothing for a 202, and the client never gets an answer for that id.
 
 **Fix:** answer with `refuse(&r.msg, "timed out")` instead of `None`. **Test:** a request older than REPLY_WAIT gets an error reply.
 
-### - [ ] 500. The Origin check accepts a local origin with no port (Low)
+### - [x] 500. The Origin check accepts a local origin with no port (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `local_name` accepts a bare local name for an Origin only when the server is on port 80; a Host header may still leave its port out.. Test: `mcp::tests::only_this_computer_names_pass`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:308` (`local_name`) accepts "http://127.0.0.1", "http://localhost" and "http://[::1]" bare, which is a page on port 80, not AudioCraft's port. The token still guards each call, so it only weakens a second line of defence, like item 397.
 
 **Fix:** for an Origin, require the `:{port}` suffix (a bare name only when the port is 80). **Test:** Origin: http://localhost is refused when the server is on another port.
 
-### - [ ] 501. set_automation and set_curve mark the session changed when nothing changed (Low)
+### - [x] 501. set_automation and set_curve mark the session changed when nothing changed (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): set_automation and set_curve leave the touch to `session_push`, which marks the session changed only when it records a step.. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1972` and `:2004` call `s.touch()` before `session_push`; when the keyframes are the same, no History step is made (item 81) but the session is already marked modified and closing asks to save.
 
 **Fix:** leave the touch to `session_push`, which touches when it records a step. **Test:** set_curve with the current curve leaves the session unmodified.
 
-### - [ ] 502. Requests queued when MCP settings change are told "did not answer in time" (Low)
+### - [x] 502. Requests queued when MCP settings change are told "did not answer in time" (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Before the old server goes (settings changed), the requests left in its queue are answered with "MCP settings changed".. Test: By reading (no test can put a request in the server's queue without a real connection)
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:959`: `self.mcp.server = None` drops the channel with requests still in it; their reply senders go, `recv_timeout` returns at once and the client gets 504 "AudioCraft did not answer in time" instead of the refusal `pending` and `held` get.
@@ -924,9 +937,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
 
-### - [ ] 597. A lane on a setting with a non-finite range gets "the effect is no longer there" (Low)
+### - [x] 597. A lane on a setting with a non-finite range gets "the effect is no longer there" (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/mcp.rs:2736` (`env_target`): since #390's fix `automatable` leaves such settings out, so the lookup returns None and the assistant is told the effect is gone, though it is still in its slot; the new 'no usable range' message is never reached for fx lanes.
@@ -1077,18 +1091,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** fetch the checksum list first, and on a mismatch for a `latest` URL retry once or say the release changed. **Test:** none (network).
 
-### - [ ] 373. Cached peaks ignore the "clip float files on open" setting (Low)
+### - [x] 373. Cached peaks ignore the "clip float files on open" setting (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The peak cache key (`cache_file_with`) holds the "clip float files on open" setting with the path, size and modification time.. Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/peakcache.rs:20`-`:32`: the cache key is the path, size and modification time, but the decoded data also depends on Preferences > Data "clip float files on open" (`src/audio.rs:399`); `decode` checks only frame and channel counts. A float WAV peaking at +6 dBFS cached with clipping off still shows ±2.0 after the setting is turned on.
 
 **Fix:** put the clip setting (or a decode-options hash) into the key. **Test:** the same file under both settings gives two cache entries.
 
-### - [ ] 374. A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice (Low)
+### - [x] 374. A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The MP3/AAC export's temporary WAV is removed by a drop guard on every path (a failed write included), and audio past a 24-bit WAV's 4 GB goes through a float (RF64) intermediate instead of failing with WAV advice.. Test: By reading (a full disk)
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/audio.rs:1222`: `std::fs::write(&tmp, ...)?` returns on an error without removing `tmp` (up to several GB in the temp folder, e.g. a nearly full disk). The 24-bit intermediate also refuses anything over 4 GB (about 6.5 hours of 48 kHz stereo) with "save it as 32-bit float or split it", which makes no sense for an MP3.
@@ -1115,45 +1131,50 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call `keep_fades_apart()` on both halves after setting their lengths. **Test:** split inside a long fade: both parts' fades fit them.
 
-### - [ ] 406. A video whose sound runs far past its claimed length fills memory (Low)
+### - [x] 406. A video whose sound runs far past its claimed length fills memory (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The open-ended sound parts of a video import (the single part and the last one) are read with `-t` up to `audio_cap` (the claimed length and a margin of 10 s or a tenth more, within the longest video kept), and frames past it are not kept.. Test: `issue406_video_sound_is_read_to_its_claimed_length` (the cap; the stream itself needs a real decoder)
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/video.rs:842` (`stream_audio_part`, single part and the open-ended last part): `ensure_room` is checked against the claimed duration only, no `-t` is passed and `push` grows without limit; an .mp4 claiming 10 s but holding 12 h of audio streams about 16 GB until the allocation fails and AudioCraft aborts.
 
 **Fix:** stop at the claimed frames plus a margin, or pass `-t` for the claimed duration. **Test:** a stand-in stream longer than claimed is cut at the margin.
 
-### - [ ] 408. A .sesx save lowers envelope volumes above +6 dB without a word (Low)
+### - [x] 408. A .sesx save lowers envelope volumes above +6 dB without a word (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `compat::issues` names clip envelopes (envelope plus clip gain), track and master volume automation louder than a .sesx keyframe holds (`sesx::env_max_db`, about +6 dB), so the compatibility window lists them before the save.. Test: `issue408_loud_envelopes_are_named_before_a_sesx_save`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/sesx.rs:82` (`env_key_value`) clamps at 1.0 (+6.02 dB), but clip envelopes are written as env + gain_db (`:1134`, gain up to +48 dB) and volume automation allows +15 dB; `compat::issues` doesn't list it. A clip at +10 dB with an envelope at 0 dB reopens 4 dB quieter.
 
 **Fix:** list it in `compat::issues`, or move the excess into the clip or track gain on export. **Test:** a +10 dB clip with an envelope survives, or the compatibility window names it.
 
-### - [ ] 409. A video export can write over the source video it is reading (Low)
+### - [x] 409. A video export can write over the source video it is reading (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The half-written file carries the process id (`<stem>.partial-<pid>.<ext>`), and `mux_audio_with` refuses when the source video is the target or the half-written file (`export_reads_its_target`).. Test: `issue409_an_export_never_writes_over_its_source`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/video.rs:1111`: the partial file is `<stem>.partial.<ext>` beside the output, and the decoder runs with `-y`. With the source named `Take.partial.mp4` and the export going to `Take.mp4`, ffmpeg truncates its own input and the cleanup deletes it.
 
 **Fix:** use a unique temporary name (process id and a serial) and refuse when it is the same file as the source. **Test:** an export whose partial name equals the source refuses.
 
-### - [ ] 410. An import can stay "loading" for ever when reading its metadata panics (Low)
+### - [x] 410. An import can stay "loading" for ever when reading its metadata panics (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The import worker reads the file identity and the WAV metadata inside a `catch_unwind` of their own; a panic there sends the event with no identity and no metadata.. Test: `issue410_a_panicking_metadata_read_still_ends_the_import`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/imports.rs:147`: `has_bext`, `read_wav_meta` and `library::file_id` run outside the `catch_unwind` item 102 added, so a panic there ends the worker before it sends its event; `pending` keeps the id and its placements wait for ever.
 
 **Fix:** move the metadata reads inside the caught closure, or catch them separately and send `wav_meta: None`. **Test:** a panicking metadata read still ends the import.
 
-### - [ ] 411. On Unix, opening a session that is a FIFO or device never finishes (Low)
+### - [x] 411. On Unix, opening a session that is a FIFO or device never finishes (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `read_session_bytes` refuses anything that is not a regular file (InvalidInput, so Open Recent keeps the entry) and reads with `take(MAX_SESSION_BYTES + 1)`.. Test: `issue411_a_session_that_is_no_regular_file_is_refused` (/dev/zero on Unix, a folder everywhere)
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/library.rs:546` (`read_session_bytes`) checks `metadata().len()`, 0 for a FIFO or `/dev/zero`, then `std::fs::read`s with no cap on the interface thread: `x.sesx` linked to /dev/zero grows memory without end.
@@ -1162,7 +1183,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [ ] 412. Revert to Saved keeps the old sample type and markers, and decodes on the interface thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Revert to Saved takes the bits and float of the reloaded file (the steps before keep theirs) and the markers of the saved state, and keeps the partial-read flag; the decode still runs on the interface thread.. Test: `issue412_revert_brings_back_the_sample_type`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/filecmds.rs:1204`: only `data` is pushed while `saved_pos` is set; `bits`, `float` and the markers stay as they were. A 16-bit file converted to 32-bit float, then reverted, looks saved but the next Save writes float.
@@ -1188,27 +1210,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** widen the window with the ratio (taps = ceil(16 / cutoff)) and evaluate the window over that span. **Test:** a 6 kHz sine converted from 48 kHz to 8 kHz comes out below -60 dB.
 
-### - [ ] 516. Relinking two missing files with the same name links both to one disk file (Low)
+### - [x] 516. Relinking two missing files with the same name links both to one disk file (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Relink skips a row whose picked path another row (or a relink still reading) takes, with a note; `finish_relink` moves the clips to the open file (through `relink_file`) when the path became another open file meanwhile.. Test: `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file`
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/relink.rs:397`-`:415` (`relink_apply`): every row with a candidate goes to `relink_file`, whose `file_at(path)` check finds nothing while neither relink has finished, and `finish_relink` (`:319`) doesn't check again. Example: offline drums/kick.wav and old/kick.wav, Search finds X/kick.wav for both, Relink: two open files with path X; saving one leaves the other stale and marked saved (rule P2, item 112).
 
 **Fix:** skip or refuse a second row picking the same path; in `finish_relink`, when the path is already another open file, move the clips to it. **Test:** two rows picking one path leave one open file.
 
-### - [ ] 523. Insert Files and Open Append open their dialog showing only session files (Low)
+### - [x] 523. Insert Files and Open Append open their dialog showing only session files (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Insert Files and Open Append use `audio_dialog_filters` (audio first, no session filter); Insert Files leaves picked session files out and says so.. Test: `issue523_the_audio_pickers_start_with_audio`
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/filecmds.rs:878` (`pick_audio_files`) uses `media_dialog_filters`, whose first (default) entry is the session filter; Insert Files sends what is picked to `open_path`, so a .sesx picked there replaces the open session (after the save prompt) instead of inserting audio.
 
 **Fix:** give these commands an audio-first filter list and skip session files in Insert Files. **Test:** none (a file dialog); `pick_audio_files`' filters start with audio.
 
-### - [ ] 524. With Native preview, a video claiming a huge width makes a gigabyte frame per request (Low)
+### - [x] 524. With Native preview, a video claiming a huge width makes a gigabyte frame per request (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `scaled_size` caps the width at 8192, as playback does.. Test: `issue524_a_huge_video_width_is_capped`
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/video.rs:1583` (`decode_one`): `res_width` gives the source width for Native (`:577`-`:585`) and `scaled_size` (`:589`) caps only the height (4096); 65534 wide gives about 1 GB per frame in `read_frames` on the frame-seeker thread, and a failed allocation aborts. `PlayStream::launch` caps at 8192 (`:1448`).
@@ -1225,9 +1250,10 @@ Beyond item 413's lines: `std::thread::scope` spawns in `import_stream` (`src/vi
 
 **Fix:** use `Builder::spawn_scoped`/`Builder::spawn` and treat a refusal as an error; wrap the import worker in catch_unwind that sends `Done(Err)`. **Test:** none (thread limits); code review.
 
-### - [ ] 590. Every AIFF and FLAC file opens as 32-bit, whatever its depth (Low)
+### - [x] 590. Every AIFF and FLAC file opens as 32-bit, whatever its depth (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `audio::load` maps the decoder's integer sample formats to their depth for AIFF and FLAC as for WAV (the lossy formats stay 32-bit float); the codec test now expects every lossless file at its own depth.. Test: `issue590_aiff_and_flac_keep_their_depth`, `audio::codec_tests::integer_files_keep_every_quantized_sample`
 - **Found:** 2026-12-09, branch `review/verify-older` (while fixing #370)
 
 `audio::load` reports `bits` 32 for every AIFF and FLAC file: a 16-bit and a 24-bit file both open
@@ -1238,45 +1264,50 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 **Fix:** take the depth from the decoder's stream info (AIFF `COMM` sample size, FLAC
 `STREAMINFO` bits per sample). **Test:** 16- and 24-bit AIFF and FLAC files open at 16 and 24.
 
-### - [ ] 602. A copied clip can paste back silent after a relink or Close Unused Media (Low)
+### - [x] 602. A copied clip can paste back silent after a relink or Close Unused Media (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Paste refuses a copied clip whose file is no longer open (and says so); relinking to an open file repoints the copied clip; Close Unused Media keeps the copied clip's file.. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/app.rs:3260` (`paste`): #353's and #521's fixes repoint or protect file ids in the undo history but not `clip_clipboard`, and paste doesn't check the clip's file is open.
 
 **Fix:** repoint `clip_clipboard.file_id` in `relink_file`, count it as used in `close_targets`, or refuse a clip whose file is gone. **Test:** a copied clip pastes with sound after its file is relinked.
 
-### - [ ] 603. The export name typed is shortened or replaced without a word (Low)
+### - [x] 603. The export name typed is shortened or replaced without a word (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `ExportOpts::name_note` says in the dialog when the saved name differs from the one typed (shortened to 120 characters, or characters a file name can't hold); a name of only dots or spaces is saved as "Untitled".. Test: `issue603_a_changed_export_name_is_said`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/export.rs:69`: `library::safe_file_stem` keeps 120 characters, trims dots and spaces and turns a dots-only name into 'Session' (the line's own fallback is 'Untitled'); two 130-character names differing after 120 go to one file.
 
 **Fix:** show or refuse the changed name instead of changing it quietly; use 'Untitled' for dots-only. **Test:** an over-long export name is reported.
 
-### - [ ] 604. Close Unused Media keeps files that undo steps use without saying so (Low)
+### - [x] 604. Close Unused Media keeps files that undo steps use without saying so (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/filecmds.rs:954` (#521's fix): every file any undo or redo step used stays open, so nothing closes and memory stays in use, with no message.
 
 **Fix:** say which files were kept because Undo needs them, or make them offline placeholders. **Test:** the status names the files kept.
 
-### - [ ] 605. The .sesx own-file marker resets to false instead of the earlier value (Low)
+### - [x] 605. The .sesx own-file marker resets to false instead of the earlier value (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `OwnFile` keeps the marker it replaced and puts it back when dropped.. Test: `sesx::issue605_a_nested_read_restores_the_outer_marker`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/sesx.rs:74` (#401/#402's fix): the guard's `Drop` sets the thread's marker to false; a nested read on the same thread would read the rest of the outer AudioCraft file with Audition's rules (pans of ±1% hard left or right).
 
 **Fix:** keep the previous value in the guard and restore it. **Test:** a nested read leaves the outer marker as it was.
 
-### - [ ] 606. Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) (Low)
+### - [x] 606. Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `sanitize_loaded` drops a track's lanes keyed `fx.N.*` with N at or past `rack::MAX_SLOTS`.. Test: `issue606_lanes_past_the_rack_limit_go`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/session.rs:943` (#518's fix) cuts racks to `rack::MAX_SLOTS` but appears to keep `t.auto.params` lanes keyed `fx.64.*` and above, which may be listed, counted by `compat::issues` and saved again with no effect behind them.
@@ -1794,54 +1825,60 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
 
-### - [ ] 347. Preferences > Video shows "Other:" after a Cancel while the decoder is automatic (Low)
+### - [x] 347. Preferences > Video shows "Other:" after a Cancel while the decoder is automatic (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Opening Preferences clears `extra.video_other`, so the Video page shows the decoder setting in effect.. Test: `issue347_a_cancelled_other_decoder_choice_is_forgotten`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/prefs_ui.rs:1230`-`:1262` (#336's fix): `extra.video_other` is set when Other is picked and cleared only by another pick or Browse, never when Preferences is cancelled or closed; `decoder_choice` returns "other" whenever it is set, even with an empty path. Example: pick Other:, Cancel, open Preferences > Video again: the path is empty (automatic is in effect) but Other: is shown.
 
 **Fix:** clear `video_other` when Preferences opens or closes, or keep it with the draft preferences. **Test:** after Other and Cancel, the page shows Automatic.
 
-### - [ ] 349. Importing a shortcut set can take a command's shortcut away (Low)
+### - [x] 349. Importing a shortcut set can take a command's shortcut away (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `import_set` skips an override whose listed keys could none of them be read (counted as left out); a row the file left empty still means no shortcut.. Test: `issue349_unreadable_imported_keys_leave_the_default`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/shortcuts.rs:184`-`:193` (`import_set`, #323's fix) keeps an override row even when none of its keys could be read, which makes it an empty override (no shortcut) instead of leaving the default alone; the unread keys are only counted. Example: a set from a newer AudioCraft gives `edit.copy` a chord this one can't read: after the import Copy has no shortcut at all, not even Ctrl+C.
 
 **Fix:** skip an override whose key list became empty because its keys could not be read (keep it only when the file's own list was empty). **Test:** importing a row with only unreadable keys leaves the command's default shortcut.
 
-### - [ ] 355. Diagnostics' Mark Audio adds markers Undo can't take away (Low)
+### - [x] 355. Diagnostics' Mark Audio adds markers Undo can't take away (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Diagnostics' Mark Audio settles earlier marker changes, then records its markers as a "Mark Audio" step (`AudioFile::push_marker_step`), which Undo takes away.. Test: `issue355_mark_audio_can_be_undone`
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/dock.rs:2160`-`:2172` (`diag_repair_all`, kind 3) pushes the markers into `f.markers` with no undo step, while the other kinds use `f.push`; the `diagnostics.repair_all` command lets the palette and assistants run it too. Ctrl+Z undoes the edit before and leaves all the markers.
 
 **Fix:** record a marker undo step, as Add Marker does. **Test:** Mark Audio, then Undo: the markers are gone.
 
-### - [ ] 356. Six new commands are on no menu and have no shortcut (Low)
+### - [x] 356. Six new commands are on no menu and have no shortcut (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Effects Rack panel menu has Copy, Cut, Paste and Remove Effects, and the Diagnostics panel menu Scan and Repair All, run as commands.. Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/commands.rs:635`, `:641`, `:737`-`:755`: `rack.copy_effects`, `rack.cut_effects`, `rack.paste_effects`, `rack.remove_effects`, `diagnostics.scan` and `diagnostics.repair_all` have empty shortcuts and no menu runs them; the rack and Diagnostics buttons call the helpers directly. AGENTS.md: every command is wired to a menu or shortcut.
 
 **Fix:** add them to the Effects Rack and Diagnostics menus, and let the panel buttons run them through `exec`. **Test:** a test that each command is reachable from a menu or a shortcut.
 
-### - [ ] 427. The Media Browser hides most session files (Low)
+### - [x] 427. The Media Browser hides most session files (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Media Browser lists every session kind with `library::is_session_file` (any letter case), and opening a session from it no longer switches to the Waveform editor first.. Test: `issue427_the_media_browser_lists_every_session_kind`
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 
 `src/panels.rs:663` keeps only the extension `acsession` exactly (case-sensitive), so `.sesx`, `.audiocraft` and `.ACSESSION` never appear, though `library::is_session_file` accepts them; opening a session from the browser also switches to Waveform first.
 
 **Fix:** filter with `crate::library::is_session_file`, and don't force Waveform for a session. **Test:** a folder with Mix.sesx lists it.
 
-### - [ ] 428. Rename Track and Rename Marker apply to whatever is at the old index (Low)
+### - [x] 428. Rename Track and Rename Marker apply to whatever is at the old index (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Rename Track keeps the track's id and Rename Marker its file and time; OK looks them up again and renames nothing (with a note) when they are gone.. Test: `issue428_rename_finds_its_track_and_marker_again`
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 
 `src/dialogs.rs:2326`: the new name goes to the index saved when the dialog opened; tracks removed or reordered, a file switched, an Undo or an MCP edit meanwhile make it rename another track (as one undo step) or file B's marker. Track Color beside it uses the track id.
@@ -1866,9 +1903,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** list the folder on a worker and show Loading...; on an error keep it unloaded or show the error with Retry. **Test:** a folder that fails to read is read again next time.
 
-### - [ ] 432. Dragging keyframes past one another scrambles their curve handles (Low)
+### - [x] 432. Dragging keyframes past one another scrambles their curve handles (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): After a keyframe drag the keyframes are sorted with their handles (`keys::sort_keys_with_handles`).. Test: `issue432_reordered_keyframes_keep_their_handles`
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 
 `src/keys.rs:944`: after the drag `env.sort_by(..)` reorders the points, but the handles from `env_mut` aren't reordered with them, so each handle ends up on another keyframe: a mild curve turns into a steep overshoot that is heard.
@@ -1893,63 +1931,70 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** give the centre tabs their own key or an `is_center` flag. **Test:** a docked Mixer's menu has the panel items.
 
-### - [ ] 454. Space and Enter releases are dropped even when their press wasn't taken (Low)
+### - [x] 454. Space and Enter releases are dropped even when their press wasn't taken (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `claim_button_keys` remembers the Space and Enter presses it took (`extra.claimed_keys`) and removes only their releases (also in a later frame); a release whose press passed through stays.. Test: `issue454_only_taken_presses_lose_their_release`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/layout.rs:477` (`claim_button_keys`) removes every Space or Enter release from the input, including those whose press passed through unbound, so a focused craft button that fires on release never sees it (Ctrl+Enter with no binding).
 
 **Fix:** remember which presses were taken (key and modifiers) and drop only their releases. **Test:** an unbound Ctrl+Enter keeps its release.
 
-### - [ ] 455. Save All in the Save Changes question closes nothing outside quitting or Close (Low)
+### - [x] 455. Save All in the Save Changes question closes nothing outside quitting or Close (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Save All in the Save Changes question closes (`discard_item`) each item it saved when not quitting, as Save and Don't Save do.. Test: By reading (the question's buttons are not reached by a test)
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/dock.rs:2950`: Save and Don't Save Any call `discard_item` when not quitting; the Save All branch doesn't, and `close_also` is filled only while `close_after` is set, so files queued that way are saved but left open.
 
 **Fix:** after Save All, call `discard_item` for each item now saved when not quitting. **Test:** the --screenshot close scenario with Save All closes both files.
 
-### - [ ] 456. A time display picked from the Selection/View panel menu doesn't stick (Low)
+### - [x] 456. A time display picked from the Selection/View panel menu doesn't stick (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Selection/View panel menu's time displays go through `set_time_format` (saved in the preferences).. Test: `issue456_the_panel_menus_time_display_sticks`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/layout.rs:834`-`:836`: the `panel.time_*` requests set `self.time_format` directly, while View > Time Display goes through `set_time_format`, which saves `prefs.time_format`; `apply_prefs_live` then resets it, and a restart forgets it.
 
 **Fix:** call `self.set_time_format(index)` for these requests. **Test:** pick Samples from the panel menu, apply prefs: still Samples.
 
-### - [ ] 457. Zoom Out (Amplitude) stops at different limits depending on where it's clicked (Low)
+### - [x] 457. Zoom Out (Amplitude) stops at different limits depending on where it's clicked (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The transport's Zoom Out (Amplitude) floors at 0.25, as the Zoom panel and the command do.. Test: By reading: the three places now share 0.25 and 64
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/layout.rs:2617`: the transport button floors `amp_zoom` at 1.0, the Zoom panel (`src/dock.rs:2372`) and `view.zoom_out_amp` (`src/filecmds.rs:1516`) at 0.25: zoomed out to 0.25 from the panel, the transport's Zoom Out jumps up to 1.0.
 
 **Fix:** use one floor, ideally by having the buttons run the commands. **Test:** the button and the command give the same result.
 
-### - [ ] 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
+### - [x] 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The title bar's stored key is `theme::title_key` (theme, Brightness and Saturation bits), so a Brightness or Saturation change repaints it.. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/theme.rs:3248` (`sync_title_bar`) repaints only when `theme_kind()` changes, but brightness and saturation change the header, text and edge colours and even `is_dark()`: at Brightness +1 on a dark theme the panels turn light while the title bar stays dark.
 
 **Fix:** include the brightness and saturation bits in the stored key. **Test:** a brightness change asks for a title bar repaint.
 
-### - [ ] 459. Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved (Low)
+### - [x] 459. Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Audio Hardware page no longer has its own auto-scroll box (bound to the live toggle, ignoring Cancel, never saved): auto-scroll is View > Auto-scroll During Playback, and how it scrolls is on the General page.. Test: By reading: `prefs_audio_hardware`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/prefs_ui.rs:1559` binds the box to the app's `self.auto_scroll`, not the edited preferences, so Cancel doesn't undo it and a restart forgets it; General has a different setting of the same name (`p.auto_scroll_mode`).
 
 **Fix:** drop the duplicate or bind it to General's preference. **Test:** untick it and Cancel: it is on again.
 
-### - [ ] 460. Some panel layout changes aren't kept across a restart (Low)
+### - [x] 460. Some panel layout changes aren't kept across a restart (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The panel menu's close, undock, undock group and close others, and a panel window docked back (Dock Back or its close box), save the workspaces (`ws.persist`); Maximize stays unsaved on purpose (its layout is the temporary one).. Test: By reading (saving is off in tests)
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/dock.rs:890`: a panel window docked back (Dock Back or its close box) is docked without `self.ws.persist()` (floats persist, `:760`), and the panel-menu close, undock, undock group, close others and maximise (`src/layout.rs:757`-`:826`) change the layout without persisting, while float and dock do: quit after closing a panel from its menu and it is back at the next start.
@@ -2001,27 +2046,30 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** record a marker history step and mark the file changed. **Test:** Import Markers then Undo removes only the imported markers.
 
-### - [ ] 547. Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index (Low)
+### - [x] 547. Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Move Track Up/Down, Duplicate Track and Add Track Below let a track rack's multi-pick and selected slot go (`forget_track_picks`).. Test: `issue547_track_moves_let_the_rack_pick_go`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/commands.rs:1966` and nearby (Move Track Up/Down, Duplicate Track, Add Track Below) shift track indices but leave `extra.rack_picked` keyed by `RackTarget::Track(old)`; only a moved Rack Effect window follows. Delete over the rack can then remove effects on a track the person never picked.
 
 **Fix:** clear or remap `rack_picked`/`rack_selected` in these commands, as `forget_track_windows` does after a delete. **Test:** after Move Track Up, the pick is cleared or follows the track.
 
-### - [ ] 548. Keys test the Effects Rack's place from two frames back (Low)
+### - [x] 548. Keys test the Effects Rack's place from two frames back (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The rack's last-drawn place (`rack_rect_shown`, and its layer) is taken before `handle_keys` runs, so the keys read last frame's place, not the one from two frames back; the click check reads the same.. Test: By reading (one frame)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/layout.rs:366`-`:368`: `rack_rect_shown` is set after `handle_keys` runs, so `pointer_on_rack` reads the rack's area from two frames back; for a frame after the rack is hidden, moved or resized, keys act on the old area.
 
 **Fix:** read last frame's `rack_rect`, or move the swap above `handle_keys`. **Test:** none (one frame).
 
-### - [ ] 549. Ctrl+V over the rack with no rack shown does nothing and says nothing (Low)
+### - [x] 549. Ctrl+V over the rack with no rack shown does nothing and says nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `paste_effects` says "Show a rack to paste the effects into..." when no rack is shown.. Test: `issue549_a_paste_with_no_rack_says_so`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/layout.rs:629`: `paste_effects()` returns false without a status when no rack is shown (no file in Waveform, no clip selected on the Clip tab).
@@ -2058,7 +2106,8 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [ ] 557. The pitch display and spectrogram can show another file's result (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The spectrogram's key holds the file id and audio version beside the data address (the pitch display's key was made the file and version with #621); the --screenshot check is not written.. Test: By reading
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_wave.rs:1430` (and part of the spectrogram key, `:1144`) keys the job by `Arc::as_ptr(&data)`; after a file is closed, another file's data can land at the same address and its old result is shown, with no new analysis until an edit.
@@ -2092,9 +2141,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** remember when and for which folder the query went out; after a timeout or a folder change, drop it and ask again. **Test:** a stand-in query that never answers is replaced after the timeout.
 
-### - [ ] 562. preferences.json.bad is overwritten with the lossy text (Low)
+### - [x] 562. preferences.json.bad is overwritten with the lossy text (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The preferences load keeps the file's own bytes in `.json.bad` (`prefs::keep_original`), not the text read from them.. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/prefs.rs:712`: `load` writes the text over `.json.bad`, where `read_settings_file` had just kept the file's original bytes (item 220); a non-UTF-8 file with an unreadable field loses its only exact copy.
@@ -2148,27 +2198,30 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** rebuild with the full held modifiers and the real key, or turn off egui-winit's clipboard shortcuts. **Test:** a binding on Alt+Shift+Delete runs its own command.
 
-### - [ ] 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
+### - [x] 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): When workspaces load, every kept layout's group weights that are not finite or past 100,000 become 1, and such column sizes 260 (`Workspaces::repair_weights`); fixed-size (negative) weights stay.. Test: `issue619_damaged_workspace_weights_are_repaired`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/dock.rs:502`: `resize_pair` returns early on non-finite sizes, but nothing cleans weights on load (#449's Fix asked for it); `split` gives that group a NaN size, the column draws NaN rects and its splitter never moves.
 
 **Fix:** replace non-finite or absurd weights with 1.0 when workspaces.json loads. **Test:** a workspace with weight 1e39 loads with a working splitter.
 
-### - [ ] 620. Match Loudness can show a stale measurement (Low)
+### - [x] 620. Match Loudness can show a stale measurement (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Match Loudness keys its cache by the file's audio version (`f.version`), which every edit raises.. Test: `issue620_match_loudness_follows_the_version`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/dock.rs:2102` (#448's fix) keys the cache by the audio's `Arc` address, which a new version can reuse after history trimming; `f.version` changes on every edit.
 
 **Fix:** key on `f.version`. **Test:** an edit at a reused address is measured again.
 
-### - [ ] 621. A pitch analysis runs on after the pitch display is closed (#556 in part) (Low)
+### - [x] 621. A pitch analysis runs on after the pitch display is closed (#556 in part) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The pitch analysis is let go when the pitch display is not drawn and when the Waveform editor is not shown; its key is the file and its audio version; a refused thread leaves no job, so it is tried again (the spectrogram already starts through `par::spawn`).. Test: `issue621_closing_the_pitch_display_stops_its_analysis`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/ui_wave.rs:1444`: the analysis is stopped only when another job replaces it; closing the display or the file, or changing mode, keeps `pitch_job` and the analysis runs to the end holding the audio. A failed `Builder::spawn` leaves a job that never finishes and repaints every 200 ms without retrying. The spectrogram (`:332`) still uses `std::thread::spawn` (#563 half done).
@@ -2212,9 +2265,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** compute `spline` once per envelope before the loop. **Test:** none (performance).
 
-### - [ ] 634. The Export dialog checks the output path on disk every frame (Low)
+### - [x] 634. The Export dialog checks the output path on disk every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Export dialog asks the disk whether its file exists through `export_path_exists`: once when the path changes, then at most every two seconds, not twice a frame.. Test: By reading (a network timeout)
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/dialogs.rs:924`: `path.exists()` runs twice per pass inside the form body; with the folder on an unreachable share, each repaint waits on the network and the window freezes.
@@ -2239,9 +2293,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** ask before writing when the adjusted path exists. **Test:** an existing final.mp4 is not replaced without a question.
 
-### - [ ] 637. Editing a View field in Selection/View moves the playhead to the selection start (Low)
+### - [x] 637. Editing a View field in Selection/View moves the playhead to the selection start (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Selection/View write-back moves the playhead to the selection start only when the selection changed (both editors).. Test: `issue637_a_view_change_keeps_the_playhead`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/panels.rs:1496` (and `:1503` in Multitrack) writes `cursor = sel.0` on any change in the panel, even when only the view changed.

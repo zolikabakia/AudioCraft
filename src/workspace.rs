@@ -246,6 +246,23 @@ impl Layout {
         v
     }
 
+    /// Weights a damaged workspaces file holds (not a number, or past any sensible size) become
+    /// 1 again: such a group drew at a NaN size and its splitter never moved (ISSUES #619).
+    pub fn repair_weights(&mut self) {
+        for col in self.columns_mut() {
+            for g in col.iter_mut() {
+                if !g.weight.is_finite() || g.weight.abs() > 100_000.0 {
+                    g.weight = 1.0;
+                }
+            }
+        }
+        for c in self.more_left.iter_mut().chain(self.more_right.iter_mut()).chain(self.more_top.iter_mut()) {
+            if !c.size.is_finite() || c.size.abs() > 100_000.0 {
+                c.size = 260.0;
+            }
+        }
+    }
+
     /// Drop the more columns and rows above the editor that hold no panel any more.
     pub fn tidy_more(&mut self) {
         for more in [&mut self.more_left, &mut self.more_right, &mut self.more_top] {
@@ -691,6 +708,16 @@ pub struct Workspaces {
     /// kept until Reset puts the saved layout back.
     #[serde(default)]
     pub edited: Vec<(String, Layout)>,
+    /// Panels AudioCraft put in for a moment's need (the Video panel when a video is
+    /// imported), not the person: taken out again at the next start, from every workspace
+    /// whose saved layout doesn't hold them, unless the person kept them (opened or moved them
+    /// themselves). The Video panel stayed in Default for good after one video.
+    #[serde(default)]
+    pub shown_for_media: Vec<PanelId>,
+    /// The one-time tidy of a Video panel left in workspaces by imports before
+    /// `shown_for_media` existed has run.
+    #[serde(default)]
+    pub media_tidied: bool,
 }
 
 impl Default for Workspaces {
@@ -702,6 +729,8 @@ impl Default for Workspaces {
             layout: preset("Default"),
             maximized: None,
             edited: vec![],
+            shown_for_media: vec![],
+            media_tidied: true,
         }
     }
 }
@@ -720,7 +749,9 @@ impl Workspaces {
         }
         let Some(p) = store_path() else { return Workspaces::default() };
         let Some(text) = crate::prefs::read_settings_file(&p, &WORKSPACES_UNREAD) else { return Workspaces::default() };
-        let (w, dropped) = Workspaces::parse_lenient(&text);
+        let (mut w, dropped) = Workspaces::parse_lenient(&text);
+        w.repair_weights();
+        w.tidy_media_panels();
         if dropped {
             // the file as it was is kept beside it before a save writes over what was left out,
             // once: a later lenient load never writes over the first copy (REVIEW item 223)
@@ -797,6 +828,68 @@ impl Workspaces {
             .find(|(n, _)| n == name)
             .map(|(_, l)| l.clone())
             .unwrap_or_else(|| preset(name))
+    }
+
+    /// `Layout::repair_weights` on every layout kept (the one shown, the saved and the left ones).
+    pub fn repair_weights(&mut self) {
+        self.layout.repair_weights();
+        for (_, l) in self.saved.iter_mut().chain(self.edited.iter_mut()) {
+            l.repair_weights();
+        }
+    }
+
+    /// Show panel `p` because something needs it now (a video imported): when it was not in
+    /// the layout, it goes again at the next start (`tidy_media_panels`).
+    pub fn show_for_media(&mut self, p: PanelId) {
+        if !self.layout.contains(p) && !self.shown_for_media.contains(&p) {
+            self.shown_for_media.push(p);
+        }
+        self.layout.show(p);
+    }
+
+    /// The person opened, moved or docked panel `p` themselves: it stays.
+    pub fn keep_panel(&mut self, p: PanelId) {
+        self.shown_for_media.retain(|x| *x != p);
+    }
+
+    /// At start: the panels shown only for a moment's need leave the current layout and the
+    /// remembered arrangements of workspaces whose saved layout doesn't hold them. The first
+    /// time, a Video panel such an import left behind before this was kept track of goes the
+    /// same way.
+    pub fn tidy_media_panels(&mut self) {
+        let mut list = std::mem::take(&mut self.shown_for_media);
+        if !self.media_tidied {
+            self.media_tidied = true;
+            if !list.contains(&PanelId::Video) {
+                list.push(PanelId::Video);
+            }
+        }
+        if list.is_empty() {
+            return;
+        }
+        let current = self.current.clone();
+        let keeps = |w: &Workspaces, name: &str, p: PanelId| w.saved_layout(name).contains(p);
+        for p in list {
+            if self.layout.contains(p) && !keeps(self, &current, p) {
+                self.layout.remove(p);
+            }
+            let names: Vec<String> = self.edited.iter().map(|(n, _)| n.clone()).collect();
+            for (i, name) in names.iter().enumerate() {
+                if !keeps(self, name, p)
+                    && let Some((_, l)) = self.edited.get_mut(i)
+                {
+                    l.remove(p);
+                }
+            }
+        }
+        // an arrangement that is the saved layout again is not kept apart
+        let saved: Vec<Layout> = self.edited.iter().map(|(n, _)| self.saved_layout(n)).collect();
+        let mut k = 0;
+        self.edited.retain(|(_, l)| {
+            let same = saved.get(k).is_some_and(|s| s == l);
+            k += 1;
+            !same
+        });
     }
 
     /// Keeps the current workspace's arrangement for when it is picked again (nothing is kept

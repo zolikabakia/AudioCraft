@@ -387,12 +387,14 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
         return Err("The file states a sample rate of 0 Hz.".into());
     }
     let chs = usize::from(info.channels).max(1);
-    // a WAV reports its own sample format; every other file opens as 32-bit float
+    // a WAV, AIFF or FLAC file keeps the depth it was stored at (ISSUES #590: AIFF and FLAC
+    // opened as 32-bit float, and Save wrote them back at another depth); the lossy formats
+    // open as 32-bit float
     let (bits, float) = match (info.container, info.sample_format) {
-        (Container::Wav, SampleFormat::Int8) => (8, false),
-        (Container::Wav, SampleFormat::Int16) => (16, false),
-        (Container::Wav, SampleFormat::Int24) => (24, false),
-        (Container::Wav, SampleFormat::Int32) => (32, false),
+        (Container::Wav | Container::Aiff | Container::Flac, SampleFormat::Int8) => (8, false),
+        (Container::Wav | Container::Aiff | Container::Flac, SampleFormat::Int16) => (16, false),
+        (Container::Wav | Container::Aiff | Container::Flac, SampleFormat::Int24) => (24, false),
+        (Container::Wav | Container::Aiff | Container::Flac, SampleFormat::Int32) => (32, false),
         _ => (32, true),
     };
     let wav_float = info.container == Container::Wav && info.sample_format == SampleFormat::Float32;
@@ -1247,7 +1249,18 @@ fn save_encoded(
             let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let tmp = crate::prefs::temp_dir()
                 .join(format!("audiocraft-export-{}-{n}.wav", std::process::id()));
-            std::fs::write(&tmp, wav_bytes(d, 24, false)?).map_err(|e| e.to_string())?;
+            // removed however this ends (a full disk while writing it left gigabytes behind;
+            // ISSUES #374), and past a 24-bit WAV's 4 GB the intermediate is a float (RF64) one,
+            // instead of advice about WAV files for an MP3
+            struct Gone(std::path::PathBuf);
+            impl Drop for Gone {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_file(&self.0);
+                }
+            }
+            let _gone = Gone(tmp.clone());
+            let bytes = wav_bytes(d, 24, false).or_else(|_| wav_bytes(d, 32, true))?;
+            std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
             let out_tmp = path.with_extension(format!(
                 "partial.{}",
                 path.extension().and_then(|e| e.to_str()).unwrap_or("mp3")
@@ -1403,11 +1416,8 @@ mod codec_tests {
                         // exactly the audio: no padding after it (the FLAC writer used before
                         // craft-audio filled its last 4096-frame block with silence)
                         assert_eq!(f.data.ch, want, "{what}: every sample as quantized");
-                        if *ext == "wav" {
-                            assert_eq!((f.bits, f.float), (bits, false), "{what}");
-                        } else {
-                            assert_eq!((f.bits, f.float), (32, true), "{what}: decoded as float");
-                        }
+                        // every one keeps the depth it was stored at (ISSUES #590)
+                        assert_eq!((f.bits, f.float), (bits, false), "{what}");
                         let _ = std::fs::remove_file(&p);
                     }
                 }

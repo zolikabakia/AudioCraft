@@ -584,6 +584,28 @@ const OVERLAP: f64 = 2.0;
 const KEEP_BEHIND: i64 = 4;
 const KEEP_AHEAD: i64 = 5;
 
+/// Whether the export's file exists, asked of the disk only when the path changes or every
+/// two seconds: asked twice each frame, a folder on a share that doesn't answer froze the
+/// window (ISSUES #634).
+fn export_path_exists(path: &std::path::Path) -> bool {
+    use std::cell::RefCell;
+    thread_local! {
+        static SEEN: RefCell<Option<(std::path::PathBuf, std::time::Instant, bool)>> = const { RefCell::new(None) };
+    }
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some((p, at, e)) = s.as_ref()
+            && p == path
+            && at.elapsed() < std::time::Duration::from_secs(2)
+        {
+            return *e;
+        }
+        let e = path.exists();
+        *s = Some((path.to_path_buf(), std::time::Instant::now(), e));
+        e
+    })
+}
+
 impl App {
     /// Stretch and Pitch's preview follows the dialog live: each change (also while a slider is
     /// still moving) renders again in the background, first the piece playing, then the
@@ -944,8 +966,11 @@ impl App {
                 craft_note(ui, "MP3 and AAC are written with the FFmpeg bundled in AudioCraft.");
             }
             craft_note(ui, format!("Estimated File Size: {}", crate::export::human_size(o.estimate(secs))));
+            if let Some(note) = o.name_note() {
+                craft_status(ui, craft_theme::variant::Tone::Info, note);
+            }
             let path = o.path();
-            if path.exists() {
+            if export_path_exists(&path) {
                 craft_status(ui, craft_theme::variant::Tone::Warn, format!("{} exists and will be replaced.", path.display()));
             }
         });
@@ -1160,7 +1185,7 @@ impl App {
                         self.ws.switch(&n);
                     }
                 }
-                Dialog::RenameMarker { index, name } => {
+                Dialog::RenameMarker { index, name, .. } => {
                     let what = format!("Marker {} at {}", *index + 1, self.fmt(self.marker_snapshot().get(*index).map(|m| m.time).unwrap_or(0.0)));
                     let canvas = self.editor_canvas;
                     let mut keys = (false, false);
@@ -1171,7 +1196,7 @@ impl App {
                     ok |= keys.0;
                     close |= keys.1;
                 }
-                Dialog::RenameTrack { index, name } => {
+                Dialog::RenameTrack { index, name, .. } => {
                     let what = format!("Track {}", *index + 1);
                     let canvas = self.editor_canvas;
                     let mut keys = (false, false);
@@ -2339,26 +2364,60 @@ impl App {
             }
             Dialog::NewWorkspace { name } => self.ws.save_as(name),
             Dialog::EditWorkspaces => {}
-            Dialog::RenameMarker { index, name } => {
-                if self.mode == Mode::Multitrack {
-                    if let Some(s) = self.session.as_mut()
-                        && let Some(m) = s.markers.get_mut(*index) {
-                            m.name = name.clone();
-                            s.touch();
-                        }
+            // the marker and the track are looked up again on OK, by their file and time and by
+            // the track's id: an edit meanwhile renamed whatever had taken their place
+            // (ISSUES #428)
+            Dialog::RenameMarker { index, name, file, time } => {
+                let at = |ms: &[crate::session::Marker]| {
+                    ms.iter().position(|m| (m.time - *time).abs() < 1e-9).or_else(|| ms.get(*index).filter(|m| (m.time - *time).abs() < 1e-9).map(|_| *index))
+                };
+                let renamed = match file {
+                    None => match self.session.as_mut() {
+                        Some(s) => match at(&s.markers) {
+                            Some(i) => {
+                                s.markers[i].name = name.clone();
+                                s.touch();
+                                true
+                            }
+                            None => false,
+                        },
+                        None => false,
+                    },
+                    Some(id) => match self.file_mut(*id) {
+                        Some(f) => match at(&f.markers) {
+                            Some(i) => {
+                                f.markers[i].name = name.clone();
+                                true
+                            }
+                            None => false,
+                        },
+                        None => false,
+                    },
+                };
+                if !renamed {
+                    self.status = "That marker is no longer there: nothing was renamed".into();
+                } else if file.is_none() {
                     self.session_push("Rename Marker");
-                } else if let Some(f) = self.cur_mut()
-                    && let Some(m) = f.markers.get_mut(*index) {
-                        m.name = name.clone();
-                    }
+                }
             }
-            Dialog::RenameTrack { index, name } => {
-                if let Some(s) = self.session.as_mut()
-                    && let Some(t) = s.tracks.get_mut(*index) {
+            Dialog::RenameTrack { index, name, id } => {
+                let mut renamed = false;
+                if let Some(s) = self.session.as_mut() {
+                    let i = match id {
+                        Some(id) => s.tracks.iter().position(|t| t.id == *id),
+                        None => Some(*index),
+                    };
+                    if let Some(t) = i.and_then(|i| s.tracks.get_mut(i)) {
                         t.name = name.clone();
                         s.touch();
+                        renamed = true;
                     }
-                self.session_push("Rename Track");
+                }
+                if renamed {
+                    self.session_push("Rename Track");
+                } else {
+                    self.status = "That track is no longer there: nothing was renamed".into();
+                }
             }
             Dialog::Gain { db } => {
                 let g = *db;

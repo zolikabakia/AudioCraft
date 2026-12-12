@@ -15,6 +15,13 @@ pub fn cache_dir() -> PathBuf {
 
 /// The cache file for `path` as it is now (`None` when the file can't be read).
 fn cache_file(path: &Path) -> Option<PathBuf> {
+    cache_file_with(path, crate::prefs::clip_float_on_open())
+}
+
+/// `cache_file` for the given "clip float files on open" setting: the audio, and so its
+/// peaks, differ with it (ISSUES #373: a float file's unclipped peaks showed after the setting
+/// was turned on).
+fn cache_file_with(path: &Path, clipped: bool) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(path).ok()?;
     let mtime = meta
@@ -28,6 +35,7 @@ fn cache_file(path: &Path) -> Option<PathBuf> {
     full.to_string_lossy().hash(&mut h);
     meta.len().hash(&mut h);
     mtime.hash(&mut h);
+    clipped.hash(&mut h);
     Some(cache_dir().join(format!("{:016x}.acpk", h.finish())))
 }
 
@@ -114,6 +122,21 @@ pub const HEADER_FOR_TEST: usize = 6 + 8 + 4 + 4;
 #[cfg(test)]
 pub fn decode_for_test(bytes: &[u8], data: &AudioData) -> Option<Peaks> {
     decode(bytes, data)
+}
+
+/// ISSUES #373: the same file under both "clip float files on open" settings has two cache
+/// files, so the peaks shown always come from the audio as opened.
+#[test]
+fn issue373_the_clip_setting_is_part_of_the_cache_key() {
+    let dir = std::env::temp_dir().join(format!("ac-issue373-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join("loud.wav");
+    std::fs::write(&f, b"RIFF").unwrap();
+    let (a, b) = (cache_file_with(&f, false), cache_file_with(&f, true));
+    assert!(a.is_some() && b.is_some());
+    assert_ne!(a, b, "two entries, one per setting");
+    assert_eq!(cache_file_with(&f, true), b, "and the same one again for the same setting");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Save the peaks of `path`, then keep the cache under its size limit.

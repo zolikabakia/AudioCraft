@@ -146,9 +146,20 @@ impl ImportQueue {
                 Err(format!("Reading {} stopped with an internal error.", path.display()))
             });
             drop(slot);
-            let disk_id = crate::library::file_id(&path);
-            let is_wav = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"));
-            let wav_meta = (is_wav && result.is_ok()).then(|| (crate::audio::has_bext(&path), crate::audio::read_wav_meta(&path)));
+            // the identity and metadata reads are caught as well: a panic there ended the
+            // worker before its event, and the file stayed "loading" for ever (ISSUES #410)
+            let ok = result.is_ok();
+            let (disk_id, wav_meta) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                #[cfg(test)]
+                if path.file_name().is_some_and(|n| n == "ac-metadata-panics.wav") {
+                    panic!("a metadata read failing on purpose");
+                }
+                let disk_id = crate::library::file_id(&path);
+                let is_wav = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+                let wav_meta = (is_wav && ok).then(|| (crate::audio::has_bext(&path), crate::audio::read_wav_meta(&path)));
+                (disk_id, wav_meta)
+            }))
+            .unwrap_or((None, None));
             // Closing a file before its import finishes is harmless: App drops stale events.
             let _ = tx.send(ImportEvent { id, path, result, disk_id, wav_meta });
             if let Some(ctx) = ctx {

@@ -248,12 +248,14 @@ Generated from the source by `tools/system_map.py` (labels and command ids as th
 - Dock Plug-in Windows in the Panel (on/off) `plugins.toggle_dock`
 - Audio Plug-In Manager... `window.plugin_manager`
 - Close Plug-ins Panel `window.plugins`
-- Undock Panel *(shown greyed: not available)*
-- Undock Panel
-- Undock Panel Group *(shown greyed: not available)*
-- Undock Panel Group
-- Close Panel
-- Close Other Panels in Group
+- *(the panel's name, as a heading; the menu also opens with a right click on the panel's tab)*
+- Undock *panel* *(shown greyed for the Editor, Mixer and Plug-ins)*
+- Undock the Whole Group
+- Move *panel* To ▸
+- Float *panel*
+- Dock *panel*
+- Close *panel*
+- Close All Tabs Except *panel*
 - Maximize Panel Group
 - Reset Workspace
 

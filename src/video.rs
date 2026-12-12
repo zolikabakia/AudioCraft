@@ -588,7 +588,9 @@ pub fn res_width(info: &VideoInfo, fit: u32) -> u32 {
 
 /// Output size for a target width, keeping the aspect ratio and even dimensions.
 pub fn scaled_size(info: &VideoInfo, width: u32) -> (u32, u32) {
-    let w = (width.max(16) / 2) * 2;
+    // at most 8192 wide, as playback is: a video claiming 65534 made a gigabyte frame for each
+    // preview (ISSUES #524)
+    let w = (width.clamp(16, 8192) / 2) * 2;
     let h = if info.width > 0 && info.height > 0 {
         let h = (w as f64 * info.height as f64 / info.width as f64 / 2.0).round();
         // a very tall video (2 x 60000) never makes a frame of gigabytes: at most four times
@@ -735,7 +737,7 @@ fn stream_audio(
         1
     };
     if parts == 1 {
-        return stream_audio_part(exe, path, rate, channels, 0.0, None, cancel)
+        return stream_audio_part(exe, path, rate, channels, 0.0, audio_cap(duration, 0.0), cancel)
             .map(|ch| AudioData { rate, ch });
     }
     let seg = duration / parts as f64;
@@ -751,7 +753,7 @@ fn stream_audio(
         });
         ok.is_some_and(|ok| ok || k > 0)
     };
-    let tail = || stream_audio_part(exe, path, rate, channels, seg * (parts - 1) as f64, None, cancel);
+    let tail = || stream_audio_part(exe, path, rate, channels, seg * (parts - 1) as f64, audio_cap(duration, seg * (parts - 1) as f64), cancel);
     let ch = decode_in_parts(parts, seg, rate, channels, duration, fill, tail)?;
     Some(AudioData { rate, ch })
 }
@@ -831,18 +833,33 @@ pub(crate) fn decode_in_parts(
     Some(ch)
 }
 
+/// How far the sound from `start` is read when the video claims `duration` seconds: its claimed
+/// length and a margin (ten seconds, or a tenth more), never past the longest video kept. A
+/// file claiming 10 s while holding 12 hours of sound streamed it all into memory until the
+/// program ended (ISSUES #406).
+pub fn audio_cap(duration: f64, start: f64) -> f64 {
+    let d = if duration.is_finite() && duration > 0.0 { duration.min(MAX_VIDEO_SECONDS) } else { MAX_VIDEO_SECONDS };
+    let margin = (d * 0.1).max(10.0);
+    ((d + margin).min(MAX_VIDEO_SECONDS) - start.max(0.0)).max(1.0)
+}
+
 fn stream_audio_part(
     exe: &Path,
     path: &Path,
     rate: u32,
     channels: usize,
     start: f64,
-    len: Option<f64>,
+    cap: f64,
     cancel: &AtomicBool,
 ) -> Option<Vec<Vec<f32>>> {
     let channels = channels.max(1);
     let mut ch: Vec<Vec<f32>> = (0..channels).map(|_| Vec::new()).collect();
-    let ok = stream_sound(exe, path, rate, channels, start, len, cancel, |f| {
+    // the decoder stops at the cap; frames past it (a decoder that runs on) are not kept
+    let most = (cap * rate as f64).ceil() as usize;
+    let ok = stream_sound(exe, path, rate, channels, start, Some(cap), cancel, |f| {
+        if ch.first().is_some_and(|v| v.len() >= most) {
+            return;
+        }
         for (v, x) in ch.iter_mut().zip(f) {
             v.push(*x);
         }
@@ -1112,10 +1129,20 @@ pub fn pick_encoder(exe: &Path, ext: &str) -> Option<Vec<String>> {
 
 /// Where a video export is written until it is complete: beside `out`, ending in the same
 /// extension (the decoder picks the container from it).
+/// The name carries this process's id, so no source video can be named the same by chance
+/// (ISSUES #409: a source called `Take.partial.mp4` was truncated by its own export).
 pub fn partial_path(out: &Path) -> std::path::PathBuf {
     let stem = out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
     let ext = out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "mp4".into());
-    out.with_file_name(format!("{stem}.partial.{ext}"))
+    out.with_file_name(format!("{stem}.partial-{}.{ext}", std::process::id()))
+}
+
+/// An export that would write over the video it reads (as its target or its half-written
+/// file) is refused.
+pub fn export_reads_its_target(video: &Path, out: &Path) -> bool {
+    use crate::library::{same_file, same_path};
+    let partial = partial_path(out);
+    same_path(video, out) || same_path(video, &partial) || same_file(video, out) || same_file(video, &partial)
 }
 
 /// The decoder's arguments for a video with a new soundtrack: the picture of `video` from
@@ -1177,6 +1204,9 @@ pub const MUX_CANCELLED: &str = "cancelled";
 pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, start: f64, len: f64, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
     if audio.frames() == 0 {
         return Err("There is no sound to put under the video.".into());
+    }
+    if export_reads_its_target(video, out) {
+        return Err(format!("{} is the video being exported: choose another name for the export.", video.display()));
     }
     let ext = out.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let encode = if start > 0.0005 { pick_encoder(exe, &ext) } else { None };

@@ -981,3 +981,21 @@ fn issue404_an_edit_during_a_relink_survives() {
     assert!(f.dirty(), "and the edit still asks to be saved");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// ISSUES #516: a relink whose path became another open file while it read moves its clips to
+/// that file, never a second open file for one disk file.
+#[test]
+fn issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file() {
+    let (mut h, fid, d) = offline_session("relinktwice");
+    let moved = d.join("moved.wav");
+    h.app.relink_file(fid, &moved, false).unwrap();
+    // meanwhile another relink (or an open) made the same disk file an open file
+    let data = crate::audio::load(&moved).unwrap().data;
+    let other = h.app.add_file("moved.wav".into(), Some(moved.clone()), data, 16, false, "Open");
+    wait_relinks(&mut h);
+    let open_at_moved = h.app.files.iter().filter(|f| f.path.as_deref().is_some_and(|p| same_file(p, &moved))).count();
+    assert_eq!(open_at_moved, 1, "one open file for the disk file");
+    let s = h.app.session.as_ref().unwrap();
+    assert!(s.tracks.iter().flat_map(|t| t.clips.iter()).all(|c| c.file_id == other), "the clips use the open file");
+    let _ = std::fs::remove_dir_all(&d);
+}

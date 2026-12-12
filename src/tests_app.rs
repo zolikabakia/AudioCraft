@@ -7582,7 +7582,7 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
         (Dialog::Normalize { db: -1.0 }, "Peak"),
         (Dialog::Convert { rate: 44100, channels: 2, bits: 16 }, "Bit Depth"),
         (Dialog::DeleteSilence { thr_db: -50.0, min_s: 0.5, keep_s: 0.2 }, "Keep of each pause"),
-        (Dialog::RenameTrack { index: 0, name: "Drums".into() }, "Drums"),
+        (Dialog::RenameTrack { index: 0, name: "Drums".into(), id: None }, "Drums"),
         (Dialog::Message("Note".into(), "Nothing to export.".into()), "Nothing to export."),
         // section 2
         (Dialog::Tone { freq: 440.0, wave: crate::dsp::Wave::Sine, db: -12.0, secs: 2.0 }, "Waveform"),

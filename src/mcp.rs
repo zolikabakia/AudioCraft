@@ -304,8 +304,10 @@ fn local_name(v: &str, port: u16, origin: bool) -> bool {
     } else {
         v
     };
+    // a bare name is port 80 (for an Origin, a page there, not AudioCraft; ISSUES #500); a
+    // Host header without a port is the client's own way to name this server
     ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| {
-        v == *h || v == format!("{h}:{port}")
+        v == format!("{h}:{port}") || (v == *h && (!origin || port == 80))
     })
 }
 
@@ -371,7 +373,8 @@ fn serve(
     if header("host").is_some_and(|h| !local_name(h, port, false)) {
         return refuse_http(&mut stream, &mut reader, "403 Forbidden", "host not allowed", "");
     }
-    if header("origin").is_some_and(|o| o != "null" && !local_name(o, port, true)) {
+    // `Origin: null` (a sandboxed frame, a file: page) is no local origin either (ISSUES #397)
+    if header("origin").is_some_and(|o| !local_name(o, port, true)) {
         return refuse_http(&mut stream, &mut reader, "403 Forbidden", "origin not allowed", "");
     }
     if path.split('?').next() != Some("/mcp") {
@@ -660,8 +663,9 @@ pub struct McpState {
     pub server: Option<McpServer>,
     /// The (port, token) the server was started with.
     pub running_with: Option<(u16, String)>,
-    /// When a start that failed was last tried (it is tried again every 250 ms).
-    pub retry_at: Option<Instant>,
+    /// When a start that failed was last tried, and for which settings (tried again after
+    /// 250 ms, at once for other settings).
+    pub retry_at: Option<(Instant, Option<(u16, String)>)>,
     /// The (level, ask before each change) "Allow all" was given under: changing either ends
     /// it (REVIEW item 208).
     pub confirm_with: Option<(u8, bool)>,
@@ -696,7 +700,9 @@ pub struct Activity {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
     session: Option<(usize, usize, String, usize, u64)>,
-    file: Option<(u64, usize, usize, String, usize)>,
+    /// (id, step, steps, label, markers, audio version): the version tells an edit at a full
+    /// history (the step and the count stay the same) from nothing (ISSUES #391).
+    file: Option<(u64, usize, usize, String, usize, u64)>,
 }
 
 /// The permission level a command needs, or `None` when assistants may never run it.
@@ -712,8 +718,10 @@ pub fn command_level(id: &str) -> Option<u8> {
     if matches!(id, "clip.edit_original" | "edit.preferences" | "window.plugin_manager" | "window.command_palette") {
         return None;
     }
-    // view commands that rewrite the preferences file: changes, asked like any edit (REVIEW 86)
-    if matches!(id, "view.theme_toggle" | "view.spectral_log") {
+    // view commands that rewrite the preferences file, or change the session (the metronome is
+    // saved with it; the volume lane makes an undo step and drops Redo): changes, asked like any
+    // edit (REVIEW 86, ISSUES #392, #495)
+    if matches!(id, "view.theme_toggle" | "view.spectral_log" | "view.toggle_metronome" | "view.volume_automation") {
         return Some(2);
     }
     // the microphone, and files written in the settings folder, are no navigation: asked when
@@ -858,7 +866,7 @@ fn tool_list() -> Value {
             "solo": {"type": "boolean"}
          }), &["track"])},
         {"name": "get_changes", "title": "What changed since you last looked",
-         "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time.",
+         "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time. At most 100 come at once: `more` says there are others after `latest`; `missed` counts changes too old to be listed any more; `restarted` means AudioCraft started again and the numbers began afresh.",
          "inputSchema": obj(json!({"since": {"type": "integer", "minimum": 0}}), &[]), "annotations": looks},
         {"name": "list_effects", "title": "List the effects",
          "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's).",
@@ -965,7 +973,23 @@ impl App {
         } else {
             None
         };
-        if self.mcp.running_with != want {
+        // a start that failed is tried again 250 ms later, not on every frame (ISSUES #398)
+        let waiting = self
+            .mcp
+            .retry_at
+            .as_ref()
+            .is_some_and(|(at, w)| *w == want && at.elapsed() < Duration::from_millis(250));
+        if waiting {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        if self.mcp.running_with != want && !waiting {
+            // requests still in the old server's queue get the same answer as the waiting ones,
+            // not a 504 "did not answer in time" when the queue goes (ISSUES #502)
+            if let Some(old) = &self.mcp.server {
+                for r in old.rx.try_iter() {
+                    let _ = r.reply.send(refuse(&r.msg, "MCP settings changed"));
+                }
+            }
             self.mcp.server = None;
             self.mcp.allow_all = false;
             // waiting changes are answered: the settings they were asked under are gone; so are
@@ -995,8 +1019,9 @@ impl App {
             // a moment later, never given up on (REVIEW item 78)
             if started {
                 self.mcp.running_with = want;
-            } else if self.mcp.retry_at.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
-                self.mcp.retry_at = Some(Instant::now());
+                self.mcp.retry_at = None;
+            } else {
+                self.mcp.retry_at = Some((Instant::now(), want));
                 ctx.request_repaint_after(Duration::from_millis(250));
             }
         }
@@ -1041,7 +1066,9 @@ impl App {
         ready.retain(|r| {
             let fresh = r.arrived.elapsed() < REPLY_WAIT;
             if !fresh {
-                let _ = r.reply.send(None);
+                // an error answer, never an empty one: near the limit the HTTP side may still be
+                // waiting, and an empty 202 left the assistant waiting for ever (ISSUES #499)
+                let _ = r.reply.send(refuse(&r.msg, "timed out: the request waited too long; ask again"));
             }
             fresh
         });
@@ -1375,6 +1402,12 @@ impl App {
 
     /// Whether every change in `msg` can be undone with Ctrl+Z: a save writes to disk, and the
     /// open file's rack and markers are in no history (REVIEW item 85).
+    /// For tests outside this module: `mcp_undoable`.
+    #[cfg(test)]
+    pub(crate) fn mcp_undoable_for_test(&self, msg: &Value) -> bool {
+        self.mcp_undoable(msg)
+    }
+
     fn mcp_undoable(&self, msg: &Value) -> bool {
         let msgs: Vec<&Value> = match msg.as_array() {
             Some(a) => a.iter().collect(),
@@ -1385,9 +1418,18 @@ impl App {
             let name = p["name"].as_str().unwrap_or("");
             let args = &p["arguments"];
             let on_file = args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file"));
-            !(name == "run_command" && args["id"].as_str().is_some_and(|id| id.starts_with("file."))
+            let waveform = self.mode == crate::app::Mode::Waveform;
+            let id = if name == "run_command" { args["id"].as_str().unwrap_or("") } else { "" };
+            // commands with no undo step: recording, workspaces and preferences (ISSUES #393),
+            // and in the Waveform editor markers and the file's rack (ISSUES #496)
+            let no_undo = matches!(
+                id,
+                "transport.record" | "transport.record_ready" | "window.workspace_save" | "window.workspace_reset" | "view.theme_toggle" | "view.spectral_log"
+            ) || waveform && (id.starts_with("marker.") || id.starts_with("rack.") || id == "process.mark_audio");
+            !(id.starts_with("file.")
+                || no_undo
                 || on_file
-                || name == "add_marker" && self.mode == crate::app::Mode::Waveform)
+                || name == "add_marker" && waveform)
         })
     }
 
@@ -1599,14 +1641,38 @@ impl App {
             }
             "get_changes" => {
                 self.note_changes("you");
-                let since = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
+                let latest = self.mcp.next_seq.saturating_sub(1);
+                let asked = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
+                // a number past the latest is from before a restart (the count began again)
+                let restarted = asked > latest;
+                let since = if restarted { 0 } else { asked };
+                // changes after `since` no longer kept (the list holds the newest 500) are said,
+                // and a long list comes 100 at a time from the oldest, `latest` naming the last
+                // one given, so nothing is dropped without a word (ISSUES #395)
+                let oldest = self.mcp.activity.front().map(|a| a.seq).unwrap_or(latest + 1);
+                let missed = if since > 0 { oldest.saturating_sub(since + 1) } else { 0 };
                 let list: Vec<&Activity> = self.mcp.activity.iter().filter(|a| a.seq > since).collect();
-                let skip = list.len().saturating_sub(100);
-                let changes: Vec<Value> = list[skip..]
+                let (shown, more) = if since == 0 {
+                    (&list[list.len().saturating_sub(100)..], false)
+                } else {
+                    (&list[..list.len().min(100)], list.len() > 100)
+                };
+                let changes: Vec<Value> = shown
                     .iter()
                     .map(|a| json!({"change": a.seq, "who": a.who, "what": a.what, "seconds_ago": r1(a.at.elapsed().as_secs_f64())}))
                     .collect();
-                Ok(json!({"latest": self.mcp.next_seq.saturating_sub(1), "changes": changes}))
+                let upto = if more { shown.last().map(|a| a.seq).unwrap_or(latest) } else { latest };
+                let mut out = json!({"latest": upto, "changes": changes});
+                if more {
+                    out["more"] = json!(true);
+                }
+                if missed > 0 {
+                    out["missed"] = json!(missed);
+                }
+                if restarted {
+                    out["restarted"] = json!(true);
+                }
+                Ok(out)
             }
             "list_effects" => Ok(json!({"effects": effect_names()})),
             "add_track" => {
@@ -1629,6 +1695,10 @@ impl App {
                 let tracks = self.session.as_ref().ok_or("no session is open")?.tracks.len();
                 if track > tracks {
                     return Err(format!("track {track} is not there (the session has {tracks}; use {tracks} for a new one)"));
+                }
+                // a new track within the limit add_track keeps (ISSUES #396)
+                if track == tracks && tracks >= 256 {
+                    return Err("the session has 256 tracks already: put the clip on one of them".into());
                 }
                 let stem = |n: &str| std::path::Path::new(n).file_stem().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
                 let id = self
@@ -1676,6 +1746,22 @@ impl App {
                 let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
                 if ci >= t.clips.len() {
                     return Err(format!("track {ti} has no clip {ci}"));
+                }
+                // a grouped clip moves with its group, each clip on its own track, as a drag
+                // moves them (ISSUES #396: one clip left its group behind)
+                let (cid, from) = (t.clips[ci].id, t.clips[ci].start);
+                let members = s.groups.get(&cid).map(|g| s.groups.iter().filter(|(_, v)| *v == g).map(|(k, _)| *k).collect::<Vec<u64>>()).unwrap_or_default();
+                if members.len() > 1 {
+                    if to != ti {
+                        return Err(format!("clip {ci} of track {ti} is grouped with {} other clip(s): it moves with its group on its own tracks (leave to_track out), or ask the person to ungroup it", members.len() - 1));
+                    }
+                    let earliest = s.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| members.contains(&c.id)).map(|c| c.start).fold(f64::INFINITY, f64::min);
+                    let delta = (start - from).max(-earliest);
+                    for c in s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| members.contains(&c.id)) {
+                        c.start += delta;
+                    }
+                    self.session_push("Assistant: Move Clip");
+                    return Ok(json!({"track": ti, "clip": ci, "group": members.len()}));
                 }
                 let mut c = t.clips.remove(ci);
                 // the person's selected clip moved: its track is selected with it, as a drag does
@@ -1760,6 +1846,13 @@ impl App {
                 if ci >= t.clips.len() {
                     return Err(format!("track {ti} has no clip {ci}"));
                 }
+                // one clip of a group is not taken out alone (ISSUES #396)
+                let cid = t.clips[ci].id;
+                let grouped = s.groups.get(&cid).is_some_and(|g| s.groups.values().filter(|v| *v == g).count() > 1);
+                if grouped {
+                    return Err(format!("clip {ci} of track {ti} is in a clip group: ask the person to ungroup it (or to remove the group) first"));
+                }
+                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
                 let c = t.clips.remove(ci);
                 if s.selected_clip == Some(c.id) {
                     s.selected_clip = None;
@@ -2070,7 +2163,8 @@ impl App {
                     (n, curved, e.what.clone(), e.key.clone())
                 };
                 show_lane(s, args, &param, key.as_deref(), n);
-                s.touch();
+                // (no touch here: `session_push` marks the session changed when something did;
+                // the same keyframes again left it marked modified, ISSUES #501)
                 let msg = format!("{what}: {n} keyframes{}", if curved > 0 { format!(", {curved} curved or held") } else { String::new() });
                 self.session_push("Assistant: Automation");
                 Ok(msg.into())
@@ -2102,7 +2196,6 @@ impl App {
                     e.hs[k] = handles_for(e.env, k, &spec, &e);
                     format!("{}: keyframe {k} {}", e.what, curve_name(e.hs[k].interp()))
                 };
-                s.touch();
                 self.session_push("Assistant: Keyframe Curve");
                 Ok(what.into())
             }
@@ -2183,13 +2276,13 @@ impl App {
         }
         if now.file != was.file {
             match (&now.file, &was.file) {
-                (Some((id, pos, _, label, marks)), Some((pid, ppos, plen, _, pmarks))) if id == pid => {
+                (Some((id, pos, _, label, marks, ver)), Some((pid, ppos, plen, _, pmarks, pver))) if id == pid => {
                     let len = now.file.as_ref().map(|f| f.2).unwrap_or(0);
                     if pos < ppos {
                         what.push("Waveform: Undo".into());
                     } else if pos > ppos && len == *plen {
                         what.push(format!("Waveform: Redo {label}"));
-                    } else if pos != ppos || len != *plen {
+                    } else if pos != ppos || len != *plen || ver != pver {
                         what.push(format!("Waveform: {label}"));
                     } else if marks > pmarks {
                         what.push("Waveform: Add Marker".into());
@@ -2218,7 +2311,7 @@ impl App {
             }),
             file: self.cur().map(|f| {
                 let label = f.history.get(f.hist_pos).map(|h| h.0.clone()).unwrap_or_default();
-                (f.id, f.hist_pos, f.history.len(), label, f.markers.len())
+                (f.id, f.hist_pos, f.history.len(), label, f.markers.len(), f.version)
             }),
         }
     }
@@ -2685,6 +2778,11 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                     Some((_, _, fx, ..)) => {
                         return Err(format!("track {i}'s {} lane was for {}; that slot now holds {fx} (set_automation makes it afresh)", a.label, a.fx_name));
                     }
+                    // its effect is still there with a setting of no usable range (#390 leaves
+                    // such settings out of `automatable`): said as that (ISSUES #597)
+                    None if !a.min.is_finite() || !a.max.is_finite() => {
+                        return Err(format!("track {i}'s {} has no usable range to automate", a.label));
+                    }
                     None => return Err(format!("track {i}'s {} lane automates an effect that is no longer there", a.label)),
                 }
             }
@@ -2968,6 +3066,13 @@ mod tests {
         assert!(h.app.mcp_undoable(&call("set_track", json!({"track": 0, "volume_db": -3.0}))));
         assert!(h.app.mcp_undoable(&call("add_marker", json!({"time": 1.0}))), "a session marker has an undo step");
         assert!(!h.app.mcp_undoable(&call("run_command", json!({"id": "file.save"}))), "saving");
+        // ISSUES #393: commands with no undo step are not promised Ctrl+Z
+        for id in ["transport.record", "transport.record_ready", "window.workspace_save", "window.workspace_reset", "view.theme_toggle", "view.spectral_log"] {
+            assert!(!h.app.mcp_undoable(&call("run_command", json!({"id": id}))), "{id}");
+        }
+        // ISSUES #392, #495: commands that change the session are asked
+        assert_eq!(command_level("view.toggle_metronome"), Some(2));
+        assert_eq!(command_level("view.volume_automation"), Some(2));
         assert!(!h.app.mcp_undoable(&call("add_effect", json!({"track": "file", "effect": "Gain"}))), "the open file's rack");
         let batch = json!([call("set_track", json!({"track": 0})), call("run_command", json!({"id": "file.save"}))]);
         assert!(!h.app.mcp_undoable(&batch), "one change without undo in a batch");
@@ -3000,6 +3105,12 @@ mod tests {
         assert!(!local_name("127.0.0.1:4001", 4000, false));
         assert!(local_name("http://localhost:4000", 4000, true));
         assert!(!local_name("https://evil.example", 4000, true));
+        // ISSUES #500, #397: a bare local origin is port 80, not this server; "null" is foreign
+        assert!(!local_name("http://localhost", 4000, true));
+        assert!(!local_name("http://127.0.0.1", 4000, true));
+        assert!(local_name("http://localhost", 80, true));
+        assert!(!local_name("null", 4000, true));
+        assert!(local_name("localhost", 4000, false), "a Host header without its port still names this computer");
         assert!(same_secret("abc", "abc"));
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("abc", "abcd"));

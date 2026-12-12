@@ -423,6 +423,26 @@ impl AudioFile {
         }
     }
 
+    /// A step of its own for the markers as they are now (the audio shared, not copied), named
+    /// `label`, as an edit of the markers made through the editor gets.
+    pub fn push_marker_step(&mut self, label: &str) {
+        if self.importing || self.hist_pos >= self.history.len() {
+            return;
+        }
+        let data = self.data.clone();
+        self.drop_saved_past_pos();
+        self.history.truncate(self.hist_pos + 1);
+        self.marker_hist.truncate(self.hist_pos + 1);
+        self.history.push((label.to_string(), data));
+        self.marker_hist.push(self.markers.clone());
+        self.note_fmt();
+        self.hist_pos += 1;
+        self.fresh_step = false;
+        if self.saved_pos == Some(self.hist_pos - 1) {
+            self.saved_pos = None;
+        }
+    }
+
     /// The disk identity kept for this file's path: `None` when none was kept for it yet (never
     /// looked up, or the path changed since), `Some(None)` when it could not be found. No disk.
     pub fn kept_identity(&self) -> Option<Option<crate::library::FileId>> {
@@ -776,15 +796,19 @@ pub enum Dialog {
     },
     /// Rename order / delete the person's workspaces.
     EditWorkspaces,
-    /// Rename the marker nearest the playhead (index in the marker list).
+    /// Rename the marker nearest the playhead (index in the marker list), known again on OK by
+    /// its file (None: the session's) and time (ISSUES #428).
     RenameMarker {
         index: usize,
         name: String,
+        file: Option<u64>,
+        time: f64,
     },
-    /// Rename a track from the Multitrack menu.
+    /// Rename a track from the Multitrack menu, known again on OK by its id (None: by place).
     RenameTrack {
         index: usize,
         name: String,
+        id: Option<u64>,
     },
     /// Multiply the selection's level by a dB amount.
     Gain {
@@ -1573,7 +1597,7 @@ impl App {
                 }
                 Some("interpret") => app.dialog = Some(Dialog::InterpretSampleRate { rate: 44100 }),
                 Some("rename") => {
-                    app.dialog = Some(Dialog::RenameTrack { index: 0, name: "Track 1".into() })
+                    app.dialog = Some(Dialog::RenameTrack { index: 0, name: "Track 1".into(), id: None })
                 }
                 Some("message") => {
                     app.dialog = Some(Dialog::Message(
@@ -2534,7 +2558,7 @@ impl App {
                 });
                 self.video_tex = None;
                 self.status = format!("Video not imported: {e}");
-                self.show_panel(crate::workspace::PanelId::Video);
+                self.ws.show_for_media(crate::workspace::PanelId::Video);
                 return;
             }
         };
@@ -2547,7 +2571,8 @@ impl App {
         };
         self.video_queue
             .start(path, exe, opts, self.engine.ctx.clone());
-        self.show_panel(crate::workspace::PanelId::Video);
+        // shown for this video; it goes again at the next start unless the person keeps it
+        self.ws.show_for_media(crate::workspace::PanelId::Video);
     }
 
     /// Take what the video workers produced since last frame: the clip's size first, then its
@@ -3358,6 +3383,11 @@ impl App {
             let Some(mut c) = self.clip_clipboard.clone() else {
                 return;
             };
+            // a clip of a file no longer open pasted silent (ISSUES #602)
+            if self.file(c.file_id).is_none() {
+                self.status = format!("The copied clip's file ({}) is no longer open: open it again, then copy the clip again", c.name);
+                return;
+            }
             let Some(s) = self.session.as_mut() else {
                 return;
             };
@@ -5982,6 +6012,15 @@ The take is still open; save it with File > Save As."
         self.extra.rack_window_track = None;
         self.extra.rack_picked = (None, Vec::new());
         self.rack_drag = None;
+    }
+
+    /// Tracks moved or put in between: the rack's multi-pick and selected slot, kept by track
+    /// place, would act on another track's effects (ISSUES #547), so they are let go.
+    pub fn forget_track_picks(&mut self) {
+        if matches!(self.extra.rack_picked.0, Some(crate::rack::RackTarget::Track(_))) {
+            self.extra.rack_picked = (None, Vec::new());
+            self.rack_selected = None;
+        }
     }
 
     pub fn ensure_session(&mut self) {

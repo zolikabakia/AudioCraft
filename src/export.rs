@@ -57,6 +57,12 @@ impl ExportOpts {
         FORMATS.get(self.format).map(|f| f.1).unwrap_or("wav")
     }
     pub fn path(&self) -> PathBuf {
+        Path::new(&self.folder).join(format!("{}.{}", self.file_stem().1, self.ext()))
+    }
+
+    /// The name as typed (a known audio extension taken off) and the file name it is saved
+    /// under: one plain file name, at most 120 characters, "Untitled" for nothing or only dots.
+    fn file_stem(&self) -> (String, String) {
         // only a known audio extension is taken off: "take.2" stays "take.2" (REVIEW item 99),
         // "take.wav" (or ".mp3"...) gives "take"
         let name = self.name.trim();
@@ -66,8 +72,28 @@ impl ExportOpts {
         };
         // one plain file name: separators and `..` from a session's name never lead outside
         // the chosen folder (ISSUES.md #407)
-        let stem = if stem.trim().is_empty() { "Untitled".to_string() } else { crate::library::safe_file_stem(&stem) };
-        Path::new(&self.folder).join(format!("{stem}.{}", self.ext()))
+        let used = if stem.trim_matches(|c: char| c == '.' || c.is_whitespace()).is_empty() {
+            "Untitled".to_string()
+        } else {
+            crate::library::safe_file_stem(&stem)
+        };
+        (stem, used)
+    }
+
+    /// What the Export dialog says when the file name differs from the name typed (shortened,
+    /// or characters a file name can't hold replaced): it was changed without a word, and two
+    /// long names alike in their first 120 characters went to one file (ISSUES #603).
+    pub fn name_note(&self) -> Option<String> {
+        let (typed, used) = self.file_stem();
+        if typed == used || typed.trim().is_empty() {
+            return None;
+        }
+        let why = if typed.chars().count() > 120 {
+            "the name is shortened to 120 characters"
+        } else {
+            "a file name can't hold some of its characters"
+        };
+        Some(format!("Saved as \"{used}.{}\": {why}.", self.ext()))
     }
     pub fn bits_float(&self) -> (u16, bool) {
         let (_, b, f) = SAMPLE_TYPES

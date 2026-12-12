@@ -892,11 +892,16 @@ impl App {
                 close.push(id);
             }
         }
+        let had_close = !close.is_empty();
         for (id, paths) in window_drops {
             self.drop_into_window(id, paths);
         }
         for id in close {
             self.ws.layout.dock_window(id);
+        }
+        if had_close {
+            // a window docked back is kept that way for the next start (ISSUES #460)
+            self.ws.persist();
         }
     }
 
@@ -1050,6 +1055,8 @@ impl App {
         let Some(d) = self.extra.tab_drop.take() else {
             return;
         };
+        // a panel the person drags somewhere is theirs to keep (`Workspaces::shown_for_media`)
+        self.ws.keep_panel(d.panel);
         self.place_tab_drop(d);
         // the arrangement survives a restart (and the workspace keeps it until Reset)
         self.ws.persist();
@@ -2103,7 +2110,9 @@ impl App {
             .map(|f| {
                 // once per version of the file's audio: every sample was read on every frame,
                 // which made long files' repaints take hundreds of ms (ISSUES.md #448)
-                let key = std::sync::Arc::as_ptr(&f.data) as usize;
+                // keyed by the audio's version, which every edit raises (an address could be
+                // taken again by a new version after old steps went; ISSUES #620)
+                let key = f.version as usize;
                 let (lufs, rms, peak) = match self.extra.loudness_cache.get(&f.id) {
                     Some((k, m)) if *k == key => *m,
                     _ => {
@@ -2182,6 +2191,9 @@ impl App {
         match kind {
             3 => {
                 if let Some(f) = self.cur_mut() {
+                    // marker changes made before are their own step first; Mark Audio's markers
+                    // then get a step Undo takes away (ISSUES #355)
+                    f.marker_catch_up(false);
                     for (i, (a, b, _)) in found.iter().enumerate() {
                         f.markers.push(crate::session::Marker {
                             name: format!("Audio {:02}", i + 1),
@@ -2191,6 +2203,7 @@ impl App {
                     }
                     // in time order, so next and previous marker go the right way
                     f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                    f.push_marker_step("Mark Audio");
                 }
             }
             2 => {
@@ -2688,6 +2701,7 @@ impl App {
             let on = self.ws.layout.contains(p);
             if crate::cmenu::check(ui, true, on, p.title(), "").clicked() {
                 self.ws.layout.toggle(p);
+                self.ws.keep_panel(p);
                 ui.close();
             }
         }
@@ -2980,6 +2994,14 @@ impl App {
             Some(1) => {
                 for it in queue.clone() {
                     save(self, it, false);
+                }
+                // what was saved closes, as Save and Don't Save close theirs (ISSUES #455)
+                if !quit {
+                    for it in queue.clone() {
+                        if !self.item_unsaved(it) {
+                            self.discard_item(it);
+                        }
+                    }
                 }
                 queue.retain(|it| self.item_unsaved(*it));
                 if !queue.is_empty() {

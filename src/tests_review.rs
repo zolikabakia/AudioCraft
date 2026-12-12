@@ -7119,3 +7119,816 @@ fn issue638_typing_a_marker_name_is_one_undo_step() {
     assert!(f.markers[0].name.ends_with("abc"), "typed: {}", f.markers[0].name);
     assert_eq!(f.history.len(), before + 1, "one step for the whole name");
 }
+
+/// The person's report: after one video, the Video panel started with the Default workspace at
+/// every start. A panel shown only for a video goes again at the next start, from every
+/// workspace whose saved layout doesn't hold it; one the person opened or moved stays; a
+/// workspace that has it in its own layout keeps it.
+#[test]
+fn a_panel_shown_for_a_video_goes_at_the_next_start() {
+    use crate::workspace::{PanelId, Workspaces, preset};
+    let mut w = Workspaces::default();
+    assert!(!w.layout.contains(PanelId::Video), "Default has no Video panel");
+    w.show_for_media(PanelId::Video);
+    assert!(w.layout.contains(PanelId::Video), "shown for the video");
+    // the workspace remembered as it was left, then saved and read back at the next start
+    w.switch("Simple Editing");
+    w.switch("Default");
+    let text = serde_json::to_string(&w).unwrap();
+    let (mut next, _) = Workspaces::parse_lenient(&text);
+    next.tidy_media_panels();
+    assert!(!next.layout.contains(PanelId::Video), "gone at the next start");
+    assert!(next.edited.iter().all(|(_, l)| !l.contains(PanelId::Video) || preset("Simple Editing").contains(PanelId::Video)));
+    // a workspace whose own layout holds the panel keeps it
+    let mut w = Workspaces::default();
+    w.switch("Edit Audio to Video");
+    w.show_for_media(PanelId::Video);
+    w.tidy_media_panels();
+    assert!(w.layout.contains(PanelId::Video), "its own panel stays");
+    // a panel the person opened themselves stays
+    let mut w = Workspaces::default();
+    w.show_for_media(PanelId::Video);
+    w.keep_panel(PanelId::Video);
+    w.tidy_media_panels();
+    assert!(w.layout.contains(PanelId::Video), "kept by the person");
+    // a workspaces file from before: a Video panel left in Default goes once
+    let mut old = Workspaces::default();
+    old.layout.show(PanelId::Video);
+    let mut v = serde_json::to_value(&old).unwrap();
+    v.as_object_mut().unwrap().remove("media_tidied");
+    v.as_object_mut().unwrap().remove("shown_for_media");
+    let (mut back, _) = Workspaces::parse_lenient(&v.to_string());
+    back.tidy_media_panels();
+    assert!(!back.layout.contains(PanelId::Video), "tidied once");
+    back.layout.show(PanelId::Video);
+    back.tidy_media_panels();
+    assert!(back.layout.contains(PanelId::Video), "only once: a panel shown later by the person stays");
+}
+
+/// The video import shows the Video panel for that video only (`show_for_media`).
+#[test]
+fn a_video_import_marks_the_video_panel_as_shown_for_it() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    assert!(!h.app.ws.layout.contains(crate::workspace::PanelId::Video));
+    h.app.start_video_import(std::path::PathBuf::from("no-such-video.mp4"), "no-such-video.mp4");
+    assert!(h.app.ws.layout.contains(crate::workspace::PanelId::Video), "shown for the video");
+    assert!(h.app.ws.shown_for_media.contains(&crate::workspace::PanelId::Video), "and marked to go at the next start");
+}
+
+/// ISSUES #603: an export name that is shortened or has characters a file name can't hold is
+/// said in the dialog; a name of dots only is "Untitled".
+#[test]
+fn issue603_a_changed_export_name_is_said() {
+    use crate::export::{ExportOpts, ExportSource};
+    let o = |name: &str| ExportOpts {
+        src: ExportSource::File(1),
+        name: name.into(),
+        folder: "C:/out".into(),
+        format: 0,
+        rate: 48000,
+        channels: 2,
+        sample_type: 2,
+        meta: true,
+        kbps: 256,
+    };
+    assert_eq!(o("song").name_note(), None, "a plain name is used as typed");
+    assert_eq!(o("song.wav").name_note(), None, "its own extension is fine");
+    let long = "a".repeat(130);
+    let n = o(&long).name_note().expect("said");
+    assert!(n.contains("120 characters"), "{n}");
+    assert!(o("a/b").name_note().is_some_and(|n| n.contains("can't hold")));
+    assert!(o("...").path().ends_with("Untitled.wav"), "{}", o("...").path().display());
+}
+
+/// ISSUES #637: a new View Start in Selection/View leaves the playhead where it was.
+#[test]
+fn issue637_a_view_change_keeps_the_playhead() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 1, 10.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "Open");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    {
+        let f = h.app.file_mut(id).unwrap();
+        f.cursor = 1.0;
+        f.selection = Some((2.0, 3.0));
+        f.view = (0.0, 10.0);
+    }
+    h.app.show_panel(crate::workspace::PanelId::SelectionView);
+    h.frames(3);
+    let r = crate::tests_app::find_named(&mut h, "View start").expect("the View Start field");
+    type_and_enter(&mut h, r, "0:04.000");
+    h.frames(2);
+    let f = h.app.file(id).unwrap();
+    assert!((f.view.0 - 4.0).abs() < 1e-3, "the view moved: {:?}", f.view);
+    assert!((f.cursor - 1.0).abs() < 1e-9, "the playhead stayed: {}", f.cursor);
+}
+
+/// The person's request: a right click on a panel's tab opens that panel's menu, which names
+/// the panel; its Close closes only that panel (the others in its group stay), and a left click
+/// on the tab still just picks it.
+#[test]
+fn a_right_click_on_a_panel_tab_opens_its_own_menu() {
+    use crate::workspace::PanelId;
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.show_panel(PanelId::Markers);
+    h.frames(3);
+    let tab = crate::tests_app::find_named(&mut h, "Markers").expect("the Markers tab");
+    // a left click picks the tab; no menu
+    h.click(tab.center());
+    h.frames(2);
+    assert!(crate::tests_app::find_named(&mut h, "Close Markers").is_none(), "a left click opens no menu");
+    let at = tab.center();
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), press(true)]);
+    h.frames_with(2, vec![press(false)]);
+    let close = crate::tests_app::find_named(&mut h, "Close Markers").expect("the menu names the panel it closes");
+    assert!(crate::tests_app::find_named(&mut h, "Float Markers").is_some(), "and the other items name it too");
+    let group_before: Vec<PanelId> = h
+        .app
+        .ws
+        .layout
+        .left
+        .iter()
+        .find(|g| g.tabs.contains(&PanelId::Markers))
+        .map(|g| g.tabs.clone())
+        .unwrap_or_default();
+    h.click(close.center());
+    h.frames(2);
+    assert!(!h.app.ws.layout.contains(PanelId::Markers), "Markers is closed");
+    for p in group_before.into_iter().filter(|p| *p != PanelId::Markers) {
+        assert!(h.app.ws.layout.contains(p), "{} stays", p.title());
+    }
+}
+
+/// ISSUES #590: 16- and 24-bit AIFF and FLAC files open at the depth they were stored at, not
+/// as 32-bit float.
+#[test]
+fn issue590_aiff_and_flac_keep_their_depth() {
+    let dir = temp("issue590");
+    let data = AudioData { rate: 44100, ch: vec![(0..4410).map(|i| (i as f32 * 0.03).sin() * 0.4).collect(); 2] };
+    for ext in ["aiff", "flac"] {
+        for bits in [16u16, 24] {
+            let p = dir.join(format!("t{bits}.{ext}"));
+            crate::audio::save_any(&p, &data, bits, false, false).unwrap_or_else(|e| panic!("{ext} {bits}: {e}"));
+            let l = crate::audio::load(&p).unwrap_or_else(|e| panic!("{ext} {bits}: {e}"));
+            assert_eq!((l.bits, l.float), (bits, false), "{ext} saved at {bits} bits opens at {bits}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #410: an import whose metadata read panics still ends (its file is not left
+/// "loading" for ever).
+#[test]
+fn issue410_a_panicking_metadata_read_still_ends_the_import() {
+    let dir = temp("issue410");
+    let wav = dir.join("ac-metadata-panics.wav");
+    crate::audio::save_wav(&wav, &AudioData { rate: 8000, ch: vec![vec![0.1; 800]] }, 16, false).unwrap();
+    let mut q = crate::imports::ImportQueue::default();
+    q.start(7, wav.clone(), None);
+    let start = std::time::Instant::now();
+    let mut got = vec![];
+    while got.is_empty() && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
+        got = q.drain();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(got.len(), 1, "the import ended");
+    assert!(got[0].result.is_ok(), "with its audio");
+    assert!(got[0].wav_meta.is_none(), "and no metadata");
+    assert!(!q.is_pending(7));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #523: Insert Files and Open Append pick audio: their dialog starts with audio files.
+#[test]
+fn issue523_the_audio_pickers_start_with_audio() {
+    let f = crate::app::App::audio_dialog_filters();
+    assert_eq!(f[0].0, "Audio files");
+    assert!(f[0].1.contains(&"wav"));
+    assert!(f.iter().all(|(_, e)| !e.contains(&"sesx")), "no session filter");
+}
+
+/// ISSUES #412: Revert to Saved brings back the sample type (and markers) the file on disk
+/// has, so a converted file that looks saved again is saved again as it is on disk.
+#[test]
+fn issue412_revert_brings_back_the_sample_type() {
+    let dir = temp("issue412");
+    let wav = dir.join("sixteen.wav");
+    let data = AudioData { rate: 8000, ch: vec![(0..800).map(|i| (i as f32 * 0.05).sin() * 0.3).collect()] };
+    crate::audio::save_wav(&wav, &data, 16, false).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.app.add_file("sixteen.wav".into(), Some(wav.clone()), data.clone(), 16, false, "Open");
+    h.app.current = Some(id);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    {
+        let f = h.app.file_mut(id).unwrap();
+        f.saved_pos = Some(0);
+        f.keep_fmt();
+        (f.bits, f.float) = (32, true);
+        f.push("Convert Sample Type", data.clone());
+        f.markers.push(crate::session::Marker { name: "new".into(), time: 0.01, duration: 0.0 });
+    }
+    let ctx = h.ctx.clone();
+    h.app.exec("file.revert", &ctx).expect("reverted");
+    let f = h.app.file(id).unwrap();
+    assert_eq!((f.bits, f.float), (16, false), "the disk's sample type");
+    assert!(f.markers.is_empty(), "the saved state's markers");
+    assert!(!f.dirty(), "saved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #411: a session path that is no regular file (a folder here; a FIFO or /dev/zero on
+/// Unix) is refused at once, never read without end.
+#[test]
+fn issue411_a_session_that_is_no_regular_file_is_refused() {
+    let dir = temp("issue411");
+    let e = crate::library::read_session_bytes(&dir).expect_err("a folder is refused");
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "{e}");
+    #[cfg(unix)]
+    {
+        let e = crate::library::read_session_bytes(std::path::Path::new("/dev/zero")).expect_err("a device is refused");
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    }
+    let f = dir.join("s.sesx");
+    std::fs::write(&f, b"<sesx/>").unwrap();
+    assert_eq!(crate::library::read_session_bytes(&f).unwrap(), b"<sesx/>");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #409: a video export whose target or half-written file is the source video is
+/// refused.
+#[test]
+fn issue409_an_export_never_writes_over_its_source() {
+    use crate::video::{export_reads_its_target, partial_path};
+    let dir = temp("issue409");
+    let out = dir.join("Take.mp4");
+    let src = partial_path(&out);
+    assert!(export_reads_its_target(&src, &out), "the source has the half-written file's name");
+    assert!(export_reads_its_target(&out, &out), "the source is the target");
+    assert!(!export_reads_its_target(&dir.join("Take.partial.mp4"), &out), "the old fixed name is no longer used");
+    assert!(!export_reads_its_target(&dir.join("Other.mp4"), &out));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #408: a clip envelope or volume automation louder than a .sesx keyframe holds is
+/// named in the compatibility window.
+#[test]
+fn issue408_loud_envelopes_are_named_before_a_sesx_save() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let id = s.id();
+    s.tracks[0].clips.push(crate::session::Clip {
+        id, file_id: 1, name: "Loud".into(), start: 0.0, offset: 0.0, len: 2.0, gain_db: 10.0, muted: false,
+        fade_in: 0.0, fade_out: 0.0, env: vec![(0.0, 0.0), (1.0, 0.0)], pan_env: vec![], rack: vec![], speed: 1.0,
+        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    });
+    s.tracks[0].vol_env = vec![(0.0, 12.0), (1.0, 0.0)];
+    let list = crate::compat::issues(&s);
+    assert!(list.iter().any(|l| l.contains("Loud") && l.contains("volume envelope above")), "{list:?}");
+    assert!(list.iter().any(|l| l.contains("volume automation above")), "{list:?}");
+    // a quiet one is not named
+    s.tracks[0].clips[0].gain_db = 0.0;
+    s.tracks[0].vol_env = vec![(0.0, 3.0)];
+    assert!(crate::compat::issues(&s).iter().all(|l| !l.contains("above")));
+}
+
+/// ISSUES #398: with the port taken, a failed MCP server start is tried again 250 ms later, not
+/// on every frame.
+#[test]
+fn issue398_a_failed_mcp_start_waits_before_trying_again() {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.prefs.mcp_token = "0123456789abcdef0123456789abcdef".into();
+    h.app.prefs.mcp_port = port;
+    h.app.prefs.mcp_enabled = true;
+    let ctx = h.ctx.clone();
+    h.app.mcp_service(&ctx);
+    let first = h.app.mcp.retry_at.as_ref().map(|r| r.0).expect("the start failed and waits");
+    assert!(h.app.mcp.server.is_none());
+    h.app.mcp_service(&ctx);
+    h.app.mcp_service(&ctx);
+    assert_eq!(h.app.mcp.retry_at.as_ref().map(|r| r.0), Some(first), "not tried again within 250 ms");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    h.app.mcp_service(&ctx);
+    assert!(h.app.mcp.retry_at.as_ref().is_some_and(|r| r.0 > first), "tried again after the wait");
+    drop(taken);
+    h.app.prefs.mcp_enabled = false;
+    h.app.mcp_service(&ctx);
+}
+
+/// ISSUES #501: set_automation with the keyframes the envelope already has leaves the session
+/// unmodified (no step, no "save changes?").
+#[test]
+fn issue501_the_same_automation_again_leaves_the_session_saved() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.session = Some(crate::session::Session::new("S", 48000, 1));
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = false;
+    let ctx = h.ctx.clone();
+    let args = serde_json::json!({"track": 0, "param": "volume", "keyframes": [[0.0, 0.0], [1.0, -6.0]]});
+    h.app.mcp_call("set_automation", &args, &ctx).expect("set");
+    h.app.session.as_mut().unwrap().mark_saved();
+    h.app.mcp_call("set_automation", &args, &ctx).expect("set again");
+    assert!(!h.app.session.as_ref().unwrap().dirty, "nothing changed: the session is not marked modified");
+}
+
+/// ISSUES #396: add_clip never makes a 257th track; move_clip moves a grouped clip's whole
+/// group; remove_clip does not take one clip out of its group.
+#[test]
+fn issue396_assistant_clip_edits_keep_the_limits_and_groups() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = false;
+    let ctx = h.ctx.clone();
+    let mut big = crate::session::Session::new("Big", 48000, 256);
+    let _ = &mut big;
+    h.app.session = Some(big);
+    let e = h.app.mcp_call("add_clip", &serde_json::json!({"file": "x.wav", "start": 0.0, "track": 256}), &ctx).expect_err("refused");
+    assert!(e.contains("256 tracks"), "{e}");
+    // two grouped clips on two tracks
+    let mut s = crate::session::Session::new("G", 48000, 2);
+    let clip = |id: u64, start: f64| crate::session::Clip {
+        id, file_id: 1, name: format!("c{id}"), start, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
+        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    };
+    s.tracks[0].clips.push(clip(1001, 1.0));
+    s.tracks[1].clips.push(clip(1002, 2.0));
+    s.groups.insert(1001, 9000);
+    s.groups.insert(1002, 9000);
+    s.next_id = 9001;
+    h.app.session = Some(s);
+    h.app.mcp_call("move_clip", &serde_json::json!({"track": 0, "clip": 0, "start": 3.0}), &ctx).expect("moved");
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks[0].clips[0].start, 3.0);
+    assert_eq!(s.tracks[1].clips[0].start, 4.0, "the group moved together");
+    let e = h.app.mcp_call("remove_clip", &serde_json::json!({"track": 1, "clip": 0}), &ctx).expect_err("refused");
+    assert!(e.contains("group"), "{e}");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[1].clips.len(), 1, "still there");
+}
+
+/// ISSUES #391: an edit made when the file's history is full (the step and the count stay the
+/// same) is still listed by get_changes.
+#[test]
+fn issue391_an_edit_at_a_full_history_is_listed() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.frames(2);
+    h.app.note_changes("you");
+    let ctx = h.ctx.clone();
+    // a full history: the oldest step goes as the new one comes, so the step and count stay
+    {
+        let f = h.app.cur_mut().expect("a file");
+        let d = (*f.data).clone();
+        // (as many steps as the limit, and two more: the step limit or the memory budget,
+        // whichever comes first, keeps the count where it is)
+        for _ in 0..crate::prefs::undo_limit() + 2 {
+            f.push("Fill", d.clone());
+        }
+        let (pos, len) = (f.hist_pos, f.history.len());
+        f.push("Fill", d.clone());
+        assert_eq!((f.hist_pos, f.history.len()), (pos, len), "the history is full");
+    }
+    h.app.note_changes("you");
+    let before = h.app.mcp.activity.back().map(|a| a.seq);
+    {
+        let f = h.app.cur_mut().unwrap();
+        let d = (*f.data).clone();
+        f.push("Amplify", d);
+    }
+    h.app.note_changes("you");
+    let _ = ctx;
+    assert!(h.app.mcp.activity.back().map(|a| a.seq) != before, "the edit is listed");
+    assert!(h.app.mcp.activity.back().is_some_and(|a| a.what.contains("Amplify")), "as itself");
+}
+
+/// ISSUES #496: in the Waveform editor, marker and file-rack commands (which make no undo step
+/// there) are not promised Ctrl+Z.
+#[test]
+fn issue496_waveform_marker_commands_are_not_promised_undo() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    let call = |id: &str| serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_command", "arguments": {"id": id}}});
+    for id in ["marker.delete", "marker.add", "process.mark_audio", "rack.power"] {
+        assert!(!h.app.mcp_undoable_for_test(&call(id)), "{id}");
+    }
+    assert!(h.app.mcp_undoable_for_test(&call("process.reverse")), "an edit still has its undo");
+}
+
+/// ISSUES #499: a request that waited past the limit gets an error answer, never an empty one.
+#[test]
+fn issue499_a_stale_request_gets_an_error_answer() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let msg = serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_state", "arguments": {}}});
+    let old = std::time::Instant::now().checked_sub(crate::mcp::REPLY_WAIT + std::time::Duration::from_secs(1)).expect("a time in the past");
+    h.app.mcp.held.push_back((crate::mcp::McpRequest { msg, reply: tx, arrived: old }, old));
+    let ctx = h.ctx.clone();
+    h.app.mcp_service(&ctx);
+    let answer = rx.try_recv().expect("answered").expect("an answer with a body");
+    assert!(answer.pointer("/result/isError").and_then(|v| v.as_bool()) == Some(true) || answer.get("error").is_some(), "{answer}");
+    assert!(answer.to_string().contains("timed out"), "{answer}");
+}
+
+/// ISSUES #597: set_curve on an effect lane whose setting has no usable range says so, not
+/// that the effect is gone.
+#[test]
+fn issue597_a_lane_without_a_usable_range_says_so() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })];
+    let lane = s.tracks[0].auto.param_mut("fx.0.odd", "Odd", "Amplify", f32::NAN, f32::NAN);
+    s.tracks[0].auto.params[lane].env = vec![(0.0, 0.5), (1.0, 0.5)];
+    h.app.session = Some(s);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = false;
+    let ctx = h.ctx.clone();
+    let e = h.app.mcp_call("set_curve", &serde_json::json!({"track": 0, "param": "Odd", "keyframe": 0, "curve": "bezier"}), &ctx).expect_err("refused");
+    assert!(e.contains("usable range"), "{e}");
+}
+
+/// ISSUES #619: a damaged workspace weight (1e39, not a number) is repaired when workspaces
+/// load, so its group gets a real size and its splitter works.
+#[test]
+fn issue619_damaged_workspace_weights_are_repaired() {
+    let mut w = crate::workspace::Workspaces::default();
+    w.layout.left[0].weight = 1e30;
+    w.layout.left[1].weight = f32::NAN;
+    let keep = w.layout.bottom.last().map(|g| g.weight).unwrap_or(0.0);
+    // (repaired as loaded; NaN can't survive JSON, so the repair is run on the layout itself)
+    let mut back = w.clone();
+    back.repair_weights();
+    assert!(back.layout.left.iter().all(|g| g.weight.is_finite() && g.weight.abs() <= 100_000.0), "{:?}", back.layout.left.iter().map(|g| g.weight).collect::<Vec<_>>());
+    assert_eq!(back.layout.left[0].weight, 1.0);
+    assert_eq!(back.layout.bottom.last().map(|g| g.weight), Some(keep), "a fixed-size weight (negative points) is kept");
+}
+
+/// ISSUES #620: Match Loudness measures again after an edit even if the new audio sits at the
+/// old one's address: the cache is keyed by the audio's version.
+#[test]
+fn issue620_match_loudness_follows_the_version() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
+    h.frames(3);
+    let (key, _) = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
+    assert_eq!(key, h.app.file(id).unwrap().version as usize, "keyed by the version");
+    // a stale value under the old key, then the version moves on (an edit): measured again
+    h.app.extra.loudness_cache.insert(id, (key, (1.0, 1.0, 1.0)));
+    h.app.file_mut(id).unwrap().version += 1;
+    h.frames(2);
+    let (k2, m) = h.app.extra.loudness_cache.get(&id).copied().unwrap();
+    assert_ne!(k2, key);
+    assert_ne!(m, (1.0, 1.0, 1.0), "measured afresh");
+}
+
+/// ISSUES #621: closing the pitch display (or leaving the Waveform editor) drops its analysis.
+#[test]
+fn issue621_closing_the_pitch_display_stops_its_analysis() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.switch_mode(crate::app::Mode::Waveform);
+    h.app.pitch_display = true;
+    h.frames(3);
+    assert!(h.app.drag_state.pitch_job.is_some(), "the analysis runs while the display shows");
+    h.app.pitch_display = false;
+    h.frames(2);
+    assert!(h.app.drag_state.pitch_job.is_none(), "closed: the analysis is let go");
+    h.app.pitch_display = true;
+    h.frames(2);
+    assert!(h.app.drag_state.pitch_job.is_some());
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    h.frames(2);
+    assert!(h.app.drag_state.pitch_job.is_none(), "another editor: let go too");
+}
+
+/// ISSUES #606: lanes of effects past the slots a rack keeps go when a session loads.
+#[test]
+fn issue606_lanes_past_the_rack_limit_go() {
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let slot = crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 });
+    s.tracks[0].rack = vec![slot; crate::rack::MAX_SLOTS + 6];
+    let far = format!("fx.{}.gain_db", crate::rack::MAX_SLOTS + 3);
+    s.tracks[0].auto.param_mut(&far, "Far", "Amplify", -96.0, 24.0);
+    s.tracks[0].auto.param_mut("fx.2.gain_db", "Near", "Amplify", -96.0, 24.0);
+    s.sanitize_loaded();
+    let keys: Vec<&str> = s.tracks[0].auto.params.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(keys, ["fx.2.gain_db"], "the far lane went with its effect");
+    assert_eq!(s.tracks[0].rack.len(), crate::rack::MAX_SLOTS);
+}
+
+/// ISSUES #395: get_changes never drops changes without a word: 150 after `since` come 100 at a
+/// time (`more`), changes too old to be kept are counted (`missed`), and a number from before
+/// a restart says so.
+#[test]
+fn issue395_get_changes_says_what_it_could_not_list() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    // one change before `since`
+    h.app.mcp.next_seq = h.app.mcp.next_seq.max(1);
+    let first = h.app.mcp.next_seq;
+    h.app.mcp.activity.push_back(crate::mcp::Activity { seq: first, who: "you", what: "before".into(), at: std::time::Instant::now() });
+    h.app.mcp.next_seq += 1;
+    let start = h.app.mcp.next_seq;
+    for i in 0..150u64 {
+        let seq = h.app.mcp.next_seq;
+        h.app.mcp.activity.push_back(crate::mcp::Activity { seq, who: "you", what: format!("edit {i}"), at: std::time::Instant::now() });
+        h.app.mcp.next_seq += 1;
+    }
+    let since = start.saturating_sub(1);
+    let a = h.app.mcp_call("get_changes", &serde_json::json!({"since": since}), &ctx).expect("answer");
+    assert_eq!(a["changes"].as_array().map(|c| c.len()), Some(100));
+    assert_eq!(a["more"], serde_json::json!(true), "{a}");
+    let next = a["latest"].as_u64().unwrap();
+    let b = h.app.mcp_call("get_changes", &serde_json::json!({"since": next}), &ctx).expect("answer");
+    assert!(b["changes"].as_array().is_some_and(|c| c.len() >= 50), "the rest: {b}");
+    assert!(b.get("more").is_none());
+    // the oldest dropped from the list: a `since` from before them counts them as missed
+    for _ in 0..40 {
+        h.app.mcp.activity.pop_front();
+    }
+    let c = h.app.mcp_call("get_changes", &serde_json::json!({"since": since}), &ctx).expect("answer");
+    assert_eq!(c["missed"].as_u64(), Some(39), "the 39 changes after `since` no longer kept");
+    let d = h.app.mcp_call("get_changes", &serde_json::json!({"since": 1_000_000}), &ctx).expect("answer");
+    assert_eq!(d["restarted"], serde_json::json!(true));
+}
+
+/// ISSUES #524: a preview of a video claiming a huge width is at most 8192 wide.
+#[test]
+fn issue524_a_huge_video_width_is_capped() {
+    let info = crate::video::VideoInfo { duration: 10.0, width: 65534, height: 1080, fps: 30.0 };
+    let (w, h) = crate::video::scaled_size(&info, 65534);
+    assert!(w <= 8192 && h >= 2, "{w} x {h}");
+    let normal = crate::video::VideoInfo { duration: 10.0, width: 1920, height: 1080, fps: 30.0 };
+    assert_eq!(crate::video::scaled_size(&normal, 1920), (1920, 1080), "an ordinary size is kept");
+}
+
+/// ISSUES #406: the sound of a video is read up to its claimed length and a margin, never
+/// without end.
+#[test]
+fn issue406_video_sound_is_read_to_its_claimed_length() {
+    use crate::video::audio_cap;
+    assert!((audio_cap(10.0, 0.0) - 20.0).abs() < 1e-9, "10 s and a 10 s margin");
+    assert!((audio_cap(3600.0, 0.0) - 3960.0).abs() < 1e-9, "an hour and a tenth more");
+    assert!((audio_cap(3600.0, 3000.0) - 960.0).abs() < 1e-9, "the last part from its start");
+    assert!(audio_cap(f64::NAN, 0.0).is_finite() && audio_cap(0.0, 0.0) > 0.0, "an unknown length is still bounded");
+}
+
+/// ISSUES #349: an imported shortcut row whose keys can't be read leaves the command's default
+/// shortcut; an empty row in the file still means "no shortcut".
+#[test]
+fn issue349_unreadable_imported_keys_leave_the_default() {
+    let text = serde_json::json!({
+        "schema": "audiocraft-shortcuts",
+        "name": "Future",
+        "overrides": [["edit.copy", ["Hyper+Quantum+K"]], ["edit.paste", []]],
+        "removed": []
+    })
+    .to_string();
+    let mut sets = vec![];
+    let (name, left) = crate::shortcuts::import_set(&text, &mut sets).expect("imported");
+    assert_eq!(left, 1, "the unreadable key is counted");
+    let set = sets.iter().find(|s| s.name == name).unwrap();
+    assert!(set.overrides.iter().all(|(c, _)| c != "edit.copy"), "Copy keeps its default: {:?}", set.overrides);
+    assert!(set.overrides.iter().any(|(c, k)| c == "edit.paste" && k.is_empty()), "an empty row is kept as no shortcut");
+}
+
+/// ISSUES #355: Diagnostics' Mark Audio makes an undo step: Undo takes its markers away.
+#[test]
+fn issue355_mark_audio_can_be_undone() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let mut d = AudioData { rate: 8000, ch: vec![vec![0.0; 16000]] };
+    for (i, x) in d.ch[0].iter_mut().enumerate() {
+        if (4000..6000).contains(&i) || (10000..12000).contains(&i) {
+            *x = 0.5;
+        }
+    }
+    let id = h.app.add_file("bursts.wav".into(), None, d, 16, false, "Open");
+    h.app.current = Some(id);
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.extra.diag_kind = 3;
+    h.app.exec("diagnostics.scan", &ctx).expect("scanned");
+    assert!(!h.app.extra.diag_found.is_empty(), "the bursts are found");
+    h.app.exec("diagnostics.repair_all", &ctx).expect("marked");
+    let f = h.app.file(id).unwrap();
+    assert!(!f.markers.is_empty(), "markers added");
+    assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Mark Audio"), "as a step of its own");
+    h.app.exec("edit.undo", &ctx).expect("undone");
+    assert!(h.app.file(id).unwrap().markers.is_empty(), "Undo takes them away");
+}
+
+/// ISSUES #602, #604: a copied clip whose file was closed is not pasted silent; Close Unused
+/// Media keeps a file the copied clip or an undo step uses and names it.
+#[test]
+fn issue602_604_a_copied_clips_file_is_kept_and_named() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let d = AudioData { rate: 48000, ch: vec![vec![0.2; 4800]] };
+    let fid = h.app.add_file("kept.wav".into(), None, d, 16, false, "Open");
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let clip = crate::session::Clip {
+        id: 5, file_id: fid, name: "kept".into(), start: 0.0, offset: 0.0, len: 0.1, gain_db: 0.0, muted: false,
+        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    };
+    s.next_id = 10;
+    h.app.session = Some(s);
+    h.app.mode = crate::app::Mode::Multitrack;
+    h.app.clip_clipboard = Some(clip.clone());
+    h.app.finish_close_after(crate::filecmds::CloseAfter::Unused);
+    assert!(h.app.file(fid).is_some(), "the copied clip's file stays open");
+    assert!(h.app.status.contains("kept.wav"), "and is named: {}", h.app.status);
+    // its file closed anyway (Close All of files): the paste says so instead of a silent clip
+    h.app.close_file(fid);
+    h.app.paste(false);
+    assert!(h.app.session.as_ref().unwrap().tracks[0].clips.is_empty(), "no silent clip");
+    assert!(h.app.status.contains("no longer open"), "{}", h.app.status);
+}
+
+/// ISSUES #456: a time display picked from the Selection/View panel menu is kept in the
+/// preferences, so it sticks.
+#[test]
+fn issue456_the_panel_menus_time_display_sticks() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("audiocraft_panel_cmd"), "panel.time_samples".to_string()));
+    h.frames(2);
+    assert_eq!(h.app.time_format, crate::app::TimeFormat::Samples);
+    let samples = crate::app::TimeFormat::ALL.iter().position(|(f, _)| *f == crate::app::TimeFormat::Samples).unwrap() as u8;
+    assert_eq!(h.app.prefs.time_format, samples, "kept in the preferences");
+}
+
+/// ISSUES #432: keyframes put back in time order keep their own curve handles.
+#[test]
+fn issue432_reordered_keyframes_keep_their_handles() {
+    use crate::curves::Handles;
+    let mild = Handles { on: true, in_dt: -0.1, out_dt: 0.1, ..Default::default() };
+    let steep = Handles { on: true, in_dt: -0.5, out_dt: 0.5, ..Default::default() };
+    let mut env = vec![(2.0, -6.0f32), (1.0, 0.0)];
+    let mut hs = vec![mild, steep];
+    crate::keys::sort_keys_with_handles(&mut env, &mut hs);
+    assert_eq!(env, vec![(1.0, 0.0), (2.0, -6.0)]);
+    assert_eq!(hs, vec![steep, mild], "each keyframe keeps its handles");
+    // no handles at all: the keyframes alone
+    let mut env = vec![(2.0, -6.0f32), (1.0, 0.0)];
+    let mut none = vec![];
+    crate::keys::sort_keys_with_handles(&mut env, &mut none);
+    assert_eq!(env[0].0, 1.0);
+}
+
+/// ISSUES #428: Rename Track renames the track it was opened on, even after an earlier track
+/// was removed meanwhile; a renamed marker is found by its time.
+#[test]
+fn issue428_rename_finds_its_track_and_marker_again() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 3);
+    s.selected_track = 2;
+    s.markers.push(crate::session::Marker { name: "A".into(), time: 1.0, duration: 0.0 });
+    s.markers.push(crate::session::Marker { name: "B".into(), time: 2.0, duration: 0.0 });
+    h.app.session = Some(s);
+    h.app.mode = crate::app::Mode::Multitrack;
+    let ctx = h.ctx.clone();
+    h.app.exec("track.rename", &ctx).expect("opened");
+    let third = h.app.session.as_ref().unwrap().tracks[2].id;
+    // an earlier track goes meanwhile
+    h.app.session.as_mut().unwrap().tracks.remove(0);
+    let Some(crate::app::Dialog::RenameTrack { index, id, .. }) = h.app.dialog.as_ref().map(|d| match d { crate::app::Dialog::RenameTrack { index, name, id } => crate::app::Dialog::RenameTrack { index: *index, name: name.clone(), id: *id }, _ => panic!("another dialog") }) else { panic!("the dialog") };
+    h.app.dialog_commit(&crate::app::Dialog::RenameTrack { index, name: "Drums".into(), id });
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks.iter().find(|t| t.id == third).map(|t| t.name.as_str()), Some("Drums"), "the right track");
+    assert!(s.tracks.iter().filter(|t| t.name == "Drums").count() == 1);
+    // a marker: the one at its time, after an earlier one went
+    h.app.dialog_commit(&crate::app::Dialog::RenameMarker { index: 1, name: "Chorus".into(), file: None, time: 2.0 });
+    h.app.session.as_mut().unwrap().markers.remove(0);
+    h.app.dialog_commit(&crate::app::Dialog::RenameMarker { index: 1, name: "Bridge".into(), file: None, time: 2.0 });
+    let ms = &h.app.session.as_ref().unwrap().markers;
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].name, "Bridge", "found by its time, not its old place");
+}
+
+/// ISSUES #562: the copy of a damaged preferences file kept beside it holds its own bytes,
+/// even when they are no UTF-8.
+#[test]
+fn issue562_the_bad_copy_keeps_the_original_bytes() {
+    let dir = temp("issue562");
+    let p = dir.join("preferences.json");
+    let bytes = b"{\"volume\": \"\xff\xfe\"}".to_vec();
+    std::fs::write(&p, &bytes).unwrap();
+    let lossy = String::from_utf8_lossy(&bytes).into_owned();
+    crate::prefs::keep_original(&p, &lossy);
+    assert_eq!(std::fs::read(p.with_extension("json.bad")).unwrap(), bytes, "the exact bytes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #458: a Brightness or Saturation change asks for a title bar repaint (its key
+/// changes), not only a theme change.
+#[test]
+fn issue458_the_title_bar_follows_brightness_and_saturation() {
+    use crate::theme::title_key;
+    let base = title_key(0, 0.0, 1.0);
+    assert_ne!(title_key(0, 1.0, 1.0), base, "brightness");
+    assert_ne!(title_key(0, 0.0, 0.5), base, "saturation");
+    assert_ne!(title_key(1, 0.0, 1.0), base, "theme");
+    assert_eq!(title_key(0, 0.0, 1.0), base, "the same settings: no repaint");
+}
+
+/// ISSUES #547: moving, duplicating or adding a track lets the rack's multi-pick go, so Delete
+/// never removes effects on a track the person did not pick.
+#[test]
+fn issue547_track_moves_let_the_rack_pick_go() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 3);
+    s.selected_track = 1;
+    h.app.session = Some(s);
+    h.app.mode = crate::app::Mode::Multitrack;
+    let ctx = h.ctx.clone();
+    for cmd in ["track.move_up", "track.duplicate", "track.add_below"] {
+        h.app.extra.rack_picked = (Some(crate::rack::RackTarget::Track(1)), vec![0, 1]);
+        h.app.rack_selected = Some(1);
+        h.app.session.as_mut().unwrap().selected_track = 1;
+        h.app.exec(cmd, &ctx).expect(cmd);
+        assert!(h.app.extra.rack_picked.0.is_none() && h.app.extra.rack_picked.1.is_empty(), "{cmd}: the pick is let go");
+        assert_eq!(h.app.rack_selected, None, "{cmd}");
+    }
+}
+
+/// ISSUES #549: Ctrl+V over the rack with no rack shown says why nothing was pasted.
+#[test]
+fn issue549_a_paste_with_no_rack_says_so() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.current = None;
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.extra.fx_clipboard = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })];
+    h.app.status.clear();
+    assert!(!h.app.paste_effects());
+    assert!(h.app.status.contains("Show a rack"), "{}", h.app.status);
+}
+
+/// ISSUES #454: the release of a Space or Enter press that passed through (no shortcut) stays
+/// in the input; a taken press's release goes with it, even a frame later.
+#[test]
+fn issue454_only_taken_presses_lose_their_release() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let key = |k: egui::Key, pressed: bool, m: egui::Modifiers| egui::Event::Key { key: k, physical_key: Some(k), pressed, repeat: false, modifiers: m };
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    assert!(crate::shortcuts::action_of_press(&key(egui::Key::Enter, true, ctrl), &ctx).is_none(), "(Ctrl+Enter has no shortcut)");
+    let mut raw = egui::RawInput { events: vec![key(egui::Key::Enter, true, ctrl), key(egui::Key::Enter, false, ctrl)], ..Default::default() };
+    h.app.claim_button_keys(&ctx, &mut raw);
+    assert_eq!(raw.events.len(), 2, "an unbound press and its release stay: {:?}", raw.events);
+    // Space (Play) is taken, and its release in the next frame too
+    let mut raw = egui::RawInput { events: vec![key(egui::Key::Space, true, egui::Modifiers::NONE)], ..Default::default() };
+    h.app.claim_button_keys(&ctx, &mut raw);
+    assert!(raw.events.is_empty(), "the press is taken");
+    let mut raw = egui::RawInput { events: vec![key(egui::Key::Space, false, egui::Modifiers::NONE)], ..Default::default() };
+    h.app.claim_button_keys(&ctx, &mut raw);
+    assert!(raw.events.is_empty(), "and its release");
+    h.app.extra.held_keys.clear();
+}
+
+/// ISSUES #427: the Media Browser lists every kind of session file, in any letter case.
+#[test]
+fn issue427_the_media_browser_lists_every_session_kind() {
+    let dir = temp("issue427");
+    for n in ["Mix.sesx", "Old.ACSESSION", "Song.audiocraft", "notes.txt"] {
+        std::fs::write(dir.join(n), b"<sesx/>").unwrap();
+    }
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.media_dir = Some(dir.clone());
+    h.app.show_panel(crate::workspace::PanelId::MediaBrowser);
+    h.frames(3);
+    let names: Vec<String> = h.app.media_entries.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+    for n in ["Mix.sesx", "Old.ACSESSION", "Song.audiocraft"] {
+        assert!(names.iter().any(|x| x == n), "{n} listed: {names:?}");
+    }
+    assert!(!names.iter().any(|x| x == "notes.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #347: "Other:" picked for the video decoder in a cancelled Preferences window does
+/// not show when Preferences opens again.
+#[test]
+fn issue347_a_cancelled_other_decoder_choice_is_forgotten() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.extra.video_other = true;
+    h.app.open_prefs("Video");
+    assert!(!h.app.extra.video_other, "the window opens with the setting in effect");
+    h.app.prefs_edit = None;
+    h.app.prefs_before = None;
+}
+
+/// ISSUES #356: the rack's and Diagnostics' commands are on their panels' menus.
+#[test]
+fn issue356_rack_and_diagnostics_commands_are_on_a_menu() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.show_panel(crate::workspace::PanelId::EffectsRack);
+    h.frames(3);
+    let tab = crate::tests_app::find_named(&mut h, "Effects Rack").expect("the rack's tab");
+    let at = tab.center();
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), press(true)]);
+    h.frames_with(2, vec![press(false)]);
+    for item in ["Copy Effects", "Cut Effects", "Paste Effects", "Remove Effects"] {
+        assert!(crate::tests_app::find_named(&mut h, item).is_some(), "{item} on the rack's menu");
+    }
+}

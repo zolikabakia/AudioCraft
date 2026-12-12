@@ -182,11 +182,18 @@ pub fn import_set(text: &str, sets: &mut Vec<KeySet>) -> Result<(String, usize),
             continue;
         };
         let mut keys = vec![];
-        for k in row.get(1).and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+        let listed = row.get(1).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        for k in &listed {
             match k.as_str().and_then(canon) {
                 Some(c) => keys.push(c),
                 None => left += 1,
             }
+        }
+        // a row whose keys could none of them be read leaves the command as it is: kept, it
+        // took the default shortcut away (ISSUES #349); a row the file left empty on purpose
+        // still means "no shortcut"
+        if keys.is_empty() && !listed.is_empty() {
+            continue;
         }
         if !overrides.iter().any(|(c, _)| c == cmd.id) {
             overrides.push((cmd.id.to_string(), keys));

@@ -9,6 +9,136 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.32.9 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Keys:** Space and Enter releases are kept for buttons when no shortcut took their press
+  (454); keys over the Effects Rack use where it is now, not where it was two frames before (548).
+- **Media Browser** lists every kind of session file (.sesx, .acsession, .audiocraft, any letter
+  case) and opens one in the Multitrack editor (427).
+- **Preferences > Video** no longer shows "Other:" after a cancelled choice (347).
+- **Menus:** the Effects Rack's panel menu has Copy, Cut, Paste and Remove Effects, and the
+  Diagnostics panel menu has Scan and Repair All (356).
+
+## 0.32.8 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Panels:** closing or undocking a panel from its menu, and docking a panel window back, are
+  kept for the next start (460).
+- **Windows title bar** follows Brightness and Saturation changes too (458).
+- **Effects Rack:** moving, duplicating or adding a track no longer leaves the rack's picked
+  effects pointing at another track (547); Ctrl+V with no rack shown says why (549).
+- **Spectrogram** no longer shows another file's picture after a file is closed (557, in part).
+- **Save Changes:** Save All closes the files it saved, as Save does (455).
+
+## 0.32.7 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Selection/View:** a time display picked from its panel menu sticks (456).
+- **Zoom Out (Amplitude)** stops at the same level wherever it is clicked (457).
+- **Keyframes** dragged past one another keep their own curves (432).
+- **Rename Track / Rename Marker** rename the track or marker they were opened on, even after
+  an edit meanwhile (428).
+- **Preferences:** the copy of a damaged preferences file keeps its exact contents (562); the
+  Audio Hardware page's duplicate auto-scroll box, which ignored Cancel, is gone (use View >
+  Auto-scroll During Playback) (459).
+
+## 0.32.6 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Video import:** a video whose sound runs far past its claimed length no longer fills the
+  memory (406); a video claiming a huge width no longer makes gigabyte-sized preview frames
+  (524).
+- **Shortcut sets:** importing a set with keys this version can't read leaves those commands
+  their own shortcuts (349).
+- **Diagnostics:** Mark Audio can be undone (355).
+- **Copied clips:** a copied clip whose file was closed is no longer pasted as silence, and its
+  file is kept by Close Unused Media (602), which now names the files it keeps for Undo (604).
+
+## 0.32.5 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Workspaces:** a damaged panel size in the workspaces file is repaired when it loads, so
+  the splitter works again (619).
+- **Match Loudness** always measures the newest version of a file (620).
+- **Pitch display:** its background analysis stops when the display is closed or another
+  editor is shown (621).
+- **Damaged sessions:** automation lanes of effects past the 64 a rack keeps are dropped with
+  them (606).
+- **AI assistants:** the list of changes never drops changes without saying so (395).
+
+## 0.32.4 (2026-12-12)
+
+### Fixed (ISSUES.md) — AI assistants (MCP)
+- At "Navigate & play", an assistant can no longer turn the metronome or the volume lane on
+  and off without asking (they change the session) (392, 495).
+- The Allow window no longer promises Ctrl+Z for commands that have no undo: recording,
+  workspaces, preferences, and markers and the file's rack in the Waveform editor (393, 496).
+- A request that waited too long gets an error answer instead of none (499); requests queued
+  when the MCP settings change are told so (502).
+- An automation lane on a setting with no usable range says that, not that its effect is gone
+  (597).
+
+## 0.32.3 (2026-12-12)
+
+### Fixed (ISSUES.md) — AI assistants (MCP)
+- The server refuses requests from a sandboxed page (`Origin: null`) and from a local page on
+  another port (397, 500); a server that can't start (its port taken) is tried again every
+  250 ms instead of on every frame (398).
+- Setting the same automation again no longer marks the session as changed (501).
+- An assistant can't add a 257th track; moving a grouped clip moves its whole group, and one
+  clip of a group is not removed on its own (396).
+- The list of changes includes an edit made when a file's undo history is full (391, in part).
+
+## 0.32.2 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Opening a session** that is no regular file (a folder, or a device or pipe on Linux and
+  macOS) is refused at once instead of reading without end (411).
+- **Video export** never writes over the video it reads (409).
+- **Relink Media:** two missing files found at the same place no longer become two open copies
+  of one file (516).
+- **Saving as .sesx:** volume envelopes louder than about +6 dB, which that format lowers, are
+  named in the compatibility window first (408); reading an AudioCraft .sesx inside another
+  read keeps the outer file's rules (605).
+
+## 0.32.1 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Opening files:** a file whose metadata can't be read no longer stays "loading" for ever
+  (410); waveform peaks follow the "clip float files on open" setting (373).
+- **MP3/AAC export:** a failed export no longer leaves a large temporary WAV behind, and very
+  long audio (over about 6.5 hours) exports instead of failing with advice about WAV files (374).
+- **Insert Files and Open Append** show audio files first, and Insert Files no longer opens a
+  session picked there in place of the open one (523).
+- **Revert to Saved** brings back the file's sample type and markers as saved, so the next Save
+  writes what is on disk (412, in part).
+
+## 0.32.0 (2026-12-12)
+
+### Added
+- **Right-click a panel's tab** for that panel's menu. The menu names the panel at its top and
+  in its items (Close Markers, Float Markers, Close All Tabs Except Markers...), so it is clear
+  that Close closes only that panel; the ≡ button's menu reads the same way.
+
+### Fixed (ISSUES.md)
+- **AIFF and FLAC files** open at the depth they were stored at (16 or 24 bits), instead of as
+  32-bit float, so Save keeps their depth (590).
+
+## 0.31.9 (2026-12-12)
+
+### Fixed
+- **Workspaces:** the Video panel no longer stays in the Default workspace (or any workspace
+  without one of its own) after a video was imported once: it is shown for the video and gone
+  at the next start, unless you opened or moved it yourself. A Video panel left behind that
+  way before is taken out once.
+
+### Fixed (ISSUES.md)
+- **Export dialog:** a folder on a share that doesn't answer no longer freezes the window (634);
+  a name that is shortened or holds characters a file name can't is said, and a name of only
+  dots is saved as "Untitled" (603).
+- **Selection/View:** changing a View field no longer moves the playhead (637).
+
 ## 0.31.8 (2026-12-12)
 
 ### Fixed (ISSUES.md)

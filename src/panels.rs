@@ -681,10 +681,9 @@ impl App {
                             let is_dir = p.is_dir();
                             (p, is_dir)
                         })
-                        .filter(|(p, d)| {
-                            *d || audio::is_audio_path(p)
-                                || p.extension().map(|e| e == "acsession").unwrap_or(false)
-                        })
+                        // every session kind, in any letter case (only `.acsession` showed;
+                        // ISSUES #427)
+                        .filter(|(p, d)| *d || audio::is_audio_path(p) || crate::library::is_session_file(p))
                         .filter(|(p, _)| {
                             !p.file_name()
                                 .map(|n| n.to_string_lossy().starts_with('.'))
@@ -788,7 +787,11 @@ impl App {
             self.media_dir = Some(g);
         }
         if let Some(o) = open {
-            self.switch_mode(Mode::Waveform);
+            // a session opens in the Multitrack editor (open_path switches to it); only audio
+            // goes to the Waveform editor first
+            if !crate::library::is_session_file(&o) {
+                self.switch_mode(Mode::Waveform);
+            }
             self.open_path(&o);
         }
     }
@@ -1510,6 +1513,9 @@ impl App {
                     });
             });
         if sel != osel || view != oview {
+            // the playhead goes to the selection's start only when the selection changed: a
+            // new View Start moved it too (ISSUES #637)
+            let sel_changed = sel != osel;
             let sel = (sel.0.min(sel.1), sel.0.max(sel.1));
             let view = if view.1 > view.0 + 1e-4 { view } else { oview };
             match self.mode {
@@ -1521,14 +1527,18 @@ impl App {
                         } else {
                             None
                         };
-                        f.cursor = sel.0.min(d);
+                        if sel_changed {
+                            f.cursor = sel.0.min(d);
+                        }
                         f.view = (view.0.clamp(0.0, d), view.1.clamp(0.0, d.max(0.001)));
                     }
                 }
                 Mode::Multitrack => {
                     if let Some(s) = &mut self.session {
                         s.selection = if sel.1 > sel.0 { Some(sel) } else { None };
-                        s.cursor = sel.0;
+                        if sel_changed {
+                            s.cursor = sel.0;
+                        }
                         s.view = view;
                     }
                 }

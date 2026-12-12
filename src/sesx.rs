@@ -60,20 +60,38 @@ thread_local! {
     static OWN_FILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Marks the file being read as AudioCraft's own (or not) until dropped.
-struct OwnFile;
+/// Marks the file being read as AudioCraft's own (or not) until dropped, then puts back what
+/// was marked before (ISSUES #605: a nested read left the outer file read with the other rules).
+struct OwnFile(bool);
 
 impl OwnFile {
     fn set(own: bool) -> OwnFile {
-        OWN_FILE.with(|o| o.set(own));
-        OwnFile
+        OwnFile(OWN_FILE.with(|o| o.replace(own)))
     }
 }
 
 impl Drop for OwnFile {
     fn drop(&mut self) {
-        OWN_FILE.with(|o| o.set(false));
+        OWN_FILE.with(|o| o.set(self.0));
     }
+}
+
+/// ISSUES #605: a nested read gives the outer one back its own marker.
+#[test]
+fn issue605_a_nested_read_restores_the_outer_marker() {
+    let outer = OwnFile::set(true);
+    {
+        let _inner = OwnFile::set(false);
+        assert!(!own_file());
+    }
+    assert!(own_file(), "the outer file is still AudioCraft's own");
+    drop(outer);
+    assert!(!own_file());
+}
+
+/// The loudest a .sesx volume keyframe holds (dB): louder envelope points are written at it.
+pub fn env_max_db() -> f32 {
+    env_key_db(1.0)
 }
 
 fn own_file() -> bool {

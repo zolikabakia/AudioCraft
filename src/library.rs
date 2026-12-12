@@ -556,7 +556,16 @@ pub const MAX_SESSION_BYTES: u64 = 256 << 20;
 /// XML was read whole, copied twice, on the interface thread; REVIEW item 110). The refusal
 /// is no "not a session" (rule R2 keeps its Open Recent entry).
 pub fn read_session_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
-    let len = std::fs::metadata(path)?.len();
+    let meta = std::fs::metadata(path)?;
+    // a regular file only: a FIFO or a device (`/dev/zero`) reports a length of 0 and was read
+    // without end on the interface thread (ISSUES #411)
+    if !meta.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    let len = meta.len();
     if len > MAX_SESSION_BYTES {
         return Err(std::io::Error::other(format!(
             "{} is {} MB: a session file is at most {} MB",
@@ -565,7 +574,14 @@ pub fn read_session_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
             MAX_SESSION_BYTES >> 20
         )));
     }
-    std::fs::read(path)
+    // never more than the limit, whatever the file turns into while it is read
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    std::fs::File::open(path)?.take(MAX_SESSION_BYTES + 1).read_to_end(&mut out)?;
+    if out.len() as u64 > MAX_SESSION_BYTES {
+        return Err(std::io::Error::other(format!("{}: a session file is at most {} MB", path.display(), MAX_SESSION_BYTES >> 20)));
+    }
+    Ok(out)
 }
 
 pub fn unopened_from(err: Option<&std::io::Error>) -> Unopened {

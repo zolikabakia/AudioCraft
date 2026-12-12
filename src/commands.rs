@@ -1721,9 +1721,12 @@ impl App {
                 let Some((i, m)) = crate::workflows::nearest_marker(&ms, t) else {
                     return Err("Add a marker first (M).".into());
                 };
+                let file = if self.mode == Mode::Multitrack { None } else { self.current };
                 self.dialog = Some(Dialog::RenameMarker {
                     index: i,
                     name: m.name.clone(),
+                    file,
+                    time: m.time,
                 });
             }
             "marker.delete" => {
@@ -1961,6 +1964,7 @@ impl App {
                     s.selected_track += 1;
                     s.touch();
                 }
+                self.forget_track_picks();
                 self.session_push("Duplicate Track");
             }
             "track.move_up" | "track.move_down" => {
@@ -1985,6 +1989,7 @@ impl App {
                 s.tracks.swap(i, j);
                 s.selected_track = j;
                 s.touch();
+                self.forget_track_picks();
                 self.session_push("Move Track");
             }
             "clip.match_loudness" => {
@@ -2017,6 +2022,7 @@ impl App {
                     s.selected_track = s.add_track_below(i);
                     s.touch();
                 }
+                self.forget_track_picks();
                 self.session_push("Add Track");
             }
             "track.minimize" | "track.height_small" | "track.height_medium" | "track.height_large" => {
@@ -2062,12 +2068,12 @@ impl App {
                 let cur = self.session.as_ref().and_then(|s| {
                     s.tracks
                         .get(s.selected_track)
-                        .map(|t| (s.selected_track, t.name.clone()))
+                        .map(|t| (s.selected_track, t.name.clone(), t.id))
                 });
-                let Some((index, name)) = cur else {
+                let Some((index, name, id)) = cur else {
                     return Err("Select a track first.".into());
                 };
-                self.dialog = Some(Dialog::RenameTrack { index, name });
+                self.dialog = Some(Dialog::RenameTrack { index, name, id: Some(id) });
             }
             "track.mute_all" => {
                 self.need_session()?;

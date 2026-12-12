@@ -2642,6 +2642,15 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
             });
         });
     });
+    // a right click on a tab opens that panel's menu (the person's request: the ≡ menu read
+    // as if its Close closed every panel of the group). The opener only senses the pointer,
+    // so a left click still picks the tab and a drag still moves it.
+    for (i, rect) in &tab_rects {
+        let Some(name) = names.get(*i) else { continue };
+        let tab_key = if name.starts_with("Editor") { "Editor" } else { name.as_str() };
+        let opener = ui.interact(*rect, ui.scope_id().with(("ac_panel_tab_menu", name.as_str())), egui::Sense::hover());
+        crate::cmenu::context(ui, &format!("{tab_key} panel"), &opener, |ui| panel_menu(ui, tab_key));
+    }
     if let Some(d) = dock {
         tab_rects.sort_by_key(|t| t.0);
         *d = TabRow { moved, torn, torn_at, rect: row.response.rect, tabs: tab_rects.into_iter().map(|t| t.1).collect() };
@@ -2670,6 +2679,8 @@ pub fn take_panel_request(ctx: &egui::Context) -> Option<String> {
 /// The panel menu: the docking items every panel has, then the panel's own items.
 fn panel_menu(ui: &mut egui::Ui, key: &str) {
     ui.set_min_width(200.0);
+    // the panel the menu is for, named at its top and in the items that act on it
+    crate::cmenu::heading(ui, key);
     let req = |ui: &mut egui::Ui, label: &str, sc: &str, what: String| {
         if crate::cmenu::item(ui, true, label, sc, "").clicked() {
             panel_request(ui, what);
@@ -2689,7 +2700,24 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
             req(ui, "Close File", "Ctrl+W", "file.close".into());
             crate::cmenu::sep(ui);
         }
-        "Media Browser" | "Effects Rack" | "Markers" | "Properties" => {
+        "Effects Rack" => {
+            // the rack's own commands, from a menu too (ISSUES #356)
+            req(ui, "Copy Effects", "", "rack.copy_effects".into());
+            req(ui, "Cut Effects", "", "rack.cut_effects".into());
+            req(ui, "Paste Effects", "", "rack.paste_effects".into());
+            req(ui, "Remove Effects", "", "rack.remove_effects".into());
+            crate::cmenu::sep(ui);
+            req(ui, "Show Markers", "", "window.markers".into());
+            req(ui, "Clip Effects", "", "window.clip_effects".into());
+            req(ui, "Track Effects", "", "window.track_effects".into());
+            crate::cmenu::sep(ui);
+        }
+        "Diagnostics" => {
+            req(ui, "Scan", "", "diagnostics.scan".into());
+            req(ui, "Repair All", "", "diagnostics.repair_all".into());
+            crate::cmenu::sep(ui);
+        }
+        "Media Browser" | "Markers" | "Properties" => {
             req(ui, "Show Effects Rack", "", "window.effects_rack".into());
             req(ui, "Show Markers", "", "window.markers".into());
             req(ui, "Clip Effects", "", "window.clip_effects".into());
@@ -2812,13 +2840,13 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
     // the docking items: a panel (or its whole group) can move to a window of its own
     let closable = !matches!(key, "Editor" | "Mixer");
     let movable = closable && key != "Plug-ins";
-    if crate::cmenu::item(ui, movable, "Undock Panel", "", "")
+    if crate::cmenu::item(ui, movable, &format!("Undock {key}"), "", "")
         .on_hover_text("Move this panel to a window of its own")
         .clicked()
     {
         panel_request(ui, format!("panel.undock:{key}"));
     }
-    if crate::cmenu::item(ui, movable, "Undock Panel Group", "", "")
+    if crate::cmenu::item(ui, movable, "Undock the Whole Group", "", "")
         .on_hover_text("Move this panel's group to a window of its own")
         .clicked()
     {
@@ -2830,7 +2858,7 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
     let others: Vec<&(usize, usize, String)> =
         groups.iter().filter(|g| !g.2.split(" / ").any(|t| t == key)).collect();
     if movable && !others.is_empty() {
-        crate::cmenu::submenu(ui, "Move Panel To", |ui| {
+        crate::cmenu::submenu(ui, format!("Move {key} To"), |ui| {
             for (rk, gi, label) in &others {
                 if crate::cmenu::item(ui, true, label, "", "").clicked() {
                     panel_request(ui, format!("panel.move:{rk}:{gi}:{key}"));
@@ -2838,24 +2866,25 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
             }
         });
     }
-    if crate::cmenu::item(ui, movable, "Float Panel", "", "")
+    if crate::cmenu::item(ui, movable, &format!("Float {key}"), "", "")
         .on_hover_text("Float this panel over the main window")
         .clicked()
     {
         panel_request(ui, format!("panel.float:{key}"));
     }
-    if crate::cmenu::item(ui, movable, "Dock Panel", "", "")
+    if crate::cmenu::item(ui, movable, &format!("Dock {key}"), "", "")
         .on_hover_text("Put this panel back in the main window, where it usually lives")
         .clicked()
     {
         panel_request(ui, format!("panel.dock:{key}"));
     }
-    if crate::cmenu::item(ui, closable, "Close Panel", "", "")
+    if crate::cmenu::item(ui, closable, &format!("Close {key}"), "", "")
+        .on_hover_text("Close this panel only (the Window menu shows it again)")
         .clicked()
     {
         panel_request(ui, format!("panel.close:{key}"));
     }
-    if crate::cmenu::item(ui, closable, "Close Other Panels in Group", "", "")
+    if crate::cmenu::item(ui, closable, &format!("Close All Tabs Except {key}"), "", "")
         .clicked()
     {
         panel_request(ui, format!("panel.close_others:{key}"));
@@ -3285,12 +3314,19 @@ pub fn apply_title_bar(hwnd: isize) {
     let _ = hwnd;
 }
 
-static TITLE_THEME: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(u16::MAX);
+static TITLE_THEME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+/// What the title bar's colours follow: the theme, Brightness and Saturation (they change the
+/// header and text colours, even dark or light; ISSUES #458: only the theme was followed).
+pub(crate) fn title_key(kind: u8, brightness: f32, saturation: f32) -> u64 {
+    (kind as u64) ^ ((brightness.to_bits() as u64) << 8) ^ ((saturation.to_bits() as u64) << 31)
+}
 
 /// Re-colour the title bar once after each theme change (cheap to call every frame).
 pub fn sync_title_bar(hwnd: isize) {
     use std::sync::atomic::Ordering;
-    let k = theme_kind() as u16;
+    let (b, s) = adjust_now();
+    let k = title_key(theme_kind(), b, s);
     if hwnd != 0 && TITLE_THEME.swap(k, Ordering::Relaxed) != k {
         apply_title_bar(hwnd);
     }

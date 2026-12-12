@@ -73,6 +73,16 @@ pub fn issues(s: &Session) -> Vec<String> {
                 ));
             }
         }
+        // a .sesx keyframe holds at most about +6 dB: louder points are lowered (ISSUES #408)
+        let most = crate::sesx::env_max_db();
+        for c in &t.clips {
+            if c.env.iter().any(|(_, d)| d + c.gain_db > most + 0.01) {
+                out.push(format!("{} \u{203a} {}: volume envelope above {most:+.1} dB (lowered to {most:+.1} dB)", t.name, c.name));
+            }
+        }
+        if t.vol_env.iter().any(|(_, d)| *d > most + 0.01) {
+            out.push(format!("{}: volume automation above {most:+.1} dB (lowered to {most:+.1} dB)", t.name));
+        }
         if curves::has_curves(t.vol_env.len(), &t.auto.vol_h) {
             out.push(format!("{}: curved volume automation", t.name));
         }
@@ -96,6 +106,10 @@ pub fn issues(s: &Session) -> Vec<String> {
     }
     if curves::has_curves(s.master.vol_env.len(), &s.master.vol_h) {
         out.push("Master: curved volume automation".into());
+    }
+    let most = crate::sesx::env_max_db();
+    if s.master.vol_env.iter().any(|(_, d)| *d > most + 0.01) {
+        out.push(format!("Master: volume automation above {most:+.1} dB (lowered to {most:+.1} dB)"));
     }
     out
 }

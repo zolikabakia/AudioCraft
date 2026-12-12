@@ -327,6 +327,9 @@ impl App {
             .unwrap_or(0);
         self.prefs_before = Some(self.prefs.clone());
         self.prefs_edit = Some((self.prefs.clone(), i, String::new()));
+        // "Other:" picked in a window cancelled before shows only while it is the setting
+        // (ISSUES #347)
+        self.extra.video_other = false;
     }
 
     pub fn prefs_window(&mut self, ctx: &egui::Context) {
@@ -1622,7 +1625,9 @@ impl App {
         self.midi_devices(ui, p);
         section(ui, "Playback");
         check(ui, &mut p.return_on_stop, "Return playhead to start position on stop");
-        check(ui, &mut self.auto_scroll, "Auto-scroll during playback");
+        // (auto-scroll is View > Auto-scroll During Playback, and how it scrolls is on the
+        // General page: a box here changed the app at once, ignored Cancel and was never saved;
+        // ISSUES #459)
     }
 }
 

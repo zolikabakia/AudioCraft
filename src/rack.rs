@@ -401,8 +401,16 @@ impl App {
         if self.extra.fx_clipboard.is_empty() {
             return false;
         }
-        let Some(t) = self.rack_target() else { return false };
-        let Some((_, mut slots, _)) = self.rack_get(t) else { return false };
+        // nowhere to paste: said, not silent (ISSUES #549)
+        let nowhere = "Show a rack to paste the effects into: open a file, or select a track or a clip";
+        let Some(t) = self.rack_target() else {
+            self.status = nowhere.into();
+            return false;
+        };
+        let Some((_, mut slots, _)) = self.rack_get(t) else {
+            self.status = nowhere.into();
+            return false;
+        };
         let room = MAX_SLOTS.saturating_sub(slots.len());
         if room == 0 {
             self.status = format!("All {MAX_SLOTS} slots are in use. Remove an effect first.");
