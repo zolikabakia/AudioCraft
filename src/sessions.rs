@@ -158,6 +158,7 @@ impl App {
     /// and clip ids mean other things in another session.
     fn close_session_windows(&mut self) {
         self.track_eq_window = None;
+        self.extra.track_eq_changed = false;
         let mut i = self.plug_dock.wins.len();
         while i > 0 {
             i -= 1;

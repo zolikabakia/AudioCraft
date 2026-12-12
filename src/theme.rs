@@ -1085,17 +1085,48 @@ fn adjusting() -> bool {
     b.abs() >= 0.001 || (s - 1.0).abs() >= 0.001
 }
 
+/// The adjusted palette last made on this thread, with what it was made for (theme, Brightness
+/// and Saturation bits): every colour getter asks for the palette, thousands of times a frame,
+/// and with Brightness or Saturation moved each ask built it anew (ISSUES #450).
+type PaletteKey = (u8, u32, u32);
+thread_local! {
+    static ADJUSTED: std::cell::Cell<Option<(PaletteKey, Palette)>> = const { std::cell::Cell::new(None) };
+    /// How often this thread built an adjusted palette (tests count it).
+    #[cfg(test)]
+    static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// For tests: adjusted palettes built on this thread so far.
+#[cfg(test)]
+pub(crate) fn palette_builds() -> usize {
+    BUILDS.with(|b| b.get())
+}
+
 fn palette() -> Palette {
+    let (b, s) = adjust_now();
+    palette_for(theme_kind(), b, s)
+}
+
+/// Theme `kind`'s palette with Brightness `b` and Saturation `s` applied (cached, see above).
+pub(crate) fn palette_for(kind: u8, b: f32, s: f32) -> Palette {
     let base = &themes()
-        .get(theme_kind() as usize)
+        .get(kind as usize)
         .unwrap_or(&themes()[0])
         .palette;
-    let (b, s) = adjust_now();
     if b.abs() < 0.001 && (s - 1.0).abs() < 0.001 {
-        *base
-    } else {
-        adjusted(base, b, s)
+        return *base;
     }
+    let key = (kind, b.to_bits(), s.to_bits());
+    if let Some((k, p)) = ADJUSTED.with(|c| c.get())
+        && k == key
+    {
+        return p;
+    }
+    let p = adjusted(base, b, s);
+    #[cfg(test)]
+    BUILDS.with(|n| n.set(n.get() + 1));
+    ADJUSTED.with(|c| c.set(Some((key, p))));
+    p
 }
 
 /// A colour (for example a clip's) with Appearance > Saturation applied.

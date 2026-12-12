@@ -672,6 +672,22 @@ impl Shared {
     /// Make up for `frames` of output given up on (REVIEW item 303): playing, the position
     /// moves on by them (round the loop when looping); held for the pre-roll while recording,
     /// they count as held time (item 302).
+    /// The output's play run as a callback leaves it: the position while playing, None when
+    /// stopped. Blocks missed after it are made up for only in that same run (`catch_up`).
+    pub fn run_mark(&self) -> Option<f64> {
+        self.playing.then_some(self.pos)
+    }
+
+    /// Make up for `frames` of output blocks given up on after `mark` (`run_mark`): only when
+    /// the same run still plays from where it was. A hold while stopped, or while the interface
+    /// set a new start or started playback, skipped the first frames of the next Play (and cut
+    /// them from a take's start; ISSUES.md #350).
+    pub fn catch_up(&mut self, frames: usize, mark: Option<f64>) {
+        if mark.is_some_and(|p| self.playing && self.pos == p) {
+            self.skip_frames(frames);
+        }
+    }
+
     pub fn skip_frames(&mut self, frames: usize) {
         if !self.playing || frames == 0 {
             return;
@@ -878,6 +894,9 @@ pub struct Engine {
     /// The same for the inputs (the main one and the extra ones): an input lost never stops
     /// playback or reopens the output (REVIEW item 297).
     lost_in: Arc<DeviceWatch>,
+    /// How long the main output's last block lasted (microseconds), set by its callback: an
+    /// input block waits at least that long for the lock the render holds (ISSUES #340).
+    out_block_us: Arc<std::sync::atomic::AtomicU64>,
     /// The output opened at another sample rate than before: every effect chain was rebuilt for
     /// it and the mix must follow (REVIEW item 43). Taken by the interface.
     pub rate_changed: bool,
@@ -887,6 +906,8 @@ pub struct Engine {
     /// The background question to the input device about its channel count (see
     /// `probe_input_channels`): its answer arrives here.
     in_probe: Option<std::sync::mpsc::Receiver<usize>>,
+    /// Input probes that ended without an answer (`note_probe_failed`).
+    probe_tries: u8,
     /// More output devices whose channels follow the main device's (Out 3/4 and on).
     pub extra_outs: Vec<String>,
     /// More input devices whose channels follow the main input's.
@@ -988,6 +1009,16 @@ pub(crate) fn block_wait(frames: usize, rate: f64) -> std::time::Duration {
     std::time::Duration::from_secs_f64(frames as f64 / rate.max(1.0) * 0.75)
 }
 
+/// How long an input block of `frames` waits for the engine's lock: as long as an output block
+/// would (`block_wait`), and at least one main output block's length (`out_block_us`, at most
+/// 200 ms), since the output callback holds the lock for its whole render, plug-ins included:
+/// at a high DSP load a short input block gave up on the audio thread's own hold and real
+/// input became silence (ISSUES #340). The interface's long holds are still given up on.
+pub(crate) fn input_wait(frames: usize, rate: f64, out_block_us: u64) -> std::time::Duration {
+    let render = std::time::Duration::from_micros(out_block_us.min(200_000)).mul_f64(1.1);
+    block_wait(frames, rate).max(render)
+}
+
 /// The engine's lock, waited for up to `limit`; None when it was not had in time.
 pub(crate) fn lock_within(shared: &Mutex<Shared>, limit: std::time::Duration) -> Option<std::sync::MutexGuard<'_, Shared>> {
     let waited = std::time::Instant::now();
@@ -1006,24 +1037,36 @@ pub(crate) fn lock_within(shared: &Mutex<Shared>, limit: std::time::Duration) ->
 /// in time the block is counted in `owed` and given up on, so a long hold by the interface
 /// never stalls the input device; the next block that gets the lock writes what is owed into
 /// the take as silence, so the take keeps its timing and says it lost samples (REVIEW item 2).
+/// Input frames given up on (the lock not had in time), and the take that was recording when
+/// the input last had the lock (`RecBuf::id`; None when none was).
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Owed {
+    pub frames: usize,
+    pub take: Option<u64>,
+}
+
 pub(crate) fn lock_for_input<'a>(
     shared: &'a Mutex<Shared>,
     frames: usize,
     rate: f64,
     first: usize,
     chans: usize,
-    owed: &mut usize,
+    owed: &mut Owed,
+    out_block_us: u64,
 ) -> Option<std::sync::MutexGuard<'a, Shared>> {
-    let Some(mut s) = lock_within(shared, block_wait(frames, rate)) else {
-        *owed = owed.saturating_add(frames);
+    let Some(mut s) = lock_within(shared, input_wait(frames, rate, out_block_us)) else {
+        owed.frames = owed.frames.saturating_add(frames);
         return None;
     };
-    if *owed > 0 {
-        if s.recording {
-            s.rec.owe(first, chans, *owed);
-        }
-        *owed = 0;
+    // what was missed goes into the take only if that take was already recording: blocks
+    // missed with nothing recording (or into another take) never start a new take with
+    // silence (ISSUES.md #367)
+    let now = s.recording.then(|| s.rec.id());
+    if owed.frames > 0 && now.is_some() && now == owed.take {
+        s.rec.owe(first, chans, owed.frames);
     }
+    owed.frames = 0;
+    owed.take = now;
     Some(s)
 }
 
@@ -1234,6 +1277,9 @@ pub const REC_CHUNK: usize = 1 << 16;
 /// the take keeps its length and its channels stay aligned; `overrun` says it happened.
 #[derive(Default)]
 pub struct RecBuf {
+    /// This take's identity in the running app (0 for none): what the input callbacks owe
+    /// missed frames to (see `Owed`).
+    id: u64,
     chans: Vec<RecChannel>,
     pool: Vec<Box<[f32]>>,
     /// Chunks the pool should hold per channel (about `AHEAD_SECS` of audio).
@@ -1264,7 +1310,9 @@ impl RecBuf {
         let by_secs = (rate.max(1) as usize * RecBuf::AHEAD_SECS).div_ceil(REC_CHUNK);
         let by_bytes = RecBuf::POOL_BYTES / (n.max(1) * REC_CHUNK * 4);
         let ahead = by_secs.min(by_bytes).max(2);
+        static NEXT_TAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let mut r = RecBuf {
+            id: NEXT_TAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             chans: (0..n).map(|_| RecChannel::default()).collect(),
             pool: vec![],
             ahead,
@@ -1276,6 +1324,11 @@ impl RecBuf {
         }
         r.reserve_lists();
         Some(r)
+    }
+
+    /// This take's identity (see `Owed`).
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// A new chunk of silence with every page written once (so the callback's first write never
@@ -1475,10 +1528,12 @@ impl Engine {
             wake: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             lost: Arc::new(DeviceWatch::default()),
             lost_in: Arc::new(DeviceWatch::default()),
+            out_block_us: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             rate_changed: false,
             in_failed: false,
             in_known: 0,
             in_probe: None,
+            probe_tries: 0,
             extra_outs: vec![],
             extra_ins: vec![],
             extra_out_streams: vec![],
@@ -1493,25 +1548,43 @@ impl Engine {
     /// the audio callbacks waited on the lock all that time). The chains are taken out under a
     /// short lock (playback pauses meanwhile), emptied here, and put back.
     pub fn flush_effects(&self) {
-        self.flush_outside(|rack, cache| {
-            rack.flush();
-            cache.flush();
-        });
+        self.flush_effects_then(|_| {});
     }
 
-    /// `flush_effects` with the work given (tests look at the lock while it runs).
-    pub(crate) fn flush_outside(&self, work: impl FnOnce(&mut Chain, &mut ChainCache)) {
-        let (mut rack, mut cache, playing) = {
+    /// `flush_effects`, then `after` (a new position, a new end) under the same lock that puts
+    /// the chains back: no block at the old position reaches the cleared effects in between
+    /// (their tail then played at the new start; ISSUES #341).
+    pub fn flush_effects_then(&self, after: impl FnOnce(&mut Shared)) {
+        self.flush_outside(
+            |rack, cache| {
+                rack.flush();
+                cache.flush();
+            },
+            after,
+        );
+    }
+
+    /// `flush_effects_then` with the work given (tests look at the lock while it runs). While
+    /// playback pauses for it, the input goes on recording: the paused time is made up for as a
+    /// missed output block's is, so playback keeps time with the take (ISSUES #341).
+    pub(crate) fn flush_outside(&self, work: impl FnOnce(&mut Chain, &mut ChainCache), after: impl FnOnce(&mut Shared)) {
+        let (mut rack, mut cache, playing, began) = {
             let mut s = self.lock();
             s.preview_chain = None;
             let playing = std::mem::replace(&mut s.playing, false);
-            (std::mem::take(&mut s.rack), std::mem::replace(&mut s.cache, ChainCache::live()), playing)
+            let began = std::time::Instant::now();
+            (std::mem::take(&mut s.rack), std::mem::replace(&mut s.cache, ChainCache::live()), playing, began)
         };
         work(&mut rack, &mut cache);
         let mut s = self.lock();
         s.rack = rack;
         s.cache = cache;
         s.playing = playing || s.playing;
+        if playing {
+            let frames = (began.elapsed().as_secs_f64() * s.out_rate.max(1) as f64) as usize;
+            s.skip_frames(frames);
+        }
+        after(&mut s);
     }
 
     /// For tests: the extra inputs opened again with none listed (no device is touched).
@@ -1747,14 +1820,18 @@ impl Engine {
         let rate = config.sample_rate.max(1) as f64;
         // the last frame played, per channel: what a missed block fades out from
         let mut tail = [0.0f32; MAX_CHANNELS];
-        // frames of blocks given up on (the lock not had in time), not yet made up for
+        // frames of blocks given up on (the lock not had in time), not yet made up for, and
+        // the play run they belong to (`Shared::run_mark` after the last block rendered)
         let mut missed = 0usize;
+        let mut run: Option<f64> = None;
+        let out_block = self.out_block_us.clone();
         device
             .build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
                     flush_denormals_to_zero();
                     let frames = data.len() / chans.max(1);
+                    out_block.store((frames as f64 / rate * 1e6) as u64, std::sync::atomic::Ordering::Relaxed);
                     // the engine's lock, waited for three quarters of this buffer at most
                     // (`block_wait`): a short hold by the interface costs nothing, a long one
                     // (effect tails flushed after Stop) never leaves the sound card without
@@ -1775,7 +1852,7 @@ impl Engine {
                         return;
                     };
                     if missed > 0 {
-                        s.skip_frames(std::mem::take(&mut missed));
+                        s.catch_up(std::mem::take(&mut missed), run);
                     }
                     // timed from here: waiting for the lock (the interface flushing effect
                     // tails after Stop, for example) is not audio work, and counting it showed
@@ -1783,6 +1860,7 @@ impl Engine {
                     let started = std::time::Instant::now();
                     let was = s.playing || s.files_preview.is_some();
                     s.render(frames);
+                    run = s.run_mark();
                     // DSP load, as audio programs show it: the share of the buffer's own
                     // duration spent working it out (smoothed; peaks held briefly)
                     let budget = frames as f64 / s.out_rate.max(1) as f64;
@@ -1890,20 +1968,13 @@ impl Engine {
         }
         // asking the sound system can take a moment: it runs on its own thread, so the
         // window never waits for it (the menus show 2 inputs until the answer comes)
-        if let Some(rx) = &self.in_probe {
-            if let Ok(n) = rx.try_recv() {
-                self.in_known = n.max(1);
-                self.in_probe = None;
-            }
+        if self.take_probe_answer() {
             return;
         }
         let choice = self.in_choice.clone();
         let extras = self.extra_ins.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        self.in_probe = Some(rx);
-        let _ = std::thread::Builder::new()
-            .name("input-probe".into())
-            .spawn(move || {
+        let started = crate::par::spawn("input-probe", move || {
                 let host = cpal::default_host();
                 let device = match &choice {
                     Some(name) => host
@@ -1936,6 +2007,37 @@ impl Engine {
                 }
                 let _ = tx.send(n.min(MAX_CHANNELS));
             });
+        // waited on only when it started: a probe that never started (or ended without an
+        // answer) is asked again, a few times (ISSUES #375: the inputs stayed at 2)
+        match started {
+            Ok(_) => self.in_probe = Some(rx),
+            Err(_) => self.note_probe_failed(),
+        }
+    }
+
+    /// The input probe's answer, when it came: true while it is still awaited.
+    fn take_probe_answer(&mut self) -> bool {
+        let Some(rx) = &self.in_probe else { return false };
+        match rx.try_recv() {
+            Ok(n) => {
+                self.in_known = n.max(1);
+                self.in_probe = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.in_probe = None;
+                self.note_probe_failed();
+            }
+        }
+        true
+    }
+
+    /// A probe that gave no answer: tried again up to three times, then two inputs are assumed.
+    fn note_probe_failed(&mut self) {
+        self.probe_tries = self.probe_tries.saturating_add(1);
+        if self.probe_tries >= 3 {
+            self.in_known = 2;
+        }
     }
 
     pub fn input_failed(&self) -> bool {
@@ -1946,6 +2048,7 @@ impl Engine {
     pub fn restart_input(&mut self) {
         self.in_known = 0;
         self.in_probe = None;
+        self.probe_tries = 0;
         if !self.lock().recording {
             self.in_stream = None;
             self.extra_in_streams.clear();
@@ -2142,13 +2245,14 @@ impl Engine {
         let chans = device_channels(config.channels);
         let rate = config.sample_rate.max(1) as f64;
         // frames of blocks given up on (the lock not had in time), owed to the take
-        let mut owed = 0usize;
+        let mut owed = Owed::default();
+        let out_block = self.out_block_us.clone();
         device
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
                     // never waits on the interface longer than the block lasts (REVIEW item 2)
-                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, first, chans, &mut owed) else {
+                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, first, chans, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed)) else {
                         return;
                     };
                     if s.in_peaks.len() < first + chans {
@@ -2197,13 +2301,14 @@ impl Engine {
         let wake = self.wake.clone();
         let rate = config.sample_rate.max(1) as f64;
         // frames of blocks given up on (the lock not had in time), owed to the take
-        let mut owed = 0usize;
+        let mut owed = Owed::default();
+        let out_block = self.out_block_us.clone();
         device
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
                     // never waits on the interface longer than the block lasts (REVIEW item 2)
-                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, 0, chans, &mut owed) else {
+                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, 0, chans, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed)) else {
                         return;
                     };
                     let mut pk = [0.0f32; 2];
@@ -2437,12 +2542,15 @@ mod multichannel_tests {
         let had = e.lock().rack.is_empty();
         assert!(!had, "the rack is built");
         let mut ran = false;
-        e.flush_outside(|r, _| {
-            ran = true;
-            assert!(!r.is_empty(), "the real rack is flushed");
-            let s = e.shared.try_lock().expect("the lock is free while flushing");
-            assert!(!s.playing, "paused meanwhile");
-        });
+        e.flush_outside(
+            |r, _| {
+                ran = true;
+                assert!(!r.is_empty(), "the real rack is flushed");
+                let s = e.shared.try_lock().expect("the lock is free while flushing");
+                assert!(!s.playing, "paused meanwhile");
+            },
+            |_| {},
+        );
         assert!(ran);
         let s = e.lock();
         assert!(!s.rack.is_empty(), "the rack is put back");
@@ -2450,6 +2558,30 @@ mod multichannel_tests {
         drop(s);
         e.flush_effects();
         assert!(!e.lock().rack.is_empty());
+    }
+
+    /// ISSUES #375: a probe that ended without an answer is asked again (a few times), not
+    /// waited on for the rest of the session with the inputs left at 2.
+    #[test]
+    fn issue375_a_probe_without_an_answer_is_asked_again() {
+        let mut e = Engine::new();
+        for k in 1..=3u8 {
+            let (tx, rx) = std::sync::mpsc::channel::<usize>();
+            drop(tx); // the probe ended without an answer
+            e.in_probe = Some(rx);
+            assert!(e.take_probe_answer(), "this frame still counts as waiting");
+            assert!(e.in_probe.is_none(), "not waited on any more: asked again");
+            assert_eq!(e.probe_tries, k);
+        }
+        assert_eq!(e.in_known, 2, "after three tries two inputs are assumed");
+        // an answer is taken
+        let mut e = Engine::new();
+        let (tx, rx) = std::sync::mpsc::channel::<usize>();
+        tx.send(8).unwrap();
+        e.in_probe = Some(rx);
+        e.take_probe_answer();
+        assert_eq!(e.in_known, 8);
+        assert!(!e.take_probe_answer(), "nothing awaited");
     }
 
     #[test]
@@ -2462,16 +2594,18 @@ mod multichannel_tests {
             s.rec = RecBuf::new(2, 48000).expect("a take");
             s.recording = true;
         }
-        let mut owed = 0usize;
+        let mut owed = Owed::default();
+        // the input has had the lock once while this take records
+        drop(lock_for_input(&m, 0, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
         let held = m.lock().unwrap();
         let t = std::time::Instant::now();
-        assert!(lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed).is_none(), "given up on");
+        assert!(lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed, 0).is_none(), "given up on");
         assert!(t.elapsed() < std::time::Duration::from_millis(200), "waited {:?}", t.elapsed());
-        assert_eq!(owed, 480);
+        assert_eq!(owed.frames, 480);
         drop(held);
         {
-            let mut s = lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed).expect("the lock");
-            assert_eq!(owed, 0, "paid");
+            let mut s = lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed, 0).expect("the lock");
+            assert_eq!(owed.frames, 0, "paid");
             for i in 0..10 {
                 s.rec.push(0, 1.0 + i as f32);
                 s.rec.push(1, -1.0);
@@ -2488,10 +2622,68 @@ mod multichannel_tests {
         drop(s);
         m.lock().unwrap().recording = false;
         let held = m.lock().unwrap();
-        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed).is_none());
+        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).is_none());
         drop(held);
-        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed).is_some());
-        assert_eq!(owed, 0);
+        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).is_some());
+        assert_eq!(owed.frames, 0);
+    }
+
+    #[test]
+    fn blocks_missed_before_record_never_start_the_take_with_silence() {
+        // ISSUES.md #367: blocks missed while nothing records are not written into the take
+        // that starts meanwhile; blocks missed during a take go into that take only
+        let m = Mutex::new(Shared::new());
+        let mut owed = Owed::default();
+        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+        let held = m.lock().unwrap();
+        assert!(lock_for_input(&m, 512, 48000.0, 0, 2, &mut owed, 0).is_none());
+        drop(held);
+        {
+            let mut s = m.lock().unwrap();
+            s.rec = RecBuf::new(2, 48000).expect("a take");
+            s.recording = true;
+        }
+        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+        assert_eq!(owed.frames, 0);
+        let mut s = m.lock().unwrap();
+        let ch = std::mem::take(&mut s.rec).take();
+        assert!(ch[0].is_empty(), "the take starts with real input, not {} frames of silence", ch[0].len());
+        assert!(!s.rec.overrun);
+        // a miss during take A, then take B is recording: nothing goes into B
+        s.rec = RecBuf::new(2, 48000).expect("take A");
+        drop(s);
+        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+        let held = m.lock().unwrap();
+        assert!(lock_for_input(&m, 256, 48000.0, 0, 2, &mut owed, 0).is_none());
+        drop(held);
+        m.lock().unwrap().rec = RecBuf::new(2, 48000).expect("take B");
+        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+        let mut s = m.lock().unwrap();
+        let ch = std::mem::take(&mut s.rec).take();
+        assert!(ch[0].is_empty(), "take B gets nothing of take A's miss");
+    }
+
+    #[test]
+    fn blocks_missed_while_stopped_never_skip_the_next_play() {
+        // ISSUES.md #350: an output block given up on is made up for only in the same play run
+        let mut s = Shared::new();
+        s.out_rate = 48000;
+        s.end = 100.0;
+        // a hold while stopped, then Play from 1 s: the first block plays from 1 s
+        let mark = s.run_mark();
+        s.pos = 1.0;
+        s.playing = true;
+        s.catch_up(4800, mark);
+        assert_eq!(s.pos, 1.0, "nothing skipped from the new start");
+        // a hold while playing: the position moves on by the missed block
+        let mark = s.run_mark();
+        s.catch_up(4800, mark);
+        assert!((s.pos - 1.1).abs() < 1e-9, "{}", s.pos);
+        // a hold while the interface set a new position: nothing skipped from there
+        let mark = s.run_mark();
+        s.pos = 5.0;
+        s.catch_up(4800, mark);
+        assert_eq!(s.pos, 5.0);
     }
 
     #[test]

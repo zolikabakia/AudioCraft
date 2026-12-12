@@ -2071,12 +2071,13 @@ impl App {
             // a scrub holds though the target is kept as f32 (see `cw::held`)
             let key = egui::Id::unique(("ac_match_target", ui.next_auto_id()));
             let (n, ()) = crate::cw::held_opt(ui, key, target as f64, |ui, n| {
-                craft_ui::text::NumberField::new("Target loudness", Bind::bound(n))
+                let r = craft_ui::text::NumberField::new("Target loudness", Bind::bound(n))
                     .range(-40.0..=-6.0)
                     .step(0.1)
                     .unit("LUFS")
                     .sizing(craft_ui::contract::Sizing::Content)
                     .show(ui);
+                crate::cw::leave_on_enter(ui, &r.response);
             });
             if let Some(v) = n {
                 target = crate::audio::fit(v, -40.0, -6.0) as f32;
@@ -2707,6 +2708,9 @@ impl App {
             "Frequency Analysis (floating)",
             "",
         );
+        crate::cmenu::sep(ui);
+        let key = crate::commands::find("window.console").map(|c| c.shortcut).unwrap_or("");
+        theme::check_toggle(ui, &mut self.panels.console, "Console", key);
     }
 }
 

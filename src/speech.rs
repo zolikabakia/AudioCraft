@@ -75,7 +75,7 @@ pub fn installed_voices() -> Vec<String> {
     static LIST: OnceLock<Mutex<Option<Vec<String>>>> = OnceLock::new();
     let cell = LIST.get_or_init(|| {
         #[cfg(all(windows, not(test)))]
-        std::thread::spawn(|| {
+        let _ = crate::par::spawn("voices", || {
             let script =
                 format!("{SAPI_TOKENS}; $all | ForEach-Object {{ $_.GetAttribute('Name') }}");
             let mut cmd = crate::ffmpeg::command(crate::ffmpeg::system_program(r"WindowsPowerShell\v1.0\powershell.exe"));

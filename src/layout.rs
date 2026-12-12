@@ -111,12 +111,13 @@ fn bar_number(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::Rang
     let key = egui::Id::unique(("ac_bar_number", label, ui.next_auto_id()));
     let (n, ()) = crate::cw::held_opt(ui, key, *v as f64, |ui, n| {
         ui.allocate_ui(egui::vec2(74.0, ui.available_height()), |ui| {
-            craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
+            let r = craft_ui::text::NumberField::new(label.to_owned(), Bind::bound(n))
                 .range(range.clone())
                 .unit(unit.to_owned())
                 .size(craft_theme::ControlSize::Sm)
                 .tooltip(tip.to_owned())
                 .show(ui);
+            crate::cw::leave_on_enter(ui, &r.response);
         });
     });
     if let Some(x) = n {
@@ -169,20 +170,18 @@ pub(crate) fn clipboard_events_as_keys(ctx: &egui::Context, raw: &mut egui::RawI
     }
     let key = |key: egui::Key, modifiers: egui::Modifiers, pressed: bool| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
     // which keys made the event: Windows also sends Shift+Delete as Cut (it is Ripple Delete
-    // here, ISSUES.md #538), Shift+Insert as Paste and Ctrl+Insert as Copy
-    // (the modifiers held: from a key event this frame, else as egui last saw them)
-    let held = raw
-        .events
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            egui::Event::Key { modifiers, .. } | egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
-            _ => None,
-        })
-        .unwrap_or_else(|| ctx.input(|i| i.modifiers));
-    let shift_only = held.shift && !held.command && !held.ctrl;
+    // here, ISSUES.md #538), Shift+Insert as Paste and Ctrl+Insert as Copy. The modifiers held
+    // at each event, followed through the frame's events in order: from egui's last frame, then
+    // every ModifiersChanged (which egui-winit sends for Shift; ISSUES.md #613), key and button
+    let mut held = ctx.input(|i| i.modifiers);
     let mut out = Vec::with_capacity(raw.events.len());
     for e in raw.events.drain(..) {
+        match &e {
+            egui::Event::ModifiersChanged(m) => held = *m,
+            egui::Event::Key { modifiers, .. } | egui::Event::PointerButton { modifiers, .. } => held = *modifiers,
+            _ => {}
+        }
+        let shift_only = held.shift && !held.command && !held.ctrl;
         let k = match &e {
             egui::Event::Copy => Some((egui::Key::C, egui::Modifiers::COMMAND)),
             egui::Event::Cut if shift_only => Some((egui::Key::Delete, egui::Modifiers::SHIFT)),
@@ -304,6 +303,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frame_count += 1;
+        // a number field confirmed with Enter last frame is left: the keys go to the editor, as
+        // a click elsewhere gives them (or nowhere, without an editor)
+        if crate::cw::take_leave_field(&ctx) {
+            match self.editor_canvas {
+                Some(c) => ctx.memory_mut(|m| m.request_focus(c)),
+                None => ctx.memory_mut(|m| m.stop_text_input()),
+            }
+        }
         self.plug_note_window(frame);
         if self.screenshot.is_none() {
             theme::sync_title_bar(self.plug_dock.main);
@@ -432,7 +439,10 @@ impl eframe::App for App {
             .show(ui, |ui| sub_panel(ui, |ui| self.center(ui)));
 
         self.handle_panel_request(&ctx);
-        let down = ctx.input(|i| i.pointer.any_down());
+        // a name being typed (a marker's, a clip's) becomes one undo step once the field is
+        // left, not one per character, each clearing Redo (ISSUES #638)
+        let typing = ctx.text_edit_focused();
+        let down = ctx.input(|i| i.pointer.any_down()) || typing;
         self.session_hist_catch_up(down);
         // the Waveform editor's markers in its file's undo history (REVIEW item 138)
         if self.mode == Mode::Waveform
@@ -447,6 +457,10 @@ impl eframe::App for App {
         self.compat_dialog(&ctx);
         self.prefs_window(&ctx);
         self.analysis_windows(&ctx);
+        // the status bar's messages go to the console too; a log file follows Preferences
+        crate::console::note_status(&self.status);
+        crate::console::set_log_to_file(self.prefs.log_to_file);
+        self.console_window(&ctx);
         self.command_palette(&ctx);
         self.rack_windows(&ctx);
         self.track_eq_windows(&ctx);

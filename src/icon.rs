@@ -97,6 +97,8 @@ fn crc32(data: &[u8]) -> u32 {
 /// The icon as a PNG file (uncompressed deflate blocks: simple and always valid).
 #[allow(dead_code)]
 pub fn png(size: u32) -> Vec<u8> {
+    // at least one pixel: a size of 0 split the rows into chunks of 0 and panicked (ISSUES #567)
+    let size = size.max(1);
     let px = rgba(size);
     let n = size as usize;
     let mut raw = Vec::with_capacity(n * (n * 4 + 1));

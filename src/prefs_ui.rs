@@ -159,7 +159,8 @@ fn slider_step(
                 f = f.unit(unit.to_owned());
             }
             ui.allocate_ui_with_layout(vec2(300.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                f.show(ui);
+                let done = f.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
             });
         });
         if name.double_clicked() {
@@ -234,7 +235,8 @@ fn num_field<T: PrefNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, 
         if !unit.is_empty() {
             f = f.unit(unit.to_owned());
         }
-        f.show(ui);
+        let done = f.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
     });
     if let Some(x) = n {
         *v = T::from_f64(crate::audio::fit(x, lo, hi));
@@ -346,9 +348,16 @@ impl App {
         // closes the window)
         let typing = ctx.text_edit_focused() || ctx.egui_wants_keyboard_input();
         let list_open = egui::Popup::is_any_open(ctx) || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
-        let esc_held = list_open || (typing && !query.is_empty());
+        // which field has the keys: the search, or another one (a folder, the port). Esc in
+        // another field never cancels the window (it reverted every change), and only Esc in
+        // the search clears the search (ISSUES.md #616)
+        let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|r| r.rect);
+        let inside = |area: Option<egui::Rect>| focused.zip(area).is_some_and(|(f, a)| a.expand(2.0).contains_rect(f));
+        let other_field = typing && inside(self.extra.prefs_window_rect) && !inside(self.extra.prefs_search_rect);
+        let esc_held = list_open || other_field || !query.is_empty();
+        let mut search_rect: Option<egui::Rect> = None;
         let query_before = query.clone();
-        egui::Window::new("Preferences")
+        let win = egui::Window::new("Preferences")
             .id(egui::Id::unique("preferences_window"))
             .open(&mut open)
             .collapsible(false)
@@ -361,9 +370,10 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(196.0);
-                        ui.allocate_ui_with_layout(vec2(196.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let sr = ui.allocate_ui_with_layout(vec2(196.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             craft_ui::text::TextField::search("Search Preferences", Bind::bound(&mut query)).show(ui);
                         });
+                        search_rect = Some(sr.response.rect);
                         ui.add_space(4.0);
                         egui::Frame::new()
                             .fill(theme::panel_header())
@@ -446,6 +456,7 @@ impl App {
                     });
                 });
             });
+        self.extra.prefs_window_rect = win.map(|w| w.response.rect);
         if __shut { open = false; }
         if reset {
             p = Prefs::default();
@@ -455,9 +466,11 @@ impl App {
             self.apply_prefs(p);
             return;
         }
+        self.extra.prefs_search_rect = search_rect;
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
         // Esc in the search field clears the search (if the field left it), and keeps the window
-        if esc && esc_held && query == query_before && !query.is_empty() {
+        // (an Esc that closed a list, or left another field, leaves the search as it is)
+        if esc && !other_field && !list_open && query == query_before && !query.is_empty() {
             query.clear();
         }
         let escaped = esc && !esc_held && query == query_before;

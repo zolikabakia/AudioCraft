@@ -315,7 +315,8 @@ pub fn chosen_folders(prefs: &Prefs) -> Vec<PathBuf> {
     for line in prefs.video_decoder_repos.lines() {
         push(PathBuf::from(line.trim()));
     }
-    out
+    // full paths only (ISSUES.md #376)
+    crate::ffmpeg::absolute_only(&out)
 }
 
 /// Folders where a decoder is commonly installed, guessed for an operating system.
@@ -356,7 +357,7 @@ pub fn detect_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
 /// planted copy there never wins over them, REVIEW item 63), and only one that is trusted.
 pub fn detect_decoder_in(prefs: &Prefs, installed: &[PathBuf], guessed: &[PathBuf], trusted: fn(&std::path::Path) -> bool) -> Result<PathBuf, String> {
     for f in chosen_folders(prefs) {
-        if let Some(exe) = crate::ffmpeg::exe_below(&f, 2) {
+        if let Some(exe) = crate::ffmpeg::exe_below(&f, 2).filter(|e| trusted(e) && crate::ffmpeg::looks_runnable(e)) {
             return Ok(exe);
         }
     }
@@ -375,7 +376,7 @@ pub fn detect_decoder_in(prefs: &Prefs, installed: &[PathBuf], guessed: &[PathBu
 pub fn ensure_decoder(prefs: &Prefs) -> Result<PathBuf, String> {
     let configured = PathBuf::from(prefs.video_decoder_exe.trim());
     // a full path only: a relative one is run from elsewhere than where it was checked (197)
-    if configured.is_absolute() && configured.is_file() {
+    if configured.is_absolute() && configured.is_file() && crate::ffmpeg::looks_runnable(&configured) {
         return Ok(configured);
     }
     detect_decoder(prefs)
@@ -797,16 +798,18 @@ pub(crate) fn decode_in_parts(
     }
     let (ok, last) = std::thread::scope(|s| {
         let fill = &fill;
+        // a part whose thread is refused fails the whole (the caller reads the file another
+        // way), never a panic (ISSUES #525)
         let hs: Vec<_> = ranges
             .into_iter()
             .enumerate()
-            .map(|(i, mut r)| s.spawn(move || fill(i, &mut r)))
+            .map(|(i, mut r)| crate::par::spawn_scoped(s, move || fill(i, &mut r)).ok())
             .collect();
-        let last = s.spawn(tail);
+        let last = crate::par::spawn_scoped(s, tail).ok();
         // every part joined (none left running), then all must have worked
-        let oks: Vec<bool> = hs.into_iter().map(|h| h.join().unwrap_or(false)).collect();
+        let oks: Vec<bool> = hs.into_iter().map(|h| h.is_some_and(|h| h.join().unwrap_or(false))).collect();
         let ok = oks.iter().all(|b| *b);
-        (ok, last.join().ok().flatten())
+        (ok, last.and_then(|h| h.join().ok().flatten()))
     });
     if !ok {
         return None;
@@ -964,6 +967,7 @@ pub fn prepare_timeline_audio(
         bits,
         float,
         peaks,
+        partial: None,
     }
 }
 
@@ -988,9 +992,7 @@ pub fn import_stream(
         }
     };
     send(VideoMsg::Info(info.clone(), color));
-    let frames = std::thread::scope(|scope| {
-        if !opts.frames_only {
-            scope.spawn(|| {
+    let audio_part = || {
                 let decoded = audio_fmt
                     .and_then(|(rate, ch)| stream_audio(exe, path, rate, ch, info.duration, cancel))
                     .map(|d| (d, 32u16, true));
@@ -1008,7 +1010,12 @@ pub fn import_stream(
                     }
                 };
                 send(VideoMsg::Audio(prepared, has));
-            });
+    };
+    let frames = std::thread::scope(|scope| {
+        // the sound beside the pictures; with no thread for it, before them (ISSUES #525: a
+        // refused thread panicked the import, and the panel stayed Loading)
+        if !opts.frames_only && crate::par::spawn_scoped(scope, audio_part).is_err() {
+            audio_part();
         }
         stream_frames(exe, path, &info, opts, cancel, send)
     });
@@ -1197,12 +1204,13 @@ pub fn mux_audio_with(exe: &Path, video: &Path, audio: &AudioData, out: &Path, s
         }
     };
     // its errors are read on the side, so a long report never stalls it
-    let errs = child.stderr.take().map(|mut e| {
-        std::thread::spawn(move || {
+    let errs = child.stderr.take().and_then(|mut e| {
+        crate::par::spawn("decoder-errors", move || {
             let mut s = String::new();
             let _ = e.read_to_string(&mut s);
             s
         })
+        .ok()
     });
     let mut cancelled = false;
     if let Some(stdout) = child.stdout.take() {
@@ -1285,7 +1293,8 @@ impl FrameSeeker {
         let (tx, rx) = mpsc::channel::<(PathBuf, PathBuf, f64, VideoInfo, bool)>();
         let latest: Arc<Mutex<Option<(PathBuf, VideoFrame)>>> = Arc::new(Mutex::new(None));
         let out = latest.clone();
-        std::thread::spawn(move || {
+        // no thread: no seeking previews, never a panic (ISSUES #413)
+        let _ = crate::par::spawn("frame-seeker", move || {
             while let Ok(mut job) = rx.recv() {
                 while let Ok(newer) = rx.try_recv() {
                     job = newer;
@@ -1448,7 +1457,8 @@ impl PlayStream {
         let (w, h) = scaled_size(info, width.clamp(160, 8192).min(info.width.max(16)));
         let start = t.max(0.0);
         let hw = hw_args(codec);
-        std::thread::spawn(move || {
+        // no thread: the stream ends at once, never a panic (ISSUES #413)
+        let _ = crate::par::spawn("video-play", move || {
             let filter = format!(
                 "{}fps={},scale={w}:{h}:flags=bilinear,format=rgba",
                 color_filter(convert),
@@ -1721,7 +1731,7 @@ mod tests {
         } else {
             "ffmpeg"
         });
-        let _ = std::fs::write(&exe, b"test");
+        let _ = std::fs::write(&exe, crate::ffmpeg::stand_in_program());
         let prefs = Prefs {
             video_decoder_folder: dir.to_string_lossy().to_string(),
             ..Default::default()
@@ -1782,7 +1792,7 @@ mod tests {
         } else {
             "ffmpeg"
         });
-        let _ = std::fs::write(&exe, b"test");
+        let _ = std::fs::write(&exe, crate::ffmpeg::stand_in_program());
         let prefs = Prefs {
             video_decoder_repos: root.to_string_lossy().to_string(),
             ..Default::default()

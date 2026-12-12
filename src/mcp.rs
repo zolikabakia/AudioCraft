@@ -642,7 +642,17 @@ pub struct McpPending {
     pub reply: mpsc::Sender<Option<Value>>,
     pub at: Instant,
     pub what: String,
+    /// When the request came in: past `REPLY_WAIT` its client was told 504 (and may have sent
+    /// it again), so Allow never runs it (ISSUES.md #389).
+    pub arrived: Instant,
+    /// When its Allow window was first drawn: the Allow buttons work only `ALLOW_ARMS` later
+    /// (ISSUES.md #497).
+    pub shown: Option<Instant>,
 }
+
+/// How long the Allow buttons wait after the window appears: a click meant for what was
+/// under it never allows a change (ISSUES.md #497).
+pub const ALLOW_ARMS: Duration = Duration::from_millis(700);
 
 /// The app's side of MCP.
 #[derive(Default)]
@@ -1047,6 +1057,8 @@ impl App {
                         reply: req.reply,
                         at: Instant::now(),
                         what,
+                        arrived: req.arrived,
+                        shown: None,
                     });
                 }
                 None => {
@@ -1060,7 +1072,7 @@ impl App {
             .mcp
             .pending
             .front()
-            .is_some_and(|p| p.at.elapsed() > CONFIRM_TIMEOUT)
+            .is_some_and(|p| p.at.elapsed() > CONFIRM_TIMEOUT || p.arrived.elapsed() >= REPLY_WAIT)
         {
             if let Some(p) = self.mcp.pending.pop_front() {
                 self.mcp_log(format!("declined (no answer): {}", p.what));
@@ -1074,6 +1086,7 @@ impl App {
     }
 
     fn mcp_log(&mut self, s: String) {
+        crate::console::log(crate::console::Level::Info, "assistant", &s);
         let t = chrono_like_now();
         self.mcp.log.push_back(format!("{t}  {s}"));
         while self.mcp.log.len() > 200 {
@@ -1098,6 +1111,10 @@ impl App {
         // every change of a batch is shown: Allow runs them all, so the person sees them all
         // (one harmless-looking change could carry others; REVIEW item 30)
         let mut changes: Vec<String> = vec![];
+        // the navigation calls of a batch too (selection, playhead, view): they run with it at
+        // Allow and decide what its edit acts on, so they are shown with it (ISSUES.md #492)
+        let mut moves: Vec<String> = vec![];
+        let mut steps: Vec<String> = vec![];
         for m in msgs {
             // a notification never runs a tool, so the person is never asked about it (REVIEW 91)
             if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") || m.get("id").is_none_or(|id| id.is_null()) {
@@ -1108,14 +1125,28 @@ impl App {
             let args = p.get("arguments").cloned().unwrap_or(Value::Null);
             let lvl = call_level(name, &args);
             if lvl.is_some_and(|l| l >= 2 && l <= self.prefs.mcp_level) {
-                changes.push(self.mcp_describe(name, &args));
+                let d = self.mcp_describe(name, &args);
+                changes.push(d.clone());
+                steps.push(d);
+            } else if lvl == Some(1) {
+                let d = self.mcp_describe(name, &args);
+                moves.push(d.clone());
+                steps.push(d);
             }
+        }
+        // nothing to ask about without a change; with one, every step in the order it runs
+        if changes.is_empty() {
+            return None;
+        }
+        let word = if moves.is_empty() { "changes" } else { "steps" };
+        if !moves.is_empty() {
+            changes = steps;
         }
         match changes.len() {
             0 => None,
             1 => changes.pop(),
             n => Some(format!(
-                "{n} changes at once:\n{}",
+                "{n} {word} at once:\n{}",
                 changes.iter().map(|c| format!("\u{2022} {c}")).collect::<Vec<_>>().join("\n")
             )),
         }
@@ -1123,6 +1154,13 @@ impl App {
 
     /// The Allow / Deny window for a waiting change.
     fn mcp_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(shown) = self.mcp.pending.front_mut().map(|p| *p.shown.get_or_insert_with(Instant::now)) else {
+            return;
+        };
+        let armed = shown.elapsed() >= ALLOW_ARMS;
+        if !armed {
+            ctx.request_repaint_after(ALLOW_ARMS.saturating_sub(shown.elapsed()));
+        }
         let Some(p) = self.mcp.pending.front() else {
             return;
         };
@@ -1132,7 +1170,7 @@ impl App {
         } else {
             "This cannot be undone with Ctrl+Z (it saves to disk, or changes the open file's effects or markers)."
         };
-        let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
+        let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).min(REPLY_WAIT.saturating_sub(p.arrived.elapsed())).as_secs();
         let more = self.mcp.pending.len() - 1;
         let mut choice: Option<u8> = None;
         let mut __shut = false;
@@ -1156,19 +1194,23 @@ impl App {
                     if crate::cw::button(ui, "Deny").clicked() {
                         choice = Some(0);
                     }
-                    if crate::cw::button(ui, "Allow all until AudioCraft closes")
-                        .on_hover_text("Stop asking for this run of AudioCraft")
-                        .clicked()
-                    {
-                        choice = Some(2);
-                    }
-                    if crate::theme::dialog_button(ui, "Allow", true).clicked() {
-                        choice = Some(1);
-                    }
+                    // the Allow buttons wake a moment after the window appears
+                    ui.add_enabled_ui(armed, |ui| {
+                        if crate::cw::button(ui, "Allow all until AudioCraft closes")
+                            .on_hover_text("Stop asking for this run of AudioCraft")
+                            .clicked()
+                        {
+                            choice = Some(2);
+                        }
+                        if crate::theme::dialog_button(ui, "Allow", true).clicked() {
+                            choice = Some(1);
+                        }
+                    });
                 });
             });
         let _ = __shut;
-        if let Some(c) = choice {
+        // (Enter on Allow counts only once the buttons are awake too)
+        if let Some(c) = choice.filter(|c| *c == 0 || armed) {
             self.mcp_decide(c, ctx);
         }
     }
@@ -1200,6 +1242,12 @@ impl App {
     /// deleted or renamed): what would run is then no longer what was shown, and it is refused
     /// (REVIEW item 212).
     fn mcp_run_allowed(&mut self, p: McpPending, ctx: &egui::Context) {
+        // its client was told 504 and may have sent it again: never run twice (ISSUES.md #389)
+        if p.arrived.elapsed() >= REPLY_WAIT {
+            self.mcp_log(format!("refused (the assistant gave up waiting): {}", p.what));
+            let _ = p.reply.send(refuse(&p.msg, "the answer came after the assistant stopped waiting; ask again"));
+            return;
+        }
         let now = self.mcp_waits_for_person_unchecked(&p.msg);
         if now.is_some() && now.as_deref() != Some(p.what.as_str()) {
             self.mcp_log(format!("refused (the session changed): {}", p.what));
@@ -1350,6 +1398,45 @@ impl App {
             && let Some(t) = s.tracks.get(i as usize)
         {
             d.push_str(&format!(" (track {i}: \"{}\")", t.name));
+            // the very clip, effect and keyframe, as they are now: compared again on Allow, an
+            // index that came to mean another one is refused (ISSUES.md #386)
+            if let Some(c) = args.get("clip").and_then(|v| v.as_u64()).and_then(|c| t.clips.get(c as usize)) {
+                d.push_str(&format!(" (clip \"{}\", id {})", c.name, c.id));
+            }
+        }
+        if let Some(k) = args.get("slot").and_then(|v| v.as_u64())
+            && let Ok(target) = self.mcp_rack(args)
+            && let Some((_, slots, _)) = self.rack_get(target)
+            && let Some(e) = slots.get(k as usize)
+        {
+            d.push_str(&format!(" (effect \"{}\", id {})", e.effect.name(), e.uid));
+        }
+        if name == "set_curve"
+            && let (Some(k), Some(param)) = (args.get("keyframe").and_then(|v| v.as_u64()), args.get("param").and_then(|v| v.as_str()))
+            && let Some(mut s) = self.session.clone()
+            && let Ok(e) = env_target(&mut s, args, param, false)
+            && let Some(kf) = e.env.get(k as usize)
+        {
+            d.push_str(&format!(" (keyframe at {:.3} s)", kf.0));
+        }
+        // a command acts on the selection and the playhead as they are when it runs: they are
+        // part of what is allowed (ISSUES.md #387)
+        if name == "run_command" {
+            let (sel, at) = match self.mode {
+                crate::app::Mode::Multitrack => (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor)),
+                crate::app::Mode::Waveform => (
+                    self.cur().and_then(|f| f.selection),
+                    self.cur().map(|f| f.cursor),
+                ),
+            };
+            match sel {
+                Some((a, b)) => d.push_str(&format!(" (on the selection {a:.3}-{b:.3}")),
+                None => d.push_str(" (no selection"),
+            }
+            if let Some(t) = at {
+                d.push_str(&format!(", playhead at {t:.3}"));
+            }
+            d.push(')');
         }
         d
     }
@@ -1404,6 +1491,11 @@ impl App {
                 "this needs the \"{}\" permission; AudioCraft allows \"{}\" (Preferences > Control Surface)",
                 LEVELS[need as usize].0, LEVELS[level as usize].0
             ));
+        }
+        // a window waiting for the person holds a track, clip or marker, or acts on the
+        // selection on OK: nothing but looking while it is up (ISSUES.md #498)
+        if need >= 1 && self.dialog.is_some() {
+            return Err("a window in AudioCraft is waiting for the person; try again once it is closed".into());
         }
         match name {
             "get_state" => Ok(self.mcp_state()),
@@ -2824,12 +2916,30 @@ fn describe_call(name: &str, args: &Value) -> String {
                 None => format!("run {id}"),
             }
         }
-        "set_track" => format!("change track {}", args.get("track").map(|v| v.to_string()).unwrap_or_default()),
+        // every argument, each in full: cut at 80 characters, a long first one hid the others
+        // (a harmless rename hid a 10x stretch; ISSUES.md #388)
         _ => {
-            let a = args.to_string();
-            let a: String = a.chars().take(80).collect();
-            format!("{name} {a}")
+            let parts: Vec<String> = args
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| format!("{k} = {}", shown_value(v))).collect())
+                .unwrap_or_default();
+            if parts.is_empty() { name.to_string() } else { format!("{name}: {}", parts.join(", ")) }
         }
+    }
+}
+
+/// An argument's value for the Allow window: a very long text shows its start and its length
+/// (only that value is shortened, never another argument).
+fn shown_value(v: &Value) -> String {
+    let t = match v {
+        Value::String(s) => format!("\"{s}\""),
+        _ => v.to_string(),
+    };
+    let n = t.chars().count();
+    if n > 300 {
+        format!("{}... ({n} characters)", t.chars().take(300).collect::<String>())
+    } else {
+        t
     }
 }
 

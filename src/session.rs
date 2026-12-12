@@ -746,6 +746,18 @@ pub struct GapSel {
 /// damaged or hostile file with millions ran the mix refresh out of memory (ISSUES.md #522).
 pub const MAX_KEYFRAMES: usize = 20_000;
 
+/// The largest track, clip or group id a session keeps: past 2^53 the next id overflows or
+/// stops counting (REVIEW item 93, ISSUES #403).
+pub const MAX_ID: u64 = 1 << 53;
+
+/// The most keyframes a whole session keeps from a file, over every envelope of every track
+/// and clip: the per-envelope limit alone let 150 clips of 20,000 curved keyframes each bring
+/// back #522's 3,000,000 (ISSUES #600). Envelopes over it are thinned in proportion.
+pub const MAX_SESSION_KEYFRAMES: usize = 200_000;
+
+/// What `Session::each_envelope` calls for each envelope: its keyframes and curve handles.
+pub type EnvelopeVisit<'a> = dyn FnMut(&mut Vec<(f64, f32)>, &mut Vec<crate::curves::Handles>) + 'a;
+
 /// The most bands a Track EQ keeps from a session file (each runs per sample, #518).
 pub const MAX_EQ_BANDS: usize = 32;
 
@@ -1005,7 +1017,66 @@ impl Session {
                 fix(&mut c.rack);
             }
         }
+        // the whole session within its limit too: every envelope keeps its share (its shape
+        // thinned, never cut), at least its two ends
+        let mut total = 0usize;
+        self.each_envelope(&mut |e, _| total = total.saturating_add(e.len()));
+        if total > MAX_SESSION_KEYFRAMES {
+            let share = MAX_SESSION_KEYFRAMES as f64 / total as f64;
+            self.each_envelope(&mut |e, hs| {
+                let keep = ((e.len() as f64 * share) as usize).max(2);
+                if crate::curves::thin(e, hs, keep) {
+                    thinned += 1;
+                }
+                hs.truncate(keep);
+            });
+        }
+        self.renumber_wild_groups();
         thinned
+    }
+
+    /// Clip group ids past `MAX_ID` (a damaged or crafted file) get fresh small ones (clips that
+    /// shared one keep sharing), and the id counter follows: with a group id of u64::MAX every
+    /// new track and clip got that same id, and deleting one removed both (ISSUES #403).
+    pub fn renumber_wild_groups(&mut self) {
+        let fine = |x: u64| x <= MAX_ID;
+        let mut top = self
+            .tracks
+            .iter()
+            .flat_map(|t| std::iter::once(t.id).chain(t.clips.iter().map(|c| c.id)))
+            .chain(self.groups.values().copied())
+            .filter(|x| fine(*x))
+            .max()
+            .unwrap_or(0);
+        let mut fresh: std::collections::BTreeMap<u64, u64> = Default::default();
+        for g in self.groups.values_mut().filter(|g| !fine(**g)) {
+            *g = *fresh.entry(*g).or_insert_with(|| {
+                top += 1;
+                top
+            });
+        }
+        if !fine(self.next_id) || self.next_id <= top {
+            self.next_id = top;
+        }
+    }
+
+    /// Every keyframe envelope of the session with its curve handles: the master's volume,
+    /// each track's volume, pan and parameter lanes, and each clip's volume, pan and fade curves.
+    pub fn each_envelope(&mut self, f: &mut EnvelopeVisit<'_>) {
+        f(&mut self.master.vol_env, &mut self.master.vol_h);
+        for t in self.tracks.iter_mut() {
+            f(&mut t.vol_env, &mut t.auto.vol_h);
+            f(&mut t.auto.pan_env, &mut t.auto.pan_h);
+            for p in t.auto.params.iter_mut() {
+                f(&mut p.env, &mut p.hs);
+            }
+            for c in t.clips.iter_mut() {
+                f(&mut c.env, &mut c.curves.env_h);
+                f(&mut c.pan_env, &mut c.curves.pan_h);
+                f(&mut c.curves.fin_pts, &mut c.curves.fin_h);
+                f(&mut c.curves.fout_pts, &mut c.curves.fout_h);
+            }
+        }
     }
 
     /// A fingerprint of everything a save writes (selection, view and other UI state left out).
@@ -1410,11 +1481,14 @@ impl Session {
         right.curves.fin_pts.clear();
         right.curves.fin_h.clear();
         right.shift_env(left_len);
+        // each half's fade within the half (ISSUES #405: a 1 s part kept an 8 s fade-in)
+        right.keep_fades_apart();
         let left = &mut self.tracks[ti].clips[ci];
         left.len = left_len;
         left.fade_out = 0.0;
         left.curves.fout_pts.clear();
         left.curves.fout_h.clear();
+        left.keep_fades_apart();
         if curves::has_curves(left.env.len(), &left.curves.env_h) {
             left.env = curves::bake(&left.env, &left.curves.env_h, false, 0.02);
             left.curves.env_h = vec![Handles::default(); left.env.len()];
@@ -2530,14 +2604,35 @@ pub fn render_mix(
         let results = if threads > 1 {
             let per = jobs.div_ceil(threads);
             let run = &run;
+            // each part waits in a slot its thread takes it from: a part whose thread the system
+            // refuses is still there, and is rendered here (ISSUES #594's rule for the export)
+            let mut rest = work;
+            let mut slots = Vec::new();
+            while !rest.is_empty() {
+                slots.push(std::sync::Mutex::new(Some(rest.drain(..per.min(rest.len())).collect::<Vec<_>>())));
+            }
+            let take = |m: &std::sync::Mutex<Option<Vec<_>>>| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             std::thread::scope(|sc| {
-                let mut handles = Vec::new();
-                let mut rest = work;
-                while !rest.is_empty() {
-                    let part: Vec<_> = rest.drain(..per.min(rest.len())).collect();
-                    handles.push(sc.spawn(move || run(part, &mut Scratch::default())));
+                let handles: Vec<_> = slots
+                    .iter()
+                    .map(|slot| crate::par::spawn_scoped(sc, move || take(slot).map(|part| run(part, &mut Scratch::default())).unwrap_or_default()).ok())
+                    .collect();
+                let mut out = Vec::new();
+                let mut failed = None;
+                for (slot, h) in slots.iter().zip(handles) {
+                    match h.map(|h| h.join()) {
+                        Some(Ok(r)) => out.extend(r),
+                        // a worker that panicked: its panic reaches the caller (the export
+                        // fails and says so), never a silent gap and clips left without their
+                        // effects for the rest of the export (ISSUES #488)
+                        Some(Err(e)) => failed = failed.or(Some(e)),
+                        None => out.extend(take(slot).map(|part| run(part, &mut Scratch::default())).unwrap_or_default()),
+                    }
                 }
-                handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect::<Vec<_>>()
+                if let Some(e) = failed {
+                    std::panic::resume_unwind(e);
+                }
+                out
             })
         } else {
             let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
@@ -2941,7 +3036,15 @@ fn track_signal(
             if use_pre.is_some() {
                 break;
             }
-            if !wraps && (c.start >= t1 || c.start + c.len <= t0) {
+            // a clip's own latent effects: the clip is read ahead by their latency, so it comes
+            // out in step with the other clips, and its chain runs until its last sample is out
+            // (ISSUES #485: it played late and its last samples were cut)
+            let ahead = clips
+                .get(&c.id)
+                .filter(|(_, ch)| !c.fx.is_neutral(ch.is_empty()))
+                .map(|(_, ch)| ch.latency() as f64 * dt)
+                .unwrap_or(0.0);
+            if !wraps && (c.start >= t1 + ahead || c.start + c.len <= t0) {
                 continue;
             }
             any = true;
@@ -2959,7 +3062,7 @@ fn track_signal(
             // `i` is the sample's time and its place in one of two buffers, picked per clip
             #[allow(clippy::needless_range_loop)]
             for i in 0..n {
-                let tt = at(t0 + i as f64 * dt);
+                let tt = at(t0 + ahead + i as f64 * dt);
                 let rel = tt - c.start;
                 if rel < 0.0 || rel >= c.len {
                     continue;

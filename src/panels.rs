@@ -97,7 +97,8 @@ fn panel_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::Ra
             if !unit.is_empty() {
                 s = s.unit(unit.to_owned());
             }
-            s.show(ui);
+            let done = s.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
         });
     });
     if moved {
@@ -124,7 +125,8 @@ fn prop_number(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::Ran
             if !unit.is_empty() {
                 f = f.unit(unit.to_owned());
             }
-            f.show(ui);
+            let done = f.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
         });
     });
     // only what was typed is written back (and kept in range): showing a value outside the
@@ -200,6 +202,7 @@ pub fn time_field(ui: &mut egui::Ui, label: &str, v: &mut f64, fmt: TimeFormat, 
     });
     crate::cw::keep_width(ui, key, cell.response.rect.width());
     let out = cell.inner;
+    crate::cw::leave_on_enter(ui, &out.response);
     let field = out.response.clone();
     if enabled && !field.has_focus() && !ui.is_sizing_pass() && ui.is_visible() {
         let drag = ui.interact(field.rect, field.id.with("time_scrub"), Sense::drag());
@@ -1023,12 +1026,11 @@ impl App {
                             craft_ui::form::Field::new("Save Format").show(ui, |ui, _| {
                                 craft_ui::pickers::Select::new("Save Format", Bind::bound(&mut fmtsel), &formats).show(ui);
                             });
+                            // chosen here, it holds across Undo and Redo (ISSUES.md #611)
                             if fmtsel == 0 {
-                                f.float = true;
-                                f.bits = 32;
+                                f.choose_format(32, true);
                             } else {
-                                f.float = false;
-                                f.bits = fmtsel as u16;
+                                f.choose_format(fmtsel as u16, false);
                             }
                             prop_text(ui, "Size (approx.)", format!("{:.2} MB", f.size_bytes() as f64 / 1_048_576.0));
                             prop_text(ui, "Peak", format!("{:.2} dBFS", audio::db(peak_of(&f.data))));
@@ -1172,7 +1174,7 @@ impl App {
         });
     }
 
-    fn apply_essential(&mut self) {
+    pub(crate) fn apply_essential(&mut self) {
         let es = &self.essential;
         let mut chain: Vec<EffectSlot> = vec![];
         if es.kind == 0 && es.rumble {
@@ -1252,7 +1254,9 @@ impl App {
                     if e < best.0 {
                         best = (e, pos);
                     }
-                    pos += win / 2;
+                    // at least one frame on: at 6 Hz or less the window is one frame and
+                    // half of it is none, and Apply never finished (ISSUES #627)
+                    pos += (win / 2).max(1);
                 }
                 let prof = dsp::capture_noise(d, best.1, (best.1 + win).min(b));
                 dsp::noise_reduce(d, a, b, &prof, 0.3 + amount * 0.9, 6.0 + amount * 24.0);

@@ -134,6 +134,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `window.markers` | Markers |  | Show the Markers panel. |
 | `window.amplitude_statistics` | Amplitude Statistics |  | Show peak, RMS and loudness numbers. |
 | `window.frequency_analysis` | Frequency Analysis |  | Show the frequency spectrum. |
+| `window.console` | Console |  | Show or hide the Console: everything AudioCraft reports (status messages, message boxes, AI assistant activity, warnings and errors from the program and its plug-ins), with a filter, Copy and Save As, and an optional daily log file. |
 | `window.command_palette` | Command Palette | Ctrl+Shift+P | Search and run any command. |
 | `process.invert` | Invert |  | Flip the polarity of the selection. |
 | `process.reverse` | Reverse |  | Play the selection backwards. |

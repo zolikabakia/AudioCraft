@@ -29,7 +29,41 @@ pub fn selected() -> Option<PathBuf> {
         .lock()
         .ok()
         .and_then(|s| s.clone())
-        .filter(|p| p.is_absolute() && p.is_file())
+        .filter(|p| p.is_absolute() && p.is_file() && looks_runnable(p))
+}
+
+/// For tests: the bytes of a file that looks like a Windows program to `looks_runnable` (an
+/// "MZ" header pointing at a "PE" signature) but is never started by them.
+#[cfg(test)]
+pub(crate) fn stand_in_program() -> Vec<u8> {
+    let mut v = vec![0u8; 68];
+    v[..2].copy_from_slice(b"MZ");
+    v[60..64].copy_from_slice(&64u32.to_le_bytes());
+    v[64..68].copy_from_slice(b"PE\0\0");
+    v
+}
+
+/// Whether Windows can start `p` without asking the person: a `.exe` must be a Windows program
+/// (an "MZ" file with a "PE" header). Asked to start anything else (a stub, a broken or cut-off
+/// download, a text file named `ffmpeg.exe`), Windows shows "Unsupported 16-Bit Application"
+/// and waits for a click, holding whatever started it. Other names (`.cmd` wrappers) and other
+/// systems: yes.
+pub fn looks_runnable(p: &Path) -> bool {
+    let exe = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if !cfg!(windows) || !exe {
+        return true;
+    }
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(p) else {
+        return false;
+    };
+    let mut head = [0u8; 64];
+    if f.read_exact(&mut head).is_err() || &head[..2] != b"MZ" {
+        return false;
+    }
+    let at = u32::from_le_bytes([head[60], head[61], head[62], head[63]]) as u64;
+    let mut sig = [0u8; 4];
+    f.seek(SeekFrom::Start(at)).is_ok() && f.read_exact(&mut sig).is_ok() && &sig == b"PE\0\0"
 }
 
 /// A command for a helper program that never opens a console window (AudioCraft is a windowed
@@ -45,7 +79,7 @@ pub fn command(exe: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
-fn exe_name() -> &'static str {
+pub(crate) fn exe_name() -> &'static str {
     if cfg!(windows) {
         "ffmpeg.exe"
     } else {
@@ -217,14 +251,36 @@ pub const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// tool, a wrapper waiting for input) is stopped, never waited for (REVIEW item 70).
 pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
     use std::io::Read as _;
+    // never started when Windows would stop to ask about it (see `looks_runnable`)
+    if !looks_runnable(exe) {
+        return None;
+    }
     let mut child = command(exe).arg("-version").stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
-    // read on a helper so a full pipe never blocks the program before it exits
-    let reader = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        let _ = out.read_to_end(&mut s);
-        s
+    // read on a helper so a full pipe never blocks the program before it exits; what it reads
+    // comes over a channel, so the wait for it ends with the limit even when a program the
+    // probed one started keeps the pipe open (joining the reader waited for that program;
+    // ISSUES.md #378)
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let reader = crate::par::spawn("decoder-version", move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match out.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
     });
+    // no thread for the reader (ISSUES #525): no answer, and the program is stopped
+    if reader.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
     let start = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -239,15 +295,42 @@ pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
             }
         }
     };
-    let text = reader.join().unwrap_or_default();
+    let mut text: Vec<u8> = Vec::new();
+    let deadline = start + limit;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left.max(std::time::Duration::from_millis(50))) {
+            Ok(c) => text.extend_from_slice(&c),
+            // the pipe closed (all read), or the time is up: what came is the answer
+            Err(_) => break,
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+    }
+    while let Ok(c) = rx.try_recv() {
+        text.extend_from_slice(&c);
+    }
     status.filter(|s| s.success()).map(|_| String::from_utf8_lossy(&text).to_string())
 }
 
 fn on_path() -> Option<PathBuf> {
-    system_dirs(std::env::consts::OS, std::env::var_os("PATH").as_deref())
+    on_path_in(std::env::var_os("PATH").as_deref())
+}
+
+/// `on_path` for the search list `path` (the tests give their own, never changing the
+/// process's PATH under tests running beside them).
+fn on_path_in(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    system_dirs(std::env::consts::OS, path)
         .into_iter()
         .map(|d| d.join(exe_name()))
         .find(|c| c.is_file())
+}
+
+/// The system's FFmpeg on the search list `path` when it can be offered: trusted, and it runs
+/// (a stub or broken one was taken by video import; ISSUES.md #377).
+pub(crate) fn system_build(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    on_path_in(path).filter(|p| trusted(p) && usable(p))
 }
 
 /// Folders searched for a system FFmpeg: PATH, then on macOS Homebrew's folders (Apple silicon
@@ -319,7 +402,10 @@ pub fn find() -> Option<PathBuf> {
     // a decoder that imports video also exports MP3 and AAC (REVIEW item 195): the chosen one,
     // the folders chosen in Preferences > Video, the bundled and downloaded builds, then PATH
     selected()
-        .or_else(|| chosen_folders().iter().find_map(|f| exe_below(f, 2)))
+        // a chosen folder only when it is a full path, and (on Unix) a program found there only
+        // when it passes the same checks as any other: a relative one such as `bin` was looked
+        // up in the working folder, so a downloaded folder could plant one (ISSUES.md #376)
+        .or_else(|| chosen_folders().iter().find_map(|f| exe_below(f, 2).filter(|e| trusted(e) && looks_runnable(e))))
         .or_else(|| own_builds().into_iter().next().map(|i| i.path))
         // the system's only when it runs: a stub `ffmpeg` on PATH failed later with a
         // confusing decoder error (REVIEW item 300)
@@ -334,7 +420,13 @@ pub fn set_chosen_folders(f: Vec<PathBuf>) {
 }
 
 fn chosen_folders() -> Vec<PathBuf> {
-    CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    absolute_only(&CHOSEN.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// The folders of `f` given as full paths (a relative one would be read against the working
+/// folder; ISSUES.md #376).
+pub fn absolute_only(f: &[PathBuf]) -> Vec<PathBuf> {
+    f.iter().filter(|p| p.is_absolute()).cloned().collect()
 }
 
 /// Where downloaded decoders are installed (one sub-folder per build), in the person's own
@@ -449,7 +541,9 @@ pub struct Installed {
 /// Every decoder found: bundled, downloaded ones, PATH. Cheap: only checks that files exist.
 pub fn installed() -> Vec<Installed> {
     let mut out = own_builds();
-    if let Some(p) = on_path()
+    // the system's only when it can be trusted and runs, as for export (item 300): a stub or
+    // broken `ffmpeg` on PATH was taken by video import (ISSUES.md #377)
+    if let Some(p) = system_build(std::env::var_os("PATH").as_deref())
         && !out.iter().any(|i| i.path == p)
     {
         out.push(Installed { label: "System FFmpeg (PATH)".into(), path: p });
@@ -495,7 +589,9 @@ pub fn builds_in(root: &Path) -> Vec<Installed> {
     if let Ok(entries) = std::fs::read_dir(root) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if catalogue().iter().any(|d| d.id == name) {
+            // a hidden folder (`.staging`, where a download is unpacked) holds no installed
+            // build: one half unpacked was listed and could run (ISSUES.md #503)
+            if name.starts_with('.') || catalogue().iter().any(|d| d.id == name) {
                 continue;
             }
             if let Some(p) = exe_below(&e.path(), 3) {
@@ -507,6 +603,21 @@ pub fn builds_in(root: &Path) -> Vec<Installed> {
 }
 
 /// The decoders folder for a download, made private to the person (mode 0700 on Unix).
+/// The decoders folder and AudioCraft's data folder above it, only the person's: made under
+/// the umask (0775 with 002), the data folder failed `trusted()` for every build below it
+/// (ISSUES.md #507).
+pub(crate) fn private_root(root: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|e| format!("Could not create {}: {e}", root.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for d in [root.parent(), Some(root)].into_iter().flatten() {
+            let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    Ok(())
+}
+
 fn private_dir(dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
     #[cfg(unix)]
@@ -531,6 +642,7 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
     let root = install_root()
         .ok_or("AudioCraft has no private folder to keep decoders in (no HOME or local application data folder)")?;
     let dest = root.join(d.id);
+    private_root(&root)?;
     private_dir(&root.join(".staging"))?;
     // the archive and the checksum list beside the builds, removed however this ends
     let archive = crate::speech::TempFile(root.join(format!(".{}.{}", d.id, if d.url.ends_with(".zip") { "zip" } else { "tar.xz" })));
@@ -540,14 +652,8 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
     let list = std::fs::read_to_string(&sums.0).map_err(|e| format!("Could not read the checksum list: {e}"))?;
     let name = d.url.rsplit('/').next().unwrap_or(d.url);
     let tar = system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
-    let exe = install_checked(&archive.0, &list, name, &dest, &tar)?;
-    if !usable(&exe) {
-        return Err(format!(
-            "{} was installed but does not run on this computer",
-            exe.display()
-        ));
-    }
-    Ok(exe)
+    // (it runs: `install_checked` tried it before it took the old build's place)
+    install_checked(&archive.0, &list, name, &dest, &tar)
 }
 
 /// Download `url` into `to` over https only (a dropped connection or a captive portal ends it
@@ -629,14 +735,69 @@ pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar:
             String::from_utf8_lossy(&unpacked.stderr).trim()
         ));
     }
-    if exe_below(&stage, 3).is_none() {
-        let _ = std::fs::remove_dir_all(&stage);
+    // what tar unpacked got the person's umask (002 on many Linux systems): writable by the
+    // group, `trusted()` refused the build right after the download (ISSUES.md #351)
+    #[cfg(unix)]
+    no_shared_write(&stage);
+    swap_in(&stage, dest, &|p| usable(p))
+}
+
+/// Put the unpacked build `stage` in the place of `dest` (the build already there, if any):
+/// only one that runs on this computer (`runs`; ISSUES.md #359), and the old one stays whole
+/// until the new one is in place: it is moved aside, not deleted, and put back when the move
+/// fails (ISSUES.md #358). The staging folder never stays behind.
+pub(crate) fn swap_in(stage: &Path, dest: &Path, runs: &dyn Fn(&Path) -> bool) -> Result<PathBuf, String> {
+    let Some(exe) = exe_below(stage, 3) else {
+        let _ = std::fs::remove_dir_all(stage);
         return Err("The download did not contain ffmpeg: nothing was installed.".into());
+    };
+    if !runs(&exe) {
+        let _ = std::fs::remove_dir_all(stage);
+        return Err("The downloaded decoder does not run on this computer, so it was not installed; the one already there was kept.".into());
     }
-    // the new build takes the old one's place whole
-    let _ = std::fs::remove_dir_all(dest);
-    std::fs::rename(&stage, dest).map_err(|e| format!("Could not put the decoder in place ({e}); is the old one still running?"))?;
+    let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // beside the builds, hidden (`builds_in` never lists a name starting with '.')
+    let old = dest.with_file_name(format!(".{name}.old"));
+    let _ = std::fs::remove_dir_all(&old);
+    let had_old = dest.exists();
+    if had_old && let Err(e) = std::fs::rename(dest, &old) {
+        let _ = std::fs::remove_dir_all(stage);
+        return Err(format!("Could not move the decoder already there aside ({e}); is it still running? Nothing was changed."));
+    }
+    if let Err(e) = std::fs::rename(stage, dest) {
+        if had_old {
+            let _ = std::fs::rename(&old, dest);
+        }
+        let _ = std::fs::remove_dir_all(stage);
+        return Err(format!("Could not put the decoder in place ({e}); the one already there was kept."));
+    }
+    if had_old {
+        let _ = std::fs::remove_dir_all(&old);
+    }
     exe_below(dest, 3).ok_or_else(|| "The download did not contain ffmpeg".into())
+}
+
+/// Take group and world write off everything below `dir` (links are left as they are).
+#[cfg(unix)]
+pub(crate) fn no_shared_write(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(m) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    if m.file_type().is_symlink() {
+        return;
+    }
+    let mode = m.permissions().mode();
+    if mode & 0o022 != 0 {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode & !0o022));
+    }
+    if m.is_dir()
+        && let Ok(rd) = std::fs::read_dir(dir)
+    {
+        for e in rd.flatten() {
+            no_shared_write(&e.path());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -685,7 +846,7 @@ mod tests {
         let bin = root.join("ffmpeg-7.1-full").join("bin");
         let _ = std::fs::create_dir_all(&bin);
         let exe = bin.join(exe_name());
-        let _ = std::fs::write(&exe, b"x");
+        let _ = std::fs::write(&exe, stand_in_program());
         assert_eq!(exe_below(&root, 3), Some(exe.clone()));
         set_selected(Some(exe.clone()));
         assert_eq!(find(), Some(exe.clone()));

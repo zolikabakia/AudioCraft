@@ -27,6 +27,52 @@ pub fn threads() -> usize {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: this thread's thread starts are refused, as a system out of threads refuses them.
+    static REFUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For tests: refuse (or allow again) the thread starts made from this thread through
+/// [`spawn`] and [`spawn_scoped`].
+#[cfg(test)]
+pub fn refuse_threads(on: bool) {
+    REFUSE.with(|r| r.set(on));
+}
+
+fn refused() -> Option<std::io::Error> {
+    #[cfg(test)]
+    if REFUSE.with(|r| r.get()) {
+        return Some(std::io::Error::other("no thread could be started (test)"));
+    }
+    None
+}
+
+/// Start a named thread. A system that refuses one (out of threads or memory) gives an error,
+/// never a panic as `std::thread::spawn` does (AGENTS.md: never crash; ISSUES #413, #525, #563).
+pub fn spawn<F, T>(name: &str, f: F) -> std::io::Result<std::thread::JoinHandle<T>>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    if let Some(e) = refused() {
+        return Err(e);
+    }
+    std::thread::Builder::new().name(name.into()).spawn(f)
+}
+
+/// [`spawn`] inside a `std::thread::scope`.
+pub fn spawn_scoped<'scope, 'env, F, T>(scope: &'scope std::thread::Scope<'scope, 'env>, f: F) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>>
+where
+    F: FnOnce() -> T + Send + 'scope,
+    T: Send + 'scope,
+{
+    if let Some(e) = refused() {
+        return Err(e);
+    }
+    std::thread::Builder::new().spawn_scoped(scope, f)
+}
+
 /// `f(i)` for every `i` in `0..n`, in order, worked on by up to [`threads`] threads, each given
 /// a contiguous run of indices and its own `init()` state (an FFT plan, a scratch buffer).
 pub fn map<S, R, I, F>(n: usize, init: I, f: F) -> Vec<R>
@@ -53,23 +99,29 @@ where
     }
     let per = n.div_ceil(t);
     let mut parts: Vec<Vec<R>> = Vec::with_capacity(t);
+    let part = |k: usize| {
+        let mut s = init();
+        (k * per..((k + 1) * per).min(n)).map(|i| f(&mut s, i)).collect::<Vec<R>>()
+    };
     std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..t)
+        // a part whose thread the system refuses is worked on here, after the others started
+        // (ISSUES #594: `scope.spawn` panicked)
+        let jobs: Vec<_> = (0..t)
             .map(|k| {
-                let (init, f) = (&init, &f);
-                scope.spawn(move || {
-                    let mut s = init();
-                    (k * per..((k + 1) * per).min(n)).map(|i| f(&mut s, i)).collect::<Vec<R>>()
-                })
+                let part = &part;
+                spawn_scoped(scope, move || part(k)).map_err(|_| k)
             })
             .collect();
         // every worker is waited for; a worker that panicked hands its panic to the caller, as
         // with one thread, rather than a shorter result that fails far from the cause (REVIEW 58)
         let mut failed = None;
-        for h in handles {
-            match h.join() {
-                Ok(p) => parts.push(p),
-                Err(e) => failed = failed.or(Some(e)),
+        for j in jobs {
+            match j {
+                Ok(h) => match h.join() {
+                    Ok(p) => parts.push(p),
+                    Err(e) => failed = failed.or(Some(e)),
+                },
+                Err(k) => parts.push(part(k)),
             }
         }
         if let Some(e) = failed {
@@ -87,6 +139,20 @@ mod tests {
             let v = super::map_min(n, each, || (), |_, i| i + 1);
             assert_eq!(v, (1..=n).collect::<Vec<_>>(), "{n} jobs, {each} each");
         }
+    }
+
+    /// ISSUES #594: with no thread to be had, every part is worked on by the calling thread:
+    /// the same result, no panic.
+    #[test]
+    fn issue594_map_works_when_no_thread_starts() {
+        super::refuse_threads(true);
+        let v = super::map_min(1000, 1, || (), |_, i| i * 3);
+        super::refuse_threads(false);
+        assert_eq!(v, (0..1000).map(|i| i * 3).collect::<Vec<_>>());
+        super::refuse_threads(true);
+        assert!(super::spawn("x", || ()).is_err(), "the helper says so");
+        super::refuse_threads(false);
+        assert!(super::spawn("x", || 1).expect("a thread").join().ok() == Some(1));
     }
 
     #[test]

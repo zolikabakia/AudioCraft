@@ -329,14 +329,17 @@ impl SpecCache {
             let slot = Arc::new(std::sync::Mutex::new(None));
             let out = slot.clone();
             let c = ctx.clone();
-            std::thread::spawn(move || {
+            let started = crate::par::spawn("spectrogram", move || {
                 let imgs = make();
                 if let Ok(mut g) = out.lock() {
                     *g = Some(imgs);
                 }
                 c.request_repaint();
             });
-            self.job = Some((key, view, slot));
+            // no thread now: asked again at a later frame (ISSUES #563: a panic)
+            if started.is_ok() {
+                self.job = Some((key, view, slot));
+            }
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(30));
         false
@@ -377,9 +380,10 @@ pub fn ruler_ticks(span: f64, width: f32) -> (f64, f64) {
 
 pub fn fmt_ruler(t: f64, major: f64) -> String {
     if major >= 1.0 {
-        let m = (t / 60.0).floor() as i64;
-        let s = t - m as f64 * 60.0;
-        format!("{}:{:02}", m, s.round() as i64)
+        // whole seconds first, then minutes: 179.9999999998 is 3:00, never "2:60" (ISSUES #552)
+        let secs = t.round() as i64;
+        let (m, s) = (secs.div_euclid(60), secs.rem_euclid(60));
+        format!("{m}:{s:02}")
     } else if major >= 0.01 {
         format!("{:.2}", t)
     } else {
@@ -393,8 +397,11 @@ pub fn draw_ruler(p: &egui::Painter, r: Rect, v0: f64, v1: f64) {
     let span = (v1 - v0).max(1e-9);
     let (major, minor) = ruler_ticks(span, r.width());
     let x_of = |t: f64| r.left() + ((t - v0) / span) as f32 * r.width();
-    let mut t = (v0 / minor).floor() * minor;
-    while t <= v1 {
+    // each tick from a whole count of steps (adding the step up drifted: 179.9999999998)
+    let first = (v0 / minor).floor() as i64;
+    let mut k = first;
+    let mut t = first as f64 * minor;
+    while t <= v1 && k - first < 100_000 {
         let x = x_of(t);
         let is_major = ((t / major).round() * major - t).abs() < minor * 0.01;
         let h = if is_major { 9.0 } else { 4.0 };
@@ -411,7 +418,8 @@ pub fn draw_ruler(p: &egui::Painter, r: Rect, v0: f64, v1: f64) {
                 theme::text_dim(),
             );
         }
-        t += minor;
+        k += 1;
+        t = k as f64 * minor;
     }
     p.line_segment(
         [r.left_bottom(), r.right_bottom()],
@@ -2355,7 +2363,9 @@ impl App {
             }
         }
         // the take being recorded, growing from where recording began
-        if let Some((at, None)) = self.recording_at {
+        if let Some((at, None)) = self.recording_at
+            && self.recording_file == self.current
+        {
             self.draw_live_take(&p.with_clip_rect(lanes_all), lanes_all, at, &x_of);
         }
 

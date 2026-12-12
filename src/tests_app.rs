@@ -4588,7 +4588,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}});
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into() });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..3 {
@@ -4641,7 +4641,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     h.app.mcp.allow_all = false;
     h.app.prefs.mcp_confirm = true;
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into() });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -10121,4 +10121,184 @@ fn bounce_takes_the_track_alone_not_the_master() {
     assert!(flat > 0.01, "the bus-routed track is heard: {flat}");
     let loud = peak_of_bounce(6.0);
     assert!((loud - flat).abs() < 1e-4, "the Master's +6 dB is not in the bounce: {flat} vs {loud}");
+}
+
+/// A waiting assistant change, as the service queues it (`what` described as it would run now).
+fn queue_change(h: &mut Harness, msg: &serde_json::Value) -> std::sync::mpsc::Receiver<Option<serde_json::Value>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let what = h.app.mcp_waits_for_person(msg).expect("the person is asked");
+    h.app.mcp.pending.push_back(crate::mcp::McpPending {
+        msg: msg.clone(),
+        reply: tx,
+        at: std::time::Instant::now(),
+        what,
+        arrived: std::time::Instant::now(),
+        shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)),
+    });
+    rx
+}
+
+fn tool_msg(name: &str, args: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": args}})
+}
+
+/// ISSUES.md #386-#389: what runs on Allow is what was shown. A clip index that came to mean
+/// another clip, a selection changed under a waiting command, or a change its assistant gave up
+/// on (told 504) is refused; every argument is in the text shown.
+#[test]
+fn allow_runs_only_what_was_shown() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = true;
+    h.app.mcp.allow_all = false;
+    let ctx = h.ctx.clone();
+    let answer = |rx: &std::sync::mpsc::Receiver<Option<serde_json::Value>>| rx.try_recv().ok().flatten().map(|v| v.to_string()).unwrap_or_default();
+    // #386: remove clip 1 of track 1; a clip comes in before it while the person is asked
+    let msg = tool_msg("remove_clip", json!({"track": 1, "clip": 1}));
+    let rx = queue_change(&mut h, &msg);
+    let before = h.app.session.as_ref().unwrap().tracks[1].clips.clone();
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let mut c = s.tracks[1].clips[0].clone();
+        c.id = 9_999;
+        s.tracks[1].clips.insert(0, c);
+    }
+    h.app.mcp_decide(1, &ctx);
+    assert!(answer(&rx).contains("changed"), "refused");
+    let now = &h.app.session.as_ref().unwrap().tracks[1].clips;
+    assert_eq!(now.len(), before.len() + 1, "no clip removed");
+    // #388: every argument is in the text, however long one is
+    let what = h.app.mcp_waits_for_person(&tool_msg("set_clip", json!({"track": 1, "clip": 0, "name": "x".repeat(64), "stretch_percent": 1000}))).unwrap();
+    assert!(what.contains("stretch_percent = 1000") && what.contains(&"x".repeat(64)), "{what}");
+    // #387: a command waits; the selection changes (as an assistant's set_selection would)
+    if let Some(s) = h.app.session.as_mut() {
+        s.selection = Some((1.0, 1.2));
+    }
+    h.app.mode = crate::app::Mode::Multitrack;
+    let cmd = tool_msg("run_command", json!({"id": "edit.delete"}));
+    let shown = h.app.mcp_waits_for_person(&cmd).expect("a delete is asked about");
+    assert!(shown.contains("1.000-1.200"), "the selection it acts on is shown: {shown}");
+    let rx = queue_change(&mut h, &cmd);
+    h.app.session.as_mut().unwrap().selection = Some((0.0, 600.0));
+    h.app.mcp_decide(1, &ctx);
+    assert!(answer(&rx).contains("changed"), "a command over another selection is refused");
+    // #389: a change whose assistant was told 504 (it came in 80 s ago) never runs on Allow
+    let tracks = h.app.session.as_ref().unwrap().tracks.len();
+    let add = tool_msg("add_track", json!({}));
+    let rx = queue_change(&mut h, &add);
+    if let Some(p) = h.app.mcp.pending.back_mut() {
+        p.arrived = std::time::Instant::now() - std::time::Duration::from_secs(80);
+    }
+    h.app.mcp_decide(1, &ctx);
+    assert!(answer(&rx).contains("stopped waiting"), "refused");
+    assert_eq!(h.app.session.as_ref().unwrap().tracks.len(), tracks, "nothing added");
+}
+
+/// ISSUES.md #497: the Allow buttons wake a moment after the window appears: a click meant for
+/// what was under it allows nothing.
+#[test]
+fn the_allow_buttons_wait_a_moment() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = true;
+    // the settings taken in first (a change of them answers what waits)
+    h.frames(1);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let msg = tool_msg("set_track", json!({"track": 1, "mute": true}));
+    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown };
+    // where Allow is (the window always sits in the middle): from one already awake
+    h.app.mcp.pending.push_back(pending(Some(std::time::Instant::now() - std::time::Duration::from_secs(5))));
+    h.frames(3);
+    // (the "Allow all" button: the plain Allow is a dialog button whose name the test can't see)
+    let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button");
+    h.app.mcp.pending.clear();
+    h.frames(1);
+    // a window just come up: a click on Allow does nothing
+    h.app.mcp.pending.push_back(pending(None));
+    h.frames(1);
+    h.click(r.center());
+    assert_eq!(h.app.mcp.pending.len(), 1, "a click the moment it appears allows nothing");
+    std::thread::sleep(crate::mcp::ALLOW_ARMS + std::time::Duration::from_millis(100));
+    h.frames(1);
+    h.click(r.center());
+    h.frames(1);
+    assert!(h.app.mcp.pending.is_empty(), "allowed once awake");
+    h.app.mcp.allow_all = false;
+}
+
+/// ISSUES.md #498: while a dialog waits for the person, assistants may only look: edits and
+/// moving the selection or the playhead are refused.
+#[test]
+fn assistants_only_look_while_a_dialog_waits() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = false;
+    h.app.dialog = Some(crate::app::Dialog::Gain { db: 0.0 });
+    for (name, args) in [
+        ("set_track", json!({"track": 1, "mute": true})),
+        ("set_playhead", json!({"seconds": 3.0})),
+        ("set_selection", json!({"start": 0.0, "end": 600.0})),
+        ("remove_track", json!({"track": 1})),
+    ] {
+        let (err, text) = mcp_call(&mut h, 3, name, args);
+        assert!(err && text.contains("waiting for the person"), "{name}: {text}");
+    }
+    let (err, _) = mcp_call(&mut h, 4, "list_tracks", json!({}));
+    assert!(!err, "looking is fine");
+    h.app.dialog = None;
+}
+
+/// ISSUES.md #492: a batch that moves the selection and then deletes shows both steps in the
+/// Allow text, in the order they run (the move decides what the delete takes).
+#[test]
+fn a_batchs_navigation_is_shown_with_its_change() {
+    use serde_json::json;
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = true;
+    h.app.mcp.allow_all = false;
+    let call = |id: u64, name: &str, args: serde_json::Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+    let batch = json!([call(1, "set_selection", json!({"start": 0.0, "end": 600.0})), call(2, "run_command", json!({"id": "edit.delete"}))]);
+    let what = h.app.mcp_waits_for_person(&batch).expect("asked");
+    let sel = what.find("set_selection").expect("the selection step is shown");
+    let del = what.find("Delete").expect("the delete is shown");
+    assert!(sel < del, "in the order they run: {what}");
+    assert!(what.contains("600"), "with where it moves the selection: {what}");
+    // navigation alone asks nothing
+    let only = json!([call(3, "set_selection", json!({"start": 0.0, "end": 1.0}))]);
+    assert!(h.app.mcp_waits_for_person(&only).is_none());
+}
+
+/// ISSUES #628: the Stretch preview's pieces belong to the sound they were made from: a new
+/// selection renders the new range, and an edit lets the pieces go.
+#[test]
+fn issue628_the_stretch_preview_follows_a_new_selection_and_an_edit() {
+    let mut h = stretch_harness(9.0, 1.0, 0.5);
+    if let Some(f) = h.app.cur_mut() {
+        f.selection = Some((1.0, 2.0));
+    }
+    h.app.play();
+    let sel = |h: &Harness, a: f64| h.app.extra.stretch_parts.iter().any(|p| p.piece == -1 && (p.start - a).abs() < 0.01);
+    wait_for(&mut h, &|h| sel(h, 1.0));
+    if let Some(f) = h.app.cur_mut() {
+        f.selection = Some((4.0, 6.0));
+    }
+    wait_for(&mut h, &|h| sel(h, 4.0));
+    assert!(!sel(&h, 1.0), "the old selection's sound is let go");
+    // an edit changes the file's audio: what was made from the old audio is let go
+    let before = h.app.extra.stretch_gen;
+    if let Some(f) = h.app.cur_mut() {
+        let d = (*f.data).clone();
+        f.push("Invert", d);
+    }
+    h.frames(1);
+    assert!(h.app.extra.stretch_gen > before, "new pieces are made from the edited audio");
+    h.app.stop();
 }

@@ -94,6 +94,35 @@ fn parse(line: &str, token: &str) -> Option<Request> {
     (!paths.is_empty()).then_some(Request::Open(paths))
 }
 
+/// The first line a new start sends: a fresh challenge, and nothing else (no token, no path).
+fn hello_line(nonce: &str) -> String {
+    format!("{}\n", serde_json::json!({ "hello": nonce }))
+}
+
+/// The listener's answer to a challenge: a hash of its proof (written in `instance.json`, which
+/// only this account can read) and the challenge. Only the AudioCraft that wrote the record can
+/// give it, and the proof itself never crosses the connection (ISSUES.md #505).
+fn proof_line(proof: &str, nonce: &str) -> String {
+    let mut h = crate::sha256::Sha256::default();
+    h.update(proof.as_bytes());
+    h.update(b"|");
+    h.update(nonce.as_bytes());
+    format!("proof {}\n", h.hex())
+}
+
+/// The challenge of a hello line, if `line` is one.
+fn hello_of(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+    v.get("hello")?.as_str().filter(|n| !n.is_empty() && n.len() <= 128).map(str::to_string)
+}
+
+/// One short answer line from `s` (at most `max` bytes, before its read timeout).
+fn short_line(s: &TcpStream, max: usize) -> String {
+    let mut answer = String::new();
+    let _ = BufReader::new(s.take(max as u64)).read_line(&mut answer);
+    answer
+}
+
 /// The answer that proves the listener is the AudioCraft that wrote `instance.json`: "ok" and
 /// the proof written there, which only this account can read (REVIEW item 66).
 fn ok_line(proof: &str) -> String {
@@ -114,14 +143,22 @@ fn ask(info: &serde_json::Value, line: &str, wait: Duration) -> bool {
     let Ok(mut s) = TcpStream::connect_timeout(&addr, wait) else {
         return false;
     };
-    let _ = s.set_read_timeout(Some(ANSWER));
     let _ = s.set_write_timeout(Some(WAIT));
+    // it proves itself first: a program that took a stale port gets no token and no path
+    // (ISSUES.md #505)
+    let nonce = crate::mcp::new_token();
+    if s.write_all(hello_line(&nonce).as_bytes()).is_err() {
+        return false;
+    }
+    let _ = s.set_read_timeout(Some(wait.max(Duration::from_millis(500))));
+    if short_line(&s, 256) != proof_line(proof, &nonce) {
+        return false;
+    }
+    let _ = s.set_read_timeout(Some(ANSWER));
     if s.write_all(line.as_bytes()).is_err() {
         return false;
     }
-    let mut answer = String::new();
-    let _ = BufReader::new(s.take(256)).read_line(&mut answer);
-    answer == ok_line(proof)
+    short_line(&s, 256) == ok_line(proof)
 }
 
 /// Hand `files` to the AudioCraft already running. True when it took them (this start can
@@ -196,8 +233,17 @@ fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<Pat
         active.fetch_add(1, Ordering::Relaxed);
         let (tx, wake, mine, token, proof) = (tx.clone(), wake.clone(), active.clone(), token.clone(), proof.clone());
         let spawned = std::thread::Builder::new().name("open-files-conn".into()).spawn(move || {
-            let line = read_line_by(&s, Instant::now() + READ);
+            let mut line = read_line_by(&s, Instant::now() + READ);
             let _ = s.set_write_timeout(Some(READ));
+            // a challenge first: answered with the proof's hash, then the request follows
+            // (ISSUES.md #505)
+            if let Some(nonce) = line.as_deref().and_then(hello_of) {
+                line = if s.write_all(proof_line(&proof, &nonce).as_bytes()).is_ok() {
+                    read_line_by(&s, Instant::now() + READ)
+                } else {
+                    None
+                };
+            }
             match line.as_deref().and_then(|l| parse(l, &token)) {
                 Some(Request::Open(paths)) => {
                     if s.write_all(ok_line(&proof).as_bytes()).is_ok() && tx.send(paths).is_ok() {
@@ -248,17 +294,74 @@ fn read_line_by(s: &TcpStream, deadline: Instant) -> Option<String> {
 /// is running and answers is recorded there: the newest start never takes the files from an
 /// older window still open, and so never clears its record on quitting (REVIEW item 72). True
 /// when written.
-fn claim(path: &Path, info: &serde_json::Value) -> bool {
-    if let Some(old) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        && old.get("pid").and_then(|p| p.as_u64()) != Some(u64::from(std::process::id()))
-        && alive(&old)
-    {
-        return false;
-    }
+fn claim(path: &Path, info: &serde_json::Value) -> Claimed {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    crate::audio::write_private(path, info.to_string().as_bytes()).is_ok()
+    // the look and the write under one lock: several starts at once (three files opened
+    // together) each found no one and all listened, and several windows opened (ISSUES.md #504)
+    let Some(_held) = LockFile::take(&path.with_extension("lock")) else {
+        return Claimed::Failed;
+    };
+    if let Some(old) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        && old.get("pid").and_then(|p| p.as_u64()) != info.get("pid").and_then(|p| p.as_u64())
+        && alive(&old)
+    {
+        return Claimed::Other;
+    }
+    if crate::audio::write_private(path, info.to_string().as_bytes()).is_ok() {
+        Claimed::Ours
+    } else {
+        Claimed::Failed
+    }
+}
+
+/// What `claim` found.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Claimed {
+    /// This AudioCraft is recorded: it takes the files from now on.
+    Ours,
+    /// Another AudioCraft is running and answers: files go to it.
+    Other,
+    /// The record could not be written (this one runs on its own, as before).
+    Failed,
+}
+
+/// A lock file made with `create_new` (only one start can make it), removed when dropped. One
+/// left by a start that died is taken over after 10 s.
+struct LockFile(PathBuf);
+
+impl LockFile {
+    fn take(p: &Path) -> Option<LockFile> {
+        let start = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(p) {
+                Ok(_) => return Some(LockFile(p.to_path_buf())),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(p)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > Duration::from_secs(10));
+                    if stale {
+                        let _ = std::fs::remove_file(p);
+                        continue;
+                    }
+                    if start.elapsed() > Duration::from_secs(5) {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+impl Drop for LockFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The window this AudioCraft wakes when files are handed over: none until it exists.
@@ -280,30 +383,39 @@ fn wake_from(slot: WakeSlot) -> Arc<dyn Fn() + Send + Sync> {
 /// Listen and write `instance.json` at start, before the window is made (ISSUES.md #72: the
 /// window takes a while to open, and a second double-click meanwhile started a second
 /// AudioCraft). Files handed over before the window exists wait for it (`listen` takes them).
-pub fn listen_early() {
+/// Returns `Claimed::Other` when another AudioCraft, started at the same moment, took the files
+/// first: the caller hands its files to it (ISSUES.md #504).
+pub fn listen_early() -> Claimed {
     if cfg!(test) {
-        return;
+        return Claimed::Failed;
     }
     let slot: WakeSlot = Arc::new(std::sync::Mutex::new(None));
-    let Some(path) = info_path() else { return };
-    if let Some(rx) = start_at(&path, wake_from(slot.clone())) {
-        *EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((rx, slot));
+    let Some(path) = info_path() else { return Claimed::Failed };
+    match start_at(&path, wake_from(slot.clone())) {
+        Ok(rx) => {
+            *EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((rx, slot));
+            Claimed::Ours
+        }
+        Err(c) => c,
     }
 }
 
 /// Listen on this computer, record this AudioCraft in `path` (unless another running one is
 /// recorded there) and pass every path handed over to the returned receiver, calling `wake`.
-fn start_at(path: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Option<Receiver<Vec<PathBuf>>> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
-    let port = listener.local_addr().ok()?.port();
+fn start_at(path: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Receiver<Vec<PathBuf>>, Claimed> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| Claimed::Failed)?;
+    let port = listener.local_addr().map_err(|_| Claimed::Failed)?.port();
     let (token, proof) = (crate::mcp::new_token(), crate::mcp::new_token());
     let info = serde_json::json!({ "port": port, "token": token, "proof": proof, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") });
-    if !claim(path, &info) {
-        return None;
-    }
+    // serving before the record names this port: a start that reads the record at once is
+    // answered (the listener's queue holds it until then)
     let (tx, rx): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = std::sync::mpsc::channel();
+    match claim(path, &info) {
+        Claimed::Ours => {}
+        other => return Err(other),
+    }
     let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || serve(listener, token, proof, tx, wake));
-    Some(rx)
+    Ok(rx)
 }
 
 /// The running AudioCraft's side, once its window exists: the listener `listen_early` started
@@ -318,7 +430,7 @@ pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
         ctx.request_repaint();
         return Some(rx);
     }
-    start_at(&info_path()?, Arc::new(move || ctx.request_repaint()))
+    start_at(&info_path()?, Arc::new(move || ctx.request_repaint())).ok()
 }
 
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
@@ -367,7 +479,7 @@ mod tests {
         let mut other = info.clone();
         other["pid"] = serde_json::json!(1);
         std::fs::write(&p, other.to_string()).unwrap();
-        assert!(start_at(&p, wake_from(Arc::new(std::sync::Mutex::new(None)))).is_none());
+        assert_eq!(start_at(&p, wake_from(Arc::new(std::sync::Mutex::new(None)))).err(), Some(Claimed::Other));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), other.to_string());
     }
 
@@ -518,11 +630,75 @@ mod tests {
         old["pid"] = serde_json::json!(1);
         std::fs::write(&path, old.to_string()).unwrap();
         let mine = serde_json::json!({ "port": 1, "token": "x", "proof": "y", "pid": std::process::id() });
-        assert!(!claim(&path, &mine), "the older window keeps the files");
+        assert_eq!(claim(&path, &mine), Claimed::Other, "the older window keeps the files");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), old.to_string());
         // a record of one that is gone is taken over
         std::fs::write(&path, serde_json::json!({ "port": 1, "token": "x", "proof": "z", "pid": 1 }).to_string()).unwrap();
-        assert!(claim(&path, &mine));
+        assert_eq!(claim(&path, &mine), Claimed::Ours);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES.md #505: a program on a stale port that can't prove itself (it doesn't know the
+    /// proof) is sent no token and no path: only the challenge.
+    #[test]
+    fn a_listener_that_cannot_prove_itself_learns_nothing() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let got = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let seen = got.clone();
+        let t = std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let _ = s.set_read_timeout(Some(Duration::from_millis(1500)));
+                let mut buf = [0u8; 4096];
+                // a wrong answer to whatever comes, then everything else that is sent
+                if let Ok(n) = s.read(&mut buf) {
+                    seen.lock().unwrap().extend_from_slice(&buf[..n]);
+                }
+                let _ = s.write_all(b"proof 0000\n");
+                while let Ok(n) = s.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    seen.lock().unwrap().extend_from_slice(&buf[..n]);
+                }
+            }
+        });
+        let info = serde_json::json!({ "port": port, "token": "the-secret-token", "proof": "proof-x" });
+        let f = std::env::temp_dir().join("private interview.wav");
+        assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "not handed over");
+        let _ = t.join();
+        let text = String::from_utf8_lossy(&got.lock().unwrap()).to_string();
+        assert!(text.contains("hello"), "only a challenge was sent: {text:?}");
+        assert!(!text.contains("the-secret-token") && !text.contains("interview"), "{text:?}");
+        assert!(!text.contains("proof-x"), "nor the proof");
+    }
+
+    /// ISSUES.md #504: two starts at the same moment on one record: one listens, the other
+    /// finds it and hands over (never two listening, two windows).
+    #[test]
+    fn two_starts_at_once_never_both_listen() {
+        let dir = crate::tests::TestDir::new("instance-race");
+        let _ = std::fs::create_dir_all(&*dir);
+        let p = dir.join("instance.json");
+        let go = Arc::new(std::sync::Barrier::new(2));
+        // two AudioCraft processes (their own pids), each listening, claim the record at once
+        let starts: Vec<_> = (0..2u64)
+            .map(|k| {
+                let (p, go) = (p.clone(), go.clone());
+                std::thread::spawn(move || {
+                    let (mut info, _rx) = running(&format!("tok{k}"), &format!("proof{k}"));
+                    info["pid"] = serde_json::json!(1000 + k);
+                    go.wait();
+                    let c = claim(&p, &info);
+                    // keep the listener's receiver alive until both have looked
+                    std::thread::sleep(Duration::from_millis(800));
+                    c
+                })
+            })
+            .collect();
+        let results: Vec<Claimed> = starts.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|r| **r == Claimed::Ours).count(), 1, "exactly one listens: {results:?}");
+        assert!(results.contains(&Claimed::Other), "the other finds it and hands over: {results:?}");
+        assert!(!p.with_extension("lock").exists(), "the lock is let go");
     }
 }

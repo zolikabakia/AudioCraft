@@ -10,6 +10,7 @@ mod bench;
 mod cmenu;
 mod commands;
 mod compat;
+mod console;
 mod craftfx;
 mod curves;
 mod cw;
@@ -438,8 +439,15 @@ fn main() -> eframe::Result<()> {
     }
     // this start takes the files from now on, before its window opens (a second double-click
     // while it opened started another AudioCraft; ISSUES.md #72)
-    if screenshot.is_none() && !demo {
-        instance::listen_early();
+    // what the program writes to its error output shows in Window > Console from here on
+    console::capture_error_output();
+    if screenshot.is_none() && !demo
+        && instance::listen_early() == instance::Claimed::Other
+        && instance::hand_over(&files)
+    {
+        // another AudioCraft started at the same moment took the files first: they go to it
+        // (ISSUES.md #504)
+        return Ok(());
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AudioCraft")

@@ -280,6 +280,9 @@ pub struct LoadedFile {
     pub data: AudioData,
     pub bits: u16,
     pub float: bool,
+    /// Only part of the file could be read (why): reading stopped with an error, or parts that
+    /// failed to read were skipped. The audio holds what was read (ISSUES #371).
+    pub partial: Option<String>,
 }
 
 pub const AUDIO_EXTS: &[&str] = &[
@@ -308,6 +311,56 @@ pub fn ensure_room(bytes: u64) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Read decoded blocks (one `Vec` per channel) into `planar` until the end. A read that fails
+/// skips its packet (up to 64 of them); a decode error once some audio is in ends the file
+/// there. Returns why only part was read, if so: such a file opened as if complete, and Save
+/// wrote the part that was read over the whole (ISSUES #371).
+pub(crate) fn take_blocks(
+    mut next: impl FnMut() -> Result<Option<Vec<Vec<f32>>>, craft_audio::AudioError>,
+    planar: &mut [Vec<f32>],
+) -> Result<Option<String>, String> {
+    use craft_audio::AudioError;
+    let chs = planar.len().max(1);
+    let mut failed_reads = 0u32;
+    let mut stopped: Option<String> = None;
+    loop {
+        let have = planar.first().map(|p| (p.len(), p.capacity())).unwrap_or((0, 0));
+        let channels = match next() {
+            Ok(Some(b)) => b,
+            Ok(None) => break,
+            // a read that failed skips its packet; a source that keeps failing ends the file
+            Err(AudioError::Io(_)) if failed_reads < 64 => {
+                failed_reads += 1;
+                continue;
+            }
+            Err(e) if have.0 == 0 => return Err(e.to_string()),
+            Err(e) => {
+                stopped = Some(e.to_string());
+                break;
+            }
+        };
+        let n = channels.first().map(|c| c.len()).unwrap_or(0);
+        // before the channels grow again, make sure the memory is there
+        let (len, cap) = have;
+        if len + n > cap {
+            let next = (cap.max(1 << 16) * 2) as u64 * chs as u64 * 4;
+            ensure_room(next.saturating_sub(cap as u64 * chs as u64 * 4))?;
+        }
+        for (c, p) in planar.iter_mut().enumerate() {
+            match channels.get(c) {
+                Some(src) => p.extend_from_slice(&src[..n.min(src.len())]),
+                None => p.resize(p.len() + n, 0.0),
+            }
+        }
+    }
+    Ok(match (stopped, failed_reads) {
+        (Some(e), _) => Some(format!("reading stopped with an error ({e})")),
+        (None, 0) => None,
+        (None, 1) => Some("a part of it could not be read and was skipped".into()),
+        (None, n) => Some(format!("{n} parts of it could not be read and were skipped")),
+    })
 }
 
 /// Open any audio file AudioCraft reads (craft-audio: native WAV, AIFF, MP3, AAC, ALAC, Opus
@@ -365,33 +418,7 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
             p.try_reserve_exact(frames).map_err(|_| "Not enough memory to open this file.".to_string())?;
         }
     }
-    let mut failed_reads = 0u32;
-    loop {
-        let block = match dec.next_block() {
-            Ok(Some(b)) => b,
-            Ok(None) => break,
-            // a read that failed skips its packet; a source that keeps failing ends the file
-            Err(AudioError::Io(_)) if failed_reads < 64 => {
-                failed_reads += 1;
-                continue;
-            }
-            Err(e) if planar[0].is_empty() => return Err(e.to_string()),
-            Err(_) => break,
-        };
-        let n = block.channels.first().map(|c| c.len()).unwrap_or(0);
-        // before the channels grow again, make sure the memory is there
-        let (len, cap) = (planar[0].len(), planar[0].capacity());
-        if len + n > cap {
-            let next = (cap.max(1 << 16) * 2) as u64 * chs as u64 * 4;
-            ensure_room(next.saturating_sub(cap as u64 * chs as u64 * 4))?;
-        }
-        for (c, p) in planar.iter_mut().enumerate() {
-            match block.channels.get(c) {
-                Some(src) => p.extend_from_slice(&src[..n.min(src.len())]),
-                None => p.resize(p.len() + n, 0.0),
-            }
-        }
-    }
+    let partial = take_blocks(|| dec.next_block().map(|b| b.map(|b| b.channels)), &mut planar)?;
     if planar[0].is_empty() && info.frames > 0 {
         return Err("No audio decoded".into());
     }
@@ -413,6 +440,7 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
         }
     }
     Ok(LoadedFile {
+        partial,
         data: AudioData {
             rate: info.sample_rate,
             // (a rate of 0 is refused above, REVIEW item 21)

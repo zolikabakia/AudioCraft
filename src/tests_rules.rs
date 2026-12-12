@@ -954,3 +954,30 @@ fn a_source_there_but_unreadable_says_why() {
     assert!(h2.app.relink.is_some(), "the reused offline placeholder gets its Relink prompt");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// ISSUES #404: an edit made while a relink reads its audio stays; the relink is not applied.
+#[test]
+fn issue404_an_edit_during_a_relink_survives() {
+    let d = temp("relinkedit");
+    let wav = d.join("kick.wav");
+    let other = d.join("other.wav");
+    let data = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_wav(&wav, &data, 16, false).unwrap();
+    crate::audio::save_wav(&other, &data, 16, false).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.add_file("kick.wav".into(), Some(wav.clone()), data.clone(), 16, false, "Open");
+    let id = h.app.files.last().unwrap().id;
+    h.app.file_mut(id).unwrap().saved_pos = Some(0);
+    h.app.relink_file(id, &other, false).unwrap();
+    // Amplify while the relink reads (before any frame takes its answer)
+    let mut loud = data.clone();
+    loud.ch[0].iter_mut().for_each(|x| *x *= 2.0);
+    h.app.file_mut(id).unwrap().push("Amplify", loud);
+    wait_relinks(&mut h);
+    let f = h.app.file(id).unwrap();
+    let labels: Vec<&str> = f.history.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(labels, ["Open", "Amplify"], "the edit and its undo step stay");
+    assert!(same_file(f.path.as_ref().unwrap(), &wav), "not relinked over the edit");
+    assert!(f.dirty(), "and the edit still asks to be saved");
+    let _ = std::fs::remove_dir_all(&d);
+}

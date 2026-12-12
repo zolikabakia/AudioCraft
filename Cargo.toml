@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.30.0"
+version = "0.31.8"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -19,8 +19,8 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 rfd = "0.18.0"
 # complex numbers for the FFT code (the FFT itself is craft-audio-dsp's, see src/fft.rs)
 num-complex = "0.4"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # access tokens and secrets from the system's random source (REVIEW item 9); already vendored
 getrandom = "0.3"
 # craft-libs (storytold/craft-libs), vendored in vendor/craft-libs (copied from reference/) at commit

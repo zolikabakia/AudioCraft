@@ -11,6 +11,8 @@ pub struct PreparedImport {
     pub bits: u16,
     pub float: bool,
     pub peaks: Peaks,
+    /// Only part of the file could be read (why; `LoadedFile::partial`).
+    pub partial: Option<String>,
 }
 
 /// How many files decode at the same time.
@@ -92,6 +94,7 @@ impl ImportQueue {
                 bits: loaded.bits,
                 float: loaded.float,
                 peaks,
+                partial: loaded.partial,
             })
         });
     }
@@ -117,6 +120,7 @@ impl ImportQueue {
                 bits: loaded.bits,
                 float: loaded.float,
                 peaks,
+                partial: loaded.partial,
             })
         });
     }
@@ -194,7 +198,7 @@ mod tests {
                 NOW.fetch_sub(1, Ordering::SeqCst);
                 let data = AudioData::new(8000, 1, 10);
                 let peaks = Peaks::build(&data);
-                Ok(PreparedImport { data, bits: 16, float: false, peaks })
+                Ok(PreparedImport { data, bits: 16, float: false, peaks, partial: None })
             });
         }
         let mut got = 0;
@@ -221,6 +225,7 @@ mod tests {
                 bits: 32,
                 float: true,
                 peaks,
+                partial: None,
             })
         });
         assert!(q.is_pending(7));

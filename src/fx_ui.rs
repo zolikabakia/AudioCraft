@@ -319,7 +319,8 @@ pub fn number<T: FxNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, h
         if !unit.is_empty() {
             f = f.unit(unit.to_owned());
         }
-        f.show(ui);
+        let done = f.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
     });
     if let Some(x) = n {
         *v = T::from_f64(snap_number(x, lo, hi, step));
@@ -345,10 +346,11 @@ pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u3
         ui.horizontal(|ui| {
             crate::fx_ui::label(ui, label);
             ui.allocate_ui_with_layout(vec2(200.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), lo as f64..=hi as f64)
+                let r = craft_ui::form::SliderField::new(label.to_owned(), Bind::bound(&mut *x), lo as f64..=hi as f64)
                     .layout(craft_ui::form::SliderFieldLayout::Inline)
                     .step(step.max(1) as f64)
                     .show(ui);
+                crate::cw::leave_on_enter(ui, &r.response);
             });
         });
     });

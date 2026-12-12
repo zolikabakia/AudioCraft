@@ -349,6 +349,33 @@ pub fn keep_steady(ui: &egui::Ui, key: egui::Id, fed: f64, now: f64) {
     }
 }
 
+/// A number or time field confirmed with Enter is done editing: the keys go back to the window.
+/// The number was taken, but the field kept its caret, so nothing seemed to happen until a click
+/// elsewhere (the person's report). `field`: the field's response.
+pub fn leave_on_enter(ui: &egui::Ui, field: &egui::Response) {
+    if !ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none()) {
+        return;
+    }
+    // the widget with the keys is this field's text (craft keeps it as a part inside the field)
+    let Some(id) = ui.memory(|m| m.focused()) else {
+        return;
+    };
+    if ui.ctx().read_response(id).is_some_and(|r| field.rect.expand(1.0).contains_rect(r.rect)) {
+        // the keys go where a click elsewhere puts them, at the next frame's start (focus only
+        // dropped was given back to the field by its window): see `take_leave_field`
+        ui.data_mut(|d| d.insert_temp(leave_field_key(), true));
+    }
+}
+
+fn leave_field_key() -> egui::Id {
+    egui::Id::unique("ac_leave_field_on_enter")
+}
+
+/// Whether a field asked to be left this frame (`leave_on_enter`); cleared by reading.
+pub fn take_leave_field(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(leave_field_key())).unwrap_or(false)
+}
+
 /// A craft value control (slider, number field) over `from_caller`, run so a drag or a scrub
 /// holds whatever the caller makes of the value it sets (rounds it to whole numbers, keeps it
 /// as f32, limits it): the control works on a place of its own ([`in_place`]) and, while the

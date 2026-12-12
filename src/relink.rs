@@ -317,7 +317,8 @@ impl App {
             return Ok(());
         }
         let uid = self.session.as_ref().map(|s| s.uid).unwrap_or(0);
-        self.extra.relinks.insert(id, (path.to_path_buf(), uid));
+        let version = self.file(id).map(|f| f.version).unwrap_or(0);
+        self.extra.relinks.insert(id, (path.to_path_buf(), uid, version));
         self.imports.start_relink(id, path.to_path_buf(), need, self.engine.ctx.clone());
         Ok(())
     }
@@ -326,7 +327,7 @@ impl App {
     /// path asked for last, for the session still open; the file keeps its id (every clip
     /// follows), its effects rack and its markers. A result for an older request is dropped.
     pub(crate) fn finish_relink(&mut self, event: crate::imports::ImportEvent) {
-        let Some((want, uid)) = self.extra.relinks.get(&event.id).cloned() else { return };
+        let Some((want, uid, version)) = self.extra.relinks.get(&event.id).cloned() else { return };
         if !crate::library::same_path(&want, &event.path) {
             return; // an older request (a newer one is on its way)
         }
@@ -334,7 +335,10 @@ impl App {
         if self.session.as_ref().map(|s| s.uid) != Some(uid) {
             return; // asked for a session no longer open
         }
+        // the file was edited while its audio was read (an Amplify, an Undo): the edit stays
+        let edited = self.file(event.id).is_some_and(|f| f.version != version);
         let note = match event.result {
+            Ok(_) if edited => "it was edited while its audio was read: not relinked (relink it again to replace the edit)".to_string(),
             Ok(prepared) => match self.file_mut(event.id) {
                 Some(f) => {
                     let data = Arc::new(prepared.data);
@@ -350,8 +354,11 @@ impl App {
                     f.selection = None;
                     f.history = vec![("Relink".to_string(), data)];
                     f.marker_hist = vec![f.markers.clone()];
+                    // the formats with it: the old ones set the wrong depth on Undo (ISSUES.md #615)
+                    f.fmt_hist = vec![(f.bits, f.float)];
                     f.hist_pos = 0;
                     f.saved_pos = Some(0);
+                    f.partial_read = prepared.partial.is_some();
                     f.path = Some(event.path.clone());
                     f.keep_identity(event.disk_id);
                     f.name = event

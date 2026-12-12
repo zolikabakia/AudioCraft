@@ -266,7 +266,8 @@ fn craft_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::Ra
             if log {
                 s = s.scale(craft_ui::value_drag::SliderScale::Log);
             }
-            s.show(ui);
+            let done = s.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
         });
     });
     crate::cw::keep_steady(ui, key, fed, x);
@@ -655,6 +656,16 @@ impl App {
         if !self.extra.stretch_previewing {
             return;
         }
+        // the sound the pieces hold changed (another file, an edit, a new selection): they
+        // are let go, as for new settings
+        let source = self.cur().map(|f| (f.id, f.version, self.stretch_selection()));
+        if self.extra.stretch_source != source {
+            if self.extra.stretch_source.is_some() {
+                self.extra.stretch_gen += 1;
+                self.extra.stretch_parts.clear();
+            }
+            self.extra.stretch_source = source;
+        }
         let wanted = self.stretch_wanted();
         let version = self.extra.stretch_gen;
         self.extra.stretch_parts.retain(|p| p.version == version && wanted.contains(&p.piece));
@@ -767,13 +778,14 @@ impl App {
                 s.source = crate::engine::Source::File(data.clone());
                 s.prepare_chains();
             }
-            self.engine.flush_effects();
-            let mut s = self.engine.lock();
-            s.pos = t.clamp(0.0, data.duration());
-            s.end = data.duration();
-            s.loop_start = 0.0;
-            s.looping = false;
-            s.playing = true;
+            let len = data.duration();
+            self.engine.flush_effects_then(|s| {
+                s.pos = t.clamp(0.0, len);
+                s.end = len;
+                s.loop_start = 0.0;
+                s.looping = false;
+                s.playing = true;
+            });
         }
     }
 
@@ -2386,8 +2398,7 @@ impl App {
                                 let d = f.data.conform(srate, ch);
                                 f.push("Convert Sample Rate", d);
                             }
-                            f.bits = sbits;
-                            f.float = sbits == 32;
+                            f.choose_format(sbits, sbits == 32);
                         }
                         self.add_clip_at(*file_id, *track, *at);
                     }

@@ -133,6 +133,8 @@ pub struct Prefs {
     pub mcp_confirm: bool,
     /// Most MCP tool calls a minute.
     pub mcp_rate_per_min: u32,
+    /// Window > Console: every line is also written to a daily file in the Logs folder.
+    pub log_to_file: bool,
     /// The snapping line's own colour (Preferences > Multitrack); `None`: the theme's.
     pub snap_line_color: Option<[u8; 3]>,
     /// Seconds a following pre-render keeps ready in front of the playhead.
@@ -272,6 +274,7 @@ impl Default for Prefs {
             mcp_level: 1,
             mcp_confirm: true,
             mcp_rate_per_min: 60,
+            log_to_file: false,
             prerender_ahead_s: 30.0,
             prerender_behind_s: 10.0,
             prerender_max_tail_s: 30.0,

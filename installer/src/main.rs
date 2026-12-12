@@ -69,17 +69,61 @@ fn default_dir() -> Option<PathBuf> {
     env_dir("LOCALAPPDATA").map(|d| d.join("Programs").join(NAME))
 }
 
+/// A folder Windows keeps for this user (the Desktop, the Start menu's Programs), asked of
+/// Windows itself: with OneDrive backing up the Desktop it is `OneDrive\Desktop`, not
+/// `%USERPROFILE%\Desktop` (ISSUES #572: the shortcut went to a hidden local folder).
+#[cfg(windows)]
+fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: `id` is a valid GUID; on success Windows hands back a NUL-terminated string that
+    // is read up to its NUL and then freed with CoTaskMemFree, as the call asks (also on failure,
+    // where it may be null, which CoTaskMemFree accepts)
+    unsafe {
+        let hr = windows_sys::Win32::UI::Shell::SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p);
+        let out = if hr >= 0 && !p.is_null() {
+            let mut n = 0usize;
+            while *p.add(n) != 0 && n < 32_768 {
+                n += 1;
+            }
+            Some(PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(p, n))))
+        } else {
+            None
+        };
+        windows_sys::Win32::System::Com::CoTaskMemFree(p as *const core::ffi::c_void);
+        out.filter(|d| d.is_absolute())
+    }
+}
+
 fn start_menu_link() -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(d) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Programs) {
+        return Some(d.join(format!("{NAME}.lnk")));
+    }
     env_dir("APPDATA").map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs").join(format!("{NAME}.lnk")))
 }
 
 fn desktop_link() -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(d) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Desktop) {
+        return Some(d.join(format!("{NAME}.lnk")));
+    }
     env_dir("USERPROFILE").map(|d| d.join("Desktop").join(format!("{NAME}.lnk")))
 }
 
-/// A PowerShell string literal (single quotes doubled).
+/// A PowerShell string literal: single quotes doubled, the typographic ones too (PowerShell
+/// takes U+2018-U+201B as single quotes, so "O\u{2019}Brien" ended the literal early; ISSUES #571).
 fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
 }
 
 /// A Windows shortcut at `link` that starts `target` (through the shell's own shortcut maker).
@@ -134,6 +178,8 @@ fn hidden(c: &mut Command) -> &mut Command {
 }
 
 /// A value of the uninstall entry as `reg query` prints it (`    Name    REG_SZ    value`).
+/// (Windows reads the registry through its API, `reg_text`; this stays for other systems.)
+#[cfg_attr(all(windows, not(test)), allow(dead_code))]
 fn reg_value(out: &str, name: &str) -> Option<String> {
     out.lines().find_map(|l| {
         let mut parts = l.split_whitespace();
@@ -149,16 +195,45 @@ fn reg_value(out: &str, name: &str) -> Option<String> {
     })
 }
 
+/// A text value of AudioCraft's uninstall entry, read through the registry's own API: `reg
+/// query` prints in the console's code page, and a folder with letters such as "é" came back
+/// garbled, so an update was taken for a first install (ISSUES #574).
+#[cfg(windows)]
+fn reg_text(name: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let key = wide(UNINSTALL_KEY.trim_start_matches(r"HKCU\"));
+    let value = wide(name);
+    let mut buf = vec![0u16; 2048];
+    let mut bytes = (buf.len() * 2) as u32;
+    // SAFETY: the key and value names are NUL-terminated UTF-16; the buffer and its size in
+    // bytes are given together, and the call writes at most that many
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut bytes)
+    };
+    if r != 0 {
+        return None;
+    }
+    let n = (bytes as usize / 2).min(buf.len());
+    let end = buf[..n].iter().position(|c| *c == 0).unwrap_or(n);
+    Some(std::ffi::OsString::from_wide(&buf[..end]).to_string_lossy().into_owned())
+}
+
 /// The AudioCraft Settings > Apps lists: its folder and version (None when there is none, or
 /// its folder holds no AudioCraft any more).
 fn installed() -> Option<(PathBuf, String)> {
-    let out = hidden(Command::new(system_program("reg.exe")).args(["query", UNINSTALL_KEY])).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let dir = PathBuf::from(reg_value(&text, "InstallLocation")?);
-    let version = reg_value(&text, "DisplayVersion").unwrap_or_default();
+    #[cfg(windows)]
+    let (dir, version) = (PathBuf::from(reg_text("InstallLocation")?), reg_text("DisplayVersion").unwrap_or_default());
+    #[cfg(not(windows))]
+    let (dir, version) = {
+        let out = hidden(Command::new(system_program("reg.exe")).args(["query", UNINSTALL_KEY])).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        (PathBuf::from(reg_value(&text, "InstallLocation")?), reg_value(&text, "DisplayVersion").unwrap_or_default())
+    };
     (dir.is_absolute() && dir.join("audiocraft.exe").is_file()).then_some((dir, version))
 }
 
@@ -206,6 +281,20 @@ fn stale_files(old_list: &str, entries: &[Entry]) -> Vec<String> {
         .filter(|l| !entries.iter().any(|e| e.path == *l))
         .map(String::from)
         .collect()
+}
+
+/// Where AudioCraft goes when the person picks `picked`: a folder of its own inside it, unless
+/// the folder is empty, already named AudioCraft or holds an AudioCraft (ISSUES #573: its own
+/// files were written loose into the picked folder, replacing the folder's README.md and the
+/// like, and uninstalling deleted them).
+fn install_folder_in(picked: &Path) -> PathBuf {
+    let empty = std::fs::read_dir(picked).map(|mut d| d.next().is_none()).unwrap_or(true);
+    let named = picked.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(NAME));
+    if empty || named || picked.join("audiocraft.exe").is_file() {
+        picked.to_path_buf()
+    } else {
+        picked.join(NAME)
+    }
 }
 
 /// A folder picked in Windows' folder dialog (through the shell's own), starting at `start`.
@@ -325,8 +414,10 @@ Nothing was changed.", target(e).display(), e.path));
 }
 
 /// Install: write the files, copy the installer in as the uninstaller, make the shortcuts and
-/// register AudioCraft with Windows. Returns the program's path.
-fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
+/// register AudioCraft with Windows (`own_entry`: false for a second copy beside one installed
+/// already, which keeps that copy's Settings entry and shortcuts; ISSUES #438). Returns the
+/// program's path and what could not be done (a shortcut), said after the install.
+fn install(dir: &Path, desktop: bool, own_entry: bool) -> Result<(PathBuf, Vec<String>), String> {
     let entries = unpack(PAYLOAD)?;
     if entries.is_empty() {
         return Err("this installer holds no files (it was built without AudioCraft)".into());
@@ -339,13 +430,22 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
             let _ = std::fs::copy(&me, &uninstaller);
         }
     }
-    if let Some(l) = start_menu_link() {
-        make_shortcut(&l, &exe)?;
+    let mut warnings = vec![];
+    if !own_entry {
+        return Ok((exe, warnings));
     }
-    if desktop {
-        if let Some(l) = desktop_link() {
-            let _ = make_shortcut(&l, &exe);
-        }
+    // a shortcut that can't be made is said, never a reason to leave the copy without its
+    // Settings entry (ISSUES #581: it stopped here, with every file written)
+    if let Some(l) = start_menu_link()
+        && let Err(e) = make_shortcut(&l, &exe)
+    {
+        warnings.push(e);
+    }
+    if desktop
+        && let Some(l) = desktop_link()
+        && let Err(e) = make_shortcut(&l, &exe)
+    {
+        warnings.push(e);
     }
     let kb = (size_of(dir) / 1024).to_string();
     let registered = reg_set("DisplayName", "REG_SZ", NAME)
@@ -363,34 +463,116 @@ fn install(dir: &Path, desktop: bool) -> Result<PathBuf, String> {
     if !registered {
         return Err("AudioCraft was installed, but Windows could not list it under Settings > Apps".into());
     }
-    Ok(exe)
+    Ok((exe, warnings))
 }
 
-/// Uninstall: the shortcuts and the Settings entry go at once; the folder goes once this
-/// uninstaller (which runs from it) has closed.
-fn uninstall(dir: &Path) -> Result<(), String> {
-    for l in [start_menu_link(), desktop_link()].into_iter().flatten() {
-        let _ = std::fs::remove_file(l);
-    }
-    let _ = hidden(Command::new(system_program("reg.exe")).args(["delete", UNINSTALL_KEY, "/f"])).status();
-    if !dir.join("audiocraft.exe").exists() {
-        return Ok(());
-    }
-    remove_installed(dir)?;
-    // a program cannot delete itself while it runs: a hidden shell waits a moment after it
-    // closes, then removes the uninstaller and the folder, only if nothing else is left in it
-    // (`rmdir` without /S). The line is handed over exactly: cmd reads its own quoting (160)
-    let line = finish_line(dir);
+/// Two folder paths naming the same folder, as Windows compares them (letter case and a
+/// trailing separator ignored).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// `p` lies inside the folder `dir` (as Windows compares paths).
+fn within(p: &Path, dir: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+    let (p, d) = (norm(p), norm(dir));
+    let d = d.trim_end_matches('\\');
+    !d.is_empty() && p.len() > d.len() + 1 && p.starts_with(d) && p.as_bytes().get(d.len()) == Some(&b'\\')
+}
+
+/// The folder the Settings > Apps entry names (whether or not AudioCraft is still in it).
+fn registered_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt as _;
-        hidden(Command::new(system_program("cmd.exe")).raw_arg(&line))
-            .spawn()
-            .map_err(|e| format!("could not remove {}: {e}", dir.display()))?;
+        reg_text("InstallLocation").map(PathBuf::from).filter(|d| d.is_absolute())
     }
     #[cfg(not(windows))]
-    let _ = line;
+    {
+        None
+    }
+}
+
+/// Whether uninstalling `dir` removes the Settings > Apps entry: only the entry naming that
+/// folder (ISSUES #438: uninstalling a second copy took the first copy's entry).
+fn owns_entry(registered: Option<&Path>, dir: &Path) -> bool {
+    registered.is_some_and(|r| same_dir(r, dir))
+}
+
+/// Whether uninstalling `dir` removes a shortcut that starts `target`: one into that folder,
+/// or one whose target can't be read while the folder is the registered copy (ISSUES #580:
+/// uninstalling a second copy deleted the first copy's shortcuts).
+fn removes_shortcut(target: Option<&Path>, dir: &Path, ours: bool) -> bool {
+    match target {
+        Some(t) => within(t, dir),
+        None => ours,
+    }
+}
+
+/// What a Windows shortcut starts (through the shell's own shortcut reader).
+fn shortcut_target(link: &Path) -> Option<PathBuf> {
+    if !link.is_file() {
+        return None;
+    }
+    let script = format!(
+        "[Console]::Out.Write((New-Object -ComObject WScript.Shell).CreateShortcut({}).TargetPath)",
+        ps_quote(&link.display().to_string())
+    );
+    let out = hidden(Command::new(system_program(r"WindowsPowerShell\v1.0\powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &script])).output().ok()?;
+    let t = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    (out.status.success() && t.is_absolute()).then_some(t)
+}
+
+/// Uninstall refuses while AudioCraft runs from `dir`: its program could not be removed, while
+/// everything else went (ISSUES #575). Nothing is removed then.
+fn closed_for_uninstall(dir: &Path) -> Result<(), String> {
+    if in_use(&dir.join("audiocraft.exe")) {
+        return Err("AudioCraft is open, so it was not removed. Close it and uninstall again.".into());
+    }
     Ok(())
+}
+
+/// Uninstall: the shortcuts and the Settings entry go at once, then the installed files.
+/// Returns the files that could not be removed. The folder goes once this uninstaller (which
+/// runs from it) has closed (`finish_uninstall`).
+fn uninstall(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    closed_for_uninstall(dir)?;
+    let ours = owns_entry(registered_dir().as_deref(), dir);
+    for l in [start_menu_link(), desktop_link()].into_iter().flatten() {
+        if l.exists() && removes_shortcut(shortcut_target(&l).as_deref(), dir, ours) {
+            let _ = std::fs::remove_file(l);
+        }
+    }
+    if ours {
+        let _ = hidden(Command::new(system_program("reg.exe")).args(["delete", UNINSTALL_KEY, "/f"])).status();
+    }
+    // the installed-files list decides (ISSUES #439: with audiocraft.exe already gone, say
+    // quarantined, nothing else was removed while the message said it was)
+    if !is_installed_copy(dir) {
+        return Ok(vec![]);
+    }
+    remove_installed(dir)
+}
+
+/// The folder holds an AudioCraft this installer put there: its program or its list of files.
+fn is_installed_copy(dir: &Path) -> bool {
+    dir.join("audiocraft.exe").exists() || dir.join(MANIFEST).is_file()
+}
+
+/// After the last message: a program cannot delete itself while it runs, so a hidden shell
+/// waits a moment after it closes, then removes the uninstaller and the folder, only if nothing
+/// else is left in it (`rmdir` without /S). Started only once the closing message is answered
+/// (ISSUES #569: a message read for longer than the shell's wait left both behind). The line
+/// is handed over exactly: cmd reads its own quoting (160).
+fn finish_uninstall(dir: &Path) {
+    let script = finish_script(dir, std::process::id());
+    let _ = hidden(Command::new(system_program(r"WindowsPowerShell\v1.0\powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &script])).spawn();
+}
+
+/// A file named on the command line, made absolute against the folder the installer was
+/// started in (unchanged when that fails).
+fn absolute_arg(a: &str) -> PathBuf {
+    std::path::absolute(a).unwrap_or_else(|_| PathBuf::from(a))
 }
 
 /// A program argument in quotes, as Windows reads it back: backslashes before the closing
@@ -424,19 +606,23 @@ const MANIFEST: &str = "installed-files.txt";
 /// Remove the files the manifest lists (all but the running uninstaller) and the folders they
 /// leave empty. Without a manifest (an install from before it), only `audiocraft.exe`'s own
 /// known files go. A person's files in the folder are never touched (REVIEW item 161).
-fn remove_installed(dir: &Path) -> Result<(), String> {
+/// Returns the listed files that are still there (could not be removed).
+fn remove_installed(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let listed: Vec<String> = match std::fs::read_to_string(dir.join(MANIFEST)) {
         Ok(t) => t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
         Err(_) => unpack(PAYLOAD)?.into_iter().map(|e| e.path).collect(),
     };
     let mut folders: Vec<PathBuf> = vec![];
+    let mut left: Vec<PathBuf> = vec![];
     for rel in &listed {
         // only paths inside the folder (a damaged list never reaches outside it)
         if rel == "uninstall.exe" {
             continue;
         }
         let Some(p) = inside(dir, rel) else { continue };
-        let _ = std::fs::remove_file(&p);
+        if std::fs::remove_file(&p).is_err() && p.is_file() {
+            left.push(p.clone());
+        }
         let mut up = p.parent();
         while let Some(f) = up.filter(|f| f.starts_with(dir) && *f != dir) {
             folders.push(f.to_path_buf());
@@ -448,14 +634,19 @@ fn remove_installed(dir: &Path) -> Result<(), String> {
     for f in folders {
         let _ = std::fs::remove_dir(f);
     }
-    Ok(())
+    Ok(left)
 }
 
-/// The command line the finishing shell runs: wait for the uninstaller to close, delete it,
-/// then remove the folder if it is empty.
-fn finish_line(dir: &Path) -> String {
-    let d = dir.display();
-    format!("/C ping -n 3 127.0.0.1 >nul & del /F /Q \"{d}\\uninstall.exe\" & rmdir \"{d}\"")
+/// What the finishing shell runs: wait until the uninstaller (process `pid`) has closed
+/// (ISSUES #569: a fixed two seconds), delete it, then remove the folder only if it is empty.
+/// The paths are PowerShell literals: cmd expanded a `%TEMP%` inside a folder's name, and that
+/// folder was never removed (ISSUES #586).
+fn finish_script(dir: &Path, pid: u32) -> String {
+    let d = ps_quote(&dir.display().to_string());
+    let u = ps_quote(&dir.join("uninstall.exe").display().to_string());
+    format!(
+        "Wait-Process -Id {pid} -Timeout 600 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; Remove-Item -LiteralPath {u} -Force -ErrorAction SilentlyContinue; if (-not (Get-ChildItem -LiteralPath {d} -Force -ErrorAction SilentlyContinue)) {{ Remove-Item -LiteralPath {d} -ErrorAction SilentlyContinue }}"
+    )
 }
 
 #[cfg(windows)]
@@ -534,7 +725,7 @@ fn main() {
         custom = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(Path::to_path_buf))
-            .filter(|d| d.join("audiocraft.exe").exists());
+            .filter(|d| is_installed_copy(d));
     }
     let Some(dir) = custom.or_else(default_dir) else {
         ui::error("Your user folder (LOCALAPPDATA) is not set, so there is nowhere to install AudioCraft.");
@@ -563,12 +754,14 @@ fn main() {
     }
     // started with a file (Windows "Open with" this installer, or a file dropped on it): open
     // the file in the installed AudioCraft instead of installing again
-    let file = args.iter().find(|a| !a.starts_with("--") && Path::new(a.as_str()).is_file()).cloned();
+    // (made absolute: AudioCraft starts in its own folder, where a relative path such as
+    // `song.wav` named nothing; ISSUES #437)
+    let file = args.iter().find(|a| !a.starts_with("--") && Path::new(a.as_str()).is_file()).map(|a| absolute_arg(a));
     if let Some(f) = &file {
         let exe = dir.join("audiocraft.exe");
         if exe.is_file() {
             if let Err(e) = Command::new(&exe).arg(f).current_dir(&dir).spawn() {
-                ui::error(&format!("AudioCraft could not be started to open {f}.\n\n{e}"));
+                ui::error(&format!("AudioCraft could not be started to open {}.\n\n{e}", f.display()));
                 std::process::exit(1);
             }
             return;
@@ -578,11 +771,27 @@ fn main() {
         if !quiet && !ui::ask(&format!("Remove AudioCraft from this computer?\n\n{}\n\nYour own audio files and sessions stay where they are.", dir.display())) {
             return;
         }
+        // a running AudioCraft is closed first (asked, as an update asks)
+        while !quiet && closed_for_uninstall(&dir).is_err() {
+            if !ui::ask("AudioCraft is open. Close it (save your work first), then click OK to go on.") {
+                return;
+            }
+        }
         match uninstall(&dir) {
-            Ok(()) => {
+            Ok(left) if left.is_empty() => {
                 if !quiet {
                     ui::info("AudioCraft was removed.");
                 }
+                finish_uninstall(&dir);
+            }
+            Ok(left) => {
+                let names: Vec<String> = left.iter().take(10).map(|p| p.display().to_string()).collect();
+                ui::error(&format!(
+                    "AudioCraft was removed, but these files could not be deleted (another program may be using them):\n\n{}\n\nDelete them by hand, or restart Windows and delete them then.",
+                    names.join("\n")
+                ));
+                finish_uninstall(&dir);
+                std::process::exit(1);
             }
             Err(e) => {
                 ui::error(&e);
@@ -607,7 +816,7 @@ fn main() {
                 None => return,
                 Some(true) => {}
                 Some(false) => match pick_folder(&dir) {
-                    Some(p) => dir = p,
+                    Some(p) => dir = install_folder_in(&p),
                     None => return,
                 },
             }
@@ -623,14 +832,29 @@ fn main() {
     }
     // an update keeps the desktop shortcut as the person left it (there or deleted)
     let desktop = !updating || desktop_link().is_some_and(|l| l.exists());
-    match install(&dir, desktop) {
-        Ok(exe) if file.is_some() => {
-            // installed to open a file: open it now
-            let _ = Command::new(&exe).args(file.iter()).current_dir(&dir).spawn();
-        }
-        Ok(exe) => {
-            if !quiet && ui::yes("AudioCraft is installed.\n\nIt is in the Start menu and on the desktop, and Settings > Apps can uninstall it.\n\nStart AudioCraft now?") {
-                let _ = Command::new(&exe).current_dir(&dir).spawn();
+    // a second copy (--dir beside one installed already) leaves that copy's Settings entry and
+    // shortcuts alone (ISSUES #438)
+    let other = before.as_ref().map(|(d, _)| d.clone()).filter(|d| !same_dir(d, &dir));
+    match install(&dir, desktop, other.is_none()) {
+        Ok((exe, warnings)) => {
+            if !quiet && !warnings.is_empty() {
+                ui::error(&format!("AudioCraft is installed, but not everything could be set up:\n\n{}", warnings.join("\n")));
+            }
+            if file.is_some() {
+                // installed to open a file: open it now
+                let _ = Command::new(&exe).args(file.iter()).current_dir(&dir).spawn();
+            } else if !quiet {
+                let text = match &other {
+                    Some(first) => format!(
+                        "AudioCraft is installed in\n{}\n\nThe copy in {} keeps the Start menu entry, the desktop shortcut and the Settings > Apps entry; this one is removed with uninstall.exe in its folder.\n\nStart this AudioCraft now?",
+                        dir.display(),
+                        first.display()
+                    ),
+                    None => "AudioCraft is installed.\n\nIt is in the Start menu and on the desktop, and Settings > Apps can uninstall it.\n\nStart AudioCraft now?".to_string(),
+                };
+                if ui::yes(&text) {
+                    let _ = Command::new(&exe).current_dir(&dir).spawn();
+                }
             }
         }
         Err(e) => {
@@ -698,11 +922,11 @@ mod tests {
         std::fs::write(dir.join("docs").join("README.md"), b"read me").expect("write");
         std::fs::write(dir.join("my.sesx"), b"mine").expect("write");
         std::fs::write(dir.join(MANIFEST), "audiocraft.exe\ndocs/README.md\nuninstall.exe\n../outside.txt").expect("write");
-        remove_installed(&dir).expect("removed");
+        assert!(remove_installed(&dir).expect("removed").is_empty(), "nothing left behind");
         assert!(!dir.join("audiocraft.exe").exists() && !dir.join("docs").exists());
         assert!(dir.join("my.sesx").exists(), "the person's file stays");
-        let line = finish_line(&dir);
-        assert!(line.contains(&format!("rmdir \"{}\"", dir.display())) && !line.contains("/S"), "{line}");
+        let line = finish_script(&dir, 7);
+        assert!(line.contains(&format!("Remove-Item -LiteralPath {}", ps_quote(&dir.display().to_string()))) && !line.contains("-Recurse"), "{line}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -819,6 +1043,142 @@ mod tests {
             assert!(leftovers.is_empty(), "{leftovers:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #571: a typographic apostrophe stays inside the PowerShell literal (doubled, as
+    /// PowerShell reads it back as one).
+    #[test]
+    fn issue571_typographic_quotes_stay_inside_the_literal() {
+        assert_eq!(ps_quote("O\u{2019}Brien"), "'O\u{2019}\u{2019}Brien'");
+        assert_eq!(ps_quote("it's"), "'it''s'");
+        assert_eq!(ps_quote("\u{2018}a\u{201A}b\u{201B}"), "'\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}'");
+        assert_eq!(ps_quote("C:\\Users\\Jos\u{e9}"), "'C:\\Users\\Jos\u{e9}'", "other letters as they are");
+        // read back as PowerShell does: a doubled quote character is that one character
+        fn read_back(q: &str) -> String {
+            let inner: Vec<char> = q.chars().collect();
+            let inner = &inner[1..inner.len() - 1];
+            let quote = |c: char| matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}');
+            let (mut out, mut i) = (String::new(), 0);
+            while i < inner.len() {
+                out.push(inner[i]);
+                i += if quote(inner[i]) { 2 } else { 1 };
+            }
+            out
+        }
+        for s in ["O\u{2019}Brien", "a'b\u{2018}c", "plain"] {
+            assert_eq!(read_back(&ps_quote(s)), s);
+        }
+    }
+
+    /// ISSUES #573: a picked folder with other things in it gets an AudioCraft folder of its
+    /// own, so its own README.md is never replaced; an empty one, one named AudioCraft or one
+    /// holding an AudioCraft is used as it is.
+    #[test]
+    fn issue573_a_picked_folder_keeps_its_own_files() {
+        let base = std::env::temp_dir().join(format!("ac_setup_pick_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let busy = base.join("Tools");
+        std::fs::create_dir_all(&busy).expect("folder");
+        std::fs::write(busy.join("README.md"), b"theirs").expect("write");
+        let dir = install_folder_in(&busy);
+        assert_eq!(dir, busy.join("AudioCraft"));
+        let e = unpack(&pack(&[("audiocraft.exe", b"exe"), ("README.md", b"ours")])).expect("unpacks");
+        write_files(&dir, &e).expect("installed");
+        assert_eq!(std::fs::read(busy.join("README.md")).expect("there"), b"theirs", "their README stays");
+        let empty = base.join("Empty");
+        std::fs::create_dir_all(&empty).expect("folder");
+        assert_eq!(install_folder_in(&empty), empty);
+        let named = base.join("audiocraft");
+        std::fs::create_dir_all(&named).expect("folder");
+        std::fs::write(named.join("x.txt"), b"x").expect("write");
+        assert_eq!(install_folder_in(&named), named);
+        assert_eq!(install_folder_in(&busy.join("AudioCraft")), busy.join("AudioCraft"), "an install there is used again");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// ISSUES #575: with audiocraft.exe in use, uninstall stops before removing anything; a
+    /// file that cannot be removed is reported, not passed over.
+    #[cfg(windows)]
+    #[test]
+    fn issue575_a_running_audiocraft_stops_the_uninstall() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = std::env::temp_dir().join(format!("ac_setup_busy_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        std::fs::write(dir.join("audiocraft.exe"), b"exe").expect("write");
+        std::fs::write(dir.join("ffmpeg.exe"), b"ff").expect("write");
+        std::fs::write(dir.join(MANIFEST), "audiocraft.exe
+ffmpeg.exe
+uninstall.exe").expect("write");
+        let hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("audiocraft.exe")).expect("held");
+        assert!(closed_for_uninstall(&dir).is_err(), "refused while it runs");
+        assert!(dir.join("ffmpeg.exe").exists(), "nothing was removed");
+        // a listed file that stays is reported
+        let left = remove_installed(&dir).expect("ran");
+        assert_eq!(left, vec![dir.join("audiocraft.exe")]);
+        drop(hold);
+        assert!(closed_for_uninstall(&dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #572: the Desktop and Start menu folders come from Windows (a OneDrive Desktop
+    /// included): real folders, the shortcuts named inside them.
+    #[cfg(windows)]
+    #[test]
+    fn issue572_the_desktop_is_the_folder_windows_names() {
+        let d = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Desktop).expect("Windows names the Desktop");
+        assert!(d.is_absolute() && d.is_dir(), "{}", d.display());
+        assert_eq!(desktop_link(), Some(d.join("AudioCraft.lnk")));
+        let s = start_menu_link().expect("a Start menu");
+        assert!(s.parent().is_some_and(|p| p.is_dir()), "{}", s.display());
+    }
+
+    /// ISSUES #569, #586: the finishing step waits for this uninstaller to close, and a folder
+    /// named with %TEMP% is a literal, never expanded.
+    #[test]
+    fn issue586_the_finishing_step_takes_the_folder_literally() {
+        let dir = Path::new(r"D:\%TEMP%Apps\AudioCraft");
+        let s = finish_script(dir, 4242);
+        assert!(s.starts_with("Wait-Process -Id 4242 "), "{s}");
+        assert!(s.contains(r"Remove-Item -LiteralPath 'D:\%TEMP%Apps\AudioCraft\uninstall.exe' -Force"), "{s}");
+        assert!(s.contains(r"Get-ChildItem -LiteralPath 'D:\%TEMP%Apps\AudioCraft' -Force"), "{s}");
+        assert!(!s.contains("-Recurse") && !s.contains("cmd"), "only an empty folder goes: {s}");
+        let odd = finish_script(Path::new("D:\\O\u{2019}Brien's\\AudioCraft"), 1);
+        assert!(odd.contains("'D:\\O\u{2019}\u{2019}Brien''s\\AudioCraft'"), "{odd}");
+    }
+
+    /// ISSUES #438, #580: uninstalling one copy removes only its own Settings entry and its
+    /// own shortcuts; #439: a copy whose program is gone is still a copy (its list says so).
+    #[test]
+    fn issue438_uninstall_touches_only_its_own_copy() {
+        let first = Path::new(r"C:\Users\me\AppData\Local\Programs\AudioCraft");
+        let second = Path::new(r"D:\Portable\AudioCraft");
+        assert!(owns_entry(Some(first), Path::new(r"c:\users\ME\AppData\Local\Programs\AudioCraft\")));
+        assert!(!owns_entry(Some(first), second), "the first copy's entry stays");
+        assert!(!owns_entry(None, second));
+        let exe1 = first.join("audiocraft.exe");
+        assert!(removes_shortcut(Some(&exe1), first, true));
+        assert!(!removes_shortcut(Some(&exe1), second, false), "the first copy's shortcut stays");
+        assert!(!removes_shortcut(Some(Path::new(r"D:\Portable\AudioCraft2\audiocraft.exe")), second, false), "a look-alike folder is another folder");
+        assert!(removes_shortcut(None, first, true), "unreadable: the registered copy's");
+        assert!(!removes_shortcut(None, second, false));
+        let dir = std::env::temp_dir().join(format!("ac_setup_gone_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        std::fs::write(dir.join("ffmpeg.exe"), b"ff").expect("write");
+        std::fs::write(dir.join(MANIFEST), "audiocraft.exe\nffmpeg.exe\nuninstall.exe").expect("write");
+        assert!(is_installed_copy(&dir), "the list says it is a copy");
+        assert!(remove_installed(&dir).expect("ran").is_empty());
+        assert!(!dir.join("ffmpeg.exe").exists(), "the listed files go");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #437: a file named relative to where the installer started is handed on whole.
+    #[test]
+    fn issue437_a_relative_file_is_made_absolute() {
+        let a = absolute_arg("song.wav");
+        assert!(a.is_absolute(), "{}", a.display());
+        assert_eq!(a, std::env::current_dir().expect("a folder").join("song.wav"));
     }
 
     #[test]

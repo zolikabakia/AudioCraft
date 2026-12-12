@@ -162,6 +162,8 @@ impl TimeFormat {
 pub struct Panels {
     pub stats: bool,
     pub freq: bool,
+    /// Window > Console.
+    pub console: bool,
 }
 
 /// `std::fs::rename`, retried while another program holds the file for a moment (on
@@ -251,7 +253,7 @@ pub fn check_session_parts(v: &serde_json::Value) -> Result<Vec<String>, String>
     part::<crate::session::Metronome>(v, "metronome", &mut bad, &mut unknown);
     part::<std::collections::BTreeMap<u64, u64>>(v, "groups", &mut bad, &mut unknown);
     // ids past 2^53 (a damaged or crafted file): the next id would overflow (REVIEW item 93)
-    const MAX_ID: u64 = 1 << 53;
+    const MAX_ID: u64 = crate::session::MAX_ID;
     if let Ok(tracks) = serde_json::from_value::<Vec<Track>>(v["tracks"].clone()) {
         let big = tracks
             .iter()
@@ -318,6 +320,9 @@ pub fn next_save_token() -> String {
     format!("{:x}-{t:x}-{n}", std::process::id())
 }
 
+/// (length s, curve) of the fade in and of the fade out made with the fade handles.
+pub type HandleFades = [(f64, f32); 2];
+
 pub struct AudioFile {
     pub id: u64,
     pub name: String,
@@ -350,10 +355,11 @@ pub struct AudioFile {
     pub version: u64,
     /// Peak pyramids of recent history states, so Undo/Redo never rebuilds them.
     pub peaks_cache: Vec<(usize, Peaks)>,
-    /// The fades made with the fade handles: the history state they were applied to and
-    /// (length s, curve) of the fade in and the fade out. They stay adjustable while the
-    /// fade is the latest edit.
-    pub fades: Option<(usize, [(f64, f32); 2])>,
+    /// The fades made with the fade handles: the history step they made (known by its audio,
+    /// not by its place or label) and (length s, curve) of the fade in and the fade out. They
+    /// stay adjustable while that step is the current one (ISSUES #625:
+    /// a later "Fade" step at the same place was taken for them and cut away).
+    pub fades: Option<(std::sync::Weak<AudioData>, HandleFades)>,
     /// The disk identity of `path` (`library::file_id`), kept from when the file was opened or
     /// saved, so a write guard never asks the disk about every open file (REVIEW item 280).
     pub disk_id: std::sync::Mutex<Option<(PathBuf, Option<crate::library::FileId>)>>,
@@ -367,6 +373,14 @@ pub struct AudioFile {
     /// The step at `hist_pos` was just made: marker changes made with it (an edit that moved
     /// the markers) belong to it, not to a step of their own.
     pub fresh_step: bool,
+    /// Its audio is still being decoded: the history is replaced when it arrives, so edits are
+    /// refused until then (ISSUES #633: an edit made meanwhile vanished with its undo step).
+    pub importing: bool,
+    /// An edit was refused while importing; the app says so once (`tick_imports`).
+    pub refused_edit: bool,
+    /// Only part of the file on disk could be read when it opened: Save does not write over
+    /// the original (the rest of it would be lost); Save As can, after asking (ISSUES #371).
+    pub partial_read: bool,
 }
 
 impl AudioFile {
@@ -374,7 +388,7 @@ impl AudioFile {
     /// moved, renamed or removed) becomes a step of its own once no mouse button is held, or
     /// part of an edit made in the same frame (REVIEW item 138).
     pub fn marker_catch_up(&mut self, pointer_down: bool) {
-        if self.hist_pos >= self.history.len() {
+        if self.importing || self.hist_pos >= self.history.len() {
             return;
         }
         if self.marker_hist.len() != self.history.len() {
@@ -525,6 +539,9 @@ impl AudioFile {
             fmt_hist: vec![],
             // the markers it opens with (cue points, set just after) belong to its first step
             fresh_step: true,
+            importing: false,
+            refused_edit: false,
+            partial_read: false,
         };
         if !ready {
             f.refresh_peaks();
@@ -563,18 +580,22 @@ impl AudioFile {
 
     /// The handle fades when they are still the latest edit: (base history state, fades).
     pub fn live_fades(&self) -> Option<(usize, [(f64, f32); 2])> {
-        let (base, f) = self.fades?;
-        let ok = self.hist_pos == base + 1
+        let (step, f) = self.fades.as_ref()?;
+        // the weak pointer keeps its allocation, so no later step can share its address
+        let ok = self.hist_pos > 0
             && self
                 .history
-                .get(base + 1)
-                .map(|h| h.0.starts_with("Fade"))
-                .unwrap_or(false);
-        ok.then_some((base, f))
+                .get(self.hist_pos)
+                .is_some_and(|h| std::ptr::eq(step.as_ptr(), Arc::as_ptr(&h.1)));
+        ok.then(|| (self.hist_pos.saturating_sub(1), *f))
     }
 
     /// Set the handle fades: re-applied from the state before them, as one undoable step.
     pub fn set_fades(&mut self, fades: [(f64, f32); 2], label: &str) {
+        if self.importing {
+            self.refused_edit = true;
+            return;
+        }
         let base = self.live_fades().map(|(b, _)| b).unwrap_or(self.hist_pos);
         let Some(src) = self.history.get(base).map(|h| h.1.clone()) else {
             return;
@@ -603,8 +624,8 @@ impl AudioFile {
             return;
         }
         self.push(label, d);
-        // push may have dropped old states to stay within the memory budget
-        self.fades = Some((self.hist_pos - 1, fades));
+        // the step just made, known by its audio (push may have dropped old states)
+        self.fades = self.history.get(self.hist_pos).map(|h| (Arc::downgrade(&h.1), fades));
     }
     /// The saved state is one of the redo steps about to be cut away: no state of the history
     /// is on disk any more. Without this a new edit after Undo took the saved state's place, and
@@ -615,6 +636,10 @@ impl AudioFile {
         }
     }
     pub fn push(&mut self, label: &str, data: AudioData) {
+        if self.importing {
+            self.refused_edit = true;
+            return;
+        }
         let data = Arc::new(data);
         self.drop_saved_past_pos();
         self.history.truncate(self.hist_pos + 1);
@@ -651,6 +676,22 @@ impl AudioFile {
         let n = self.history.len().saturating_sub(1);
         self.fmt_hist.resize(n, (self.bits, self.float));
         self.fmt_hist.push((self.bits, self.float));
+    }
+
+    /// A save format chosen without an edit step of its own (Properties' Save Format, a file
+    /// taken into a session's format): it holds for the steps since the last Convert Sample
+    /// Type, so Undo and Redo keep it (they brought back the format before the choice and Save
+    /// wrote that, ISSUES.md #611). Steps before a conversion keep theirs.
+    pub fn choose_format(&mut self, bits: u16, float: bool) {
+        if (self.bits, self.float) == (bits, float) {
+            return;
+        }
+        self.keep_fmt();
+        (self.bits, self.float) = (bits, float);
+        let from = self.history.iter().rposition(|(l, _)| l.starts_with("Convert Sample Type")).unwrap_or(0);
+        for e in self.fmt_hist.iter_mut().skip(from) {
+            *e = (bits, float);
+        }
     }
 
     /// Record the format of the steps so far before it changes (Convert Sample Type).
@@ -693,6 +734,16 @@ impl AudioFile {
     }
     /// Frame range of the selection or the whole file. A selection of no length (made any way)
     /// is the empty range at its place, never the whole file (ISSUES.md #542).
+    /// A selection with at least one frame in it. A zero-length one (Select to Start at 0,
+    /// Select to End at the end, an empty paste) selects nothing: Crop, Cut, Copy and the
+    /// processes leave the file and the clipboard alone (ISSUES.md #614).
+    pub fn selects_nothing(&self) -> bool {
+        self.selection.is_some() && {
+            let (a, b) = self.range();
+            b <= a
+        }
+    }
+
     pub fn range(&self) -> (usize, usize) {
         let r = self.data.rate as f64;
         let n = self.data.frames();
@@ -1019,6 +1070,9 @@ pub struct App {
     pub auto_scroll: bool,
     pub was_playing: bool,
     pub recording_at: Option<(f64, Option<usize>)>,
+    /// The file a Waveform recording goes into: the one current when it began (ISSUES #630:
+    /// a file switched to meanwhile got the take, at the old file's time).
+    pub recording_file: Option<u64>,
     pub noise_profile: Option<NoiseProfile>,
     /// Sound Remover: the sound model learned from a selection.
     pub sound_model: Option<NoiseProfile>,
@@ -1249,6 +1303,7 @@ impl App {
             panels: Panels {
                 stats: false,
                 freq: false,
+                console: false,
             },
             ws: crate::workspace::Workspaces::load(),
             spectral: false,
@@ -1262,6 +1317,7 @@ impl App {
             auto_scroll: true,
             was_playing: false,
             recording_at: None,
+            recording_file: None,
             noise_profile: None,
             sound_model: None,
             essential: Essential::default(),
@@ -2227,6 +2283,9 @@ impl App {
         // audio is read into it, so its clips sound again (as Relink Media would)
         if let Some(id) = known.filter(|id| self.offline.contains_key(id)) {
             self.status = format!("Importing {} — decoding runs in the background", p.display());
+            if let Some(f) = self.file_mut(id) {
+                f.importing = true;
+            }
             self.imports.start(id, p.to_path_buf(), None);
             return;
         }
@@ -2266,6 +2325,9 @@ impl App {
                 self.first_import_dir = Some(d.to_path_buf());
             }
         self.status = format!("Importing {name} — decoding runs in the background");
+        if let Some(f) = self.file_mut(id) {
+            f.importing = true;
+        }
         self.imports.start(id, p.to_path_buf(), None);
         if activate_audio && self.mode == Mode::Multitrack && self.session.is_none() {
             self.mode = Mode::Waveform;
@@ -2286,6 +2348,9 @@ impl App {
         }
         self.extra.session_media.insert(id);
         self.extra.session_brought.insert(id);
+        if let Some(f) = self.file_mut(id) {
+            f.importing = true;
+        }
         self.imports.start(id, p.to_path_buf(), self.engine.ctx.clone());
         id
     }
@@ -2297,6 +2362,12 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(40));
         }
         for mut event in self.imports.drain() {
+            // whatever came (audio, an error, a relink), the file is not loading any more
+            if !self.imports.is_pending(event.id)
+                && let Some(f) = self.file_mut(event.id)
+            {
+                f.importing = false;
+            }
             // a relink's audio (or an older import for a file a relink now points elsewhere)
             if self.extra.relinks.contains_key(&event.id) {
                 self.finish_relink(event);
@@ -2343,6 +2414,7 @@ impl App {
                         f.fresh_step = true;
                         f.hist_pos = 0;
                         f.saved_pos = Some(0);
+                        f.partial_read = prepared.partial.is_some();
                         f.keep_import_identity(event.disk_id);
                         // read on the worker (REVIEW item 14)
                         if let Some((bwf, meta)) = event.wav_meta.take() {
@@ -2351,6 +2423,18 @@ impl App {
                         }
                     }
                     self.status = format!("Opened {name}");
+                    if let Some(why) = &prepared.partial {
+                        let read = self.file(event.id).map(|f| f.data.duration()).unwrap_or(0.0);
+                        self.status = format!("Opened only part of {name}");
+                        self.message(
+                            "Only part of the file was read",
+                            &format!(
+                                "{}\n\nOnly part of this file could be read: {why}. It opened with what was read ({} of audio). Save will not write over the original, so the rest of it is not lost; use File > Save As to keep what was read.",
+                                event.path.display(),
+                                crate::audio::fmt_time(read)
+                            ),
+                        );
+                    }
                     // a session's media arrived: its clips sound now
                     if self.extra.session_media.remove(&event.id) {
                         self.mix_key.0 = u64::MAX;
@@ -2410,6 +2494,17 @@ impl App {
                     );
                 }
             }
+        }
+        // an edit tried on a file still loading was not made: say so (once per try; after the
+        // imports, so an "Opened" in the same frame does not hide it)
+        let mut refused = None;
+        for f in self.files.iter_mut() {
+            if std::mem::take(&mut f.refused_edit) {
+                refused = Some(f.name.clone());
+            }
+        }
+        if let Some(name) = refused {
+            self.status = format!("{name} is still loading: the edit was not made");
         }
     }
 
@@ -2622,6 +2717,7 @@ impl App {
     /// Show a message. A question on screen (a Sample Rate Mismatch, another message, the
     /// Save Changes prompt) is never replaced: the message waits and comes after it.
     pub fn message(&mut self, title: &str, body: &str) {
+        crate::console::log(crate::console::Level::Warn, "message", &format!("{title}: {body}"));
         self.show_dialog(Dialog::Message(title.into(), body.into()));
     }
 
@@ -2645,6 +2741,10 @@ impl App {
     /// preview stops with it).
     pub fn cancel_dialog(&mut self) {
         let Some(d) = self.dialog.take() else { return };
+        // a key being recorded for a command ends with its dialog: left set, every shortcut
+        // stayed off for the rest of the run (ISSUES.md #626)
+        self.extra.key_recording = None;
+        self.extra.key_conflict = None;
         if matches!(d, Dialog::Effect { .. }) {
             let was = self.engine.lock().preview.is_some();
             self.engine.lock().set_preview(None);
@@ -2799,6 +2899,15 @@ impl App {
             return false;
         }
         let Some(f) = self.file(id) else { return false };
+        // only part of the original was read: Save never writes that part over the whole file
+        if f.partial_read && !save_as && own {
+            let name = f.name.clone();
+            self.message(
+                "Save",
+                &format!("Only part of {name} could be read when it opened, so Save does not write over the original (the rest of it would be lost). Use File > Save As to keep what was read."),
+            );
+            return false;
+        }
         // like Audition: writing over a path that already exists asks first
         if (save_as || f.path.as_deref() != Some(path.as_path())) && path.exists() {
             self.dialog = Some(Dialog::ConfirmReplace { id, path });
@@ -2869,6 +2978,8 @@ impl App {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             f.saved_pos = Some(at);
+            // what is on disk there now is what the file holds
+            f.partial_read = false;
             f.refresh_disk_identity();
         }
         self.note_saved(path);
@@ -2945,6 +3056,10 @@ impl App {
     /// Apply an in-place process to the selection (or entire file) of the current file.
     pub fn process(&mut self, label: &str, f: impl FnOnce(&mut AudioData, usize, usize)) {
         let Some(file) = self.cur_mut() else { return };
+        if file.selects_nothing() {
+            self.status = format!("{label}: the selection is empty");
+            return;
+        }
         let (a, b) = file.range();
         let mut d = (*file.data).clone();
         f(&mut d, a, b);
@@ -2968,6 +3083,10 @@ impl App {
         f: impl FnOnce(&AudioData, usize, usize) -> AudioData,
     ) {
         let Some(file) = self.cur_mut() else { return };
+        if file.selects_nothing() {
+            self.status = format!("{label}: the selection is empty");
+            return;
+        }
         let (a, b) = file.range();
         let d = f(&file.data, a, b);
         file.push(label, d);
@@ -3192,7 +3311,7 @@ impl App {
             return;
         }
         if let Some(f) = self.cur()
-            && f.selection.is_some() {
+            && f.selection.is_some() && !f.selects_nothing() {
                 let (a, b) = f.range();
                 self.clipboard = Some(f.data.slice(a, b));
                 self.status = "Copied".into();
@@ -3205,7 +3324,7 @@ impl App {
             self.delete_active_clip();
             return;
         }
-        if self.cur().map(|f| f.selection.is_some()).unwrap_or(false) {
+        if self.cur().map(|f| f.selection.is_some() && !f.selects_nothing()).unwrap_or(false) {
             self.copy();
             self.delete_selection("Cut");
         }
@@ -3309,7 +3428,7 @@ impl App {
     }
     pub fn crop(&mut self) {
         let Some(f) = self.cur_mut() else { return };
-        if f.selection.is_none() {
+        if f.selection.is_none() || f.selects_nothing() {
             return;
         }
         let (a, b) = f.range();
@@ -3662,16 +3781,19 @@ impl App {
                     s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
                     (s.pos - start).abs() > 0.01
                 };
+                // the new start set under the lock that puts the flushed chains back (#341)
+                let set = move |s: &mut crate::engine::Shared| {
+                    s.pos = start;
+                    s.end = end;
+                    s.hold_end = false;
+                    s.loop_start = ls;
+                    s.playing = true;
+                };
                 if far {
-                    self.engine.flush_effects();
+                    self.engine.flush_effects_then(set);
+                } else {
+                    set(&mut self.engine.lock());
                 }
-                let mut s = self.engine.lock();
-                s.pos = start;
-                s.end = end;
-                s.hold_end = false;
-                s.loop_start = ls;
-                s.playing = true;
-                drop(s);
                 self.play_origin = start;
             }
             Mode::Multitrack => {
@@ -3704,17 +3826,19 @@ impl App {
                 };
                 let stop_after = (self.prefs.stop_at_end && !looping && !recording && end > 1e8)
                     .then_some(len);
+                let set = move |s: &mut crate::engine::Shared| {
+                    s.pos = start;
+                    s.end = end;
+                    s.hold_end = false;
+                    s.loop_start = ls;
+                    s.stop_after = stop_after;
+                    s.playing = true;
+                };
                 if (self.engine.lock().pos - start).abs() > 0.01 {
-                    self.engine.flush_effects();
+                    self.engine.flush_effects_then(set);
+                } else {
+                    set(&mut self.engine.lock());
                 }
-                let mut s = self.engine.lock();
-                s.pos = start;
-                s.end = end;
-                s.hold_end = false;
-                s.loop_start = ls;
-                s.stop_after = stop_after;
-                s.playing = true;
-                drop(s);
                 self.play_origin = start;
             }
         }
@@ -3743,17 +3867,20 @@ impl App {
         };
         let end = if self.mode == Mode::Waveform { end.min(len) } else { end };
         self.play();
+        let set = move |s: &mut crate::engine::Shared| {
+            if s.playing {
+                s.pos = start;
+                s.end = end;
+                // the post-roll's end stays where it is, whatever the mix does meanwhile
+                s.hold_end = true;
+                s.loop_start = start;
+                s.stop_after = None;
+            }
+        };
         if self.engine.lock().playing {
-            self.engine.flush_effects();
-        }
-        let mut s = self.engine.lock();
-        if s.playing {
-            s.pos = start;
-            s.end = end;
-            // the post-roll's end stays where it is, whatever the mix does meanwhile
-            s.hold_end = true;
-            s.loop_start = start;
-            s.stop_after = None;
+            self.engine.flush_effects_then(set);
+        } else {
+            set(&mut self.engine.lock());
         }
     }
 
@@ -3911,6 +4038,13 @@ The take is still open; save it with File > Save As."
                 "Some input was lost from this take: AudioCraft was too busy to keep up. The take is kept as recorded.",
             );
         }
+        self.place_take(rec);
+    }
+
+    /// A finished take goes where it was recorded: the armed tracks' clips (Multitrack), or
+    /// into the file recorded into at the time recording began (Waveform).
+    pub(crate) fn place_take(&mut self, rec: AudioData) {
+        let into = self.recording_file.take();
         let Some((mut at, track)) = self.recording_at.take() else {
             return;
         };
@@ -4010,8 +4144,11 @@ The take is still open; save it with File > Save As."
                 self.session_push("Record");
             }
             _ => {
-                let stem = self
-                    .cur()
+                // the file recorded into, even when another one is current now; a take begun
+                // with no file open (or whose file was closed) becomes a file of its own
+                let target = into.filter(|id| self.file(*id).is_some());
+                let stem = target
+                    .and_then(|id| self.file(id))
                     .map(|f| {
                         format!(
                             "{} take",
@@ -4024,7 +4161,7 @@ The take is still open; save it with File > Save As."
                     .unwrap_or_else(|| "Untitled Recording".into());
                 let take = rec.conform(rec.rate, rec.channels().min(2));
                 let saved = self.save_take(&take, &stem);
-                if let Some(f) = self.cur_mut() {
+                if let Some(f) = target.and_then(|id| self.file_mut(id)) {
                     let r = f.data.rate as f64;
                     let d = f.data.inserted((at * r) as usize, &rec);
                     let len = rec.duration();
@@ -5976,7 +6113,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.engine.ctx.clone();
         let busy = self.extra.clear_missing_busy.clone();
-        std::thread::spawn(move || {
+        let started = crate::par::spawn("clear-missing", move || {
             // the busy flag is let go however the worker ends (a panic included)
             struct Done(std::sync::Arc<std::sync::atomic::AtomicBool>);
             impl Drop for Done {
@@ -5993,6 +6130,11 @@ impl App {
                 c.request_repaint();
             }
         });
+        if let Err(e) = started {
+            self.extra.clear_missing_busy.store(false, Ordering::SeqCst);
+            self.status = format!("Could not start the check for missing files: {e}");
+            return false;
+        }
         self.extra.clear_missing = Some((self.extra.recent_gen, rx));
         self.extra.clear_missing_confirming = confirming;
         true

@@ -99,7 +99,19 @@ pub struct BatchRun {
     pub done: Receiver<String>,
 }
 
+/// What Stretch and Pitch's preview pieces were made from: (file id, audio version, selection).
+pub type StretchSource = (u64, u64, Option<(f64, f64)>);
+
 pub struct Extras {
+    /// Window > Console: its filter text, "warnings and errors only", and the lines seen.
+    pub console_filter: String,
+    pub console_errors_only: bool,
+    pub console_seen: u64,
+    /// Where Preferences' search field was last drawn: tells Esc in it from Esc in another
+    /// field (ISSUES.md #616).
+    pub prefs_search_rect: Option<egui::Rect>,
+    /// Where the Preferences window was last drawn (see `prefs_search_rect`).
+    pub prefs_window_rect: Option<egui::Rect>,
     /// The open sessions that are not the one being edited (see `sessions.rs`).
     pub parked: Vec<crate::sessions::ParkedSession>,
     /// Every open session's `uid`, in the order they were opened (the Files panel's order).
@@ -162,6 +174,10 @@ pub struct Extras {
     pub fx_clipboard: Vec<crate::dsp::EffectSlot>,
     /// The settings the Stretch and Pitch preview renders with (tempo, semitones, mode).
     pub stretch_settings: Option<(f32, f32, u8)>,
+    /// What the preview's pieces were rendered from: the file, its audio version and the
+    /// selection. Another file, an edit, Undo or a new selection lets them go (ISSUES #628: the
+    /// old selection's, edit's or file's stretched sound played on).
+    pub stretch_source: Option<StretchSource>,
     /// The file time the playhead was last shown at while the stretched sound played: a
     /// playhead somewhere else was moved by the person (a click, a scrub), and the preview seeks.
     pub stretch_shown: Option<f64>,
@@ -253,9 +269,10 @@ pub struct Extras {
     /// one starts until it is done.
     pub clear_missing_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Relinks waiting for their audio (read on a worker through the import queue): for each
-    /// file, the path asked for last and the session it was asked in. A result for another
-    /// path, or for a session no longer open, is dropped.
-    pub relinks: std::collections::HashMap<u64, (PathBuf, u64)>,
+    /// file, the path asked for last, the session it was asked in and the file's audio version
+    /// then. A result for another path, for a session no longer open, or for a file edited
+    /// meanwhile (ISSUES #404) is dropped.
+    pub relinks: std::collections::HashMap<u64, (PathBuf, u64, u64)>,
     /// How often Open Recent was added to: Clear Missing applies only to the list it checked.
     pub recent_gen: u64,
 }
@@ -263,6 +280,11 @@ pub struct Extras {
 impl Default for Extras {
     fn default() -> Self {
         Extras {
+            console_filter: String::new(),
+            console_errors_only: false,
+            console_seen: 0,
+            prefs_search_rect: None,
+            prefs_window_rect: None,
             parked: Vec::new(),
             session_order: Vec::new(),
             seeker: None,
@@ -310,6 +332,7 @@ impl Default for Extras {
             append_job: None,
             fx_clipboard: Vec::new(),
             stretch_settings: None,
+            stretch_source: None,
             stretch_shown: None,
             stretch_previewing: false,
             held_keys: Vec::new(),
@@ -532,6 +555,7 @@ impl App {
             Ok(()) => {
                 self.extra.live.rate = self.engine.lock().rec_rate;
                 self.recording_at = Some((at, track));
+                self.recording_file = if track.is_none() { self.current } else { None };
                 self.status = format!("Recording from {}", self.engine.in_device_name);
                 if self.mode == Mode::Multitrack && !self.is_playing() {
                     self.play();
@@ -896,7 +920,8 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let st = status.clone();
         let ctx = self.engine.ctx.clone();
-        std::thread::spawn(move || {
+        let refused = tx.clone();
+        let started = crate::par::spawn("batch", move || {
             let msg =
                 crate::commands::run_files_with(&inputs, &steps, &out_dir, &suffix, &|i, s| {
                     if let Ok(mut v) = st.lock()
@@ -912,6 +937,9 @@ impl App {
                 c.request_repaint();
             }
         });
+        if let Err(e) = started {
+            let _ = refused.send(format!("Cannot run the batch: {e}"));
+        }
         self.extra.batch = Some(BatchRun { status, done: rx });
     }
 
@@ -952,12 +980,16 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let (t, v) = (text.to_string(), voice.to_string());
         let ctx = self.engine.ctx.clone();
-        std::thread::spawn(move || {
+        let refused = tx.clone();
+        let started = crate::par::spawn("speech", move || {
             let _ = tx.send(crate::speech::synthesize_pitched(&t, &v, rate, pitch));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
         });
+        if let Err(e) = started {
+            let _ = refused.send(Err(format!("Could not start speaking: {e}")));
+        }
         self.extra.speech_job = Some((key, rx));
         self.extra.speech_then = then;
         self.extra.speech_status = "Speaking...".into();
@@ -1045,12 +1077,16 @@ impl App {
         let ctx = self.engine.ctx.clone();
         self.extra.download_cancel = Default::default();
         let cancel = self.extra.download_cancel.clone();
-        std::thread::spawn(move || {
+        let refused = tx.clone();
+        let started = crate::par::spawn("decoder-download", move || {
             let _ = tx.send(crate::ffmpeg::download_with(&id2, &cancel));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
         });
+        if let Err(e) = started {
+            let _ = refused.send(Err(format!("Could not start the download: {e}")));
+        }
         self.extra.download = Some((id.to_string(), rx));
         self.extra.download_status = "Downloading... (this can take a minute)".into();
     }

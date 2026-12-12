@@ -4358,7 +4358,8 @@ fn craft_track(ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, lo
             // the same height in a dialog's measuring run as when drawn (the labelled marks only
             // count once drawn), so the dialog never cuts off its last row
             ui.set_min_height(44.0);
-            f.show(ui);
+            let done = f.show(ui);
+            crate::cw::leave_on_enter(ui, &done.response);
         });
     });
     crate::cw::keep_steady(ui, key, fed, x);
@@ -4477,6 +4478,38 @@ impl Processor for DelayAll {
     }
     fn update(&mut self, _e: &Effect) -> bool {
         true
+    }
+}
+
+/// A stand-in effect for tests: panics on its block number `at` (counting from 0).
+#[cfg(test)]
+struct PanicAt {
+    at: usize,
+    seen: usize,
+}
+
+#[cfg(test)]
+impl Processor for PanicAt {
+    fn process(&mut self, _buf: &mut [Vec<f32>]) {
+        let n = self.seen;
+        self.seen += 1;
+        assert!(n != self.at, "a stand-in effect failing on purpose");
+    }
+    fn update(&mut self, _e: &Effect) -> bool {
+        true
+    }
+}
+
+/// For tests: a chain for `slot` whose processor panics on its block number `at`.
+#[cfg(test)]
+pub(crate) fn panicking_chain(slot: EffectSlot, at: usize, rate: f32) -> Chain {
+    Chain {
+        procs: vec![(Box::new(PanicAt { at, seen: 0 }), 1.0)],
+        slots: vec![slot],
+        rate,
+        spares: vec![None],
+        asked: vec![0],
+        ..Chain::default()
     }
 }
 
@@ -5854,6 +5887,9 @@ pub fn remove_dc(d: &mut AudioData, a: usize, b: usize) {
 
 /// Change speed (and pitch) of [a,b) by `ratio` (>1 faster).
 pub fn change_speed(d: &AudioData, a: usize, b: usize, ratio: f64) -> AudioData {
+    // as far as Stretch goes, 1 when not a number: a ratio near 0 asked the resampler for
+    // billions of samples and the allocation ended the program (ISSUES #422)
+    let ratio = if ratio.is_finite() { ratio.clamp(1.0 / STRETCH_MAX, 1.0 / STRETCH_MIN) } else { 1.0 };
     let seg = d.slice(a, b);
     // pretend the segment was recorded at rate*ratio, then convert back to the file rate
     let virt_rate = ((d.rate as f64) * ratio).round().max(1.0) as u32;

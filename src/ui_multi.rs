@@ -1240,8 +1240,18 @@ impl App {
     /// renamed the last step, and Undo then undid that (ISSUES.md #559).
     pub fn close_track_eq(&mut self) {
         self.track_eq_window = None;
-        if std::mem::take(&mut self.extra.track_eq_changed) {
+        if std::mem::take(&mut self.extra.track_eq_changed) && self.session_unrecorded() {
             self.session_push("Track EQ");
+        }
+    }
+
+    /// Whether the session differs from the undo step shown: an EQ change already recorded (on
+    /// the mouse's release) needs no step of its own; pushed anyway, it renamed the step in front
+    /// (a later Move Clip) or cut off Redo (ISSUES.md #612).
+    pub(crate) fn session_unrecorded(&self) -> bool {
+        match (self.session.as_ref(), self.session_hist.get(self.session_hist_pos)) {
+            (Some(s), Some((_, h))) => s.hist_state() != *h,
+            _ => false,
         }
     }
 
@@ -1252,11 +1262,13 @@ impl App {
         };
         let Some(s) = self.session.as_mut() else {
             self.track_eq_window = None;
+            self.extra.track_eq_changed = false;
             return;
         };
         let rate = s.rate as f32;
         let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else {
             self.track_eq_window = None;
+            self.extra.track_eq_changed = false;
             return;
         };
         let mut open = true;
@@ -3102,7 +3114,7 @@ impl App {
             Some(u64::MAX) => self.dialog = Some(crate::app::Dialog::Preferences),
             Some(id) => {
                 // another track's EQ in its place: what was changed in the one before is a step
-                if self.track_eq_window.is_some_and(|w| w != id) && std::mem::take(&mut self.extra.track_eq_changed) {
+                if self.track_eq_window.is_some_and(|w| w != id) && std::mem::take(&mut self.extra.track_eq_changed) && self.session_unrecorded() {
                     self.session_push("Track EQ");
                 }
                 self.track_eq_window = Some(id)

@@ -65,7 +65,11 @@ fn profile_dir(out_dir: &Path) -> Option<PathBuf> {
 }
 
 fn main() {
-    // both names: Linux and macOS copy `ffmpeg` (REVIEW item 180)
+    // both names: Linux and macOS copy `ffmpeg` (REVIEW item 180). Only files that exist are
+    // watched: Cargo takes a missing one as changed, and the script ran again on every build,
+    // reading the 138 MB ffmpeg.exe each time (ISSUES #570). The folder they live in is watched
+    // too, so a binary added later (or one removed) still runs it again.
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     for file in [
         "vendor/ffmpeg/bin/ffmpeg.exe",
         "vendor/ffmpeg/bin/ffmpeg",
@@ -73,8 +77,14 @@ fn main() {
         "vendor/ffmpeg/COPYING.GPLv3.txt",
         "vendor/ffmpeg/NOTICE.md",
     ] {
-        println!("cargo:rerun-if-changed={file}");
+        if here.join(file).exists() {
+            println!("cargo:rerun-if-changed={file}");
+        }
     }
+    if let Some(dir) = ["vendor/ffmpeg/bin", "vendor/ffmpeg"].into_iter().find(|d| here.join(d).is_dir()) {
+        println!("cargo:rerun-if-changed={dir}");
+    }
+    println!("cargo:rerun-if-changed=build.rs");
 
     let Ok(out_dir) = env::var("OUT_DIR") else {
         return;

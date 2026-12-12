@@ -224,6 +224,44 @@ pub fn doppler(d: &mut AudioData, a: usize, b: usize, p: &Doppler) {
 /// hand-over file (its port and token; REVIEW item 108).
 const NOT_SETTINGS: [&str; 1] = ["instance.json"];
 
+/// Preferences that belong to this computer, never taken from a settings file: which programs
+/// it runs as the video decoder, and whether and how AI assistants may connect (a file someone
+/// sends could name a program, or turn the server on with no confirmation; ISSUES.md #400).
+const LOCAL_PREFS: [&str; 8] = [
+    "video_decoder_exe",
+    "video_decoder_folder",
+    "video_decoder_repos",
+    "mcp_enabled",
+    "mcp_level",
+    "mcp_confirm",
+    "mcp_port",
+    "mcp_rate_per_min",
+];
+
+/// `LOCAL_PREFS` in an imported preferences file set back to this computer's (`mine`), or
+/// left out (their defaults) when there are none yet.
+fn keep_local_prefs(content: &mut serde_json::Value, mine: Option<&serde_json::Value>) {
+    let Some(o) = content.as_object_mut() else {
+        return;
+    };
+    for k in LOCAL_PREFS {
+        match mine.and_then(|m| m.get(k)) {
+            Some(v) => {
+                o.insert(k.to_string(), v.clone());
+            }
+            None => {
+                o.remove(k);
+            }
+        }
+    }
+}
+
+/// One of `NOT_SETTINGS`, in any letter case: on Windows and macOS `Instance.json` is the
+/// same file as `instance.json` (ISSUES.md #514).
+fn not_settings(name: &str) -> bool {
+    NOT_SETTINGS.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// Blank every access token in a settings file's content: a settings file is meant for another
 /// computer or person, never a key to this AudioCraft (REVIEW item 108).
 fn without_secrets(v: &mut serde_json::Value) {
@@ -249,7 +287,7 @@ pub fn export_settings(dir: &Path, out: &Path) -> Result<usize, String> {
     for e in rd.flatten() {
         let p = e.path();
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if NOT_SETTINGS.contains(&name.as_str()) {
+        if not_settings(&name) {
             continue;
         }
         if p.extension().map(|x| x == "json").unwrap_or(false)
@@ -291,11 +329,19 @@ pub fn import_settings(dir: &Path, input: &Path) -> Result<usize, String> {
             .map(|f| f.to_string_lossy() == name.as_str())
             .unwrap_or(false)
             && name.ends_with(".json")
-            && !NOT_SETTINGS.contains(&name.as_str());
+            && !not_settings(name);
         if !safe {
             continue;
         }
-        let s = serde_json::to_string_pretty(content).map_err(|e| e.to_string())?;
+        // no access token comes in with a settings file: this computer keeps its own
+        // (ISSUES.md #513); nor the programs it runs and how assistants may reach it (#400)
+        let mut content = content.clone();
+        without_secrets(&mut content);
+        if name.eq_ignore_ascii_case("preferences.json") {
+            let mine = std::fs::read_to_string(dir.join(name)).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+            keep_local_prefs(&mut content, mine.as_ref());
+        }
+        let s = serde_json::to_string_pretty(&content).map_err(|e| e.to_string())?;
         audio::write_atomic(&dir.join(name), s.as_bytes())?;
         n += 1;
     }
@@ -787,11 +833,19 @@ impl App {
             // the running AudioCraft takes them now: what it holds would otherwise be written
             // back over them at its next save (a panel moved, a file opened; REVIEW item 108).
             // The access token stays this computer's own.
-            let token = std::mem::take(&mut self.prefs.mcp_token);
+            let mine = self.prefs.clone();
             self.prefs = crate::prefs::load();
-            if self.prefs.mcp_token.is_empty() {
-                self.prefs.mcp_token = token;
-            }
+            // always this computer's own: a file that named one could know the token of a
+            // server it turned on (ISSUES.md #513), or name a program to run (#400)
+            self.prefs.mcp_token = mine.mcp_token;
+            self.prefs.mcp_enabled = mine.mcp_enabled;
+            self.prefs.mcp_level = mine.mcp_level;
+            self.prefs.mcp_confirm = mine.mcp_confirm;
+            self.prefs.mcp_port = mine.mcp_port;
+            self.prefs.mcp_rate_per_min = mine.mcp_rate_per_min;
+            self.prefs.video_decoder_exe = mine.video_decoder_exe;
+            self.prefs.video_decoder_folder = mine.video_decoder_folder;
+            self.prefs.video_decoder_repos = mine.video_decoder_repos;
             crate::prefs::set_live(&self.prefs);
             crate::prefs::save(&self.prefs);
             self.ws = crate::workspace::Workspaces::load();

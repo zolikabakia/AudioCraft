@@ -9,6 +9,240 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.31.8 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Splitting a clip** inside a long fade leaves each part a fade that fits it (405).
+- **Damaged sessions:** a clip group id near the largest number no longer gives every new
+  track and clip the same id (403).
+- **Speed change:** an extreme or invalid speed is limited, never an attempt to make billions
+  of samples (422).
+- **Essential Sound:** Apply with Reduce Noise no longer hangs on a file with a sample rate of
+  6 Hz or less (627).
+- **Undo:** typing a marker's name (or another name) is one undo step once you leave the field,
+  not one per letter (638).
+
+## 0.31.7 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Never crash when the system runs out of threads:** video playback, frame previews, video
+  import, the decoder check, the spectrogram, waveform peaks, batch processing, speech, the
+  decoder download and Clear Missing now give an error or try again instead of closing
+  AudioCraft (413, 525, 563, 594).
+- **Exports:** an effect that fails inside a multi-core export now makes the export report a
+  failure, instead of a silent gap and clips rendered without their effects (488).
+- **Audio inputs:** if the check of how many inputs a device has gives no answer, it is asked
+  again, so an 8-input interface no longer stays at 2 inputs (375).
+
+## 0.31.6 (2026-12-12)
+
+### Fixed (ISSUES.md)
+- **Releases:** a newer push no longer cuts off a release halfway (a release missing
+  downloads is completed from the same build), and the Build workflow started by hand on a
+  branch no longer publishes a release (433, 578).
+- **Installer:** a file opened through the installer by a relative path is found (437); a
+  second copy installed with `--dir` and its uninstall leave the first copy's Settings entry and
+  shortcuts alone (438, 580); uninstall still removes the files when audiocraft.exe is already
+  gone (439); a shortcut that can't be made no longer stops the install before it is listed
+  in Settings (581); a folder with `%` in its name is removed after uninstall (586).
+- **Time ruler:** minute marks no longer read "2:60" (552).
+- **Icon:** a size of 0 no longer panics (567).
+
+## 0.31.5 (2026-12-11)
+
+### Fixed (ISSUES.md) — the Windows installer
+- **Uninstall** no longer leaves uninstall.exe and the folder behind when its closing message
+  stays open a while (569); with AudioCraft still running it asks to close it first and removes
+  nothing until then, and names any file it could not delete (575).
+- **Paths with a typographic apostrophe** (O’Brien) no longer make the install fail (571).
+- **OneDrive Desktop:** the desktop and Start menu shortcuts go where Windows keeps them, so
+  they are seen, kept by updates and removed by uninstall (572).
+- **Choosing another folder** installs into an AudioCraft folder inside it, so files already
+  there are never replaced or later deleted (573).
+- **Updates on a profile with letters such as é** read the installed copy's folder correctly
+  (574).
+
+## 0.31.4 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Appearance:** with Brightness or Saturation moved, the colours are worked out once per
+  setting instead of on every lookup, so the interface no longer stutters (450).
+- **Faster builds:** a build with nothing changed no longer runs the build script again
+  (570).
+- **Tests:** the tests for items 92, 93, 372, 390 and 493 now reach the checks they are
+  about, so they fail when the fix is undone (462, part of 622).
+
+## 0.31.3 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Recording under heavy load:** with a busy mix, short input blocks no longer give up while
+  the playback holds the engine for its own block, so real input is no longer replaced by
+  silence in the take (340).
+- **Effects cleared while recording or seeking:** playback keeps time with the take while
+  effects are cleared, and the new start is set together with the cleared effects, so no
+  sound from the old place leaks into them (341).
+- **Clip effects with latency:** such a clip now plays in time with the other clips, and its
+  last samples are no longer cut (485).
+- **Plug-ins on files with more than two channels:** the channels the plug-in does not process
+  are delayed by its latency, so every channel stays in step (490).
+
+## 0.31.2 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Files that can only be read in part:** when reading a file stops partway (a network share
+  that drops, a damaged file) AudioCraft now says so and opens what was read; Save no longer
+  writes that part over the whole original (use Save As) (371).
+- **Relink Media:** an edit made while a relink is still reading the new audio is kept; the
+  relink is not applied and its row says why (404).
+- **Damaged or hostile sessions:** the keyframes of a whole session are limited too (200,000
+  in all), so many clips full of keyframes can no longer run AudioCraft out of memory (600).
+- **VST3 plug-ins:** a plug-in remembered from an earlier scan is loaded only from a folder in
+  use now (`AUDIOCRAFT_PLUGIN_PATH`, or the standard folders and your added ones) (360).
+
+## 0.31.1 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Fade handles:** after Undo, a later fade (for example Favorites > Fade Out) is no longer
+  taken for the handle fades; dragging a handle keeps that step instead of cutting it from the
+  history and bringing back the undone fade (625).
+- **Stretch and Pitch preview:** a new selection, an edit, Undo or another file renders the
+  preview again, instead of playing the old selection's or file's stretched sound (628).
+- **Recording in the Waveform editor:** the take goes into the file it was recorded into, even
+  when another file was opened meanwhile; if that file was closed, the take becomes a file of
+  its own (630).
+- **Files still loading:** an edit on a file whose audio is still being read is refused, and
+  the status bar says so, instead of being made and then lost when the audio arrived (633).
+
+## 0.31.0 (2026-12-11)
+
+### Added
+- **Window > Console** (also a command, `window.console`): everything AudioCraft reports in
+  one window: the status bar's messages, message boxes, AI assistant activity, and every
+  warning and error the program and its plug-ins write (crash reports included). A filter,
+  "Warnings and errors only", Clear, Copy and Save As. The newest 10,000 lines are kept.
+- **Save to a log file** (a switch in the Console, kept in the preferences, off by default):
+  every line is also written to a file of the day, `Logs/audiocraft-<date>.log` in the
+  settings folder (Open Log Folder shows it); a crash's report is kept there too.
+
+## 0.30.11 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Save format and Undo:** a format chosen in the Properties panel (or set when a file goes
+  into a session) is kept by Undo and Redo, instead of Save quietly writing the old one (611);
+  after Relink Media, Undo no longer brings back the old file's bit depth (615).
+- **Track EQ:** closing it no longer renames another edit's undo step (for example a clip move
+  made after the EQ change) or cuts off Redo (612).
+- **Keyboard Shortcuts:** if that dialog is closed from outside while a key is being recorded
+  (another question takes its place), the shortcuts work again afterwards (626).
+
+## 0.30.10 (2026-12-11)
+
+### Fixed
+- **Number fields:** pressing Enter in a number or time field you type in (Preferences, an
+  effect's number boxes and sliders, the Properties panel, Match Loudness, the Selection/View
+  times, dialogs) takes the number and ends the editing; the field kept its caret, so nothing
+  seemed to happen until a click elsewhere.
+
+## 0.30.9 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Delays while playing:** a new Delay, Analog Delay or Chorus/Flanger no longer makes its
+  lines on the audio thread (595), and an Analog Delay whose time and spread together are very
+  long no longer grows them there (607). Guitar Suite's Mix going below 100 % while playing no
+  longer allocates there either (608).
+- **Shift+Delete on Windows** (sent by Windows as a Cut) is always Ripple Delete, never Cut
+  (613).
+- **An empty selection** (Select to Start at the start, Select to End at the end) makes Crop,
+  Cut, Copy and the effects do nothing, instead of emptying the file or the clipboard (614).
+- **Preferences:** Esc in a text field such as the port no longer closes the window and undoes
+  every change; only Esc in the search clears the search (616).
+
+## 0.30.8 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Opening several files at once from Explorer** opens them in one AudioCraft window: starts
+  at the same moment no longer each open a window of their own (504).
+- **Handing files to the running AudioCraft:** a new start sends the file paths and the
+  hand-over key only after the program listening has proved it is that AudioCraft (another
+  program on a left-over port learns nothing; 505).
+- **AI assistant requests:** in a batch, the steps that move the selection or the playhead are
+  shown in the Allow window with the change they lead to, in the order they run (492).
+
+## 0.30.7 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **AI assistant requests (Allow / Deny):** the window names the very clip, effect and
+  keyframe a change acts on, and a command shows the selection and playhead it will use; if
+  any of them changed before you answer, Allow refuses it instead of acting on something else
+  (386, 387). Every argument of a change is shown in full (388). A change whose assistant
+  already gave up waiting is never run on Allow, so it can't run twice (389). The Allow buttons
+  wake a moment after the window appears, so a click meant for the timeline can't allow a
+  change (497). While a dialog waits for you, assistants can only look (498).
+
+## 0.30.6 (2026-12-11)
+
+### Fixed
+- **"Unsupported 16-Bit Application" window:** AudioCraft never starts a file named `.exe`
+  that is not a Windows program (a stub, a broken or cut-off download, a text file named
+  `ffmpeg.exe`) when it looks for or checks a video decoder; Windows showed that window and
+  waited for a click. A test for 0.30.4 started such a file and held the whole test run.
+
+## 0.30.5 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Decoder downloads (Preferences > Video):** a downloaded build replaces the one already
+  there only once it is checked to run on this computer (359); the old build is moved aside
+  and comes back whole if the new one can't be put in place, and no staging folder stays
+  behind (358).
+- **Decoder downloads on Linux and macOS:** a build unpacked under a group-writable umask
+  (002, common on Linux) and AudioCraft's data folder are made the person's own, so the build
+  is found right after the download (351, 507).
+
+## 0.30.4 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Video import:** the system's FFmpeg on PATH is used only when it runs (and, on Linux and
+  macOS, passes the ownership checks), as for export; a stub or broken one is not (377).
+- **Import Application Settings:** a settings file no longer chooses the program AudioCraft
+  runs as the video decoder, nor turns the AI assistants' server on or changes how it asks:
+  this computer's own values stay (400).
+- **Sessions on Windows:** a media path written in a device form that reaches a server
+  (`\\.\UNC\...`, `\\?\GLOBALROOT\Device\Mup\...`) counts as a network path, so opening a
+  session someone sent never connects to that server (512).
+
+## 0.30.3 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Decoders:** a decoder folder given as a relative path in Preferences > Video is no longer
+  searched (a program planted in the working folder could run on an export); on Linux and
+  macOS what a chosen folder holds passes the same ownership checks as any other (376).
+- **Decoders:** checking a decoder's version gives up after its 5 s limit even when the
+  program leaves a helper holding its output (Preferences > Video no longer hangs; 378).
+- **Decoders:** a download being unpacked (the hidden `.staging` folder) is never listed as an
+  installed decoder or run (503).
+- **Import Application Settings:** a settings file can no longer set this computer's AI
+  assistant access token (513), nor write the hand-over file under another letter case such as
+  `Instance.json` (514).
+
+## 0.30.2 (2026-12-11)
+
+### Fixed (ISSUES.md)
+- **Play:** a moment when the audio thread could not get to the engine while nothing was
+  playing no longer skips the start of the next Play (or cuts the start of a take); only blocks
+  missed during the same playback are made up for (350).
+- **Record:** input blocks missed before Record (monitoring, nothing recording) no longer start
+  the new take with silence; missed input goes only into the take that was recording (367).
+
+## 0.30.1 (2026-12-11)
+
+### Fixed (automated review fix list)
+- **Dependencies:** serde_json 1.0.154 -> 1.0.157 (RUSTSEC-2026-0649, -0650, -0659: a JSON
+  value from an untrusted file could overflow the stack, skip validation or give a bad error
+  message); serde, serde_core and serde_derive 1.0.229 (yanked) -> 1.0.230. Vendored from
+  crates.io with their checksums checked.
+- Not changed: chrono, ttf-parser, zbus_names, zvariant and zvariant_derive are reported as
+  unmaintained (no fixed version exists); they come in through other libraries.
+
 ## 0.30.0 (2026-12-10)
 
 ### Added

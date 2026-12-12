@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-10: 278 open issues** (0 High, 85 Medium, 193 Low; 249 open, 19 fixed in part, 10 fixed and not verified yet).
+**On 2026-12-12: 278 open issues** (0 High, 85 Medium, 193 Low; 172 open, 20 fixed in part, 86 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -10,30 +10,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
-| 340 | Audio engine | Medium | Under heavy load the input callbacks give up and write silence into the take | Open | 2026-12-08 |  |
-| 341 | Audio engine | Medium | Flushing effects pauses playback while a take records, and can let old audio into the cleared effects | Open | 2026-12-08 |  |
-| 350 | Audio engine | Medium | Blocks missed while stopped are skipped from the start of the next Play | Open | 2026-12-08 |  |
+| 340 | Audio engine | Medium | Under heavy load the input callbacks give up and write silence into the take | Fixed | 2026-12-08 | 2026-12-11 |
+| 341 | Audio engine | Medium | Flushing effects pauses playback while a take records, and can let old audio into the cleared effects | Fixed | 2026-12-08 | 2026-12-11 |
+| 350 | Audio engine | Medium | Blocks missed while stopped are skipped from the start of the next Play | Fixed | 2026-12-08 | 2026-12-11 |
 | 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Open | 2026-12-08 |  |
+| 367 | Audio engine | Medium | Input blocks missed before Record are written into the new take as silence | Fixed | 2026-12-08 | 2026-12-11 |
 | 368 | Audio engine | Medium | Extra output devices still wait on the engine lock without a limit | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Open | 2026-12-08 |  |
+| 375 | Audio engine | Low | If the input probe thread can't start, the input count stays at 2 for the session | Fixed | 2026-12-08 | 2026-12-12 |
 | 482 | Audio engine | Medium | Fader, pan and Mute automation act early by the track rack's latency | Fixed | 2026-12-09 | 2026-12-10 |
 | 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-09 |  |
 | 484 | Audio engine | Medium | With a latent effect on the Master, the metronome is late by its latency | Fixed | 2026-12-09 | 2026-12-10 |
-| 485 | Audio engine | Medium | Clip effects with latency are not compensated, and their last samples are lost | Open | 2026-12-09 |  |
+| 485 | Audio engine | Medium | Clip effects with latency are not compensated, and their last samples are lost | Fixed | 2026-12-09 | 2026-12-11 |
 | 486 | Audio engine | Medium | Any edit during playback briefly puts automated effects back to their static settings | Fixed | 2026-12-09 | 2026-12-10 |
 | 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 488 | Audio engine | Low | A panic in one worker of a parallel export is dropped, and the export reports success | Open | 2026-12-09 |  |
-| 490 | Audio engine | Medium | A plug-in on a file with more than two channels processes only channels 1-2 | Open | 2026-12-09 |  |
+| 488 | Audio engine | Low | A panic in one worker of a parallel export is dropped, and the export reports success | Fixed | 2026-12-09 | 2026-12-12 |
+| 490 | Audio engine | Medium | A plug-in on a file with more than two channels processes only channels 1-2 | Fixed | 2026-12-09 | 2026-12-11 |
 | 591 | Audio engine | Medium | An extra output device now plays dropouts and falls behind the main one under load (#368's change) | Fixed | 2026-12-09 | 2026-12-09 |
 | 592 | Audio engine | Medium | After a band count change while playing, automating an EQ copies it on the audio thread again (#352 back) | Fixed | 2026-12-09 | 2026-12-09 |
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
-| 594 | Audio engine | Low | Building waveform peaks can still crash when no thread can start (#369 in part) | Open | 2026-12-09 |  |
+| 594 | Audio engine | Low | Building waveform peaks can still crash when no thread can start (#369 in part) | Fixed | 2026-12-09 | 2026-12-12 |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 354 | Security and network | Low | A silent program on the recorded port can hold startup for 6 to 12 s | Open | 2026-12-08 |  |
-| 376 | Security and network | Medium | Export can run an ffmpeg found through a relative decoder folder | Open | 2026-12-08 |  |
-| 377 | Security and network | Medium | Video import still takes PATH's ffmpeg without checking it runs or can be trusted | Open | 2026-12-08 |  |
-| 378 | Security and network | Medium | A version probe can still hang the interface after its 5 s limit | Open | 2026-12-08 |  |
+| 376 | Security and network | Medium | Export can run an ffmpeg found through a relative decoder folder | Fixed | 2026-12-08 | 2026-12-11 |
+| 377 | Security and network | Medium | Video import still takes PATH's ffmpeg without checking it runs or can be trusted | Fixed | 2026-12-08 | 2026-12-11 |
+| 378 | Security and network | Medium | A version probe can still hang the interface after its 5 s limit | Fixed | 2026-12-08 | 2026-12-11 |
 | 379 | Security and network | Low | A hand-over can drop some of its files without a word | Open | 2026-12-08 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 381 | Security and network | Low | `instance.json` can name a listener that never answers | Open | 2026-12-08 |  |
@@ -41,23 +41,23 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
 | 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Open | 2026-12-08 |  |
-| 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Open | 2026-12-09 |  |
-| 504 | Security and network | Medium | Opening several files at once from Explorer opens several AudioCraft windows | Open | 2026-12-09 |  |
-| 505 | Security and network | Medium | A new start sends its token and file paths before it knows the listener is AudioCraft | Open | 2026-12-09 |  |
+| 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Fixed | 2026-12-09 | 2026-12-11 |
+| 504 | Security and network | Medium | Opening several files at once from Explorer opens several AudioCraft windows | Fixed | 2026-12-09 | 2026-12-11 |
+| 505 | Security and network | Medium | A new start sends its token and file paths before it knows the listener is AudioCraft | Fixed | 2026-12-09 | 2026-12-11 |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
-| 507 | Security and network | Medium | On Linux with umask 002 a downloaded decoder is refused right after the download | Open | 2026-12-09 |  |
+| 507 | Security and network | Medium | On Linux with umask 002 a downloaded decoder is refused right after the download | Fixed | 2026-12-09 | 2026-12-11 |
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Open | 2026-12-09 |  |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-09 |  |
-| 512 | Security and network | Medium | A session can still make AudioCraft contact a network server through a device path | Open | 2026-12-09 |  |
-| 513 | Security and network | Medium | Importing Application Settings can set this computer's MCP token to one the file chose | Open | 2026-12-09 |  |
-| 514 | Security and network | Medium | A settings file can still write instance.json by changing its letter case | Open | 2026-12-09 |  |
+| 512 | Security and network | Medium | A session can still make AudioCraft contact a network server through a device path | Fixed | 2026-12-09 | 2026-12-11 |
+| 513 | Security and network | Medium | Importing Application Settings can set this computer's MCP token to one the file chose | Fixed | 2026-12-09 | 2026-12-11 |
+| 514 | Security and network | Medium | A settings file can still write instance.json by changing its letter case | Fixed | 2026-12-09 | 2026-12-11 |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
-| 386 | MCP | Medium | After Allow, a change can land on another clip, effect or keyframe than the one shown | Open | 2026-12-08 |  |
-| 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Open | 2026-12-08 |  |
-| 388 | MCP | Medium | The Allow window can hide part of a change | Open | 2026-12-08 |  |
-| 389 | MCP | Medium | A change can run after the assistant was told 504 and retried | Open | 2026-12-08 |  |
+| 386 | MCP | Medium | After Allow, a change can land on another clip, effect or keyframe than the one shown | Fixed | 2026-12-08 | 2026-12-11 |
+| 387 | MCP | Medium | The assistant can change the selection while its command waits for Allow | Fixed | 2026-12-08 | 2026-12-11 |
+| 388 | MCP | Medium | The Allow window can hide part of a change | Fixed | 2026-12-08 | 2026-12-11 |
+| 389 | MCP | Medium | A change can run after the assistant was told 504 and retried | Fixed | 2026-12-08 | 2026-12-11 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Open | 2026-12-08 |  |
 | 392 | MCP | Low | At "Navigate & play" the assistant can change the saved session through the metronome | Open | 2026-12-08 |  |
 | 393 | MCP | Low | The Allow window promises Ctrl+Z for commands that have no undo | Open | 2026-12-08 |  |
@@ -65,48 +65,48 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 396 | MCP | Low | add_clip can make a 257th track, and moving or removing a clip ignores its group | Open | 2026-12-08 |  |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Open | 2026-12-08 |  |
 | 398 | MCP | Low | A failed MCP server start is retried every frame | Open | 2026-12-08 |  |
-| 492 | MCP | Medium | In a batch, the Allow window hides the navigation calls that decide what the edit acts on | Open | 2026-12-09 |  |
+| 492 | MCP | Medium | In a batch, the Allow window hides the navigation calls that decide what the edit acts on | Fixed | 2026-12-09 | 2026-12-11 |
 | 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
 | 495 | MCP | Low | At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation | Open | 2026-12-09 |  |
 | 496 | MCP | Low | The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo | Open | 2026-12-09 |  |
-| 497 | MCP | Medium | The Allow window can be clicked by accident the moment it appears | Open | 2026-12-09 |  |
-| 498 | MCP | Medium | Edit tools still run while a dialog waits for the person | Open | 2026-12-09 |  |
+| 497 | MCP | Medium | The Allow window can be clicked by accident the moment it appears | Fixed | 2026-12-09 | 2026-12-11 |
+| 498 | MCP | Medium | Edit tools still run while a dialog waits for the person | Fixed | 2026-12-09 | 2026-12-11 |
 | 499 | MCP | Low | A request found stale near the time limit gets an empty 202 and the assistant waits for ever | Open | 2026-12-09 |  |
 | 500 | MCP | Low | The Origin check accepts a local origin with no port | Open | 2026-12-09 |  |
 | 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Open | 2026-12-09 |  |
 | 502 | MCP | Low | Requests queued when MCP settings change are told "did not answer in time" | Open | 2026-12-09 |  |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
 | 597 | MCP | Low | A lane on a setting with a non-finite range gets "the effect is no longer there" | Open | 2026-12-09 |  |
-| 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Open | 2026-12-08 |  |
+| 351 | Files: open, import, export | Medium | On Linux a downloaded FFmpeg build can be ignored afterwards | Fixed | 2026-12-08 | 2026-12-11 |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Open | 2026-12-08 |  |
-| 359 | Files: open, import, export | Medium | A downloaded decoder that doesn't run still replaces a working one | Open | 2026-12-08 |  |
+| 358 | Files: open, import, export | Medium | A decoder download that can't be put in place deletes the build already there | Fixed | 2026-12-08 | 2026-12-11 |
+| 359 | Files: open, import, export | Medium | A downloaded decoder that doesn't run still replaces a working one | Fixed | 2026-12-08 | 2026-12-11 |
 | 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Open | 2026-12-08 |  |
+| 371 | Files: open, import, export | Medium | A file that fails partway through decoding opens as if complete | Fixed | 2026-12-08 | 2026-12-11 |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Open | 2026-12-08 |  |
 | 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Open | 2026-12-08 |  |
-| 400 | Files: open, import, export | Medium | Imported settings choose which program AudioCraft runs as the video decoder | Open | 2026-12-08 |  |
-| 403 | Files: open, import, export | Low | A group id near u64::MAX in a session gives every new track and clip the same id | Open | 2026-12-08 |  |
-| 404 | Files: open, import, export | Medium | Relinking a file can throw away edits made while its audio is read | Open | 2026-12-08 |  |
-| 405 | Files: open, import, export | Low | After a split, each part keeps a fade that can be longer than itself | Open | 2026-12-08 |  |
+| 400 | Files: open, import, export | Medium | Imported settings choose which program AudioCraft runs as the video decoder | Fixed | 2026-12-08 | 2026-12-11 |
+| 403 | Files: open, import, export | Low | A group id near u64::MAX in a session gives every new track and clip the same id | Fixed | 2026-12-08 | 2026-12-12 |
+| 404 | Files: open, import, export | Medium | Relinking a file can throw away edits made while its audio is read | Fixed | 2026-12-08 | 2026-12-11 |
+| 405 | Files: open, import, export | Low | After a split, each part keeps a fade that can be longer than itself | Fixed | 2026-12-08 | 2026-12-12 |
 | 406 | Files: open, import, export | Low | A video whose sound runs far past its claimed length fills memory | Open | 2026-12-08 |  |
 | 408 | Files: open, import, export | Low | A .sesx save lowers envelope volumes above +6 dB without a word | Open | 2026-12-08 |  |
 | 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Open | 2026-12-08 |  |
 | 410 | Files: open, import, export | Low | An import can stay "loading" for ever when reading its metadata panics | Open | 2026-12-08 |  |
 | 411 | Files: open, import, export | Low | On Unix, opening a session that is a FIFO or device never finishes | Open | 2026-12-08 |  |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Open | 2026-12-08 |  |
-| 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Open | 2026-12-08 |  |
+| 413 | Files: open, import, export | Low | Video playback and export threads still panic when the system refuses a thread | Fixed | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
 | 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Open | 2026-12-09 |  |
 | 521 | Files: open, import, export | Medium | Close Unused Media closes files that undo steps still need | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 523 | Files: open, import, export | Low | Insert Files and Open Append open their dialog showing only session files | Open | 2026-12-09 |  |
 | 524 | Files: open, import, export | Low | With Native preview, a video claiming a huge width makes a gigabyte frame per request | Open | 2026-12-09 |  |
-| 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Open | 2026-12-09 |  |
+| 525 | Files: open, import, export | Low | More thread starts in video import and the version probe panic when the system refuses a thread | Fixed | 2026-12-09 | 2026-12-12 |
 | 590 | Files: open, import, export | Low | Every AIFF and FLAC file opens as 32-bit, whatever its depth | Open | 2026-12-09 |  |
 | 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
-| 600 | Files: open, import, export | Medium | A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) | Open | 2026-12-09 |  |
+| 600 | Files: open, import, export | Medium | A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) | Fixed | 2026-12-09 | 2026-12-11 |
 | 601 | Files: open, import, export | Medium | File > Close still breaks Undo for a file an undo step uses (#521 in part) | Fixed | 2026-12-09 | 2026-12-09 |
 | 602 | Files: open, import, export | Low | A copied clip can paste back silent after a relink or Close Unused Media | Open | 2026-12-09 |  |
 | 603 | Files: open, import, export | Low | The export name typed is shortened or replaced without a word | Open | 2026-12-09 |  |
@@ -114,7 +114,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Open | 2026-12-09 |  |
 | 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Open | 2026-12-09 |  |
 | 342 | Effects and plug-ins | Medium | An open plug-in editor can stay on the old instance after the playing one is replaced | Fixed | 2026-12-08 | 2026-12-10 |
-| 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Open | 2026-12-08 |  |
+| 360 | Effects and plug-ins | Medium | A remembered VST3 is loaded from folders no longer in use | Fixed | 2026-12-08 | 2026-12-11 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
@@ -123,7 +123,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Open | 2026-12-08 |  |
 | 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Open | 2026-12-08 |  |
 | 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Open | 2026-12-08 |  |
-| 422 | Effects and plug-ins | Low | `change_speed` has no ratio limit (hardening) | Open | 2026-12-08 |  |
+| 422 | Effects and plug-ins | Low | `change_speed` has no ratio limit (hardening) | Fixed | 2026-12-08 | 2026-12-12 |
 | 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Open | 2026-12-08 |  |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Open | 2026-12-08 |  |
 | 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
@@ -138,9 +138,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 534 | Effects and plug-ins | Low | Bypassing a plug-in from the Plug-ins panel can't be undone | Open | 2026-12-09 |  |
 | 535 | Effects and plug-ins | Low | Vocal Tract says "igh" words as "ei" | Open | 2026-12-09 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Open | 2026-12-09 |  |
-| 595 | Effects and plug-ins | Medium | New delays reserve seconds of memory on the audio thread on their first block | Open | 2026-12-09 |  |
-| 607 | Effects and plug-ins | Medium | Analog Delay can still allocate on the audio thread when time plus spread passes 5.5 s (#416 in part) | Open | 2026-12-09 |  |
-| 608 | Effects and plug-ins | Medium | Guitar Suite allocates on the audio thread when its Mix drops below 1 (#414's fix) | Open | 2026-12-09 |  |
+| 595 | Effects and plug-ins | Medium | New delays reserve seconds of memory on the audio thread on their first block | Fixed | 2026-12-09 | 2026-12-11 |
+| 607 | Effects and plug-ins | Medium | Analog Delay can still allocate on the audio thread when time plus spread passes 5.5 s (#416 in part) | Fixed | 2026-12-09 | 2026-12-11 |
+| 608 | Effects and plug-ins | Medium | Guitar Suite allocates on the audio thread when its Mix drops below 1 (#414's fix) | Fixed | 2026-12-09 | 2026-12-11 |
 | 609 | Effects and plug-ins | Low | Opening the Parametric EQ now cuts 21.6-22 kHz at 44.1 kHz, and still cuts gains beyond ±96 dB (#527 in part) | Open | 2026-12-09 |  |
 | 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Open | 2026-12-09 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
@@ -157,7 +157,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 449 | Interface | Medium | Dragging a splitter can crash on a damaged workspace weight | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Open | 2026-12-08 |  |
+| 450 | Interface | Medium | With Brightness or Saturation moved, every colour lookup rebuilds the whole palette | Fixed | 2026-12-08 | 2026-12-11 |
 | 451 | Interface | Medium | Esc anywhere in Preferences cancels the whole window | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 453 | Interface | Low | A docked Mixer panel's menu can't close, undock or move it | Open | 2026-12-08 |  |
 | 454 | Interface | Low | Space and Enter releases are dropped even when their press wasn't taken | Open | 2026-12-08 |  |
@@ -177,7 +177,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Open | 2026-12-09 |  |
 | 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Open | 2026-12-09 |  |
 | 549 | Interface | Low | Ctrl+V over the rack with no rack shown does nothing and says nothing | Open | 2026-12-09 |  |
-| 552 | Interface | Low | The time ruler labels some minute marks "0:60" or "2:60" | Open | 2026-12-09 |  |
+| 552 | Interface | Low | The time ruler labels some minute marks "0:60" or "2:60" | Fixed | 2026-12-09 | 2026-12-12 |
 | 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Open | 2026-12-09 |  |
 | 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Open | 2026-12-09 |  |
 | 556 | Interface | Medium | With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped | Fixed in part | 2026-12-09 | 2026-12-09 |
@@ -187,34 +187,34 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 560 | Interface | Low | The Mixer's R button arms a track with no input | Open | 2026-12-09 |  |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Open | 2026-12-09 |  |
-| 563 | Interface | Low | The spectrogram and pitch jobs crash the app when no thread can be started | Open | 2026-12-09 |  |
-| 564 | Interface | Low | `count_slider` clamps with bounds from its parameters | Open | 2026-12-09 |  |
+| 563 | Interface | Low | The spectrogram and pitch jobs crash the app when no thread can be started | Fixed | 2026-12-09 | 2026-12-12 |
+| 564 | Interface | Low | `count_slider` clamps with bounds from its parameters | Fixed | 2026-12-09 | 2026-12-12 |
 | 565 | Interface | Low | A lasso drawn along 0 Hz on the linear scale adds no points | Open | 2026-12-09 |  |
-| 611 | Interface | Medium | Undo and Redo can change a file's save format chosen outside Convert Sample Type | Open | 2026-12-09 |  |
-| 612 | Interface | Medium | Closing the Track EQ can still rename another edit's undo step (#559 in part) | Open | 2026-12-09 |  |
-| 613 | Interface | Medium | On Windows, Shift+Delete can still run Cut (#538 in part) | Open | 2026-12-09 |  |
-| 614 | Interface | Medium | A zero-length selection now makes Crop empty the file and Cut empty the clipboard (#542 in part) | Open | 2026-12-09 |  |
-| 615 | Interface | Medium | Relink leaves the old per-step formats, so Undo can set the wrong bit depth | Open | 2026-12-09 |  |
-| 616 | Interface | Medium | Esc in a Preferences text field other than the search still cancels the window (#451 in part) | Open | 2026-12-09 |  |
+| 611 | Interface | Medium | Undo and Redo can change a file's save format chosen outside Convert Sample Type | Fixed | 2026-12-09 | 2026-12-11 |
+| 612 | Interface | Medium | Closing the Track EQ can still rename another edit's undo step (#559 in part) | Fixed | 2026-12-09 | 2026-12-11 |
+| 613 | Interface | Medium | On Windows, Shift+Delete can still run Cut (#538 in part) | Fixed | 2026-12-09 | 2026-12-11 |
+| 614 | Interface | Medium | A zero-length selection now makes Crop empty the file and Cut empty the clipboard (#542 in part) | Fixed | 2026-12-09 | 2026-12-11 |
+| 615 | Interface | Medium | Relink leaves the old per-step formats, so Undo can set the wrong bit depth | Fixed | 2026-12-09 | 2026-12-11 |
+| 616 | Interface | Medium | Esc in a Preferences text field other than the search still cancels the window (#451 in part) | Fixed | 2026-12-09 | 2026-12-11 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Open | 2026-12-09 |  |
 | 620 | Interface | Low | Match Loudness can show a stale measurement | Open | 2026-12-09 |  |
 | 621 | Interface | Low | A pitch analysis runs on after the pitch display is closed (#556 in part) | Open | 2026-12-09 |  |
-| 625 | Interface | Medium | Dragging a fade handle can drop a later edit and bring back an undone fade | Open | 2026-12-09 |  |
-| 626 | Interface | Medium | Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside | Open | 2026-12-09 |  |
-| 627 | Interface | Low | Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less | Open | 2026-12-09 |  |
-| 628 | Interface | Medium | The Stretch and Pitch preview can play audio from an old selection, edit or file | Open | 2026-12-09 |  |
+| 625 | Interface | Medium | Dragging a fade handle can drop a later edit and bring back an undone fade | Fixed | 2026-12-09 | 2026-12-11 |
+| 626 | Interface | Medium | Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside | Fixed | 2026-12-09 | 2026-12-11 |
+| 627 | Interface | Low | Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less | Fixed | 2026-12-09 | 2026-12-12 |
+| 628 | Interface | Medium | The Stretch and Pitch preview can play audio from an old selection, edit or file | Fixed | 2026-12-09 | 2026-12-11 |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
-| 630 | Interface | Medium | A Waveform recording can be inserted into another file | Open | 2026-12-09 |  |
+| 630 | Interface | Medium | A Waveform recording can be inserted into another file | Fixed | 2026-12-09 | 2026-12-11 |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 632 | Interface | Low | With Spline Curves on, a long envelope slows every frame quadratically | Open | 2026-12-09 |  |
-| 633 | Interface | Medium | Edits made while a file is still importing are lost | Open | 2026-12-09 |  |
+| 633 | Interface | Medium | Edits made while a file is still importing are lost | Fixed | 2026-12-09 | 2026-12-11 |
 | 634 | Interface | Low | The Export dialog checks the output path on disk every frame | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
 | 636 | Interface | Low | Export Video with Mix can replace an existing video without asking | Open | 2026-12-09 |  |
 | 637 | Interface | Low | Editing a View field in Selection/View moves the playhead to the selection start | Open | 2026-12-09 |  |
-| 638 | Interface | Low | Typing a marker name makes one undo step per character | Open | 2026-12-09 |  |
+| 638 | Interface | Low | Typing a marker name makes one undo step per character | Fixed | 2026-12-09 | 2026-12-12 |
 | 639 | Interface | Low | The Effects menu shows fixed shortcut text | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
@@ -224,7 +224,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
 | 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
-| 462 | Tests and startup | Medium | The tests for items 92 and 93 pass for the wrong reason | Open | 2026-12-08 |  |
+| 462 | Tests and startup | Medium | The tests for items 92 and 93 pass for the wrong reason | Fixed | 2026-12-08 | 2026-12-11 |
 | 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
 | 465 | Tests and startup | Low | The "request while Preferences is open" check passes when the Allow button never appears | Open | 2026-12-08 |  |
@@ -239,32 +239,32 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
 | 576 | Tests and startup | Low | `--batch ... --out song.flac` writes a WAV file under that name | Open | 2026-12-09 |  |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
-| 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Open | 2026-12-09 |  |
+| 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed in part | 2026-12-09 | 2026-12-11 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 640 | Tests and startup | Low | #487's test fails when run on its own | Fixed | 2026-12-09 | 2026-12-10 |
 | 641 | Effects and plug-ins | Medium | More effects still make buffers on their first block while playing (#417 in part) | Fixed | 2026-12-10 | 2026-12-10 |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
-| 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Open | 2026-12-08 |  |
-| 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Open | 2026-12-08 |  |
-| 439 | Build and release | Low | Uninstall removes nothing when audiocraft.exe is already gone, and says it did | Open | 2026-12-08 |  |
+| 437 | Build and release | Low | The installer opens AudioCraft on a relative file path that no longer points anywhere | Fixed | 2026-12-08 | 2026-12-12 |
+| 438 | Build and release | Low | Uninstalling one copy removes another copy's Settings > Apps entry | Fixed | 2026-12-08 | 2026-12-12 |
+| 439 | Build and release | Low | Uninstall removes nothing when audiocraft.exe is already gone, and says it did | Fixed | 2026-12-08 | 2026-12-12 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Open | 2026-12-08 |  |
-| 569 | Build and release | Medium | Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s | Open | 2026-12-09 |  |
-| 570 | Build and release | Medium | Every build reruns the build script, even with nothing changed | Open | 2026-12-09 |  |
-| 571 | Build and release | Medium | Install fails when a path has a typographic apostrophe (O’Brien) | Open | 2026-12-09 |  |
-| 572 | Build and release | Medium | With OneDrive backing up the Desktop, the desktop shortcut is never seen | Open | 2026-12-09 |  |
-| 573 | Build and release | Medium | Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there | Open | 2026-12-09 |  |
-| 574 | Build and release | Medium | With non-ASCII letters in the install path, an update isn't recognised (to confirm) | Open | 2026-12-09 |  |
-| 575 | Build and release | Medium | Uninstalling while AudioCraft runs says it was removed but leaves a broken copy | Open | 2026-12-09 |  |
+| 569 | Build and release | Medium | Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s | Fixed | 2026-12-09 | 2026-12-11 |
+| 570 | Build and release | Medium | Every build reruns the build script, even with nothing changed | Fixed | 2026-12-09 | 2026-12-11 |
+| 571 | Build and release | Medium | Install fails when a path has a typographic apostrophe (O’Brien) | Fixed | 2026-12-09 | 2026-12-11 |
+| 572 | Build and release | Medium | With OneDrive backing up the Desktop, the desktop shortcut is never seen | Fixed | 2026-12-09 | 2026-12-11 |
+| 573 | Build and release | Medium | Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there | Fixed | 2026-12-09 | 2026-12-11 |
+| 574 | Build and release | Medium | With non-ASCII letters in the install path, an update isn't recognised (to confirm) | Fixed | 2026-12-09 | 2026-12-11 |
+| 575 | Build and release | Medium | Uninstalling while AudioCraft runs says it was removed but leaves a broken copy | Fixed | 2026-12-09 | 2026-12-11 |
 | 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Open | 2026-12-09 |  |
-| 580 | Build and release | Low | Uninstalling a --dir copy deletes the default copy's shortcuts | Open | 2026-12-09 |  |
-| 581 | Build and release | Low | A failed Start menu shortcut leaves an installed copy with no Settings entry | Open | 2026-12-09 |  |
+| 580 | Build and release | Low | Uninstalling a --dir copy deletes the default copy's shortcuts | Fixed | 2026-12-09 | 2026-12-12 |
+| 581 | Build and release | Low | A failed Start menu shortcut leaves an installed copy with no Settings entry | Fixed | 2026-12-09 | 2026-12-12 |
 | 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Open | 2026-12-09 |  |
-| 586 | Build and release | Low | A --dir folder name with %…% is expanded by cmd in the uninstall line | Open | 2026-12-09 |  |
+| 586 | Build and release | Low | A --dir folder name with %…% is expanded by cmd in the uninstall line | Fixed | 2026-12-09 | 2026-12-12 |
 | 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Open | 2026-12-09 |  |
-| 433 | CI | Medium | A push while a release publishes can leave that release missing downloads for good | Open | 2026-12-08 |  |
+| 433 | CI | Medium | A push while a release publishes can leave that release missing downloads for good | Fixed | 2026-12-08 | 2026-12-12 |
 | 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Open | 2026-12-08 |  |
-| 578 | CI | Medium | Running the Build workflow by hand on any branch publishes a release | Open | 2026-12-09 |  |
+| 578 | CI | Medium | Running the Build workflow by hand on any branch publishes a release | Fixed | 2026-12-09 | 2026-12-12 |
 | 579 | CI | Low | Every branch deletion shows a failed Review run | Open | 2026-12-09 |  |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Open | 2026-12-09 |  |
@@ -277,7 +277,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Open | 2026-12-08 |  |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Open | 2026-12-09 |  |
-| 567 | Code quality | Low | `icon::png(0)` panics | Open | 2026-12-09 |  |
+| 567 | Code quality | Low | `icon::png(0)` panics | Fixed | 2026-12-09 | 2026-12-12 |
 | 568 | Code quality | Low | The Lucide SVG reader misreads exponents and compact arc flags | Open | 2026-12-09 |  |
 | 587 | Code quality | Low | main.rs: a doc comment on the wrong item, a stray allow, and --help missing options | Open | 2026-12-09 |  |
 | 598 | Code quality | Low | The `Snapshot` doc comment doesn't mention the session identity | Open | 2026-12-09 |  |
@@ -291,27 +291,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Audio engine (19: 14 Medium, 5 Low)
 
-### - [ ] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
+### - [x] 340. Under heavy load the input callbacks give up and write silence into the take (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): The main output callback stores its block length (`Engine::out_block_us`); `lock_for_input` waits `input_wait`: the input block's own `block_wait`, and at least 1.1 output blocks (capped at 200 ms), so the render's own hold no longer turns real input into silence.. Test: `issue340_an_input_block_waits_out_one_output_block`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/engine.rs:2026` and `:2081` (`lock_for_input`, #2's fix): an input block now waits at most three quarters of its own length for the engine's lock, then is owed to the take as silence. The output callback holds that same lock for its whole `s.render(frames)`, plug-ins included (`:1638`-`:1660`), so with a busy mix the lock is held by the audio thread itself, not only by the interface. Example: overdubbing in Multitrack at about 80% DSP load, the output block holds the lock about 8 ms of 10.7 ms; a 256-frame input block at 48 kHz waits 4 ms, gives up, and 256 frames of real input become silence. Before #2's fix the input waited and nothing was lost.
 
 **Fix:** let the input callbacks wait at least one output block's length (or as long as before for the audio thread's own render), and count as owed only the interface's long holds; or keep the input's hand-over out of the lock the render holds. **Test:** an input block arriving while another thread holds the lock for one output block's length is written, not owed.
 
-### - [ ] 341. Flushing effects pauses playback while a take records, and can let old audio into the cleared effects (Medium)
+### - [x] 341. Flushing effects pauses playback while a take records, and can let old audio into the cleared effects (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `flush_outside` takes an `after` closure run under the lock that puts the chains back (`Engine::flush_effects_then`; play, play with pre-roll and the Stretch preview set `pos`/`end` there), and when it paused playback it makes up the paused time with `skip_frames`, as for a missed output block.. Test: `issue341_a_flush_keeps_playback_in_step_and_sets_the_start_with_the_chains`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/engine.rs:1371` (`flush_outside`, #2's fix) sets `playing = false` for the whole flush (plug-ins are fed up to 4 s of silence with the lock free) while the input callbacks keep recording, and the playhead does not move: with Play with pre-roll while recording (`src/app.rs:3720`, after `play()` has started the take) the take ends up offset from playback by the flush time; before, the lock was held and the output callback skipped the missed frames, keeping time. And the callers set `pos` under a later, separate lock (`src/app.rs:3579`, `:3639`, `:3681`, `:3720`; `src/dialogs.rs:761`): between the chains going back (`playing` true again) and `pos = start`, the audio thread can render a block at the old position into the just-cleared effects, whose tail then plays at the new start.
 
 **Fix:** let `flush_outside` take a closure that sets `pos`/`end` under the lock that puts the chains back; while playing or recording, count the paused frames the way `missed`/`skip_frames` does so playback keeps time with the input. **Test:** a flush during recording leaves the take and playback in step; no block at the old position reaches the flushed chain.
 
-### - [ ] 350. Blocks missed while stopped are skipped from the start of the next Play (Medium)
+### - [x] 350. Blocks missed while stopped are skipped from the start of the next Play (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): The output callback remembers its play run after each block (`Shared::run_mark`: the position while playing, None when stopped); missed blocks are made up for (`catch_up`) only when the same run still plays from that position, so a hold while stopped, or while the interface set a new start, skips nothing.. Test: `blocks_missed_while_stopped_never_skip_the_next_play`
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/engine.rs:1627`-`:1653`: when the output callback can't get the engine's lock in time it adds the block to `missed`, whether or not anything plays, and the next block that gets the lock moves `pos` on by that much (`skip_frames`, `:652`). A hold while Play sets things up (the rack built, the source set) is counted, and once `pos = start` and `playing` are set the first block skips it from the new start: the first part of the audio is never heard. In Multitrack while recording the same count goes into `rec_wait`, and `cut_lead` then cuts that much real audio from the start of the take.
@@ -329,9 +332,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** send at most one request per slot at a time (then the latest values), and put an effect that comes back stale into `spares[i]` instead of dropping it. **Test:** a ramping band-gain lane over many blocks: no allocation on the audio thread after the first.
 
-### - [ ] 367. Input blocks missed before Record are written into the new take as silence (Medium)
+### - [x] 367. Input blocks missed before Record are written into the new take as silence (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Each take has an id (`RecBuf::id`); the input callbacks keep `Owed { frames, take }` with the take recording at their last lock, and write missed frames only into that same take; with no take, or another one, they are dropped.. Test: `blocks_missed_before_record_never_start_the_take_with_silence`; `an_input_block_never_waits_long_and_the_take_keeps_its_timing` still passes
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/engine.rs:947`-`:966` (`lock_for_input`): every input block that misses the lock is added to `owed`, recording or not; the next block that gets the lock writes all of it into whatever take is recording by then. Example: monitoring on, nothing recording, the interface holds the lock while setting up a rack, `owed` grows to 512; the person presses Record and the new take starts with 512 frames of silence, late against the timeline, and says it lost samples.
@@ -368,9 +372,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** make the click at `t0 + master_latency / rate + i*dt`, or add it after the Master rack. **Test:** with a stand-in Master latency, the click's first sample comes out on the beat.
 
-### - [ ] 485. Clip effects with latency are not compensated, and their last samples are lost (Medium)
+### - [x] 485. Clip effects with latency are not compensated, and their last samples are lost (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `track_signal` reads a clip with a non-neutral clip chain ahead by that chain's latency and keeps running the chain until the clip's end in timeline time, so it lines up with the other clips and its last samples come out.. Test: `issue485_a_latent_clip_effect_is_compensated_to_the_end`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2113` (`leads_into`) adds up only the track racks (`self.chains`), never the clip chains in `cache.clips`; such a clip plays late against the others, and since the clip chain runs only while the clip overlaps the block (`:2843`-`:2845`) the last `latency` frames of its output never come out. Example: a dialogue clip with Click Remover (256 samples) next to an unprocessed music clip: the dialogue is 256 samples late and its last 256 samples are cut.
@@ -397,9 +402,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** set `route_direct = false` for the pre-roll render and restore it after (or keep a separate pre-roll buffer). **Test:** item 24's allocation test with a direct-output track and a latent rack counts no allocation during pre-roll.
 
-### - [ ] 490. A plug-in on a file with more than two channels processes only channels 1-2 (Medium)
+### - [x] 490. A plug-in on a file with more than two channels processes only channels 1-2 (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `PluginProc` hands the plug-in only its two prepared channels and holds channels 3 and up back by its latency (lines made in `prepare`, rotated on the audio thread), so a multichannel file stays in step.. Test: `issue490_a_latent_plugin_keeps_a_six_channel_file_in_step`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/plugins.rs:493`: `PluginProc::new` prepares every plug-in for 2 channels, while `Chain::process` passes the File source's buffer with all its channels (`src/engine.rs:483`); channels 3 and up skip the effect and its latency, so they are out of step with 1-2. Example: a 5.1 WAV with a 1,024-sample VST3 limiter in the rack: only L/R are limited and come out 21 ms late against C, LFE, Ls and Rs.
@@ -426,9 +432,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** keep an outdated effect as the spare only if `same_shape` with the slot's effect. **Test:** after a band is added during playback, automating the EQ allocates nothing.
 
-### - [ ] 375. If the input probe thread can't start, the input count stays at 2 for the session (Low)
+### - [x] 375. If the input probe thread can't start, the input count stays at 2 for the session (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `probe_input_channels` waits on a probe only when its thread started; `take_probe_answer` drops a probe that ended without an answer, so it is asked again, up to three times (`note_probe_failed`), then two inputs are assumed; choosing another input resets the count.. Test: `engine::multichannel_tests::issue375_a_probe_without_an_answer_is_asked_again`
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/engine.rs:1768`-`:1771` (`probe_input_channels`) stores `in_probe = Some(rx)` before spawning and ignores a failed spawn; every later call returns early because `in_probe` is set, and `try_recv` keeps saying Disconnected. An 8-input interface shows 2 inputs until another device is chosen.
@@ -444,9 +451,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** wrap `tt` the same way (`Scratch::wrap` / `loop_range`) in render_mix's per-frame loop. **Test:** a looped session with a latent Master and a Mute lane past the loop's end plays the loop's start unmuted.
 
-### - [ ] 488. A panic in one worker of a parallel export is dropped, and the export reports success (Low)
+### - [x] 488. A panic in one worker of a parallel export is dropped, and the export reports success (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The parallel render hands each part through a slot: a worker's panic is resumed in the caller after all are joined (the export thread ends and the export says it failed), and a part whose thread is refused is rendered on the calling thread.. Test: `issue488_a_worker_panic_in_a_parallel_render_reaches_the_caller`
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 
 `src/session.rs:2464`: `h.join().unwrap_or_default()` throws away that worker's results, including the clip chains it took out of `cache.clips` (`:2436`-`:2437`); `MixRender` never syncs again, so those clips render through `Chain::default()` for the rest of the export. This breaks par.rs's rule that a worker's panic reaches the caller (REVIEW item 58). Example: an effect panics on one block of a multi-core export: the file has that track silent for 4,096 frames, then its clips without effects, and the export says it succeeded.
@@ -462,9 +470,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** after a few blocks with no answer, clear `asked` and allow one more request; or tie the answer queue to one cache. **Test:** a request whose answer is dropped is asked again.
 
-### - [ ] 594. Building waveform peaks can still crash when no thread can start (#369 in part) (Low)
+### - [x] 594. Building waveform peaks can still crash when no thread can start (#369 in part) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `par::map_min` starts its parts with `par::spawn_scoped` and works on any refused part on the calling thread; tests can refuse a thread's starts (`par::refuse_threads`).. Test: `par::tests::issue594_map_works_when_no_thread_starts` (the #369 test still does not count threads)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/par.rs:60`: `Peaks::build` now goes through `par::map`, which still uses `scope.spawn` (panics on a refused thread, despite the comment at `src/audio.rs:458`), and a worker's panic now reaches the caller (`src/app.rs:559`, imports, video). #369's test (`src/tests_review.rs:4333`) passes with the old one-thread-per-part code.
@@ -473,90 +482,100 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Security and network (25: 10 Medium, 15 Low)
 
-### - [ ] 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
+### - [x] 376. Export can run an ffmpeg found through a relative decoder folder (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `ffmpeg::absolute_only` keeps only full paths of the chosen decoder folders (`ffmpeg::find` and `video::chosen_folders`), and a program found there must pass `trusted()` (Unix) in `find` and `detect_decoder_in`.. Test: `issue376_relative_decoder_folders_are_ignored`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:322` (`find`) searches `chosen_folders()` (the folder text from Preferences > Video, set as given by `set_chosen_folders`, `:332`) with `exe_below` and never checks that a folder is absolute or, on Unix, that what it finds is `trusted()`; item 197 fixed this only for the selected exe. With a relative folder such as `bin` kept in the preferences, AudioCraft started from a downloaded folder holding `bin/ffmpeg.exe` runs that program on an MP3 export.
 
 **Fix:** keep only absolute chosen folders (here and in `video::detect_decoder_in`), and on Unix apply `trusted()` to what they find. **Test:** a relative chosen folder holding an ffmpeg is not used.
 
-### - [ ] 377. Video import still takes PATH's ffmpeg without checking it runs or can be trusted (Medium)
+### - [x] 377. Video import still takes PATH's ffmpeg without checking it runs or can be trusted (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `ffmpeg::installed()` offers the PATH build only when `trusted()` and `usable()` (it runs and prints a version), so `video::detect_decoder` no longer takes a stub.. Test: `issue377_a_stub_ffmpeg_on_path_is_not_offered`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:449`-`:456` (`installed`) appends `on_path()` with no `usable()` or `trusted()` check, and `video::detect_decoder` takes `installed().first()`. With no bundled or downloaded build, a stub or broken `ffmpeg` on PATH (or one in a group-writable folder on Linux), which export refuses since item 300, is used by import: a confusing decoder error, or a program `trusted()` would refuse.
 
 **Fix:** filter the PATH entry with `usable` (and `trusted` on Unix) in `installed()`, or make `detect_decoder` use `find()`'s order. **Test:** a stub ffmpeg on PATH is not offered to import.
 
-### - [ ] 378. A version probe can still hang the interface after its 5 s limit (Medium)
+### - [x] 378. A version probe can still hang the interface after its 5 s limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `probe_version` reads the output on a helper that sends it in pieces over a channel; the wait for it ends at the limit (`recv_timeout`) instead of joining the reader, so a program the probed one left holding the pipe no longer holds the interface.. Test: `issue378_a_held_pipe_never_stretches_the_version_probe` (a script that prints a version and leaves `ping`/`sleep` holding its output)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:242` (`probe_version`): on the success path `reader.join()` waits for the stdout reader, which ends only when every holder of the pipe has closed it. A wrapper `ffmpeg` that prints its version, exits 0 and leaves a helper holding stdout blocks it as long as the helper lives; Test Selected and Detect in Preferences > Video run it on the interface thread.
 
 **Fix:** get the output over a channel with `recv_timeout(limit - elapsed)` and give up (or keep the partial text) when it runs out. **Test:** a child that exits but leaves the pipe open: the probe returns within the limit.
 
-### - [ ] 503. A half-unpacked decoder in the staging folder is listed as installed and can be run (Medium)
+### - [x] 503. A half-unpacked decoder in the staging folder is listed as installed and can be run (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `builds_in` skips folders whose names start with '.' (`.staging`).. Test: `issue503_the_staging_folder_holds_no_installed_build`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
 `src/ffmpeg.rs:495`-`:503` (`builds_in`) lists every sub-folder of the decoders folder that is not a catalogue id, `.staging` included, and `exe_below(.., 3)` reaches `.staging/<id>/<build>/bin/ffmpeg`. During an unpack, after AudioCraft is killed mid-unpack, or after a failed rename (item 358), Preferences shows ".staging — installed" and `find()` can return it without `usable()`; an MP3 export then runs a truncated program.
 
 **Fix:** skip names starting with '.' in `builds_in`. **Test:** an ffmpeg under `.staging/<id>/x/bin` is not listed.
 
-### - [ ] 504. Opening several files at once from Explorer opens several AudioCraft windows (Medium)
+### - [x] 504. Opening several files at once from Explorer opens several AudioCraft windows (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `claim` looks at and writes `instance.json` under a lock file made with `create_new` (`instance.lock`, taken over when older than 10 s), and returns `Claimed::Other` when another running AudioCraft holds the record; the start then hands its files over (`main`). The record's owner is compared by the pid being written.. Test: `two_starts_at_once_never_both_listen` (two processes' claims at once: one Ours, one Other; without the lock both were Ours)
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
 `src/instance.rs:251` (`claim`): each start finds no live instance, reads the record, sees nothing alive and writes its own; the check and the write are not atomic, so all of them listen and the last write wins, leaving the others' listeners orphaned. Example: three .wav files opened with Enter start three processes within milliseconds and three windows open instead of one with three files.
 
 **Fix:** take the record with an exclusive create (a lock file with `create_new`), or let a start that loses hand over to the winner. **Test:** two `start_at` calls at once on one path: one listens, the other hands over.
 
-### - [ ] 505. A new start sends its token and file paths before it knows the listener is AudioCraft (Medium)
+### - [x] 505. A new start sends its token and file paths before it knows the listener is AudioCraft (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): A new start first sends only a challenge (`{"hello": nonce}`); the listener answers `proof <sha256(proof|nonce)>`, and only after that answer matches is the request (token and paths) sent. Old clients that send the request directly still work.. Test: `a_listener_that_cannot_prove_itself_learns_nothing`; the existing hand-over tests pass through the new exchange
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
 `src/instance.rs:117` (`ask`) writes the request line (token and full paths) first and checks the proof (item 66) only on the answer; `alive()` in `claim` sends the token the same way. Example: AudioCraft crashed leaving `instance.json` with port 50123; another account's program binds 127.0.0.1:50123; the next double-click sends it the token and "/home/me/private/interview.wav", then opens the file itself and nothing is shown.
 
 **Fix:** have the listener speak first (a nonce or the proof's hash) and send nothing until it has proved itself, or ping and check the proof before sending paths. **Test:** a stand-in listener that doesn't prove itself receives no token or path.
 
-### - [ ] 507. On Linux with umask 002 a downloaded decoder is refused right after the download (Medium)
+### - [x] 507. On Linux with umask 002 a downloaded decoder is refused right after the download (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `private_root` creates the decoders folder and makes it and AudioCraft's data folder above it 0700 before a download.. Test: `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix; runs on Linux CI)
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
 `src/ffmpeg.rs:510`-`:521` (`private_dir`): `create_dir_all` makes `~/.local/share/AudioCraft` under the umask and only the decoders folder and the build's folder are tightened; `trusted_by` checks every folder above the decoder, so a 0775 `AudioCraft` folder fails `mode & 0o022` and `builds_in`/`find()` refuse the build. Example: Ubuntu (umask 002), no `~/.local/share/AudioCraft` yet: the download succeeds, then "no decoder". Adds to item 351.
 
 **Fix:** create or tighten every folder from the data folder down to the build with mode 0700. **Test:** with umask 002 and a fresh XDG_DATA_HOME, a stand-in install is listed by `builds_in`.
 
-### - [ ] 512. A session can still make AudioCraft contact a network server through a device path (Medium)
+### - [x] 512. A session can still make AudioCraft contact a network server through a device path (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `library::network_host` also names the server of `DeviceNS`/`Verbatim` prefixes: `UNC` (the next component) and `GLOBALROOT` (the name after Mup or a redirector, else any such path counts), so `foreign_share` keeps them untouched.. Test: `issue512_device_paths_to_a_server_are_network_paths` (Windows)
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/library.rs:102` (`network_host`) knows only the `UNC`/`VerbatimUNC` prefixes; `\\.\UNC\host\s\x.wav` (`DeviceNS`) or `\\?\GLOBALROOT\Device\Mup\host\s\x.wav` (`Verbatim`) give None, so `foreign_share` is false and `resolve` (`:156`) calls `is_file()` on them: Windows opens SMB to that host and sends the person's credentials. Item 35's protection is bypassed.
 
 **Fix:** treat device and verbatim prefixes that reach a server (`UNC`, `GLOBALROOT`, `Mup`) as network paths, or refuse device and verbatim prefixes in media paths from a session. **Test:** `network_host` names the host for both forms.
 
-### - [ ] 513. Importing Application Settings can set this computer's MCP token to one the file chose (Medium)
+### - [x] 513. Importing Application Settings can set this computer's MCP token to one the file chose (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Import Application Settings always puts this computer's token back after `prefs::load()`, and `import_settings` blanks every token in what it writes (`without_secrets`).. Test: `issue513_514_imported_settings_bring_no_token_and_no_instance_file` (the import function; the App's token restore by reading)
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/export.rs:791`-`:795`: the comment says the token stays this computer's own, but the old one is put back only when the imported `mcp_token` is empty. With `mcp_enabled`/`mcp_level` from the same file (item 400), the file's author knows the token of a server they turned on.
 
 **Fix:** always put this computer's token back after `prefs::load()`. **Test:** importing a bundle with an mcp_token keeps the old token.
 
-### - [ ] 514. A settings file can still write instance.json by changing its letter case (Medium)
+### - [x] 514. A settings file can still write instance.json by changing its letter case (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `not_settings` compares with `NOT_SETTINGS` ignoring letter case, in `import_settings` and `export_settings`.. Test: `issue513_514_imported_settings_bring_no_token_and_no_instance_file`
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 `src/export.rs:295` (and `:253`): `NOT_SETTINGS.contains(&name)` matches exactly `instance.json`; on Windows and macOS `Instance.json` is written over the real hand-over record (item 108's fix bypassed), which can then name another program's port that the next start hands its files to.
@@ -700,63 +719,70 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (23: 7 Medium, 16 Low)
 
-### - [ ] 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
+### - [x] 386. After Allow, a change can land on another clip, effect or keyframe than the one shown (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `mcp_describe` adds the clip's name and id, the effect's name and id (by slot, in the rack the call names) and, for set_curve, the keyframe's time; `mcp_run_allowed` compares the text again, so an index that came to mean another target is refused.. Test: `allow_runs_only_what_was_shown` (a clip put before the one to remove: refused, nothing removed)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1202`-`:1208` (`mcp_run_allowed`) checks only that the description text is unchanged, and that text holds indices (clip, slot, keyframe) and the track name only. The assistant asks remove_clip {track:0, clip:2}; while it waits the person deletes clip 1; the text is the same, so Allow deletes what was clip 3, which nobody approved. The same for set_clip, remove/move/set_effect after slots shift, and set_curve after keyframes change.
 
 **Fix:** put the clip id or name, the effect name and the keyframe time into `mcp_describe`, or record the target ids when the change is queued and refuse if they changed. **Test:** queue remove_clip, delete an earlier clip, Allow: refused.
 
-### - [ ] 387. The assistant can change the selection while its command waits for Allow (Medium)
+### - [x] 387. The assistant can change the selection while its command waits for Allow (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): A run_command's description holds the selection and playhead it will act on (Multitrack or Waveform); a change of either while it waits makes Allow refuse it.. Test: `allow_runs_only_what_was_shown` (edit.delete waits, the selection changes: refused)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1426`: a waiting run_command acts on whatever is selected when it finally runs, and set_selection and set_playhead are level 1, run at once while a level-2 command waits. The person selects 0.2 s; the assistant asks edit.delete (shown as 'run "Delete"'), then sends set_selection 0-600 s; Allow deletes 10 minutes.
 
 **Fix:** put the selection or playhead the command will use into the Allow text and refuse if it changed, or hold the assistant's level-1 calls while one of its changes waits. **Test:** queue edit.delete, change the selection through MCP, Allow: refused.
 
-### - [ ] 388. The Allow window can hide part of a change (Medium)
+### - [x] 388. The Allow window can hide part of a change (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `describe_call` lists every argument as `key = value`, each in full (only a single value over 300 characters is shortened, with its length); set_track lists its arguments too.. Test: `allow_runs_only_what_was_shown` (a 64-character name and stretch_percent = 1000 both shown)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:2807`-`:2810` (`describe_call`) cuts the arguments to 80 characters, and serde_json sorts keys alphabetically, so a long early argument pushes later ones out of view: set_clip {name: 64 harmless characters, stretch_percent: 1000} shows as a rename while the clip is also stretched 10x. set_routing and set_automation can hide arguments the same way.
 
 **Fix:** describe each known argument in full, or list every argument on its own line in the Allow window. **Test:** a set_clip with a long name: every argument is in the text.
 
-### - [ ] 389. A change can run after the assistant was told 504 and retried (Medium)
+### - [x] 389. A change can run after the assistant was told 504 and retried (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `McpPending.arrived` comes from the request; a waiting change expires at the earlier of 60 s after it was queued and REPLY_WAIT after it arrived, and `mcp_run_allowed` refuses one past REPLY_WAIT.. Test: `allow_runs_only_what_was_shown` (arrived 80 s ago: refused, no track added)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 
 `src/mcp.rs:1063`: the 60 s Allow timeout counts from when the change was queued (`McpPending.at`), not from when it arrived, and `mcp_run_allowed` never checks `REPLY_WAIT` (item 80 only filters `ready`). A request held by a blocking dialog and a drag, then queued, gets 504 at 75 s; the client retries; Allow at 80 s runs the first copy, then the retry runs too: the track or clip is added twice.
 
 **Fix:** carry `arrived` into `McpPending`, expire at min(at + CONFIRM_TIMEOUT, arrived + REPLY_WAIT), and refuse in `mcp_run_allowed` once REPLY_WAIT has passed. **Test:** a pending change past REPLY_WAIT is refused on Allow.
 
-### - [ ] 492. In a batch, the Allow window hides the navigation calls that decide what the edit acts on (Medium)
+### - [x] 492. In a batch, the Allow window hides the navigation calls that decide what the edit acts on (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `mcp_waits_for_person_unchecked` lists a batch's level-1 calls (selection, playhead, view) with its changes, in the order they run, when the batch holds a change.. Test: `a_batchs_navigation_is_shown_with_its_change`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1110` (`mcp_waits_for_person_unchecked`) lists only calls at level 2 and up; level-1 calls in the same batch (`set_selection`, `set_playhead`, view commands) run together at Allow but are not shown. Batches are accepted from clients with no version header (taken as 2025-03-26). Example: [set_selection 0-600 s, run_command edit.delete]: the window shows only 'run "Delete"', the person (who had 0.2 s selected) allows it, and 10 minutes are deleted. Item 387's planned fix doesn't catch this: the change happens inside the allowed batch.
 
 **Fix:** list every state-changing call of a batch (level 1 and up) in the Allow text, or refuse batches that mix navigation with edits. **Test:** a batch with set_selection and a delete shows both in the Allow text.
 
-### - [ ] 497. The Allow window can be clicked by accident the moment it appears (Medium)
+### - [x] 497. The Allow window can be clicked by accident the moment it appears (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `McpPending.shown` is set when the window is first drawn; the Allow and Allow all buttons (and Enter) work only `ALLOW_ARMS` (0.7 s) later.. Test: `the_allow_buttons_wait_a_moment`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1139`-`:1165`: the window appears in the middle of the screen without warning and its Allow and "Allow all until AudioCraft closes" buttons work from the first frame; a click meant for the timeline under it lands on them. Example: the person is clicking clips; a remove_track request arrives under the pointer and the next click hits "Allow all": the track goes and every later change runs without asking.
 
 **Fix:** ignore the Allow buttons for about 0.5-1 s after the window appears (from `p.at`), or need a press that starts inside the window. **Test:** a click on Allow in the window's first frame does nothing.
 
-### - [ ] 498. Edit tools still run while a dialog waits for the person (Medium)
+### - [x] 498. Edit tools still run while a dialog waits for the person (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `mcp_call` refuses every call of level 1 and up (edits, set_selection, set_playhead) while `self.dialog` is open; looking still works.. Test: `assistants_only_look_while_a_dialog_waits`
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
 `src/mcp.rs:1413`: only `run_command` is refused while `self.dialog` is open (item 206); every other edit tool, `set_selection` and `set_playhead` run under it, and a dialog holding a track, clip or marker index, or applying to the selection on OK, then acts on something else. Item 428 lists only Rename Track and Rename Marker. Example: an effect dialog over a 0.2 s selection; the assistant calls set_selection 0-600; OK processes 10 minutes.
@@ -909,9 +935,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Files: open, import, export (36: 13 Medium, 23 Low)
 
-### - [ ] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
+### - [x] 351. On Linux a downloaded FFmpeg build can be ignored afterwards (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): After unpacking, `no_shared_write` takes group and world write off everything below the staging folder (links left as they are), so `trusted()` accepts the build.. Test: `issue351_507_a_build_unpacked_under_umask_002_is_trusted` (Unix; runs on Linux CI)
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/ffmpeg.rs:141`-`:158` (`trusted`) refuses any decoder with a group- or world-writable folder above it, and `builds_in` keeps only trusted paths; `private_dir` (`:510`) makes only the decoders folder and the build's folder 0700, while what `tar` unpacks gets the user's umask, 002 on Ubuntu and other systems with per-user groups (folders and `ffmpeg` 0775). The download succeeds, then `find()` finds no decoder, and downloading again changes nothing.
@@ -929,18 +956,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** record an undo step (`session_push("Relink Media")`) after pointing the clips at `other`, or keep the file id and swap its audio as the normal relink does; check `other`'s rate against the session. **Test:** relink to an open file, then undo an earlier edit: every clip names an open file.
 
-### - [ ] 358. A decoder download that can't be put in place deletes the build already there (Medium)
+### - [x] 358. A decoder download that can't be put in place deletes the build already there (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `swap_in` moves the old build aside (`.<id>.old` beside it), moves the new one in, and deletes the old one only then; when the move fails it puts the old one back and removes the staging folder.. Test: `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works`
 - **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
 
 `src/ffmpeg.rs:637`-`:639` (`install_checked`) ignores the result of `remove_dir_all(dest)` and only then renames the staging folder. If the rename fails (an `ffmpeg.exe` of that build still running, the folder locked), the old build is partly or wholly gone and `.staging/<id>` stays behind, against the function's own promise that the build already there stays.
 
 **Fix:** move the old folder aside first, move the new one in, delete the old one only once that worked; on a failure put the old one back and remove the staging folder. **Test:** a locked file in the old build: the install fails and the old build is whole.
 
-### - [ ] 359. A downloaded decoder that doesn't run still replaces a working one (Medium)
+### - [x] 359. A downloaded decoder that doesn't run still replaces a working one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `install_checked` checks that the staged build runs (`usable`) before `swap_in` touches the old one; `download_with` no longer checks afterwards.. Test: `issue358_359_a_new_decoder_replaces_the_old_only_when_it_works`
 - **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
 
 `src/ffmpeg.rs:543`-`:548` (`download_with`) checks `usable(&exe)` only after `install_checked` has deleted the old build and moved the new one in. A build whose checksum matches but needs a newer CPU, a missing library or a newer glibc leaves the person with no decoder and the message that it "was installed but does not run on this computer".
@@ -957,27 +986,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** run it through `crate::par::map_min` over the chunk indices, or cap the parts at `par::threads()`. **Test:** a long input builds with at most `par::threads()` threads.
 
-### - [ ] 371. A file that fails partway through decoding opens as if complete (Medium)
+### - [x] 371. A file that fails partway through decoding opens as if complete (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `audio::take_blocks` (the decode loop, split out of `load`) returns why only part was read (an error after some audio, or skipped reads) and `LoadedFile`/`PreparedImport` carry it as `partial`; the import shows a message and sets `AudioFile::partial_read`; `save_file_at` refuses a plain Save over the file's own path while it is set (Save As can, asking before replacing); `mark_saved` clears it.. Test: `issue371_a_read_that_stops_halfway_is_flagged_and_save_keeps_the_original`
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
 `src/audio.rs:370`-`:379` (`load`): once some audio is decoded, a decode error (`Err(_) => break`) or the 65th read error ends the loop and `load` returns Ok with no flag. A FLAC on a network share that drops 10 minutes into 60 opens as 10 minutes; Save writes that back over the original and the last 50 minutes are gone.
 
 **Fix:** return a partial-read flag or warning with `LoadedFile`, shown by the interface, and keep Save from writing over the original without asking. **Test:** a stream that fails halfway loads with the flag set.
 
-### - [ ] 400. Imported settings choose which program AudioCraft runs as the video decoder (Medium)
+### - [x] 400. Imported settings choose which program AudioCraft runs as the video decoder (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `import_settings` puts this computer's `LOCAL_PREFS` (decoder exe, folder, repos; MCP enabled, level, confirm, port, rate) back into an imported preferences.json (or leaves them out), and Import Application Settings restores them in the running prefs after loading.. Test: `issue400_imported_settings_keep_this_computers_decoder_and_mcp`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/export.rs:300` (Import Application Settings) writes the other preferences.json as it is, `video_decoder_exe`, `video_decoder_folder` and `video_decoder_repos` with it; `video::ensure_decoder` (`src/video.rs:376`-`:379`) runs `video_decoder_exe` with no trust check whenever it is an absolute path to an existing file. A settings file someone sends can name `C:\Users\Public\x.exe` (or a share path), run at the next video import. It also turns the MCP server on at any level with confirmation off (`mcp_enabled`, `mcp_level`, `mcp_confirm`).
 
 **Fix:** keep this computer's decoder paths and MCP fields on import (as for `mcp_token`), or ask before taking them. **Test:** an imported bundle naming a decoder and MCP on leaves both as they were.
 
-### - [ ] 404. Relinking a file can throw away edits made while its audio is read (Medium)
+### - [x] 404. Relinking a file can throw away edits made while its audio is read (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `extra.relinks` keeps the file's audio version at the request; `finish_relink` refuses (noted in the row) when the version changed meanwhile.. Test: `issue404_an_edit_during_a_relink_survives`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/relink.rs:329` (`finish_relink`) replaces `data` and `history` and sets `saved_pos = Some(0)` without checking `dirty()` again; `relink_file` refused a file with changes only when the relink was asked for. Amplify applied while a long WAV is decoded is overwritten by the disk audio and the history reset to the single step "Relink", without a prompt.
@@ -1016,9 +1048,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** thin the envelope (e.g. `curves::simplify`) instead of cutting its end, apply the limit when keyframes are made, and tell the user when a load cuts anything. **Test:** a session with 45,000 recorded keyframes keeps its shape to the end.
 
-### - [ ] 600. A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) (Medium)
+### - [x] 600. A hostile session can still run AudioCraft out of memory through many clips with keyframes (#522 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `sanitize_loaded` then counts every envelope's keyframes (`Session::each_envelope`) and thins each in proportion when the total passes `MAX_SESSION_KEYFRAMES` (200,000), keeping at least its ends.. Test: `issue600_a_sessions_keyframes_stay_within_the_total`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/session.rs:989`: the limit is per envelope; the number of tracks, clips and lanes has none. 150 clips with 20,000 curved keyframes each is the 3,000,000 of #522, baked at 64 points per segment on every mix refresh.
@@ -1062,18 +1095,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** remove `tmp` on every path (a guard that deletes it when dropped); use a float or RF64 intermediate, or an MP3-specific message. **Test:** a write that fails leaves no temporary file.
 
-### - [ ] 403. A group id near u64::MAX in a session gives every new track and clip the same id (Low)
+### - [x] 403. A group id near u64::MAX in a session gives every new track and clip the same id (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `sanitize_loaded` (both loaders) ends with `renumber_wild_groups`: group ids past `session::MAX_ID` get fresh ids above the largest in-range id (shared ones stay shared), and `next_id` is brought below the limit; app.rs's MAX_ID names the session's.. Test: `issue403_a_huge_group_id_is_renumbered`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/sesx.rs:912`: `next_id` is `max(group ids).saturating_add(1)`, u64::MAX for such an id, and `Session::id()` keeps returning it; the .acsession loader (`src/app.rs:5446`) is the same, `check_session_parts` (item 93) bounding track and clip ids but not `groups`. After two splits both new clips share u64::MAX; `find_clip` finds the first, and deleting either removes both.
 
 **Fix:** refuse or renumber group ids above `MAX_ID` (2^53) in both loaders. **Test:** a session with a huge group id opens with ids below MAX_ID.
 
-### - [ ] 405. After a split, each part keeps a fade that can be longer than itself (Low)
+### - [x] 405. After a split, each part keeps a fade that can be longer than itself (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `split_clip` calls `keep_fades_apart` on both halves after their lengths are set (Ripple Delete splits through it too).. Test: `issue405_split_parts_keep_fades_that_fit`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/session.rs:1373`: the left part keeps `fade_in`, the right `fade_out`, with no `keep_fades_apart`; Ripple Delete splits through `split_clip` too. A 10 s clip with an 8 s fade-in split at 1 s leaves a 1 s clip with an 8 s fade-in, never above 1/8 gain, and a .sesx save writes a fade longer than the clip.
@@ -1134,9 +1169,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** take `bits`, `float` and the markers from the reload too, and decode through the import queue. **Test:** convert, revert: the file's type is the disk's.
 
-### - [ ] 413. Video playback and export threads still panic when the system refuses a thread (Low)
+### - [x] 413. Video playback and export threads still panic when the system refuses a thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `PlayStream::launch`, `FrameSeeker::new` and the stderr reader in `mux_audio_with` start their threads with `par::spawn` (a named `Builder::spawn` that returns an error); a refusal means no stream, no seeking previews or an unread error report, never a panic. No `std::thread::spawn` is left outside tests.. Test: By reading (thread limits); `par::spawn`'s refusal is tested by `issue594_map_works_when_no_thread_starts`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 
 `src/video.rs:1451` (`PlayStream::launch`), `:1288` (`FrameSeeker::new`) and `:1201` (the stderr reader in `mux_audio_with`) use `std::thread::spawn`, which panics on the interface thread when no thread can be made (item 237 changed the others to `Builder::spawn`).
@@ -1179,9 +1215,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** cap the width in `scaled_size` (e.g. 8192). **Test:** `scaled_size` of a 65534-wide video is at most 8192 wide.
 
-### - [ ] 525. More thread starts in video import and the version probe panic when the system refuses a thread (Low)
+### - [x] 525. More thread starts in video import and the version probe panic when the system refuses a thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `import_stream` runs its sound part on the calling thread when `par::spawn_scoped` is refused; `decode_in_parts` treats a refused part as a failed read (None); `probe_version` stops the program and answers None when its reader thread can't start.. Test: By reading (thread limits)
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 
 Beyond item 413's lines: `std::thread::scope` spawns in `import_stream` (`src/video.rs:993`) and `decode_in_parts` (`:803`, `:805`) panic in the worker, which has no catch_unwind, so no `Done` is sent and the panel stays Loading; `ffmpeg::probe_version` (`src/ffmpeg.rs:223`) uses `std::thread::spawn` on the interface thread. Against AGENTS.md's "Never crash".
@@ -1258,9 +1295,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** raise the era where the new processor goes into a live chain (`take_built` / `update_slots` replacing `procs[i]`), not in `make`. **Test:** with the era raised only at the swap, a reattach between build and swap looks again after the swap.
 
-### - [ ] 360. A remembered VST3 is loaded from folders no longer in use (Medium)
+### - [x] 360. A remembered VST3 is loaded from folders no longer in use (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `locate_vst3` loads a listed bundle only when `may_load_listed` finds it inside a folder in use now (`AUDIOCRAFT_PLUGIN_PATH`, else the host's standard folders, plus the person's folders; no `..`, absolute paths, case ignored on Windows); otherwise the scan finds it or not.. Test: `issue360_a_listed_vst3_loads_only_from_a_folder_in_use` (folder rule; the load itself needs a real plug-in)
 - **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
 
 `src/plugins.rs:355`-`:367` (`locate_vst3`) loads a bundle from any path in plugin-list.json; the only check is `in_removed_folder`, which covers folders removed during this run. `AUDIOCRAFT_PLUGIN_PATH` (which AGENTS.md says replaces the standard folders) and folders removed in an earlier run are ignored: a plug-in kept out that way is still loaded when a session uses it.
@@ -1310,27 +1348,30 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** size the pre-delay line for the largest decay and predelay so retune keeps it; let `glides_when_automated` test a changed setting. **Test:** retune of a reverb with a changed decay succeeds.
 
-### - [ ] 595. New delays reserve seconds of memory on the audio thread on their first block (Medium)
+### - [x] 595. New delays reserve seconds of memory on the audio thread on their first block (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Since #417/#641 every processor's lines are made by `Processor::prepare` when it is built (`Effect::make`, for the file's channels by `Shared::prepare_chains`): Delay, Analog Delay and Chorus/Flanger make their lines with their room there, not in `process`.. Test: `issue641_no_effect_allocates_on_its_first_block` (every built-in effect's first block, 1, 2 and 6 channels)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/dsp.rs:5346` (`line_with_room`) and the 0.29.8 fix for #416: Delay, Analog Delay and Chorus/Flanger lines are made empty and their first `process` reserves 5 s, 5.5 s or 0.25 s per channel (StudioReverb's pre line about 0.56 s, `src/fx2.rs:1034`), on the audio thread; #417 lists the allocation, this makes it much bigger. Example: a 100 ms Delay added while playing at 192 kHz reserves about 3.8 MB per channel in the callback, not 77 KB, and every instance keeps it.
 
 **Fix:** make the lines with their room when the processor is built (builder or interface thread), not lazily in `process`. **Test:** adding a delay while playing allocates nothing on the audio thread.
 
-### - [ ] 607. Analog Delay can still allocate on the audio thread when time plus spread passes 5.5 s (#416 in part) (Medium)
+### - [x] 607. Analog Delay can still allocate on the audio thread when time plus spread passes 5.5 s (#416 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): The Analog Delay's room is 6 s, and `retune` never grows a line past the capacity it was made with (a time and spread longer than it are held at its length).. Test: `issue607_a_long_time_and_spread_allocate_nothing` (100 ms + 10 ms to 5000 ms + 2000 ms: no allocation)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/fx2.rs:131`: the right line is time + spread long but its room is 5.5 s, while time goes to 4000 ms (5000 by MCP) and an automated spread to 2000 ms; past 5500 ms `AnalogDelay::retune` resizes past the capacity on the audio thread (about 1.1 MB per channel at 48 kHz).
 
 **Fix:** size the room for the longest time plus the longest spread (e.g. 10 s), and test such a case. **Test:** a spread lane taking time + spread past 5.5 s allocates nothing.
 
-### - [ ] 608. Guitar Suite allocates on the audio thread when its Mix drops below 1 (#414's fix) (Medium)
+### - [x] 608. Guitar Suite allocates on the audio thread when its Mix drops below 1 (#414's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `DryWet::prepare` (from #641) makes the dry buffers when the effect is built, so the first block below Mix 1 only copies into them.. Test: `issue608_guitar_suite_mix_below_one_allocates_nothing`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/fx2.rs:1849`-`:1856` (`DryWet::process`): at mix 1 the dry copy is skipped and `dry` stays empty; the first block after a retune to mix < 1 runs `ensure` and `extend_from_slice`, which allocate, and again whenever the block grows. Example: a Mix lane from 1.0 to 0.5 while playing.
@@ -1391,9 +1432,10 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** limit `gain_db` (and similar dB settings) to a sane range in `safe_value` or `Biquad::new`. **Test:** a band at -2000 dB gives finite output.
 
-### - [ ] 422. `change_speed` has no ratio limit (hardening) (Low)
+### - [x] 422. `change_speed` has no ratio limit (hardening) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `change_speed` limits the ratio to `1/STRETCH_MAX..=1/STRETCH_MIN` and takes 1 for a value that is not finite.. Test: `issue422_change_speed_is_bounded`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/dsp.rs:5704`: unlike `stretch_range` and `pitch_range` (item 127), a ratio near 0 or NaN makes the virtual rate 1 Hz, and `resample` asks for frames x rate samples (about 23 billion for 10 s at 48 kHz): an allocation failure and abort. Today only the dialog's 10-1000 % slider reaches it.
@@ -1560,9 +1602,10 @@ The first `process` sizes large buffers: the Convolver's frequency delay line (`
 
 **Fix:** return early unless `sa`, `sb` and `total` are finite, and keep weights finite on load and here. **Test:** `resize_pair` with an infinite weight doesn't panic.
 
-### - [ ] 450. With Brightness or Saturation moved, every colour lookup rebuilds the whole palette (Medium)
+### - [x] 450. With Brightness or Saturation moved, every colour lookup rebuilds the whole palette (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `theme::palette` goes through `palette_for(kind, b, s)`, which keeps the adjusted palette made last on its thread with its key (theme, Brightness bits, Saturation bits) and builds it again only when one changes.. Test: `issue450_the_adjusted_palette_is_built_once_per_setting`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/theme.rs:1088`-`:1098` (`palette`) calls `adjusted` on every call when the adjustment isn't neutral (about 55 blends and five contrast searches with `powf`), and every colour getter calls it, thousands of times a frame; `craft_theme_json()` also rebuilds its string from about 30 of them each pass. The interface stutters during playback.
@@ -1623,99 +1666,110 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** push only when the window changed something, and also when its target changes. **Test:** opening and closing the Track EQ leaves the undo list unchanged.
 
-### - [ ] 611. Undo and Redo can change a file's save format chosen outside Convert Sample Type (Medium)
+### - [x] 611. Undo and Redo can change a file's save format chosen outside Convert Sample Type (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `AudioFile::choose_format` sets the format for every undo step since the last Convert Sample Type (steps before a conversion keep theirs); the Properties panel's Save Format and the insert-into-Multitrack conversion use it.. Test: `issue611_a_chosen_save_format_survives_undo`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/app.rs:688` (`goto_history`) restores `fmt_hist[pos]` (#426's fix), but the Properties panel's Save Format (`src/panels.rs:1003`) and the insert-into-Multitrack conversion (`src/dialogs.rs:2372`) set `bits`/`float` without `keep_fmt`. Example: 16-bit WAV, Amplify, Save Format 24-bit, Undo the Amplify: Save writes 16-bit with no notice.
 
 **Fix:** record those changes (call `keep_fmt` and rewrite the current step's entry), or restore formats only for Convert Sample Type steps. **Test:** Undo after a Save Format change keeps the chosen format.
 
-### - [ ] 612. Closing the Track EQ can still rename another edit's undo step (#559 in part) (Medium)
+### - [x] 612. Closing the Track EQ can still rename another edit's undo step (#559 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `close_track_eq` (and switching the window to another track) pushes "Track EQ" only when the session differs from the undo step shown (`session_unrecorded`); the flag is cleared wherever the window is reset (track gone, session closed or put aside).. Test: `issue612_closing_the_track_eq_never_renames_another_step`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/ui_multi.rs:1241`: an EQ change is recorded as 'Edit' by `session_hist_catch_up` on mouse release while the window is open, but `track_eq_changed` stays set, so closing calls `session_push("Track EQ")` with nothing new and renames the step in front (e.g. a later 'Move Clip'), or after Ctrl+Z truncates Redo; the flag also stays set when the window is shut because its track went (`:1254`, `:1259`).
 
 **Fix:** push only when the session differs from the current step, clear the flag wherever the window is reset, or compare `hist_state` from when it opened. **Test:** change the EQ, move a clip, close the EQ: Undo undoes the EQ, not the move.
 
-### - [ ] 613. On Windows, Shift+Delete can still run Cut (#538 in part) (Medium)
+### - [x] 613. On Windows, Shift+Delete can still run Cut (#538 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `clipboard_events_as_keys` follows the modifiers through the frame's events in order (ModifiersChanged, keys, buttons) and decides each Cut by the modifiers held at it.. Test: `issue613_shift_delete_sent_as_cut_is_ripple_delete` (`[ModifiersChanged(SHIFT), Cut]`)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/layout.rs:171`-`:180`: `held` reads modifiers only from Key and PointerButton events, else from last frame, but modifier changes arrive as `Event::ModifiersChanged` (`vendor/crates/egui-winit/src/lib.rs:2394`), which it ignores, and it takes the frame's last event, not the one before the Cut. With `[ModifiersChanged(SHIFT), Cut]` in one frame the Cut becomes Ctrl+X. The #538 test feeds a Delete key event egui-winit never sends.
 
 **Fix:** walk the events in order tracking `ModifiersChanged` up to each Cut (or turn off egui-winit's clipboard shortcuts); test with `[ModifiersChanged(SHIFT), Cut]` and no key event. **Test:** that event sequence runs Ripple Delete.
 
-### - [ ] 614. A zero-length selection now makes Crop empty the file and Cut empty the clipboard (#542 in part) (Medium)
+### - [x] 614. A zero-length selection now makes Crop empty the file and Cut empty the clipboard (#542 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `AudioFile::selects_nothing` (a selection with no frame in it); Crop, Copy, Cut, `process` and `transform` do nothing then.. Test: `issue614_a_zero_length_selection_changes_nothing`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/app.rs:3331`: since #542 a zero-length selection is an empty range, but only `delete_selection` refuses it; Crop slices (0, 0) and pushes 'Crop', `process`/`transform` record no-op steps, and Cut replaces the clipboard with empty audio and says 'Copied'. Zero-length selections still come from Select to Start at 0, Select to End at the end, and pasting empty audio.
 
 **Fix:** treat `b <= a` as no selection in crop, copy, cut and process. **Test:** Crop and Cut with a zero-length selection change nothing.
 
-### - [ ] 615. Relink leaves the old per-step formats, so Undo can set the wrong bit depth (Medium)
+### - [x] 615. Relink leaves the old per-step formats, so Undo can set the wrong bit depth (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Relink resets `fmt_hist` to the relinked file's format together with `history` and `marker_hist`, as opening does.. Test: By reading: one reset beside the history reset (`src/relink.rs`)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/relink.rs:351` resets the history to one 'Relink' step and `marker_hist`, not `fmt_hist` (#426). A 16-bit file relinked to a 24-bit one keeps [16, 16]; after an edit and Undo, `goto_history(0)` sets 16 bits and Save writes 16-bit.
 
 **Fix:** reset `fmt_hist` wherever `history` is replaced, as the open path does (`src/app.rs:2373`). **Test:** after a relink and an Undo, the file keeps the relinked format.
 
-### - [ ] 616. Esc in a Preferences text field other than the search still cancels the window (#451 in part) (Medium)
+### - [x] 616. Esc in a Preferences text field other than the search still cancels the window (#451 in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Preferences remembers where the window and its search field were drawn; Esc is held when the focused widget is a field inside the window other than the search, and the search is cleared only when no other field has the keys and no list is open.. Test: `issue616_esc_in_another_field_keeps_preferences_open`; `issue451_esc_in_the_search_clears_it_first` still passes
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/prefs_ui.rs:329`: with the search empty, `esc_held` is only `list_open`, so Esc to leave a folder or port field reverts every change; and Esc that closes a dropdown also clears a non-empty search.
 
 **Fix:** hold Esc whenever a text field had focus at the frame's start, and clear the query only when the search had focus. **Test:** Esc in the port field leaves Preferences open with its changes.
 
-### - [ ] 625. Dragging a fade handle can drop a later edit and bring back an undone fade (Medium)
+### - [x] 625. Dragging a fade handle can drop a later edit and bring back an undone fade (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `AudioFile::fades` keeps a weak pointer to the step the handles made; `live_fades` holds only while that very step is the current one (no label or position check), so a later "Fade" step is never taken for it and an undo-limit trim cannot shift it.. Test: `issue625_a_later_fade_step_is_not_taken_for_the_handle_fades`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/app.rs:567` (`live_fades`) treats the handle fades as live whenever `hist_pos == base + 1` and the step's label starts with "Fade"; `push` never clears `fades`, and the undo-limit trim in `push` (`:633`) moves history indices without moving `base`. Example: drag Fade In, Ctrl+Z, apply Favorites > Fade Out (another "Fade" step at the same place): the handles show the old fade-in, and dragging the fade-out re-applies both from the earlier step, cutting the Favorites step from the history.
 
 **Fix:** clear `fades` in `push` and `goto_history` (`set_fades` sets it again after its own push), or identify the faded step by its data, not by label and position. **Test:** the example leaves the Favorites Fade Out step in the history.
 
-### - [ ] 626. Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside (Medium)
+### - [x] 626. Every shortcut can stop working after the Keyboard Shortcuts dialog is closed from outside (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `cancel_dialog` clears `key_recording` and `key_conflict`.. Test: `issue626_a_cancelled_dialog_ends_key_recording`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/app.rs:2677` (`cancel_dialog`) closes the dialog without clearing `extra.key_recording` (only the dialog's own close does, `src/dialogs.rs:2121`); while it is set, `src/layout.rs:568` skips all shortcut handling. Example: click Change on a command, then close the window or open a session from Explorer with unsaved changes (the Save Changes question cancels the dialog), Cancel: Space, Ctrl+Z, Ctrl+S do nothing for the rest of the run.
 
 **Fix:** clear `key_recording` and `key_conflict` in `cancel_dialog` (or each frame the dialog isn't open). **Test:** after cancel_dialog with a key being recorded, shortcuts run.
 
-### - [ ] 628. The Stretch and Pitch preview can play audio from an old selection, edit or file (Medium)
+### - [x] 628. The Stretch and Pitch preview can play audio from an old selection, edit or file (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `stretch_schedule` keeps `extra.stretch_source` (file id, audio version, selection); when it changes the rendered pieces are let go and `stretch_gen` is raised, as for new settings.. Test: `issue628_the_stretch_preview_follows_a_new_selection_and_an_edit`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/dialogs.rs:655`: rendered pieces are keyed only by piece number and the settings counter; piece -1 means the selection whatever it is now, and a new selection, an edit or another file doesn't bump `stretch_gen`. Example: preview, then drag a new selection: the new one plays unstretched for as long as the dialog is open; after Undo or a file switch the old file's stretched audio plays.
 
 **Fix:** keep the file id, its data pointer and the selection with the settings, and clear `stretch_parts` when any changes. **Test:** after a new selection, the preview renders the new range.
 
-### - [ ] 630. A Waveform recording can be inserted into another file (Medium)
+### - [x] 630. A Waveform recording can be inserted into another file (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Recording keeps `recording_file` (the current file when a Waveform recording begins); `place_take` (split from `finish_recording`) inserts into that file, or makes a new file when it was closed; the live take is drawn only on that file.. Test: `issue630_a_take_goes_into_the_file_it_was_recorded_into`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/app.rs:3925`-`:3945` (`finish_recording`) writes the take into whatever file is current when recording stops (`cur_mut`), at the time saved for the old one; a double-click in the Files panel (`src/panels.rs:542`) switches files during a recording without stopping it.
 
 **Fix:** keep the target file id in `recording_at` and insert into it, or refuse to switch files while recording. **Test:** a file switch during recording leaves the take in the file it was recorded into.
 
-### - [ ] 633. Edits made while a file is still importing are lost (Medium)
+### - [x] 633. Edits made while a file is still importing are lost (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `AudioFile::importing` is set on every import placeholder and cleared when its import event arrives; `push`, `set_fades` and `marker_catch_up` refuse edits meanwhile, and `tick_imports` says "<name> is still loading: the edit was not made".. Test: `issue633_an_edit_while_a_file_imports_is_refused_and_said`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/app.rs:2371` (`tick_imports`) replaces the placeholder's history with one "Open" step when the import arrives, but the placeholder is current and can be edited meanwhile (Generate Tones inserts into it). The edit and its undo step vanish.
@@ -1974,9 +2028,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** say "Show a rack to paste into" when `paste_effects` returns false. **Test:** the status explains a paste that had nowhere to go.
 
-### - [ ] 552. The time ruler labels some minute marks "0:60" or "2:60" (Low)
+### - [x] 552. The time ruler labels some minute marks "0:60" or "2:60" (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `fmt_ruler` rounds to whole seconds before splitting minutes and seconds, and `draw_ruler` makes each tick from a whole step count (`k * minor`).. Test: `issue552_minute_marks_never_read_60_seconds`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_wave.rs:378` (`fmt_ruler`) floors the minutes before rounding the seconds, and `draw_ruler` builds tick times by repeated addition, so a mark arrives as 179.9999999998 and reads "2:60".
@@ -2046,18 +2101,20 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** write `.json.bad` once (or the lossy copy under another name). **Test:** a non-UTF-8 preferences file with a bad field keeps its original bytes in .bad.
 
-### - [ ] 563. The spectrogram and pitch jobs crash the app when no thread can be started (Low)
+### - [x] 563. The spectrogram and pitch jobs crash the app when no thread can be started (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The spectrogram job starts through `par::spawn`; a refusal leaves no job, so it is tried again at a later frame (the pitch job already used `Builder`).. Test: By reading (thread limits)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_wave.rs:332` and `:1441` use `std::thread::spawn`, which panics on the interface thread when the system refuses a thread (`sysinfo.rs` already uses `Builder::spawn`). Against AGENTS.md's "Never crash".
 
 **Fix:** use `std::thread::Builder::new().spawn(..)` and try again later on an error. **Test:** none (thread limits); code review.
 
-### - [ ] 564. `count_slider` clamps with bounds from its parameters (Low)
+### - [x] 564. `count_slider` clamps with bounds from its parameters (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Already so: `count_slider` snaps and limits with `crate::audio::fit` (checked 2026-12-12).. Test: By reading: `src/fx_ui.rs` `count_slider`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/fx_ui.rs:352`: `snapped.clamp(lo, hi)` would panic for `lo > hi`; every caller passes constants today. AGENTS.md: avoid `clamp` with bounds that can cross.
@@ -2118,9 +2175,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** drop `pitch_job` when the pitch area isn't drawn or the file changes, retry on spawn errors, and use `Builder::spawn` for the spectrogram too. **Test:** closing the pitch display stops the analysis.
 
-### - [ ] 627. Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less (Low)
+### - [x] 627. Essential Sound's Apply hangs on a file with a sample rate of 6 Hz or less (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The quietest-window search steps by `(win / 2).max(1)`; `apply_essential` is `pub(crate)` for the test.. Test: `issue627_essential_sound_finishes_on_a_very_low_rate`
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/panels.rs:1215`-`:1231`: the quietest-window search uses `win = (rate * 3 / 10).max(1)` and steps `pos += win / 2`, which is 0 when `win` is 1; opening refuses only a rate of 0.
@@ -2190,9 +2248,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** set the cursor only when the selection changed. **Test:** a new View Start leaves the playhead where it was.
 
-### - [ ] 638. Typing a marker name makes one undo step per character (Low)
+### - [x] 638. Typing a marker name makes one undo step per character (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left.. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/panels.rs:820`: in Waveform, `marker_catch_up` records any marker change once no mouse button is down, so each keystroke is a step (in Multitrack the session safety net does the same); the Properties Name fields too. Each keystroke also clears Redo.
@@ -2226,9 +2285,10 @@ not checked). Open With > AudioCraft opens an empty editor, and nothing happens 
 `instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
 into the open queue, plus a manual check on macOS.
 
-### - [ ] 462. The tests for items 92 and 93 pass for the wrong reason (Medium)
+### - [x] 462. The tests for items 92 and 93 pass for the wrong reason (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): Item 92's test saves a real one-track session with a real effect and changes only the effect, asserting the refusal names `FutureFx`; item 93's check takes the saved track with only its id changed (the track itself reads), asserting "ids out of range", and the largest allowed id reads.. Test: `item92_a_partly_unreadable_session_is_refused`, `item104_wild_session_numbers_open_safely_or_are_refused`
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 
 `src/tests_review.rs:304`: the track JSON `{ "id": u64::MAX, "name": "T" }` lacks required Track fields, so `check_session_parts` fails on a parse error before the item 93 check (huge ids refused) runs; item 92's test (`:103`) has the same mistake, its future-effect track missing `id` and `volume_db`, and `e.contains("tracks")` matches either way. Removing the MAX_ID check (`src/app.rs:249`-`:258`) or letting unknown effects parse leaves both green.
@@ -2237,7 +2297,8 @@ into the open queue, plus a manual check on macOS.
 
 ### - [ ] 622. Several tests for fixed items pass without their fix (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): #390's and #493's tests allow edits (`mcp_level` 3) and assert the exact reason ("usable range", "whole number"); #372's starts 24 frames before a zero-length loop's end, where the tone is not at zero, and asserts silence after it rather than a held sample. The other tests named here are not changed yet.. Test: the three tests named
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 In `src/tests_review.rs`: #372 (`:4373`, never reaches the loop end), #369 (`:4333`, the old code gives the same peaks), #390 (`:4352`) and #493 (`:4569`, refused for permission at the default `mcp_level` 1), #550 (`:4884`, sets `pending_cmd` itself instead of clicking the menu), #447 (`:4707`, never checks what is saved), #448 (`:5052`, can't tell a cached value from a new measurement), #489 (`:5134`, tests the helper, not the callbacks), #556 (`:5156`, not the app's wiring), #481 (`:5248`, the stand-in has no instance), #528 (`:5145`, no audio run). #551's test covers only Copy To New, not Save Selection As; #401/#402's leaves out clip pans and a loud clip; #526 has no test. These items can't be verified as REVIEW.md defines it.
@@ -2474,63 +2535,70 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 ## Build and release (18: 7 Medium, 11 Low)
 
-### - [ ] 569. Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s (Medium)
+### - [x] 569. Uninstalling leaves uninstall.exe and the folder behind if the closing message stays open over 2 s (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `uninstall` no longer starts the finishing shell; `main` calls `finish_uninstall` only after the closing message is answered (or at once with --quiet), so the shell's wait starts as the uninstaller closes.. Test: By reading (a Windows process race): the spawn now follows the message box in `main`
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:458` (`finish_line`): the finishing shell waits a fixed `ping -n 3` (about 2 s) before `del uninstall.exe` and `rmdir`, but `main` (`:584`-`:588`) shows "AudioCraft was removed." after `uninstall` started that shell and blocks until OK. Reading it for 5 s leaves uninstall.exe and the folder for good.
 
 **Fix:** let the shell wait until the uninstaller's process has ended (pass its PID), or show the message before starting the shell. **Test:** none (a Windows process race); code review.
 
-### - [ ] 570. Every build reruns the build script, even with nothing changed (Medium)
+### - [x] 570. Every build reruns the build script, even with nothing changed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `build.rs` emits `rerun-if-changed` only for the ffmpeg files that exist, plus the `vendor/ffmpeg/bin` folder (or `vendor/ffmpeg`) so an added binary still reruns it, and `build.rs` itself.. Test: checked 2026-12-11: a second `cargo build -v` reports `Fresh audiocraft`
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `build.rs:68`-`:77` emits `rerun-if-changed` for both `vendor/ffmpeg/bin/ffmpeg.exe` and `vendor/ffmpeg/bin/ffmpeg`; one never exists, and Cargo treats a missing file as changed. Checked 2026-12-09: a second `cargo build -v` with no edits prints "Dirty audiocraft: the file `vendor/ffmpeg/bin/ffmpeg` is missing" and runs the build script again (which reads the 138 MB ffmpeg.exe in `same_file_content`).
 
 **Fix:** emit `rerun-if-changed` only for files that exist, or watch the `vendor/ffmpeg/bin` folder. **Test:** a second `cargo build -v` reports audiocraft Fresh.
 
-### - [ ] 571. Install fails when a path has a typographic apostrophe (O’Brien) (Medium)
+### - [x] 571. Install fails when a path has a typographic apostrophe (O’Brien) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `ps_quote` doubles U+2018-U+201B as well as `'`, as PowerShell reads each doubled quote back as one.. Test: `issue571_typographic_quotes_stay_inside_the_literal` (installer)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:80` (`ps_quote`) doubles only ASCII `'`, but PowerShell also takes U+2018-U+201B as single quotes, so the literal ends early; the Start menu shortcut script fails and `install` returns the error (`:343`) with the files already written. `pick_folder` (`:215`) quotes the same way.
 
 **Fix:** also double U+2018-U+201B, or pass paths to PowerShell as environment variables. **Test:** `ps_quote("O’Brien")` gives a literal PowerShell reads back unchanged.
 
-### - [ ] 572. With OneDrive backing up the Desktop, the desktop shortcut is never seen (Medium)
+### - [x] 572. With OneDrive backing up the Desktop, the desktop shortcut is never seen (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `desktop_link` and `start_menu_link` ask Windows for the folders (`SHGetKnownFolderPath` with FOLDERID_Desktop and FOLDERID_Programs; the old environment paths only if that fails), so a OneDrive Desktop is used for the shortcut, the update check and uninstall.. Test: `issue572_the_desktop_is_the_folder_windows_names` (installer; the folder Windows names, not a OneDrive setup)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:76`-`:78` (`desktop_link`) uses `%USERPROFILE%\Desktop`, but with OneDrive folder backup (usual on Windows 11) the desktop is `%USERPROFILE%\OneDrive\Desktop`; the shortcut goes to a hidden local folder, updates check that folder (`:625`) and uninstall deletes it there. The Start menu folder has the same problem in principle.
 
 **Fix:** ask Windows for the folder (`SHGetKnownFolderPath(FOLDERID_Desktop)`, or `[Environment]::GetFolderPath('Desktop')` in the script), and likewise for the Start menu. **Test:** none (a Windows setup); code review.
 
-### - [ ] 573. Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there (Medium)
+### - [x] 573. Choosing another folder installs AudioCraft's files loose into it, replacing and later deleting files there (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): After No, the picked folder goes through `install_folder_in`: an `AudioCraft` folder inside it unless it is empty, already named AudioCraft or holds an audiocraft.exe.. Test: `issue573_a_picked_folder_keeps_its_own_files` (installer)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:609`-`:612`: after No, the picked folder itself becomes the install folder, so its own README.md, LICENSE, CHANGELOG.md, docs and licenses are overwritten, and uninstall deletes them (they are on the installed list); `size_of(dir)` (`:350`) walks the whole folder, the whole drive if D:\ was picked.
 
 **Fix:** add an `AudioCraft` subfolder unless the picked folder is empty or already named so. **Test:** installing into a folder with another README.md leaves it untouched.
 
-### - [ ] 574. With non-ASCII letters in the install path, an update isn't recognised (to confirm) (Medium)
+### - [x] 574. With non-ASCII letters in the install path, an update isn't recognised (to confirm) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): On Windows `installed` reads InstallLocation and DisplayVersion with `RegGetValueW` (`reg_text`, UTF-16) instead of decoding `reg query` output.. Test: By reading; not confirmed on a profile with non-ASCII letters
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:158` (`installed`) reads `reg query` output with `from_utf8_lossy`, while reg.exe writes to a pipe in the console code page; `InstallLocation` comes back garbled and `is_file()` fails, so the installer asks the first-install question, brings back a deleted desktop shortcut, and installs a --dir copy into the default folder as a second copy. To confirm on a profile such as C:\Users\José.
 
 **Fix:** read the value with the registry API (`RegGetValueW`), or decode with the OEM code page. **Test:** on a profile with non-ASCII letters, an update is offered as an update.
 
-### - [ ] 575. Uninstalling while AudioCraft runs says it was removed but leaves a broken copy (Medium)
+### - [x] 575. Uninstalling while AudioCraft runs says it was removed but leaves a broken copy (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): `uninstall` first runs `closed_for_uninstall` (the `in_use` check) and removes nothing while AudioCraft runs; `main` asks to close it first; `remove_installed` returns the listed files that stayed, and `main` names them instead of saying it was removed.. Test: `issue575_a_running_audiocraft_stops_the_uninstall` (installer)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:371`-`:380` (`uninstall`) never checks `in_use`, and `remove_installed` ignores failed `remove_file`s: audiocraft.exe (locked) stays while ffmpeg.exe, the licences, the shortcuts and the Settings entry go, and the message says "AudioCraft was removed." with nothing left to retry from.
@@ -2546,27 +2614,30 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** choose the name from `CARGO_CFG_TARGET_OS`, as `icons()` does (`:41`). **Test:** none (build script); a cross build's folder holds `ffmpeg`.
 
-### - [ ] 437. The installer opens AudioCraft on a relative file path that no longer points anywhere (Low)
+### - [x] 437. The installer opens AudioCraft on a relative file path that no longer points anywhere (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The file handed to AudioCraft is made absolute (`absolute_arg`) before AudioCraft starts in its own folder.. Test: `issue437_a_relative_file_is_made_absolute` (installer)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:566`-`:570` (and `:629` after a fresh install): `is_file()` checks the path against the caller's folder, then AudioCraft starts with `.current_dir(&dir)` (the install folder), so `setup.exe song.wav` in C:\Music opens a missing file.
 
 **Fix:** make the path absolute before passing it on. **Test:** the argument passed is absolute.
 
-### - [ ] 438. Uninstalling one copy removes another copy's Settings > Apps entry (Low)
+### - [x] 438. Uninstalling one copy removes another copy's Settings > Apps entry (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `uninstall` deletes the Settings entry only when its InstallLocation names the folder (`owns_entry`, read with `registered_dir`); a --dir install beside a registered copy writes no entry and no shortcuts (`install(.., own_entry)`) and says which copy keeps them.. Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:375` (`uninstall`) deletes the single `UNINSTALL_KEY` without checking that its InstallLocation is the folder being removed; a copy installed with `--dir` also overwrote the first copy's entry (`:351`-`:362`). Uninstalling D:\Portable removes the only entry, and the default copy can no longer be uninstalled from Settings.
 
 **Fix:** delete the key only when its InstallLocation is `dir`; warn (or keep both) when installing to another folder while one is installed. **Test:** uninstall of a folder that isn't the registered one leaves the key.
 
-### - [ ] 439. Uninstall removes nothing when audiocraft.exe is already gone, and says it did (Low)
+### - [x] 439. Uninstall removes nothing when audiocraft.exe is already gone, and says it did (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `uninstall` decides from `is_installed_copy` (audiocraft.exe or the installed-files list), so the listed files, uninstall.exe and the folder still go when the program itself is gone; an uninstall without --dir finds its folder the same way.. Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `installer/src/main.rs:376`: the early `return Ok(())` skips `remove_installed` and the cleanup of uninstall.exe and the folder, and the caller shows "AudioCraft was removed." With audiocraft.exe quarantined by an antivirus, the shortcuts and entry go but ffmpeg.exe, the licences, uninstall.exe and the folder stay.
@@ -2591,18 +2662,20 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** compare against `os.listdir` from the unresolved absolute path, and run the script in the Linux CI job. **Test:** a path written in the wrong case is reported on Windows.
 
-### - [ ] 580. Uninstalling a --dir copy deletes the default copy's shortcuts (Low)
+### - [x] 580. Uninstalling a --dir copy deletes the default copy's shortcuts (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): A shortcut is removed only when its target (read with `shortcut_target`) is inside the folder, or its target can't be read and the folder is the registered copy (`removes_shortcut`).. Test: `issue438_uninstall_touches_only_its_own_copy` (installer)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:372`-`:374`: `uninstall` removes the Start menu and desktop shortcuts without checking their target; the shortcut side of item 438.
 
 **Fix:** delete a shortcut only when its target is inside `dir`. **Test:** uninstalling a second copy leaves the default copy's shortcuts.
 
-### - [ ] 581. A failed Start menu shortcut leaves an installed copy with no Settings entry (Low)
+### - [x] 581. A failed Start menu shortcut leaves an installed copy with no Settings entry (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): A Start menu or desktop shortcut that can't be made is a warning shown after the install; the Settings entry is written regardless.. Test: By reading (the registry is not touched by tests): `install` returns the warnings
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:342`-`:344`: `make_shortcut(..)?` stops the install after every file is written and reports "could not be installed"; the copy has no Settings > Apps entry and no uninstall route, and running setup again asks the first-install question.
@@ -2618,9 +2691,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** keep the full relative path and check it against entries and exclusions. **Test:** a read of an unlisted `tests/midi` folder is reported.
 
-### - [ ] 586. A --dir folder name with %…% is expanded by cmd in the uninstall line (Low)
+### - [x] 586. A --dir folder name with %…% is expanded by cmd in the uninstall line (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The finishing step runs in PowerShell (`finish_script`): it waits for the uninstaller's process (`Wait-Process -Id`), and the paths are `ps_quote` literals, so `%TEMP%` in a folder name stays as written; the folder goes only when empty.. Test: `issue586_the_finishing_step_takes_the_folder_literally` (installer)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `installer/src/main.rs:458` (`finish_line`) quotes the folder in double quotes, but cmd expands `%NAME%` inside quotes, so a folder like `D:\%TEMP%Apps\AudioCraft` is never removed.
@@ -2638,18 +2712,20 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 ## CI (7: 2 Medium, 5 Low)
 
-### - [ ] 433. A push while a release publishes can leave that release missing downloads for good (Medium)
+### - [x] 433. A push while a release publishes can leave that release missing downloads for good (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The workflow-wide `concurrency` is gone: each build and test job (and matrix leg) has its own group per branch with `cancel-in-progress: true`, while the FFmpeg mirror and the release jobs have groups with `cancel-in-progress: false`; a release found missing downloads is filled in from the same commit's builds only (another commit's fail the job with the list).. Test: By reading (CI): `.github/workflows/build.yml`; the release step passes `bash -n`
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `.github/workflows/build.yml:8`: the workflow-wide `concurrency: build` with `cancel-in-progress: true` also cancels the `release` job partway through `gh release create v$V out/*`; the next run finds v$V and exits as "already released" (`:222`). Two pushes close together can leave a release with the macOS images but without the Windows installer and the AppImage.
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or check every expected file is attached before treating the version as released. **Test:** none (CI); a read of the workflow.
 
-### - [ ] 578. Running the Build workflow by hand on any branch publishes a release (Medium)
+### - [x] 578. Running the Build workflow by hand on any branch publishes a release (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The release job's `if` adds `github.ref == 'refs/heads/main'`.. Test: By reading (CI): `.github/workflows/build.yml`
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `.github/workflows/build.yml:6` allows `workflow_dispatch` from any branch and the `release` job (`:194`-`:200`) doesn't check the ref: it creates v<version> at that branch's commit, and since a released version is never published again, main's build of that version is skipped for good.
@@ -2771,9 +2847,10 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 
 **Fix:** append `.md` and `.tsv` to the name as given; add the row or drop it from the docs. **Test:** none (a developer tool).
 
-### - [ ] 567. `icon::png(0)` panics (Low)
+### - [x] 567. `icon::png(0)` panics (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `icon::png` makes a size of 0 one pixel.. Test: `issue567_an_icon_of_size_0_does_not_panic`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/icon.rs:103`: `px.chunks(0)` panics for size 0 (only constant sizes reach it today).

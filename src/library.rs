@@ -108,6 +108,28 @@ pub fn network_host(p: &Path) -> Option<String> {
         match Path::new(&text).components().next() {
             Some(Component::Prefix(pre)) => match pre.kind() {
                 Prefix::UNC(host, _) | Prefix::VerbatimUNC(host, _) => Some(host.to_string_lossy().to_lowercase()),
+                // the device forms reach a server too: `\\.\UNC\host\share` and
+                // `\\?\GLOBALROOT\Device\Mup\host\share` (ISSUES.md #512)
+                Prefix::DeviceNS(ns) | Prefix::Verbatim(ns) => {
+                    let ns = ns.to_string_lossy().to_ascii_lowercase();
+                    let rest: Vec<String> = Path::new(&text)
+                        .components()
+                        .skip(1)
+                        .filter_map(|c| match c {
+                            Component::Normal(x) => Some(x.to_string_lossy().to_lowercase()),
+                            _ => None,
+                        })
+                        .collect();
+                    match ns.as_str() {
+                        "unc" => Some(rest.first().cloned().unwrap_or_else(|| "unc".into())),
+                        // any redirector (Mup, LanmanRedirector, WebDav...): the name after it
+                        "globalroot" => {
+                            let at = rest.iter().position(|c| c == "mup" || c.ends_with("redirector"));
+                            Some(at.and_then(|i| rest.get(i + 1).cloned()).unwrap_or_else(|| "globalroot".into()))
+                        }
+                        _ => None,
+                    }
+                }
                 _ => None,
             },
             _ => None,

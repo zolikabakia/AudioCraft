@@ -771,6 +771,12 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Show the frequency spectrum."
     ),
     (
+        "window.console",
+        "Console",
+        "",
+        "Show or hide the Console: everything AudioCraft reports (status messages, message boxes, AI assistant activity, warnings and errors from the program and its plug-ins), with a filter, Copy and Save As, and an optional daily log file."
+    ),
+    (
         "window.command_palette",
         "Command Palette",
         "Ctrl+Shift+P",
@@ -1558,6 +1564,7 @@ impl App {
             }
             "window.amplitude_statistics" => self.show_panel(crate::workspace::PanelId::AmpStats),
             "window.frequency_analysis" => self.show_panel(crate::workspace::PanelId::FreqAnalysis),
+            "window.console" => self.panels.console = !self.panels.console,
             "window.command_palette" => self.palette = Some(String::new()),
             "process.invert" => self.process("Invert", dsp::invert),
             "process.reverse" => self.process("Reverse", dsp::reverse),

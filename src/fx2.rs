@@ -131,7 +131,8 @@ impl AnalogDelay {
         let r = (((time_ms + spread_ms).max(1.0) / 1000.0) * rate) as usize;
         AnalogDelay {
             len: [l.max(1), r.max(1)],
-            room: crate::dsp::line_room(rate, 5.5),
+            // the longest time (5 s) and a long spread (ISSUES.md #607)
+            room: crate::dsp::line_room(rate, 6.0),
             fb: feedback.clamp(0.0, 0.97),
             mix: mix.clamp(0.0, 1.0),
             drive: drive.max(0.0),
@@ -162,7 +163,11 @@ impl Processor for AnalogDelay {
         if f.len != self.len {
             self.len = f.len;
             for (ci, l) in self.lines.iter_mut().enumerate() {
-                l.resize(self.len[ci % 2].max(1), 0.0);
+                // never past the room the line was made with: a time and spread together longer
+                // than it are held at its length rather than grown on the audio thread
+                // (ISSUES.md #607)
+                let want = self.len[ci % 2].max(1).min(l.capacity().max(1));
+                l.resize(want, 0.0);
                 if let Some(p) = self.pos.get_mut(ci) {
                     *p %= l.len();
                 }

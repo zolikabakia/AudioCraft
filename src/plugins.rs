@@ -135,6 +135,44 @@ pub fn set_scan_folds(dirs: &[PathBuf]) {
     }
 }
 
+/// The folders VST3 plug-ins load from now: `AUDIOCRAFT_PLUGIN_PATH`'s (or the standard ones)
+/// and the folders the person added in the Plug-in Manager.
+fn vst3_folders_in_use() -> Vec<PathBuf> {
+    let mut v = search_override().unwrap_or_else(soundcraft_vst3_host::scan::default_search_paths);
+    v.extend(
+        user_folders()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .iter()
+            .cloned(),
+    );
+    v
+}
+
+/// Whether a bundle the saved list remembers may load without a scan: it lies inside one of
+/// `folders` (no `..` leading out; letter case ignored on Windows, as its file system does).
+pub(crate) fn may_load_listed(path: &std::path::Path, folders: &[PathBuf]) -> bool {
+    use std::path::Component;
+    let parts = |p: &std::path::Path| -> Vec<String> {
+        p.components()
+            .filter(|c| !matches!(c, Component::CurDir))
+            .map(|c| {
+                let s = c.as_os_str().to_string_lossy().into_owned();
+                if cfg!(windows) { s.to_lowercase() } else { s }
+            })
+            .collect()
+    };
+    if path.components().any(|c| matches!(c, Component::ParentDir)) || !path.is_absolute() {
+        return false;
+    }
+    let p = parts(path);
+    folders.iter().filter(|d| d.is_absolute()).any(|d| {
+        let d = parts(d);
+        !d.is_empty() && p.len() > d.len() && p[..d.len()] == d[..]
+    })
+}
+
 /// Whether a VST3 bundle lives in a folder the person removed during this run.
 fn in_removed_folder(path: &std::path::Path) -> bool {
     let g = user_folders()
@@ -358,7 +396,9 @@ fn locate_vst3(id: &str) {
     }
     let Some(txt) = list_path().and_then(|p| std::fs::read_to_string(p).ok()) else { return };
     let Some(path) = listed_path(&txt, id) else { return };
-    if in_removed_folder(&path) {
+    // only from a folder in use now: one kept out by AUDIOCRAFT_PLUGIN_PATH, or removed in an
+    // earlier run, is left to the scan (which no longer looks there; ISSUES #360)
+    if in_removed_folder(&path) || !may_load_listed(&path, &vst3_folders_in_use()) {
         return;
     }
     if let Ok(ds) = soundcraft_vst3_host::load_bundle(&path) {
@@ -478,9 +518,19 @@ pub struct PluginProc {
     #[cfg_attr(not(test), allow(dead_code))]
     pub error: Option<String>,
     scratch: Vec<Vec<f32>>,
+    /// Channels past the two the plug-in is prepared for (a 5.1 file): held back by its
+    /// latency, so they stay in step with channels 1-2 (ISSUES #490: they came out early).
+    others: Vec<std::collections::VecDeque<f32>>,
 }
 
 impl PluginProc {
+    /// For tests: a slot around the given (stand-in) plug-in, prepared for stereo.
+    #[cfg(test)]
+    pub(crate) fn with_plugin(mut p: Box<dyn Plugin>, rate: f32) -> Self {
+        p.prepare(rate, PLUGIN_BLOCK, 2);
+        PluginProc { plugin: Some(p), id: String::new(), max_block: PLUGIN_BLOCK, state: None, error: None, scratch: vec![], others: vec![] }
+    }
+
     pub fn new(id: &str, params: &[(String, f32)], state: Option<&[u8]>, rate: f32) -> Self {
         let (plugin, error) = match create(id) {
             Ok(mut p) => {
@@ -502,6 +552,7 @@ impl PluginProc {
             state: state.map(|s| s.to_vec()),
             error,
             scratch: vec![],
+            others: vec![],
         }
     }
 }
@@ -512,13 +563,45 @@ impl Processor for PluginProc {
         // report u32::MAX): taken as none, since it sizes buffers on the audio thread (REVIEW 187)
         self.plugin.as_ref().map(|p| p.latency()).filter(|&l| l <= MAX_PLUGIN_LATENCY).unwrap_or(0)
     }
+    fn prepare(&mut self, channels: usize) {
+        // the lines made here, on the interface thread (the audio thread only rotates them)
+        let lat = self.latency();
+        self.others = (2..channels.max(2)).map(|_| std::iter::repeat_n(0.0, lat).collect()).collect();
+        self.scratch = (0..2).map(|_| Vec::with_capacity(self.max_block)).collect();
+    }
+
     fn process(&mut self, buf: &mut [Vec<f32>]) {
+        let lat = self.latency();
         let Some(p) = self.plugin.as_mut() else {
             return;
         };
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         if n == 0 {
             return;
+        }
+        // the plug-in gets the two channels it was prepared for; the others wait for it
+        let pair = buf.len().min(2);
+        let (buf, rest) = buf.split_at_mut(pair);
+        if self.others.len() < rest.len() {
+            self.others.resize_with(rest.len(), Default::default);
+        }
+        for (c, q) in rest.iter_mut().zip(self.others.iter_mut()) {
+            // a latency changed since: the line follows (silence in, or the oldest frames out)
+            while q.len() > lat {
+                q.pop_front();
+            }
+            while q.len() < lat {
+                q.push_back(0.0);
+            }
+            if lat == 0 {
+                continue;
+            }
+            // oldest out first, so the line never grows past its room
+            for x in c.iter_mut() {
+                let out = q.pop_front().unwrap_or(0.0);
+                q.push_back(*x);
+                *x = out;
+            }
         }
         // feed in chunks no larger than the prepared block size
         let mut pos = 0;

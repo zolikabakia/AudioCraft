@@ -5,9 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: build
-  cancel-in-progress: true
+# A newer push cancels the builds and tests still running for an older one of the same branch,
+# job by job (each job and matrix leg its own group). The jobs that publish (the FFmpeg mirror and the release)
+# are never cancelled partway: a release cut off in `gh release create` kept the downloads it
+# had, and the next run took the version as released (ISSUES #433).
 
 # read-only by default: only the FFmpeg mirror and the release jobs may write, and they build
 # nothing (REVIEW item 165)
@@ -16,6 +17,9 @@ permissions:
 
 jobs:
   macos:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ strategy.job-index }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +53,9 @@ jobs:
           if-no-files-found: error
 
   linux:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-linux
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -84,6 +91,9 @@ jobs:
     # that may write to the repo, and it builds nothing: no build script ever runs next to a
     # write token (REVIEW item 165)
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-ffmpeg
+      cancel-in-progress: false
     permissions:
       contents: write # keeps the pinned FFmpeg archive in a release of this repo
     steps:
@@ -125,6 +135,9 @@ jobs:
 
   windows:
     needs: [ffmpeg]
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-windows
+      cancel-in-progress: true
     runs-on: windows-latest
     permissions:
       contents: read
@@ -173,6 +186,9 @@ jobs:
 
   tests:
     # the tests, as AGENTS.md runs them: a release is published only when they pass (REVIEW 159)
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-tests
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -197,7 +213,13 @@ jobs:
     # without a version bump would otherwise replace its downloads with builds of later code
     # while the tag stays on the first commit (REVIEW item 159)
     needs: [macos, linux, windows, tests]
-    if: ${{ success() }}
+    # only main's builds are published: a run started by hand on another branch made the
+    # release at that branch's commit, and main's build of the version was skipped (ISSUES #578)
+    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    # never cancelled partway (see the top): a newer run's release waits for this one
+    concurrency:
+      group: ${{ github.workflow }}-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -220,7 +242,23 @@ jobs:
           ls out/* >/dev/null 2>&1 || { echo "nothing was built"; exit 1; }
           V=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
           if gh release view "v$V" >/dev/null 2>&1; then
-            echo "v$V is already released; its downloads stay as published (raise the version to publish again)"
+            # a release missing some of its downloads (cut off before): this same commit's
+            # builds fill in only the missing ones; another commit's never do (REVIEW item 159)
+            have=$(gh release view "v$V" --json assets --jq '.assets[].name')
+            missing=()
+            for f in out/*; do
+              grep -qxF "$(basename "$f")" <<<"$have" || missing+=("$f")
+            done
+            if [ ${#missing[@]} -eq 0 ]; then
+              echo "v$V is already released; its downloads stay as published (raise the version to publish again)"
+              exit 0
+            fi
+            target=$(gh release view "v$V" --json targetCommitish --jq '.targetCommitish')
+            if [ "$target" != "$GITHUB_SHA" ]; then
+              echo "v$V was released from $target and lacks: ${missing[*]##*/}. These builds are of $GITHUB_SHA, so they are not added; run this workflow again on $target or raise the version." >&2
+              exit 1
+            fi
+            gh release upload "v$V" "${missing[@]}"
             exit 0
           fi
           gh release create "v$V" out/* --target "$GITHUB_SHA" --title "AudioCraft $V" --notes "Windows, macOS (Apple silicon and Intel) and Linux builds."
