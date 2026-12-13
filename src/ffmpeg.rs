@@ -225,6 +225,32 @@ pub fn trusted(_: &Path) -> bool {
     true
 }
 
+/// A fresh folder for a test's stand-in decoder that `trusted` accepts. On Unix the temporary
+/// folder is `/tmp`, writable by everyone, so a decoder under it is (rightly) refused and the
+/// tests found none (ISSUES #642): the folder goes beside the test program instead, made
+/// owner-only. Elsewhere it is in the temporary folder.
+#[cfg(test)]
+pub fn private_test_dir(name: &str) -> PathBuf {
+    #[cfg(unix)]
+    let base = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join("ac-private-tests")))
+        .unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(unix))]
+    let base = std::env::temp_dir();
+    let d = base.join(format!("ac-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::create_dir_all(&d);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for f in [&base, &d] {
+            let _ = std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    d
+}
+
 /// A file in the program's own folder (the bundled copy): installed with the program by
 /// whoever installed it (an admin, for every account), so only a link is refused there.
 fn trusted_own(p: &Path) -> bool {

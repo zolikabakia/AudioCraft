@@ -145,7 +145,6 @@ pub fn spell(text: &str) -> String {
         let mut w = word.to_string();
         for (a, b) in [
             ("tion", "shun"),
-            ("igh", "ai"),
             ("ph", "f"),
             ("wh", "w"),
             ("ck", "k"),
@@ -157,6 +156,8 @@ pub fn spell(text: &str) -> String {
             ("ow", "au"),
             ("ai", "ei"),
             ("ay", "ei"),
+            // after "ai" becomes "ei", so "night" keeps its "ai" (ISSUES #535: it said "neyt")
+            ("igh", "ai"),
             ("oy", "oi"),
             ("ng", "N"),
             ("x", "ks"),

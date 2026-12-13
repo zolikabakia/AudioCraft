@@ -21,7 +21,7 @@ MENU = re.compile(r'(?:ui|row)\.menu_button\("([^"]+)"')
 SUB = {"self.effects_menu(ui)": "→ Effects menu (below)", "self.favorites_menu(ui)": "→ Favorites menu (below)", "self.window_menu(ui)": "→ Window menu (below)", "self.markers_menu(ui": "→ the marker commands (Add, Next, Previous, Rename, Delete, Export, Import)", "self.effect_menu(ui": "→ the effect list (all built-in effects by category, VST3, CLAP)"}
 
 try:
-    cmds = {c["id"]: c for c in json.loads(subprocess.check_output([str(root / "target-alt/debug/audiocraft.exe"), "--list-commands"], text=True))}
+    cmds = {c["id"]: c for c in json.loads(subprocess.check_output([str(root / "../AudioCraft-build/alt/debug/audiocraft.exe"), "--list-commands"], text=True))}
 except Exception:
     cmds = {}
 reached = set()

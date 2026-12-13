@@ -2453,7 +2453,7 @@ mod multichannel_tests {
     }
 
     /// On a real machine: how many channels each device opens with (default format vs the
-    /// widest). Run by hand: `cargo test --target-dir target-alt real_device_channels -- --ignored --nocapture`.
+    /// widest). Run by hand: `cargo test --target-dir ../AudioCraft-build/alt real_device_channels -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_device_channels() {
@@ -2477,7 +2477,7 @@ mod multichannel_tests {
     /// On a real machine: the default output joined by a second device gives four outputs, and
     /// the second device really plays (its ring is drained, not left full). Run by hand with a
     /// device name: `AUDIOCRAFT_EXTRA_OUT="Voicemeeter In 1 (VB-Audio Voicemeeter VAIO)" cargo test
-    /// --target-dir target-alt real_extra_output -- --ignored --nocapture`.
+    /// --target-dir ../AudioCraft-build/alt real_extra_output -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_extra_output() {
@@ -2502,7 +2502,7 @@ mod multichannel_tests {
     }
 
     /// On a real machine: a second input device adds its inputs to a take, every channel as
-    /// long as the first. `AUDIOCRAFT_EXTRA_IN="<device>" cargo test --target-dir target-alt
+    /// long as the first. `AUDIOCRAFT_EXTRA_IN="<device>" cargo test --target-dir ../AudioCraft-build/alt
     /// real_extra_input -- --ignored --nocapture`.
     #[test]
     #[ignore]

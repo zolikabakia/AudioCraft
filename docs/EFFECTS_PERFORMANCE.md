@@ -5,7 +5,7 @@ buffers as the audio thread hands them over (best of three runs, one core, the a
 optimised debug build). "Real time" is the share of one core the effect needs while it
 plays: 1 % means it could run a hundred times over. "Built" is how long the effect takes
 to set up (a new preview, a changed room). Regenerate with
-`cargo test --target-dir target-alt bench_effects -- --ignored --nocapture`.
+`cargo test --target-dir ../AudioCraft-build/alt bench_effects -- --ignored --nocapture`.
 
 | Effect | Code | Before (ms / 10 s) | Now (ms / 10 s) | Real time | Built (ms) |
 |---|---|---:|---:|---:|---:|

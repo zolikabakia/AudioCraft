@@ -821,7 +821,8 @@ impl App {
                     if let Some(x) = s.get_mut(slot) {
                         x.enabled = !x.enabled;
                     }
-                    self.rack_set(t, s, None);
+                    // an undo step, as the rack's own power switch makes (ISSUES #534)
+                    self.rack_set(t, s, Some("Effect On/Off"));
                 }
             craft_ui::display::Text::new(format!("{}  |  Slot {}", target_label(self, t), slot + 1)).role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

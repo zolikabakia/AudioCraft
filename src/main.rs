@@ -110,7 +110,7 @@ Usage:
   audiocraft --mcp-stdio                     MCP bridge for AI assistants (stdin/stdout) to the running app
   audiocraft --inspect-session FILE.sesx     print what a session imports as (tracks, clips, fades, effects)
   audiocraft --batch IN --do STEP [--do STEP...] [--out OUT.wav]
-                                             process a file without opening a window
+                                             process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
                                              [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual] [--autoshot]
                                              open a panel or dialog (diagnostic);
@@ -121,8 +121,19 @@ On Windows, `start /wait audiocraft --batch ...` waits for it to finish and give
 Batch steps:";
 
 /// The options that print to the console (and the batch run, whose result is printed).
-const CONSOLE_OPTIONS: [&str; 9] =
-    ["--help", "-h", "--version", "-V", "--list-commands", "--inspect-session", "--batch", "--craft-theme-json", "--probe-plugin"];
+/// `--bench` prints its table and its errors (REVIEW item 434: on Windows they went nowhere).
+const CONSOLE_OPTIONS: [&str; 10] = [
+    "--help",
+    "-h",
+    "--version",
+    "-V",
+    "--list-commands",
+    "--inspect-session",
+    "--batch",
+    "--craft-theme-json",
+    "--probe-plugin",
+    "--bench",
+];
 
 /// On Windows the program has no console of its own (it is a window program): when started with
 /// an option that prints, it writes to the console it was started from, so `audiocraft --version`
@@ -192,11 +203,21 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
             if a == "--do" || a == "--out" {
                 needs_batch = Some(a);
             }
+            // the batch run always writes WAV: a song.flac that holds WAV is refused by players
+            // (REVIEW item 576)
+            if a == "--out"
+                && let Some(v) = args.get(i + 1)
+                && !std::path::Path::new(v)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+            {
+                return Err(format!("--out writes a WAV file: name it .wav, not {v} (see --help)"));
+            }
             i += 2;
             continue;
         }
         if a == "--bench" {
-            i += if args.get(i + 1).is_some_and(|v| !v.starts_with("--")) { 2 } else { 1 };
+            i += if optional_value(args.get(i + 1).map(String::as_str)).is_some() { 2 } else { 1 };
             continue;
         }
         if !FLAG_OPTIONS.contains(&a) && a.starts_with("--") {
@@ -208,6 +229,13 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
         Some(o) if !batch => Err(format!("{o} works with --batch (see --help)")),
         _ => Ok(()),
     }
+}
+
+/// The value of an option whose value is optional (`--bench [OUT]`): the next word, unless there
+/// is none or it is another option. `check_args` and `main` both decide with this, so
+/// `--bench --demo` no longer writes `--demo.md` (REVIEW item 435).
+fn optional_value(next: Option<&str>) -> Option<&str> {
+    next.filter(|v| !v.starts_with("--"))
 }
 
 /// The `--help` text (with the version and the batch steps) into `out`; an output that closes
@@ -233,7 +261,7 @@ fn main() -> eframe::Result<()> {
         eprintln!("error: {e}");
         std::process::exit(2);
     }
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
     let mut screenshot: Option<PathBuf> = None;
     let mut demo = false;
     let mut multi = false;
@@ -293,7 +321,7 @@ fn main() -> eframe::Result<()> {
             // a closed pipe (`| head`) ends these quietly too (println! panicked on it)
             "--bench" => {
                 // the same measurements on every system (Windows and Linux compared side by side)
-                let to = args.next().map(PathBuf::from);
+                let to = args.next_if(|v| optional_value(Some(v)).is_some()).map(PathBuf::from);
                 match bench::run(to.as_deref()) {
                     Ok(md) => out!("{md}"),
                     Err(e) => {
@@ -621,6 +649,36 @@ mod arg_tests {
         ] {
             assert!(check_args(&v(good)).is_ok(), "{good:?}");
         }
+    }
+
+    /// REVIEW item 434: `--bench` prints, so on Windows it attaches to the console it was
+    /// started from like every other option that prints.
+    #[test]
+    fn issue434_bench_prints_to_the_console() {
+        for o in ["--bench", "--help", "--version", "--list-commands", "--inspect-session", "--batch"] {
+            assert!(super::CONSOLE_OPTIONS.contains(&o), "{o} prints, so it needs the console");
+        }
+    }
+
+    /// REVIEW item 435: `--bench --demo` takes no output name (it wrote `--demo.md`); a plain
+    /// word after it is still the name.
+    #[test]
+    fn issue435_bench_never_takes_an_option_as_its_file() {
+        assert_eq!(super::optional_value(Some("--demo")), None);
+        assert_eq!(super::optional_value(None), None);
+        assert_eq!(super::optional_value(Some("b")), Some("b"));
+        assert!(check_args(&v(&["--bench", "--demo"])).is_ok());
+    }
+
+    /// REVIEW item 576: the batch run writes WAV, so an --out named .flac or .mp3 is refused
+    /// with a message (it wrote WAV under that name and said it had worked).
+    #[test]
+    fn issue576_batch_out_must_be_a_wav_name() {
+        for bad in ["x.flac", "x.mp3", "x"] {
+            let e = check_args(&v(&["--batch", "in.wav", "--do", "process.normalize", "--out", bad]));
+            assert!(e.as_ref().is_err_and(|e| e.contains(".wav")), "{bad}: {e:?}");
+        }
+        assert!(check_args(&v(&["--batch", "in.wav", "--do", "process.normalize", "--out", "O.WAV"])).is_ok());
     }
 }
 

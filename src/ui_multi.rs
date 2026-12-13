@@ -1562,6 +1562,7 @@ impl App {
                     // a click-through popup, not a menu: the corner's tool buttons keep working
                     // while it is open (a menu would take the click that closes it)
                     let popup_id = egui::Id::unique("snap_targets_popup");
+                    let mut snap_changed = false;
                     egui::Popup::menu(&targets)
                         .id(popup_id)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1569,18 +1570,27 @@ impl App {
                         .show(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             crate::cw::text_as(ui, "Snap to", crate::cw::Look::new().caption().muted());
-                            crate::cw::checkbox(ui, &mut self.prefs.snap_time_display, "Time display (ruler marks)");
-                            crate::cw::checkbox(ui, &mut self.prefs.snap_clip_starts, "Clip starts");
-                            crate::cw::checkbox(ui, &mut self.prefs.snap_clip_ends, "Clip ends");
-                            crate::cw::checkbox(ui, &mut self.prefs.marker_snap, "Markers");
-                            crate::cw::checkbox(ui, &mut self.prefs.snap_playhead, "Playhead");
-                            crate::cw::checkbox(ui, &mut self.prefs.snap_session_start, "Session start");
+                            let p = &mut self.prefs;
+                            for (v, label) in [
+                                (&mut p.snap_time_display, "Time display (ruler marks)"),
+                                (&mut p.snap_clip_starts, "Clip starts"),
+                                (&mut p.snap_clip_ends, "Clip ends"),
+                                (&mut p.marker_snap, "Markers"),
+                                (&mut p.snap_playhead, "Playhead"),
+                                (&mut p.snap_session_start, "Session start"),
+                            ] {
+                                snap_changed |= crate::cw::checkbox(ui, v, label).changed();
+                            }
                             ui.add_space(4.0);
                             if crate::cw::button(ui, "Snapping Preferences...").clicked() {
                                 open_prefs_multi = true;
                                 ui.close();
                             }
                         });
+                    // kept for the next start, as Preferences keeps them (ISSUES #555)
+                    if snap_changed {
+                        crate::prefs::save(&self.prefs);
+                    }
                     self.snap_menu_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
                     let auto = head_tool_sized(
                         &mut r2,
@@ -3169,6 +3179,8 @@ impl App {
         let mut xfade_lines: Vec<(Rect, Vec<egui::Pos2>)> = vec![];
         {
             let s = self.session.as_ref().unwrap();
+            // once per frame, not once per grouped clip (ISSUES #558)
+            let group_numbers = s.group_numbers();
             for (ti, t) in s.tracks.iter().enumerate() {
                 let Some(lane) = clip_rects.get(ti) else {
                     continue;
@@ -3219,7 +3231,7 @@ impl App {
                     cp.rect_filled(hb, 0.0, if sel { lighter(headc, 0.22) } else { headc });
                     // a grouped clip shows its group's number before its name (ISSUES.md #320)
                     let mut name_x = cr.left() + 5.0;
-                    if let Some(n) = s.groups.get(&c.id).and_then(|g| s.group_numbers().get(g).copied()) {
+                    if let Some(n) = s.groups.get(&c.id).and_then(|g| group_numbers.get(g).copied()) {
                         let label = format!("G{n}");
                         let w = 8.0 + 6.0 * label.len() as f32;
                         let badge = Rect::from_min_size(pos2(cr.left() + 3.0, hb.top() + 2.0), egui::vec2(w, hb.height() - 4.0));
@@ -5108,7 +5120,7 @@ impl App {
             if crate::cmenu::item(ui, has, "Edit Original", "", "")
                 .clicked()
             {
-                self.pending_cmd = Some("clip.edit_original");
+                self.pending_cmd = Some("cmd:clip.edit_original");
                 ui.close();
             }
             crate::cmenu::sep(ui);
@@ -5704,13 +5716,18 @@ impl App {
                         let selected = s.selected_track == ti;
                         let tr = &mut s.tracks[ti];
                         let mut touched = false;
+                        // arming needs an input, as in the track header (ISSUES #560)
+                        let can = tr.can_record();
+                        if !can {
+                            tr.arm = false;
+                        }
                         if strip(
                             ui,
                             rect,
                             &mut tr.name,
                             &mut tr.volume_db,
                             Some(&mut tr.pan),
-                            Some((&mut tr.mute, &mut tr.solo, &mut tr.arm)),
+                            Some((&mut tr.mute, &mut tr.solo, &mut tr.arm, can)),
                             &lvl,
                             tr.color,
                             tr.rack.len(),
@@ -5766,7 +5783,8 @@ fn strip(
     name: &mut String,
     vol: &mut f32,
     pan: Option<&mut f32>,
-    msr: Option<(&mut bool, &mut bool, &mut bool)>,
+    // Mute, Solo and Arm, and whether the track can be armed (it has an input)
+    msr: Option<(&mut bool, &mut bool, &mut bool, bool)>,
     meter: &[f32],
     color: [u8; 3],
     fx: usize,
@@ -5831,13 +5849,16 @@ fn strip(
     } else {
         sui.add_space(50.0);
     }
-    if let Some((m, s, r)) = msr {
+    if let Some((m, s, r, can_arm)) = msr {
         sui.horizontal(|ui| {
             ui.add_space(6.0);
             ui.spacing_mut().item_spacing.x = 3.0;
             *touched |= letter_toggle(ui, m, "M", mute_on(), "Mute");
             *touched |= letter_toggle(ui, s, "S", solo_on(), "Solo");
-            *touched |= letter_toggle(ui, r, "R", Color32::from_rgb(230, 80, 80), "Arm for Record");
+            // greyed out without an input, as in the track header (ISSUES #560)
+            *touched |= ui
+                .add_enabled_ui(can_arm, |ui| letter_toggle(ui, r, "R", Color32::from_rgb(230, 80, 80), "Arm for Record"))
+                .inner;
         });
     } else {
         sui.add_space(22.0);

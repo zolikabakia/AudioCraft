@@ -3295,7 +3295,7 @@ fn stretching_keeps_a_steady_sound_steady() {
 /// 512-frame buffers (as the audio thread does): the best of three runs, slowest first, written
 /// to `docs/EFFECTS_PERFORMANCE.md` (with a "before" column when `docs/effects_bench_before.tsv`
 /// holds an earlier run; `AC_BENCH_SAVE=before` writes that file):
-/// `cargo test --target-dir target-alt bench_effects -- --ignored --nocapture`.
+/// `cargo test --target-dir ../AudioCraft-build/alt bench_effects -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn bench_effects() {
@@ -3326,7 +3326,7 @@ fn bench_effects() {
          optimised debug build). \"Real time\" is the share of one core the effect needs while it\n\
          plays: 1 % means it could run a hundred times over. \"Built\" is how long the effect takes\n\
          to set up (a new preview, a changed room). Regenerate with\n\
-         `cargo test --target-dir target-alt bench_effects -- --ignored --nocapture`.\n\n",
+         `cargo test --target-dir ../AudioCraft-build/alt bench_effects -- --ignored --nocapture`.\n\n",
     );
     let with_before = !before.is_empty();
     if with_before {
@@ -3559,7 +3559,7 @@ fn the_fir_filter_matches_the_plain_sum() {
 }
 
 /// How long the stretch takes on a 15 s stereo clip (what the preview renders):
-/// `cargo test --target-dir target-alt bench_pv_stretch -- --ignored --nocapture`.
+/// `cargo test --target-dir ../AudioCraft-build/alt bench_pv_stretch -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn bench_pv_stretch() {

@@ -8,7 +8,7 @@
   runnable through `App::exec`. Wire it to a menu or shortcut, then regenerate `docs/COMMANDS.md`
   from `audiocraft --list-commands`.
 - **Licensing:** any added asset needs a clear licence and an attribution in `README.md` in the same change.
-- **Running tests:** only `cargo test --target-dir target-alt -- --test-threads=1`, and kill any run
+- **Running tests:** only `cargo test --target-dir ../AudioCraft-build/alt -- --test-threads=1`, and kill any run
   that passes 120 s. Tests never scan or load real plug-ins: hosting is off under `cfg(test)` and
   the hosts search an empty temporary folder. A test that needs a real plug-in gets `#[ignore]`.
 - **Plug-in hosting:** `AUDIOCRAFT_NO_PLUGIN_SCAN=1` turns CLAP/VST3 hosting off;

@@ -67,8 +67,9 @@ jobs:
 
   publish-report:
     needs: [review]
-    # also when the review job failed because clippy did not run: the issue then says so
-    if: ${{ !cancelled() }}
+    # also when the review job failed because clippy did not run: the issue then says so; never
+    # for a branch deletion, which has no report to publish (REVIEW item 579)
+    if: ${{ !cancelled() && github.event_name != 'delete' }}
     runs-on: ubuntu-24.04
     permissions:
       issues: write

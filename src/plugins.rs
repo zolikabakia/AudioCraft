@@ -924,7 +924,7 @@ mod tests {
     }
 
     /// Loads the machine's real plug-ins. Never part of a normal run; start it by hand with
-    /// `cargo test --target-dir target-alt -- --ignored --test-threads=1`.
+    /// `cargo test --target-dir ../AudioCraft-build/alt -- --ignored --test-threads=1`.
     #[test]
     #[ignore]
     fn real_plugins_scan_and_load() {

@@ -30,6 +30,9 @@ def main():
     if "--names" in args:
         i = args.index("--names")
         names = args[i + 1:i + 3]
+        # two names, neither an option (REVIEW item 588: one name ended in a traceback)
+        if len(names) != 2 or any(n.startswith("--") for n in names):
+            sys.exit("--names needs two names.\n" + __doc__)
         args = args[:i] + args[i + 3:]
     if len(args) != 2:
         sys.exit(__doc__)

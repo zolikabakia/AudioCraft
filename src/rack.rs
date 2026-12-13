@@ -62,6 +62,17 @@ pub fn move_slot<T>(slots: &mut Vec<T>, from: usize, to: usize) -> Option<usize>
     Some(dest)
 }
 
+/// A new preset's name: `base` and the lowest number from 1 that no existing name uses. Counting
+/// the presets instead gave a deleted one's successor an existing name, and picking or deleting
+/// it then hit both (ISSUES #533).
+pub fn free_preset_name<'a>(base: &str, taken: impl Iterator<Item = &'a str>) -> String {
+    let taken: std::collections::HashSet<&str> = taken.collect();
+    (1..=taken.len() + 1)
+        .map(|k| format!("{base} {k}"))
+        .find(|n| !taken.contains(n.as_str()))
+        .unwrap_or_else(|| format!("{base} {}", taken.len() + 1))
+}
+
 /// The rack still has a visible slot strip and input/output/mix section before a file or
 /// track exists. It is read-only here: the same controls become live as soon as a target
 /// is chosen. This mirrors the panel's shape in the supplied stills.
@@ -896,7 +907,7 @@ impl App {
                     if icon_button(ui, Icon::Insert, false, "Save these settings as a preset")
                         .clicked()
                     {
-                        let n = format!("{} {}", ename, saved.len() + 1);
+                        let n = free_preset_name(&ename, saved.iter().map(|(n, _)| n.as_str()));
                         self.effect_presets
                             .push((ename.clone(), n, s.effect.clone()));
                     }
@@ -1213,7 +1224,7 @@ impl App {
             }
             if save && enabled
                 && let Some((_, slots, _)) = &info {
-                    let n = format!("My Rack {}", self.user_presets.len() + 1);
+                    let n = free_preset_name("My Rack", self.user_presets.iter().map(|(n, _)| n.as_str()));
                     self.user_presets.push((n.clone(), slots.iter().map(|s| s.fresh_copy()).collect()));
                     self.rack_preset_name = n;
                 }

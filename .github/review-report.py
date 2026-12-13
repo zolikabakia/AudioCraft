@@ -101,9 +101,12 @@ def main():
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
     issues = open_list()
+    # the list's name comes from this checkout, so link to this commit, not to main, whose
+    # ISSUES(N).md can have another count (REVIEW item 445)
+    ref = os.environ.get("GITHUB_SHA", "") or "main"
     out = ["<!-- automated review -->", "# Automated review: fix list", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}. "
-               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/main/{quote(issues)}) (open) and [FIXED.md](https://github.com/{repo}/blob/main/FIXED.md) (fixed)." if repo else f"Manual review findings are in {issues} (open) and FIXED.md (fixed).")
+               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/{ref}/{quote(issues)}) (open) and [FIXED.md](https://github.com/{repo}/blob/{ref}/FIXED.md) (fixed)." if repo else f"Manual review findings are in {issues} (open) and FIXED.md (fixed).")
     out.append("")
     lint = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
             if ran else "**clippy did not run** (cargo stopped before compiling: see the Clippy step's log); ")

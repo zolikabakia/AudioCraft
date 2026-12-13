@@ -1283,6 +1283,25 @@ fn favorite_name(id: &str) -> Option<&'static str> {
 }
 
 impl App {
+    /// Import Markers' edit: the markers read from a CSV join the session's (Multitrack) or the
+    /// current file's (Waveform), in time order, as one undo step either way. The Waveform
+    /// branch made no step, so the next Undo of an audio edit took them away without notice
+    /// (ISSUES #546).
+    pub fn add_imported_markers(&mut self, added: Vec<crate::session::Marker>) {
+        if self.mode == Mode::Multitrack {
+            if let Some(s) = self.session.as_mut() {
+                s.markers.extend(added);
+                s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                s.touch();
+            }
+            self.session_push("Import Markers");
+        } else if let Some(f) = self.cur_mut() {
+            f.markers.extend(added);
+            f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+            f.push_marker_step("Import Markers");
+        }
+    }
+
     /// Run a command by ID. Unknown IDs return an error instead of panicking.
     pub fn exec(&mut self, id: &str, ctx: &egui::Context) -> Result<(), String> {
         // the one gate: no command (palette, assistants, panels) while the question is up
@@ -1786,17 +1805,7 @@ impl App {
                     );
                 }
                 let n = added.len();
-                if self.mode == Mode::Multitrack {
-                    if let Some(s) = self.session.as_mut() {
-                        s.markers.extend(added);
-                        s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
-                        s.touch();
-                    }
-                    self.session_push("Import Markers");
-                } else if let Some(f) = self.cur_mut() {
-                    f.markers.extend(added);
-                    f.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
-                }
+                self.add_imported_markers(added);
                 self.status = format!("Imported {n} markers from {}", path.display());
             }
 

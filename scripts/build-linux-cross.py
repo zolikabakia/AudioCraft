@@ -27,7 +27,7 @@ import tarfile
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = "x86_64-unknown-linux-gnu"
 GLIBC = "2.28"
-WORK = os.path.join(APP, "target-linux")
+WORK = os.path.join(APP, "..", "AudioCraft-build", "linux")
 STUB = os.path.join(WORK, "alsa-stub")
 DIST = os.path.join(APP, "dist", "linux")
 NAME = "audiocraft-linux-x86_64"

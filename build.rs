@@ -98,7 +98,10 @@ fn main() {
     };
     icons(&profile);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/ffmpeg");
-    let name = if cfg!(windows) {
+    // the machine the program is built for, not the one running this script: a Linux build
+    // made on Windows gets `ffmpeg`, not `ffmpeg.exe` (REVIEW item 436)
+    let for_windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|o| o == "windows");
+    let name = if for_windows {
         "ffmpeg.exe"
     } else {
         "ffmpeg"

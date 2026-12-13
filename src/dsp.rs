@@ -3684,11 +3684,7 @@ impl Effect {
                     }
                         ui.end_row();
                     });
-                if !*range360 {
-                    for p in points.iter_mut() {
-                        p.1 = p.1.clamp(-180.0, 180.0);
-                    }
-                }
+                ch |= fit_phase_points(points, *range360);
             }
             Effect::SpectralRepair {
                 mode,
@@ -4232,6 +4228,25 @@ impl Effect {
 
 fn yes_log() -> bool {
     true
+}
+
+/// The Graphic Phase Shifter's points brought into its range (±180° unless the 360° range is
+/// on); true when one moved, so switching 360° to 180° with a point at +300° counts as a change
+/// and the preview and Apply use the new curve (ISSUES #536).
+pub fn fit_phase_points(points: &mut [(f32, f32)], range360: bool) -> bool {
+    if range360 {
+        return false;
+    }
+    let mut moved = false;
+    for p in points.iter_mut() {
+        let v = p.1.clamp(-180.0, 180.0);
+        // NaN stays as it was: it is not moved, and clamp passes it through
+        if v != p.1 && !p.1.is_nan() {
+            p.1 = v;
+            moved = true;
+        }
+    }
+    moved
 }
 
 fn fft_4096() -> u32 {

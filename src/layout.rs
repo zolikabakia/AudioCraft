@@ -872,6 +872,13 @@ impl App {
                     };
                     self.spectral = true;
                 }
+            // a command id handed over without its `cmd:` prefix runs as that command instead
+            // of doing nothing (ISSUES #553: the clip menu's Edit Original was lost this way)
+            other if crate::commands::find(other).is_some() => {
+                if let Err(e) = self.exec(other, ctx) {
+                    self.status = e;
+                }
+            }
             _ => {}
         }
     }

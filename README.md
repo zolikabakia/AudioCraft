@@ -255,6 +255,8 @@ audiocraft --batch in.wav --do process.normalize=-1 --do favorite.podcast_voice 
 audiocraft --help
 ```
 
+`--batch` always writes WAV, so `--out` must name a `.wav` file (anything else is refused).
+
 The Batch Processor (`File > Batch Processor...`) runs the same presets across a list of files
 from the UI, writing `name_suffix.wav` into a chosen output folder; one bad file does not stop the rest.
 
@@ -300,7 +302,7 @@ way playback does and prints its levels before and after a live edit (a diagnost
 
 ```
 cargo build
-cargo test --target-dir target-alt -- --test-threads=1
+cargo test --target-dir ../AudioCraft-build/alt -- --test-threads=1
 ```
 
 Besides unit tests, `src/tests_app.rs` drives the whole app frame by frame (no window, sound card,

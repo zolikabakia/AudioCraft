@@ -1,5 +1,5 @@
 """Regenerate docs/COMMANDS.md. Kept for old habits: the one implementation is tools/gen_docs.py
-(it escapes table cells, builds into target-alt and keeps the file's header)."""
+(it escapes table cells, builds into ../AudioCraft-build/alt and keeps the file's header)."""
 
 import pathlib
 import runpy

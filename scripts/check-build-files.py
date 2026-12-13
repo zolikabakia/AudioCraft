@@ -9,12 +9,14 @@ when anything is.
     python scripts/check-build-files.py
 """
 
+import fnmatch
 import pathlib
 import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 problems = []
+excluded = []
 
 
 def inside(p: pathlib.Path) -> bool:
@@ -62,7 +64,10 @@ listed = []
 if listing.is_file():
     for line in listing.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
-        if not entry or entry.startswith("#") or entry.startswith("!"):
+        if entry.startswith("!"):
+            excluded.append(entry[1:].strip().rstrip("/"))
+            continue
+        if not entry or entry.startswith("#"):
             continue
         listed.append(entry)
         if "*" in entry:
@@ -73,14 +78,35 @@ else:
     problems.append("build-files.txt is missing")
 
 
+def covers(pattern: str, rel: str) -> bool:
+    """Whether a build-files.txt entry (a path, a folder or a `*` pattern) takes in `rel`."""
+    if "*" in pattern:
+        return fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(rel, pattern + "/*")
+    return rel == pattern or rel.startswith(pattern + "/")
+
+
 def is_listed(rel: str) -> bool:
-    """Whether the packaged copy gets `rel` (a file or folder, relative to the root)."""
+    """Whether the packaged copy gets all of `rel` (a file or folder, relative to the root): an
+    entry takes it in and no `!` exclusion leaves it out. The whole path counts: `tests/fixtures/`
+    listed does not take in `tests/midi` (REVIEW item 582)."""
     rel = rel.strip("/")
+    if any(covers(x, rel) for x in excluded):
+        return False
     for entry in listed:
-        e = entry.rstrip("/").split("*")[0].rstrip("/")
-        if rel == e or rel.startswith(e + "/") or (e and e.startswith(rel + "/")):
+        e = entry.rstrip("/")
+        if covers(e, rel):
             return True
+        # a folder read whose every part is listed: `tests` when only `tests/golden/*.json` and
+        # `tests/fixtures/` are under it counts when each existing child is listed
+        base = e.split("*")[0].rstrip("/")
+        if base.startswith(rel + "/") and (ROOT / rel).is_dir():
+            return all(is_listed(f"{rel}/{c.name}") for c in (ROOT / rel).iterdir())
     return False
+
+
+def clean(path: str) -> str:
+    """A path as written in code or a script, without a trailing dot or slash."""
+    return path.rstrip("./")
 
 
 # and the other way: what the build, the tests and the scripts read must be in the list
@@ -88,14 +114,22 @@ needed = {"Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", "src", "
 for f in [ROOT / "build.rs"] + list((ROOT / "src").rglob("*.rs")):
     text = f.read_text(encoding="utf-8", errors="replace")
     # paths from the manifest folder: join("tests").join("golden"), join("packaging/linux")
-    for m in re.finditer(r'env!\("CARGO_MANIFEST_DIR"\)\)?\s*\.join\("([^"]+)"\)', text):
-        needed.add(m.group(1).split("/")[0])
+    for m in re.finditer(r'env!\("CARGO_MANIFEST_DIR"\)\)?\s*\.join\("([^"]+)"\)((?:\s*\.join\("[^"]+"\))*)', text):
+        parts = [m.group(1)] + re.findall(r'\.join\("([^"]+)"\)', m.group(2))
+        needed.add(clean("/".join(parts)))
     for m in re.finditer(r'"(vendor/[^"]+)"', text):
-        needed.add(m.group(1).split("/")[0])
-for sh in (ROOT / "scripts").glob("*.sh"):
-    for m in re.finditer(r'\b(packaging|docs|vendor|tests)/[\w./-]+', sh.read_text(encoding="utf-8", errors="replace")):
-        needed.add(m.group(1))
+        needed.add(clean(m.group(1)))
+# the shell and Python build scripts (REVIEW item 444: the .py ones were never looked at)
+for script in sorted((ROOT / "scripts").glob("*.sh")) + sorted((ROOT / "scripts").glob("*.py")):
+    if script.name == pathlib.Path(__file__).name:
+        continue
+    for m in re.finditer(r'\b((?:packaging|docs|vendor|tests)/[\w./-]+)', script.read_text(encoding="utf-8", errors="replace")):
+        needed.add(clean(m.group(1)))
+# read by the code but left out of a package on purpose (each fetched on its own)
+FETCHED = ["vendor/ffmpeg/bin"]  # CI downloads it; see vendor/ffmpeg/NOTICE.md
 for rel in sorted(needed):
+    if any(covers(f, rel) for f in FETCHED):
+        continue
     if (ROOT / rel).exists() and not is_listed(rel):
         problems.append(f"build-files.txt does not list {rel}, which the build, a test or a script reads")
 

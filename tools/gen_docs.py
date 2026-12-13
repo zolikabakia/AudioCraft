@@ -5,7 +5,7 @@ import pathlib
 import subprocess
 
 raw = subprocess.check_output(
-    ["cargo", "run", "--quiet", "--target-dir", "target-alt", "--", "--list-commands"],
+    ["cargo", "run", "--quiet", "--target-dir", "../AudioCraft-build/alt", "--", "--list-commands"],
     stderr=subprocess.DEVNULL,
     text=True,
 )

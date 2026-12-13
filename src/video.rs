@@ -1753,9 +1753,7 @@ mod tests {
 
     #[test]
     fn decoder_is_found_in_a_configured_folder() {
-        let dir =
-            std::env::temp_dir().join(format!("audiocraft-decoder-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::ffmpeg::private_test_dir("decoder-test");
         let exe = dir.join(if cfg!(windows) {
             "ffmpeg.exe"
         } else {
@@ -1811,10 +1809,7 @@ mod tests {
 
     #[test]
     fn extra_decoder_folders_are_searched() {
-        let root = std::env::temp_dir().join(format!(
-            "audiocraft-decoder-repos-test-{}",
-            std::process::id()
-        ));
+        let root = crate::ffmpeg::private_test_dir("decoder-repos-test");
         let nested = root.join("ffmpeg-nightly").join("bin");
         let _ = std::fs::create_dir_all(&nested);
         let exe = nested.join(if cfg!(windows) {

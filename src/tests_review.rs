@@ -1240,7 +1240,7 @@ fn item220_unreadable_settings_are_never_thrown_away() {
 /// as video import finds it.
 #[test]
 fn item195_export_finds_the_decoder_video_import_finds() {
-    let d = temp("chosen-decoder");
+    let d = crate::ffmpeg::private_test_dir("chosen-decoder");
     let exe = d.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
     std::fs::write(&exe, crate::ffmpeg::stand_in_program()).unwrap();
     crate::ffmpeg::set_selected(None);
@@ -6083,8 +6083,7 @@ fn issue376_relative_decoder_folders_are_ignored() {
 /// installed; a real one beside it is.
 #[test]
 fn issue503_the_staging_folder_holds_no_installed_build() {
-    let base = std::env::temp_dir().join(format!("ac-issue503-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    let base = crate::ffmpeg::private_test_dir("issue503");
     for d in [".staging/half/bin", "mine/bin"] {
         let f = base.join(d);
         std::fs::create_dir_all(&f).unwrap();
@@ -6094,6 +6093,17 @@ fn issue503_the_staging_folder_holds_no_installed_build() {
     assert!(!found.iter().any(|i| i.path.to_string_lossy().contains(".staging")), "{:?}", found.iter().map(|i| i.label.clone()).collect::<Vec<_>>());
     assert!(found.iter().any(|i| i.label.starts_with("mine")), "the real build is listed");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ISSUES #642: a stand-in decoder in a test's private folder passes `trusted`, so the decoder
+/// tests find it on Linux too (under the world-writable `/tmp` none was found).
+#[test]
+fn issue642_test_decoder_folders_are_trusted() {
+    let d = crate::ffmpeg::private_test_dir("issue642");
+    let exe = d.join(crate::ffmpeg::exe_name());
+    std::fs::write(&exe, crate::ffmpeg::stand_in_program()).unwrap();
+    assert!(crate::ffmpeg::trusted(&exe), "{} is refused", exe.display());
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// ISSUES.md #378: a decoder that prints its version and exits while a program it started
@@ -7931,4 +7941,74 @@ fn issue356_rack_and_diagnostics_commands_are_on_a_menu() {
     for item in ["Copy Effects", "Cut Effects", "Paste Effects", "Remove Effects"] {
         assert!(crate::tests_app::find_named(&mut h, item).is_some(), "{item} on the rack's menu");
     }
+}
+
+/// ISSUES #546: Import Markers in the Waveform editor is an undo step of its own: Undo takes
+/// away only the imported markers (it made none, and a later audio Undo dropped them unasked).
+#[test]
+fn issue546_imported_markers_are_one_undo_step() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let d = AudioData { rate: 8000, ch: vec![vec![0.1; 16000]] };
+    let id = h.app.add_file("m.wav".into(), None, d, 16, false, "Open");
+    h.app.current = Some(id);
+    h.app.mode = crate::app::Mode::Waveform;
+    let mine = crate::session::Marker { name: "Mine".into(), time: 0.5, duration: 0.0 };
+    h.app.cur_mut().unwrap().markers.push(mine.clone());
+    h.app.cur_mut().unwrap().push_marker_step("Add Marker");
+    let csv = crate::workflows::markers_from_csv("Name,Start,Duration\nA,1.0,0\nB,1.5,0\n");
+    assert_eq!(csv.len(), 2, "(the CSV reads)");
+    h.app.add_imported_markers(csv);
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.markers.len(), 3);
+    assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Import Markers"), "a step of its own");
+    assert!(f.saved_pos != Some(f.hist_pos), "the file counts as changed");
+    h.app.exec("edit.undo", &ctx).expect("undone");
+    assert_eq!(h.app.file(id).unwrap().markers, vec![mine], "Undo takes away only the imported markers");
+}
+
+/// ISSUES #553: a command id handed to the action runner without `cmd:` runs as that command
+/// (the clip menu's Edit Original did nothing at all). With no clip picked, it says so.
+#[test]
+fn issue553_a_bare_command_id_still_runs() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let ctx = h.ctx.clone();
+    h.app.mode = crate::app::Mode::Multitrack;
+    h.app.status.clear();
+    h.app.run("clip.edit_original", &ctx);
+    assert!(h.app.status.contains("Select a clip"), "the command ran: {:?}", h.app.status);
+}
+
+/// ISSUES #533: a new preset takes the lowest free number, so after a delete it never repeats
+/// an existing name.
+#[test]
+fn issue533_a_new_preset_name_is_never_taken() {
+    use crate::rack::free_preset_name;
+    assert_eq!(free_preset_name("My Rack", [].into_iter()), "My Rack 1");
+    // "My Rack 1" deleted, "My Rack 2" left: counting gave "My Rack 2" again
+    assert_eq!(free_preset_name("My Rack", ["My Rack 2"].into_iter()), "My Rack 1");
+    assert_eq!(free_preset_name("Echo", ["Echo 1", "Echo 2"].into_iter()), "Echo 3");
+    assert_eq!(free_preset_name("Echo", ["Echo 1", "Echo 3"].into_iter()), "Echo 2");
+}
+
+/// ISSUES #535: Vocal Tract keeps the "ai" sound of "igh" (it became "ei": "night" said "neyt").
+#[test]
+fn issue535_igh_keeps_its_ai_sound() {
+    for w in ["night", "high", "light"] {
+        let s = crate::tract::spell(w);
+        assert!(s.contains("ai") && !s.contains("ei"), "{w} spelled {s}");
+    }
+    assert!(crate::tract::spell("rain").contains("ei"), "ai words keep their own sound");
+}
+
+/// ISSUES #536: switching the Graphic Phase Shifter from 360° to 180° with a point beyond
+/// ±180° moves it and counts as a change; within range, or at 360°, nothing changes.
+#[test]
+fn issue536_phase_range_switch_counts_as_a_change() {
+    use crate::dsp::fit_phase_points;
+    let mut p = vec![(100.0, 300.0), (1000.0, -10.0)];
+    assert!(!fit_phase_points(&mut p, true), "at 360° nothing moves");
+    assert!(fit_phase_points(&mut p, false), "a point at +300° is a change");
+    assert_eq!(p, vec![(100.0, 180.0), (1000.0, -10.0)]);
+    assert!(!fit_phase_points(&mut p, false), "already in range: no change");
 }

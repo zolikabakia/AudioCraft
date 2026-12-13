@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-12: 192 open issues** (0 High, 23 Medium, 169 Low; 119 open, 24 fixed in part, 49 fixed and not verified yet).
+**On 2026-12-13: 192 open issues** (0 High, 23 Medium, 169 Low; 99 open, 24 fixed in part, 69 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -87,10 +87,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 530 | Effects and plug-ins | Low | With "Smooth curves through fade points" off, fades with points still curve | Open | 2026-12-09 |  |
 | 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-09 |  |
 | 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Open | 2026-12-09 |  |
-| 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Open | 2026-12-09 |  |
-| 534 | Effects and plug-ins | Low | Bypassing a plug-in from the Plug-ins panel can't be undone | Open | 2026-12-09 |  |
-| 535 | Effects and plug-ins | Low | Vocal Tract says "igh" words as "ei" | Open | 2026-12-09 |  |
-| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Open | 2026-12-09 |  |
+| 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Fixed | 2026-12-09 | 2026-12-13 |
+| 534 | Effects and plug-ins | Low | Bypassing a plug-in from the Plug-ins panel can't be undone | Fixed | 2026-12-09 | 2026-12-13 |
+| 535 | Effects and plug-ins | Low | Vocal Tract says "igh" words as "ei" | Fixed | 2026-12-09 | 2026-12-13 |
+| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-13 |
 | 609 | Effects and plug-ins | Low | Opening the Parametric EQ now cuts 21.6-22 kHz at 44.1 kHz, and still cuts gains beyond ±96 dB (#527 in part) | Open | 2026-12-09 |  |
 | 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Open | 2026-12-09 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
@@ -122,17 +122,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Open | 2026-12-09 |  |
-| 546 | Interface | Low | Import Markers in the Waveform editor makes no undo step | Open | 2026-12-09 |  |
+| 546 | Interface | Low | Import Markers in the Waveform editor makes no undo step | Fixed | 2026-12-09 | 2026-12-13 |
 | 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Fixed | 2026-12-09 | 2026-12-12 |
 | 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Fixed | 2026-12-09 | 2026-12-12 |
 | 549 | Interface | Low | Ctrl+V over the rack with no rack shown does nothing and says nothing | Fixed | 2026-12-09 | 2026-12-12 |
-| 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Open | 2026-12-09 |  |
-| 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Open | 2026-12-09 |  |
+| 553 | Interface | Low | Edit Original in the clip's right-click menu does nothing | Fixed | 2026-12-09 | 2026-12-13 |
+| 555 | Interface | Low | Snapping choices in the Multitrack Tools dropdown are lost at the next start | Fixed | 2026-12-09 | 2026-12-13 |
 | 556 | Interface | Medium | With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 558 | Interface | Low | Each visible grouped clip rebuilds the group numbers every frame | Open | 2026-12-09 |  |
+| 558 | Interface | Low | Each visible grouped clip rebuilds the group numbers every frame | Fixed | 2026-12-09 | 2026-12-13 |
 | 559 | Interface | Medium | Closing the Track EQ without a change renames the last undo step, and Undo then undoes it | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 560 | Interface | Low | The Mixer's R button arms a track with no input | Open | 2026-12-09 |  |
+| 560 | Interface | Low | The Mixer's R button arms a track with no input | Fixed | 2026-12-09 | 2026-12-13 |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-12 |
 | 565 | Interface | Low | A lasso drawn along 0 Hz on the linear scale adds no points | Open | 2026-12-09 |  |
@@ -150,8 +150,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
-| 434 | Tests and startup | Low | On Windows `audiocraft --bench` prints nothing | Open | 2026-12-08 |  |
-| 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Open | 2026-12-08 |  |
+| 434 | Tests and startup | Low | On Windows `audiocraft --bench` prints nothing | Fixed | 2026-12-08 | 2026-12-13 |
+| 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
 | 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
@@ -167,20 +167,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 472 | Tests and startup | Low | EnvGuard restores a key listed twice to the test's value | Open | 2026-12-08 |  |
 | 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Open | 2026-12-08 |  |
 | 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
-| 576 | Tests and startup | Low | `--batch ... --out song.flac` writes a WAV file under that name | Open | 2026-12-09 |  |
+| 576 | Tests and startup | Low | `--batch ... --out song.flac` writes a WAV file under that name | Fixed | 2026-12-09 | 2026-12-13 |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
 | 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed in part | 2026-12-09 | 2026-12-11 |
-| 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Open | 2026-12-12 |  |
+| 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed | 2026-12-12 | 2026-12-13 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
-| 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Open | 2026-12-08 |  |
-| 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Open | 2026-12-08 |  |
+| 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Fixed | 2026-12-08 | 2026-12-13 |
+| 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed | 2026-12-08 | 2026-12-13 |
 | 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Open | 2026-12-09 |  |
-| 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Open | 2026-12-09 |  |
-| 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Open | 2026-12-09 |  |
-| 643 | CI | Medium | The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` | Open | 2026-12-12 |  |
-| 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Open | 2026-12-08 |  |
-| 579 | CI | Low | Every branch deletion shows a failed Review run | Open | 2026-12-09 |  |
+| 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Fixed | 2026-12-09 | 2026-12-13 |
+| 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Fixed | 2026-12-09 | 2026-12-13 |
+| 643 | CI | Medium | The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` | Fixed | 2026-12-12 | 2026-12-13 |
+| 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Fixed | 2026-12-08 | 2026-12-13 |
+| 579 | CI | Low | Every branch deletion shows a failed Review run | Fixed | 2026-12-09 | 2026-12-13 |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
@@ -960,36 +960,40 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** remap or clear `rack_picked` (and `rack_selected`) when `move_slot` or the menu's remove changes the slots. **Test:** after a reorder, Delete removes the effects that were picked.
 
-### - [ ] 533. A new preset can get the name of an existing one (Low)
+### - [x] 533. A new preset can get the name of an existing one (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): Rack and effect presets are named by `rack::free_preset_name` (the lowest free number). Test: `issue533_a_new_preset_name_is_never_taken`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/rack.rs:1194` names a rack preset `My Rack {len+1}`, and the Rack Effect window (`:884`) `{effect} {count+1}`; after a delete the next save repeats a name, picking it loads the first, and Delete removes both.
 
 **Fix:** use the lowest number not already taken. **Test:** save, delete the first, save again: the names differ.
 
-### - [ ] 534. Bypassing a plug-in from the Plug-ins panel can't be undone (Low)
+### - [x] 534. Bypassing a plug-in from the Plug-ins panel can't be undone (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Plug-ins panel's Bypass records "Effect On/Off", as the rack's power switch does. Test: by reading (panel button)
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/plugdock.rs:824` calls `rack_set(t, s, None)`; the rack's own power switch records "Effect On/Off". Ctrl+Z leaves the effect bypassed (or undoes an older step).
 
 **Fix:** pass `Some("Effect On/Off")`. **Test:** Bypass in the panel, then Undo, turns it back on.
 
-### - [ ] 535. Vocal Tract says "igh" words as "ei" (Low)
+### - [x] 535. Vocal Tract says "igh" words as "ei" (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): "igh" becomes "ai" after the "ai" to "ei" rule. Test: `issue535_igh_keeps_its_ai_sound`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/tract.rs:148` and `:158` (`spell`): "igh" becomes "ai", then the later rule "ai" to "ei" rewrites it; "night" is said "neyt", "high" "hei", "light" "leit".
 
 **Fix:** map "igh" to a sound no later rule rewrites, or replace in one pass. **Test:** `spell("night")` keeps the "ai" sound.
 
-### - [ ] 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
+### - [x] 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/dsp.rs:3688`-`:3692`: the points are clamped to ±180 but `ch` is not set, so the effect dialog's preview and Apply keep the old curve until something else changes.
@@ -1322,9 +1326,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::audio::fit`, or keep min/max finite in `param_mut`/`kind_of`. **Test:** moving a key on a lane with a NaN minimum doesn't panic.
 
-### - [ ] 546. Import Markers in the Waveform editor makes no undo step (Low)
+### - [x] 546. Import Markers in the Waveform editor makes no undo step (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `App::add_imported_markers` makes an "Import Markers" marker step in the Waveform editor too (the file counts as changed). Test: `issue546_imported_markers_are_one_undo_step`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/commands.rs:1786`-`:1789` adds markers to the file with no marker history step and without marking it changed (the Multitrack branch pushes one). The next Undo of an audio edit restores the old markers from `marker_hist` without notice. Same kind of gap as item 429, on a path it doesn't list.
@@ -1361,18 +1366,20 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** say "Show a rack to paste into" when `paste_effects` returns false. **Test:** the status explains a paste that had nowhere to go.
 
-### - [ ] 553. Edit Original in the clip's right-click menu does nothing (Low)
+### - [x] 553. Edit Original in the clip's right-click menu does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The clip menu sends `cmd:clip.edit_original`, and `run_at` runs any registered command id it has no arm for instead of dropping it. Test: `issue553_a_bare_command_id_still_runs`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_multi.rs:5044` sets `pending_cmd = Some("clip.edit_original")`, which goes to `self.run(other)` (`:5581`); `run` runs command ids only with the `cmd:` prefix and has no arm for it. The Clip menu's item works.
 
 **Fix:** use `Some("cmd:clip.edit_original")` or `exec`. **Test:** Edit Original from the context menu opens the clip's file.
 
-### - [ ] 555. Snapping choices in the Multitrack Tools dropdown are lost at the next start (Low)
+### - [x] 555. Snapping choices in the Multitrack Tools dropdown are lost at the next start (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Multitrack snapping dropdown saves the preferences when a box changes. Test: by reading (popup)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_multi.rs:1532`-`:1537`: the checkboxes change `prefs.snap_*` and `marker_snap` but nothing saves the preferences (the header-edge drag at `:3697` does).
@@ -1389,18 +1396,20 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** key by file id and an edit counter, or by the `Arc` itself. **Test:** a new file at a reused address gets its own analysis.
 
-### - [ ] 558. Each visible grouped clip rebuilds the group numbers every frame (Low)
+### - [x] 558. Each visible grouped clip rebuilds the group numbers every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `group_numbers()` is built once per frame before the clip loop. Test: by reading (performance)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_multi.rs:3154` calls `s.group_numbers()` per grouped clip, which collects, sorts and builds a map of every group entry: quadratic in the number of grouped clips, every frame (400 grouped clips: about 160,000 inserts per frame).
 
 **Fix:** compute `group_numbers()` once before the clip loop. **Test:** none (performance).
 
-### - [ ] 560. The Mixer's R button arms a track with no input (Low)
+### - [x] 560. The Mixer's R button arms a track with no input (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Mixer's R is greyed out and the arm cleared for a track that can't record, as in the track header. Test: by reading (drawing code)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/ui_multi.rs:5773` (`strip`) toggles `arm` without the `can_record()` check the track header makes (`:2331`-`:2334`); recording skips such tracks (`:5485`), and the arm vanishes once the Multitrack view is drawn.
@@ -1565,9 +1574,10 @@ In `src/tests_review.rs`: #372 (`:4373`, never reaches the loop end), #369 (`:43
 
 **Fix:** make each test reach the code it fixes (see each item's Test line), so it fails with the fix undone. **Test:** each test fails with its fix undone.
 
-### - [ ] 642. Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) (Medium)
+### - [x] 642. Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The four tests make their decoder folders with `ffmpeg::private_test_dir`: beside the test program, owner-only, on Unix (not under `/tmp`). Test: `issue642_test_decoder_folders_are_trusted`; the four tests run on Linux (WSL Fedora)
 - **Found:** 2026-12-12, commit `614d5152` (GitHub Build and Review runs on main, Linux tests job; checked while verifying fixes)
 
 `video::tests::decoder_is_found_in_a_configured_folder`, `video::tests::extra_decoder_folders_are_searched`, `tests_review::item195_export_finds_the_decoder_video_import_finds` and `tests_review::issue503_the_staging_folder_holds_no_installed_build` make their decoder folders under `std::env::temp_dir()`. On Linux that is `/tmp` (mode 1777), and `trusted_by` (`src/ffmpeg.rs:183`) refuses a path with any group- or world-writable folder above it. Since #376, `find` and `detect_decoder_in` check `trusted()` as well, so no decoder is found ("No video decoder was found...") and #503's test lists no build at all ("the real build is listed"). All four pass on Windows. The Linux tests job fails on every run, so the release job never runs.
@@ -1603,18 +1613,20 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** skip with a message when FFmpeg is missing outside CI (e.g. expect it only when `CI` is set), or fetch it in the test setup. **Test:** a run without vendor/ffmpeg/bin passes locally and still fails in CI.
 
-### - [ ] 434. On Windows `audiocraft --bench` prints nothing (Low)
+### - [x] 434. On Windows `audiocraft --bench` prints nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `--bench` is in `CONSOLE_OPTIONS`. Test: `arg_tests::issue434_bench_prints_to_the_console`
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `src/main.rs:120`: `--bench` is missing from `CONSOLE_OPTIONS`, so `attach_console_for_output` never attaches the console, and the results (`:294`) and any error (`:296`) go nowhere; a failure exits with code 2 and no message.
 
 **Fix:** add "--bench" to `CONSOLE_OPTIONS`. **Test:** `CONSOLE_OPTIONS` holds every option that prints.
 
-### - [ ] 435. `--bench` takes the next option as its output name (Low)
+### - [x] 435. `--bench` takes the next option as its output name (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` and `main` both take `--bench`'s file only through `optional_value` (not an option). Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file`
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `src/main.rs:292`: `check_args` (`:195`) treats a following word starting with `--` as another option, but `main` always takes the next word: `audiocraft --bench --demo` writes `--demo.md` and `--demo.tsv` into the current folder.
@@ -1756,9 +1768,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** assert the name (whole or cut) is drawn in every view, working out what fits from the clip's width on screen; remove the println. **Test:** a header that draws no name when zoomed out fails the test.
 
-### - [ ] 576. `--batch ... --out song.flac` writes a WAV file under that name (Low)
+### - [x] 576. `--batch ... --out song.flac` writes a WAV file under that name (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` refuses an `--out` that isn't .wav, and --help says the batch run writes WAV. Test: `arg_tests::issue576_batch_out_must_be_a_wav_name`
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `src/main.rs:408` with `commands::run_batch` (`src/commands.rs:2543`): the output is always `audio::save_wav`, whatever --out's extension, and the run reports success; FLAC or MP3 players refuse the file.
@@ -1794,18 +1807,20 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 ## Build and release (5: 5 Low)
 
-### - [ ] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
+### - [x] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): build.rs picks `ffmpeg.exe` or `ffmpeg` from `CARGO_CFG_TARGET_OS`. Test: by reading (build script)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `build.rs:91` chooses `ffmpeg.exe` or `ffmpeg` with `cfg!(windows)`, which in a build script describes the machine doing the build: `scripts/build-linux-cross.py` on Windows copies `ffmpeg.exe` into the Linux release folder.
 
 **Fix:** choose the name from `CARGO_CFG_TARGET_OS`, as `icons()` does (`:41`). **Test:** none (build script); a cross build's folder holds `ffmpeg`.
 
-### - [ ] 444. The packaging check doesn't look at the Python build scripts (Low)
+### - [x] 444. The packaging check doesn't look at the Python build scripts (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The check scans `scripts/*.py` as well as `scripts/*.sh`. Test: `python scripts/check-build-files.py` prints OK
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `scripts/check-build-files.py:193` scans only `scripts/*.sh`; `build-windows-installer.py` and `build-linux-cross.py` read `docs/COMMANDS.md`, `packaging/linux/*.sh` and `vendor/ffmpeg`, so a folder only they need is never flagged (AGENTS.md: such folders go into build-files.txt).
@@ -1821,18 +1836,20 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** compare against `os.listdir` from the unresolved absolute path, and run the script in the Linux CI job. **Test:** a path written in the wrong case is reported on Windows.
 
-### - [ ] 582. check-build-files.py checks only the first part of each path the code reads (Low)
+### - [x] 582. check-build-files.py checks only the first part of each path the code reads (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The check keeps each read path whole and honours the `!` exclusions (the bundled FFmpeg is named as fetched on its own). Test: an unlisted `tests/midi` read added by hand is reported, then removed
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `scripts/check-build-files.py:92`-`:94` keep `split("/")[0]`, and `is_listed` accepts any entry under that name, so `tests/midi` read by a test passes because `tests/fixtures/` is listed; the `!` exclusions are ignored too.
 
 **Fix:** keep the full relative path and check it against entries and exclusions. **Test:** a read of an unlisted `tests/midi` folder is reported.
 
-### - [ ] 588. compare-bench.py crashes on `--names` with fewer than two names (Low)
+### - [x] 588. compare-bench.py crashes on `--names` with fewer than two names (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `--names` needs two names that aren't options; otherwise the usage is printed. Test: run with one name: the usage, no traceback
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `scripts/compare-bench.py:32` unpacks `args[i + 1:i + 3]` into two names without a length check: `--names Windows` ends in a ValueError traceback.
@@ -1841,27 +1858,30 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 ## CI (6: 1 Medium, 5 Low)
 
-### - [ ] 643. The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` (Medium)
+### - [x] 643. The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Windows job unpacks the FFmpeg zip with Windows' own `tar.exe` (bsdtar reads zip), both checksum checks kept. Test: a zip unpacked with that exact line in Git Bash here; the windows job itself runs on the next push
 - **Found:** 2026-12-12, commit `614d5152` (GitHub Build run on main, windows job; checked while verifying fixes)
 
 `.github/workflows/build.yml:156`-`:165` unpacks the FFmpeg zip with `unzip`, which the Windows runner's Git Bash does not have ("unzip: command not found", exit 127). `614d5152` did not change the step, so the runner image changed. The installer is neither tested nor built, and the release job, which needs the windows job, does not run.
 
 **Fix:** unpack with a tool the runner has (`7z x`, PowerShell's `Expand-Archive`, or Windows' own `tar -xf`), keeping both checksum checks. **Test:** the windows job passes.
 
-### - [ ] 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
+### - [x] 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The report links ISSUES(N).md and FIXED.md at `$GITHUB_SHA`, the commit it was made from. Test: by reading (CI script)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `.github/review-report.py:106` takes the name from the branch's checkout (`ISSUES(N).md`) but links to `blob/main/`; a branch whose count differs gives a 404 until it is merged.
 
 **Fix:** link to `blob/$GITHUB_SHA/` instead of main. **Test:** the link uses the commit.
 
-### - [ ] 579. Every branch deletion shows a failed Review run (Low)
+### - [x] 579. Every branch deletion shows a failed Review run (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `publish-report` is skipped on a `delete` event. Test: by reading (workflow)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `.github/workflows/review.yml:71`: on a `delete` event `review` is skipped, but `publish-report` runs (`!cancelled()`) and fails downloading the missing `review-report` artifact.

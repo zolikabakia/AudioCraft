@@ -9,6 +9,26 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.32.10 (2026-12-13)
+
+### Fixed (ISSUES.md)
+- **Command line:** `--bench` prints its results in a Windows console (434) and never takes the
+  next option as its file name (435); `--batch ... --out` refuses a name that isn't .wav, since
+  the batch run writes WAV (576).
+- **Multitrack:** Edit Original in a clip's right-click menu opens the clip's file again (553);
+  the Mixer's R button can't arm a track with no input (560); the snapping choices in the Tools
+  dropdown are kept for the next start (555); grouped clips no longer rebuild the group numbers
+  for every clip on every frame (558).
+- **Markers:** Import Markers in the Waveform editor is one undo step (546).
+- **Effects:** a new preset never gets an existing preset's name (533); Bypass in the Plug-ins
+  panel can be undone (534); Vocal Tract says "night" and "high" with an "ai" sound (535);
+  switching the Graphic Phase Shifter to 180° updates the preview and Apply (536).
+- **Build and CI:** the Windows build unpacks FFmpeg without `unzip` (643); the decoder tests
+  pass on Linux (642); a Linux build made on Windows gets the right FFmpeg name (436); the
+  packaging check reads the Python build scripts and whole paths (444, 582);
+  `compare-bench.py --names` with one name prints the usage (588); the fix-list report links
+  the commit it was made from (445), and a deleted branch no longer shows a failed run (579).
+
 ## 0.32.9 (2026-12-12)
 
 ### Fixed (ISSUES.md)
