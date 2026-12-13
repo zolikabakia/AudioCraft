@@ -36,10 +36,8 @@ tests/fixtures/
 tests/golden/*.json
 # Vendored dependencies: crates.io sources (vendor/crates), the whole craft-libs workspace
 # (vendor/craft-libs: Cargo.toml reads it from there), craft-audio-dsp, egui, winit, vectorcraft,
-# soundcraft, ffmpeg glue.
+# soundcraft.
 vendor/
-# The 138 MB ffmpeg.exe is not part of the repo (CI downloads it; see vendor/ffmpeg/NOTICE.md)
-!vendor/ffmpeg/bin/
 # Never package build output (named folders only: vendor/crates/cc/src/target is source code)
 !target/
 !target-alt/

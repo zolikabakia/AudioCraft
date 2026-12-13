@@ -524,30 +524,29 @@ fn wav_metadata_is_written_and_read_back() {
     assert_eq!(l.data.frames(), d.frames());
 }
 
-// listed as ignored where it can't run, never passed without running (REVIEW item 173)
+/// MP3 and AAC (M4A) export through CraftLibs' encoders, on every system (no FFmpeg): the
+/// files decode back to the tone, the right length, and carry the title.
 #[test]
-#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
-fn bundled_ffmpeg_writes_mp3_and_aac_exports() {
-    let exe = crate::ffmpeg::bundled().expect("the Windows build ships FFmpeg in vendor/ffmpeg");
-    assert_eq!(
-        audio::ffmpeg(),
-        Some(exe),
-        "export must prefer the bundled decoder"
-    );
-    let dir = std::env::temp_dir().join(format!("audiocraft-ffmpeg-export-{}", std::process::id()));
+fn mp3_and_aac_exports_are_written_through_craftlibs() {
+    let dir = std::env::temp_dir().join(format!("audiocraft-lossy-export-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
-    let d = dsp::gen_tone(44100, 1, 0.5, 440.0, Wave::Sine, -12.0);
+    let d = dsp::gen_tone(44100, 2, 1.0, 440.0, Wave::Sine, -12.0);
     let mut meta = std::collections::BTreeMap::new();
-    meta.insert("Title".to_string(), "Bundled".to_string());
+    meta.insert("Title".to_string(), "Zörgő tone".to_string());
     for name in ["export.mp3", "export.m4a"] {
         let p = dir.join(name);
         audio::save_with_meta(&p, &d, 16, false, false, &meta).expect(name);
-        assert!(
-            std::fs::metadata(&p)
-                .map(|m| m.len() > 1000)
-                .unwrap_or(false),
-            "{name} is empty"
-        );
+        let back = audio::load(&p).unwrap_or_else(|e| panic!("{name} reads back: {e}"));
+        let secs = back.data.frames() as f64 / back.data.rate as f64;
+        assert!((secs - 1.0).abs() < 0.03, "{name}: {secs} s");
+        let ch = &back.data.ch[0];
+        let (s, e) = (ch.len() / 10, ch.len() * 9 / 10);
+        let f = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64 / ((e - s) as f64 / back.data.rate as f64);
+        assert!((f - 440.0).abs() < 6.0, "{name}: {f} Hz");
+        let bytes = std::fs::read(&p).unwrap();
+        let utf16: Vec<u8> = "Zörgő".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        assert!(has(&utf16) || has("Zörgő".as_bytes()), "{name} carries the title");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -555,7 +554,6 @@ fn bundled_ffmpeg_writes_mp3_and_aac_exports() {
 /// REVIEW item 98: the bit rate chosen in Export reaches the encoder: a 64 kbit/s MP3 is about a
 /// quarter of a 256 kbit/s one.
 #[test]
-#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
 fn item98_the_chosen_bit_rate_reaches_the_mp3() {
     let dir = std::env::temp_dir().join(format!("audiocraft-item98-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -574,7 +572,6 @@ fn item98_the_chosen_bit_rate_reaches_the_mp3() {
 /// REVIEW item 15: MP3 exports running at the same time each encode their own audio (they
 /// shared one temporary WAV, so one could encode or delete the other's).
 #[test]
-#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
 fn item15_exports_at_once_keep_their_own_audio() {
     let dir = std::env::temp_dir().join(format!("audiocraft-item15-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);

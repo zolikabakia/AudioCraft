@@ -35,6 +35,9 @@ mod library;
 mod layout;
 mod lucide;
 mod mcp;
+mod movie;
+mod converter;
+mod programs;
 mod peakcache;
 mod menus;
 mod menus_more;
@@ -60,7 +63,6 @@ mod sysui;
 #[cfg(test)]
 mod alloc_count;
 #[cfg(test)]
-mod buildcopy;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -112,7 +114,7 @@ Usage:
   audiocraft --batch IN --do STEP [--do STEP...] [--out OUT.wav]
                                              process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
-                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual] [--autoshot]
+                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual|converter] [--autoshot]
                                              [--pitch] [--selshot] [--workspace NAME]
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot,

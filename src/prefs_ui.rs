@@ -7,7 +7,7 @@ use crate::app::{App, Dialog};
 use crate::prefs::{self, CATEGORIES, Prefs};
 use crate::sysui::Ask;
 use crate::theme;
-use craft_ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
+use craft_ui::contract::{Bind, Entry, Props as _, Show as _};
 use egui::vec2;
 
 /// Every setting by category, for the search field: (category, label).
@@ -70,13 +70,9 @@ const SEARCH: &[(&str, &str)] = &[
     ("Time Display", "Frames per second"),
     ("Video", "Video preview"),
     ("Video", "Preview quality"),
-    ("Video", "Video decoder"),
-    ("Video", "Download a free decoder"),
-    ("Video", "Decoder executable"),
-    ("Video", "Decoder folder"),
-    ("Video", "Decoder folders"),
-    ("Video", "Detect decoder"),
-    ("Video", "Free decoder repositories"),
+    ("Video", "Formats AudioCraft can't read"),
+    ("Video", "Convert Unsupported Files"),
+    ("Video", "FFmpeg"),
 ];
 
 /// Settings shown on a page that nothing reads yet (kept so a later version can pick them up).
@@ -250,38 +246,6 @@ fn pick<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui, label: 
         .show(ui);
 }
 
-/// Which Video decoder choice shows: "other" while the person chose it (`other`), else worked
-/// out from the path ("auto" when empty, a found decoder's path, or "other").
-pub(crate) fn decoder_choice(path: &str, list: &[std::path::PathBuf], other: bool) -> String {
-    let path = path.trim();
-    if other {
-        "other".into()
-    } else if path.is_empty() {
-        "auto".into()
-    } else if list.iter().any(|d| std::path::Path::new(path) == d) {
-        path.to_string()
-    } else {
-        "other".into()
-    }
-}
-
-/// A Video decoder choice made: the path it sets, and (whether "Other" is now chosen, whether
-/// the path box takes the cursor). "Other" keeps the path and puts the cursor there: it
-/// snapped back to the old choice and did nothing (ISSUES.md #336).
-pub(crate) fn decoder_pick(choice: &str, path: &mut String) -> (bool, bool) {
-    match choice {
-        "auto" => {
-            path.clear();
-            (false, false)
-        }
-        "other" => (true, true),
-        p => {
-            *path = p.to_string();
-            (false, false)
-        }
-    }
-}
-
 /// A craft text field over a preference; `hint` shows while it is empty, `rows` > 1 makes it
 /// several lines tall. Returns the field's response.
 fn text_field(ui: &mut egui::Ui, v: &mut String, hint: &str, width: f32, rows: usize) -> egui::Response {
@@ -329,7 +293,6 @@ impl App {
         self.prefs_edit = Some((self.prefs.clone(), i, String::new()));
         // "Other:" picked in a window cancelled before shows only while it is the setting
         // (ISSUES #347)
-        self.extra.video_other = false;
     }
 
     pub fn prefs_window(&mut self, ctx: &egui::Context) {
@@ -560,9 +523,6 @@ impl App {
                 theme::setup(ctx);
             }
             self.status = format!("Theme: {}", theme::theme_name(p.color_theme as usize));
-        }
-        if p.video_decoder_exe != self.prefs.video_decoder_exe {
-            crate::ffmpeg::set_selected(Some(std::path::PathBuf::from(&p.video_decoder_exe)));
         }
         self.time_format = crate::app::TimeFormat::from_index(p.time_format);
         self.prefs = p;
@@ -1266,131 +1226,18 @@ impl App {
                     ui,
                     "Fit to panel decodes only as many pixels as the panel shows; Native shows every pixel of the source (heaviest on 4K).",
                 );
-                section(ui, "Video decoder");
+                section(ui, "Formats AudioCraft can't read");
                 note(
                     ui,
-                    "The decoder reads the picture and sound of imported videos. Pick which one AudioCraft uses; Automatic takes the first one found.",
+                    "AudioCraft reads video and sound itself, through CraftLibs. A few formats it can't read (WMV, WMA, FLV, AMR, DTS, DivX / Xvid, H.263) can be converted once into ones it reads, with an FFmpeg downloaded on request or one you already have. The originals are never changed.",
                 );
-                if self.extra.decoder_list.is_none() {
-                    self.extra.decoder_list = Some(crate::ffmpeg::installed());
+                if craft_ui::buttons::Button::new("Convert Unsupported Files...")
+                    .tooltip("Open the converter (File > Convert Unsupported Files)")
+                    .show(ui)
+                    .clicked()
+                {
+                    self.open_converter(Vec::new());
                 }
-                let list = self.extra.decoder_list.clone().unwrap_or_default();
-                let paths: Vec<std::path::PathBuf> = list.iter().map(|d| d.path.clone()).collect();
-                let current = decoder_choice(&p.video_decoder_exe, &paths, self.extra.video_other);
-                let mut choice = current.clone();
-                let mut browse = false;
-                let mut field = None;
-                craft_ui::choice::RadioGroup::new("Video decoder", Bind::bound(&mut choice)).show(ui, |ui, _| {
-                    ui.vertical(|ui| {
-                        craft_ui::choice::Radio::new("auto".to_string())
-                            .label("Automatic (bundled first, then downloaded, then the system's)")
-                            .show(ui);
-                        for d in &list {
-                            craft_ui::choice::Radio::new(d.path.to_string_lossy().to_string())
-                                .label(d.label.clone())
-                                .tooltip(d.path.display().to_string())
-                                .show(ui);
-                        }
-                        ui.horizontal(|ui| {
-                            craft_ui::choice::Radio::new("other".to_string()).label("Other:").show(ui);
-                            field = Some(text_field(ui, &mut p.video_decoder_exe, "path to ffmpeg", 250.0, 1).id);
-                            browse |= craft_ui::buttons::Button::new("Browse…").show(ui).clicked();
-                        });
-                    });
-                });
-                if choice != current {
-                    let (other, focus) = decoder_pick(&choice, &mut p.video_decoder_exe);
-                    self.extra.video_other = other;
-                    if let (true, Some(id)) = (focus, field) {
-                        ui.memory_mut(|m| m.request_focus(id));
-                    }
-                }
-                if browse
-                    && let Some(f) = rfd::FileDialog::new().add_filter("FFmpeg", &["exe", ""]).ask_file() {
-                        p.video_decoder_exe = f.to_string_lossy().to_string();
-                        self.extra.video_other = false;
-                    }
-                ui.horizontal(|ui| {
-                    if craft_ui::buttons::Button::new("Test Selected").tooltip("Run the chosen decoder once and show its version").show(ui).clicked() {
-                        let exe = crate::video::ensure_decoder(p);
-                        self.video_detector_status = match exe {
-                            Ok(e) => format!("{} — {}", e.display(), crate::ffmpeg::version(&e)),
-                            Err(e) => e,
-                        };
-                    }
-                    if craft_ui::buttons::Button::new("Refresh List").show(ui).clicked() {
-                        self.extra.decoder_list = None;
-                    }
-                    if craft_ui::buttons::Button::new("Detect").tooltip("Search the folders below, the bundled copy, downloaded builds and PATH").show(ui).clicked() {
-                        self.video_detector_status = match crate::video::configure_decoder(p) {
-                            Ok(s) => s,
-                            Err(e) => e,
-                        };
-                    }
-                });
-                if !self.video_detector_status.is_empty() {
-                    note(ui, &self.video_detector_status.clone());
-                }
-                section(ui, "Download a free decoder");
-                note(
-                    ui,
-                    "Free FFmpeg builds from their maintainers. Each one is installed into AudioCraft's own decoders folder and selected when it finishes.",
-                );
-                let busy = self.extra.download.is_some();
-                if crate::ffmpeg::catalogue().is_empty() {
-                    note(
-                        ui,
-                        "No download is offered on this system. Install FFmpeg with Homebrew (brew install ffmpeg), then pick it in the list above.",
-                    );
-                }
-                for d in crate::ffmpeg::catalogue() {
-                    ui.horizontal(|ui| {
-                        let installed = list.iter().any(|i| i.label.starts_with(d.name));
-                        let label = if installed { "Reinstall" } else { "Download" };
-                        if craft_ui::buttons::Button::new(label).enabled(!busy).tooltip(d.url).show(ui).clicked() && !busy {
-                            self.decoder_download_start(d.id);
-                        }
-                        pref_text(ui, d.name);
-                        note(ui, d.licence);
-                    });
-                }
-                if busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        note(ui, &self.extra.download_status.clone());
-                        if craft_ui::buttons::Button::new("Cancel").show(ui).clicked() {
-                            self.extra.download_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                        }
-                    });
-                } else if !self.extra.download_status.is_empty() {
-                    note(ui, &self.extra.download_status.clone());
-                    // taken as the choice once: the person can pick another one afterwards,
-                    // and the folders are not scanned again every frame (REVIEW item 64)
-                    if std::mem::take(&mut self.extra.download_fresh) {
-                        self.extra.decoder_list = None;
-                        p.video_decoder_exe = self.prefs.video_decoder_exe.clone();
-                    }
-                }
-                note(
-                    ui,
-                    &format!(
-                        "Decoders folder: {}",
-                        crate::ffmpeg::install_root()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| "none (no private data folder)".into())
-                    ),
-                );
-                section(ui, "More places to look");
-                ui.horizontal(|ui| {
-                    pref_label(ui, "Decoder folder");
-                    text_field(ui, &mut p.video_decoder_folder, "", 230.0, 1);
-                    if craft_ui::buttons::Button::new("Browse...").show(ui).clicked()
-                        && let Some(f) = rfd::FileDialog::new().ask_folder() {
-                            p.video_decoder_folder = f.to_string_lossy().to_string();
-                        }
-                });
-                pref_text(ui, "More decoder folders (one per line)");
-                text_field(ui, &mut p.video_decoder_repos, "C:\\Tools\\ffmpeg\\bin\n/usr/local/bin", 430.0, 2);
             }
             _ => {}
         }

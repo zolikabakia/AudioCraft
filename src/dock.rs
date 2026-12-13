@@ -1240,10 +1240,9 @@ impl App {
                         .extra
                         .seeker
                         .get_or_insert_with(|| crate::video::FrameSeeker::new(Some(ctx)));
-                    if seeker.wants(&m.path, t, m.info.fps)
-                        && let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
-                            seeker.request(exe, &m.path, t, &m.info, m.converted);
-                        }
+                    if seeker.wants(&m.path, t, m.info.fps) {
+                        seeker.request(&m.path, t, &m.info, m.converted);
+                    }
                 }
         // playing: a stream decodes every frame from the playhead on at full frame rate
         let mut play_key: Option<usize> = None;
@@ -1268,8 +1267,7 @@ impl App {
                         .as_ref()
                         .filter(|s| ok && s.flowing_for() > 2.0 && s.behind(t) > 0.6)
                         .map(|s| (s.fps, s.width));
-                    if (!ok || lagging.is_some())
-                        && let Ok(exe) = crate::video::ensure_decoder(&self.prefs) {
+                    if !ok || lagging.is_some() {
                             let (fps, width) = match lagging {
                                 Some((f, w)) => ((f / 2.0).max(12.0), (w * 3 / 4).max(480)),
                                 None => self
@@ -1286,14 +1284,12 @@ impl App {
                             // start as far ahead as the last decoder needed to warm up
                             let lead = self.extra.video_lead.clamp(0.0, 2.0);
                             let mut ps = crate::video::PlayStream::launch(
-                                exe,
                                 &m.path,
                                 t + lead,
                                 &m.info,
                                 m.converted,
                                 width,
                                 fps,
-                                &m.color.codec,
                                 Some(ui.ctx().clone()),
                             );
                             ps.lead = lead;
@@ -1405,7 +1401,7 @@ impl App {
                     FontId::proportional(10.0),
                     Color32::from_rgb(210, 130, 120),
                 );
-                ui.painter().text(r.center() + vec2(0.0, 34.0), egui::Align2::CENTER_CENTER, "Keep vendor/ffmpeg beside the app, or set the decoder folder in Preferences > Video.", FontId::proportional(10.0), theme::text_dim());
+                ui.painter().text(r.center() + vec2(0.0, 34.0), egui::Align2::CENTER_CENTER, "A format AudioCraft can't read can be converted: File > Convert Unsupported Files.", FontId::proportional(10.0), theme::text_dim());
                 None
             }
             VideoState::Ready(m) => {

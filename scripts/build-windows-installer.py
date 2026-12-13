@@ -4,8 +4,8 @@
     python scripts/build-windows-installer.py            (builds the release first)
     python scripts/build-windows-installer.py --no-build (uses target/release as it is)
 
-The installer (installer/, a small Rust program) carries AudioCraft, its FFmpeg and the
-licences, compressed. It installs for the current user into %LOCALAPPDATA%\\Programs\\AudioCraft
+The installer (installer/, a small Rust program) carries AudioCraft and the licences,
+compressed (AudioCraft reads every format through CraftLibs: no FFmpeg is bundled). It installs for the current user into %LOCALAPPDATA%\\Programs\\AudioCraft
 (no administrator rights), adds a Start menu entry and a desktop shortcut, and registers an
 uninstaller under Settings > Apps. Everything builds offline from this folder.
 """
@@ -23,8 +23,6 @@ TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or (APP / "target"))
 if not TARGET.is_absolute():
     TARGET = APP / TARGET
 REL = TARGET / "release"
-# the bundled FFmpeg's hash, from vendor/ffmpeg/NOTICE.md
-FFMPEG_SHA256 = "674099b77826e5619ad4d953d910e4ad0cc693eae4c881c1a5a7fe97917c0bb2"
 PAYLOAD = APP / "target" / "installer-payload"
 DIST = APP / "dist" / "windows"
 
@@ -57,19 +55,6 @@ def main():
         shutil.rmtree(PAYLOAD)
     PAYLOAD.mkdir(parents=True)
     shutil.copy2(exe, PAYLOAD / "audiocraft.exe")
-    ff = APP / "vendor" / "ffmpeg"
-    if (ff / "bin" / "ffmpeg.exe").is_file():
-        import hashlib
-        got = hashlib.sha256((ff / "bin" / "ffmpeg.exe").read_bytes()).hexdigest()
-        if got != FFMPEG_SHA256:
-            sys.exit(f"vendor/ffmpeg/bin/ffmpeg.exe is not the build vendor/ffmpeg/NOTICE.md names (sha256 {got})")
-        (PAYLOAD / "vendor" / "ffmpeg" / "bin").mkdir(parents=True)
-        shutil.copy2(ff / "bin" / "ffmpeg.exe", PAYLOAD / "vendor" / "ffmpeg" / "bin" / "ffmpeg.exe")
-        for f in ["LICENSE.txt", "COPYING.GPLv3.txt", "NOTICE.md"]:
-            if (ff / f).is_file():
-                shutil.copy2(ff / f, PAYLOAD / "vendor" / "ffmpeg" / f)
-    else:
-        print("note: vendor/ffmpeg/bin/ffmpeg.exe is not here; the installer goes without FFmpeg (video and MP3/AAC export need it)")
     for f in ["LICENSE", "README.md", "CHANGELOG.md"]:
         shutil.copy2(APP / f, PAYLOAD / f)
     # every crate's licence and the vendored notices (REVIEW item 168)

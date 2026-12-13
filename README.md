@@ -19,7 +19,8 @@ public knowledge only.
   distortion and more, live in the Effects Rack or applied for good; noise reduction,
   time-stretch, pitch shift and loudness matching.
 - **Plug-ins:** hosts CLAP and VST3 effects.
-- **Video:** opens a video's sound for editing, with FFmpeg included.
+- **Video:** opens a video's picture and sound itself (MP4, MOV, MKV, WebM, AVI, MPEG, Ogg), no
+  other program needed; a converter handles the few formats it can't read.
 - **Scriptable:** every feature is a command ([docs/COMMANDS.md](docs/COMMANDS.md)), runnable
   from menus, shortcuts, batch runs (`--batch`) and an MCP server for AI assistants.
 - **Tested:** over 900 automated tests, including undo and redo of every edit.
@@ -244,24 +245,31 @@ they warn you:
   opens it as a session; dragging a video always goes to the Video panel, never onto an audio lane.
 - **Video:** **File > Import Video File...** (`Ctrl+Shift+I`) or drag/drop opens MP4/MOV/MKV/AVI/WEBM
   and other common containers. Import **streams**: the clip's size shows in a few hundredths of a
-  second, its sound is decoded straight from the decoder's pipe while preview thumbnails arrive in
-  batches (long clips decode key frames only), and no temporary files are written. A 20-minute 720p
-  test clip imports in about half a second. When the playhead stops, the exact frame under it is
-  decoded at a sharper size. The decoder never opens a console window. A picture that is not
+  second, its sound is decoded while preview thumbnails arrive in batches (long clips decode key
+  frames only), and no temporary files are written. When the playhead stops, the exact frame
+  under it is decoded at a sharper size. Everything is read by AudioCraft itself, through
+  **CraftLibs** (`craft-media` containers: MP4/MOV/3GP, Matroska/WebM, AVI, MPEG-TS/PS, Ogg;
+  `craft-video` pictures: H.264, HEVC, VP8, VP9, AV1, MPEG-1/2, ProRes, DNxHD/HR, Motion JPEG, FFV1,
+  Theora; `craft-audio` sound: AAC, MP3, MP2, AC-3/E-AC-3, Opus, Vorbis, FLAC, ALAC, PCM): no
+  FFmpeg is bundled or run. A picture that is not
   standard Rec.709 8-bit (HDR, BT.2020, 10-bit) brings up a **Video Color Space** window that can
   convert the preview to Rec.709. The file is labelled as video (with its real
-  container in the status bar), never presented as a WAV. On **Windows** a free FFmpeg decoder
-  is **bundled** with the installer (`vendor/ffmpeg/bin`; the release build downloads a pinned
-  copy, and a local build needs it placed there, see `vendor/ffmpeg/NOTICE.md`), so decoding
-  works without installing anything; if the Video panel shows an error slate, that copy is
-  missing from the installation. The **macOS** and **Linux** builds do not bundle FFmpeg: on
-  macOS install it with Homebrew (`brew install ffmpeg`); on Linux install your distribution's
-  `ffmpeg` package or use **Download a free decoder** below. To use a different build,
-  pick it in **Preferences > Video**: the list shows every decoder found (bundled, downloaded, the
-  system's) and which one is used. **Download a free decoder** fetches a free FFmpeg build (BtbN
-  LGPL or GPL, gyan.dev essentials) with the system's `curl`/`tar` into AudioCraft's decoders folder
-  and selects it; nothing is downloaded unless you press it. The same decoder also writes MP3/AAC
-  exports.
+  container in the status bar), never presented as a WAV. MP3 and AAC exports are written with
+  CraftLibs' encoders too.
+- **Convert Unsupported Files** (File menu, or Preferences > Video): the few formats CraftLibs
+  can't read (WMV, WMA, ASF, FLV, AMR, RealMedia, Monkey's Audio, WavPack, Musepack; DivX/Xvid,
+  WMV or H.263 pictures; DTS or AMR sound) are converted once into formats AudioCraft reads: sound
+  to FLAC or WAV, video to MP4 (H.264 + AAC) or its sound alone. Opening such a file opens the
+  converter with it on the list. It uses an **FFmpeg you get on request**: **Download FFmpeg**
+  fetches a pinned official build (Windows: gyan.dev 9.1 essentials; Linux: John Van Sickle 6.0.1
+  static; both GPL-3.0) over HTTPS, shows its size, source and licence first, checks it against
+  its SHA-256 before anything in it runs, and keeps it in AudioCraft's own data folder (**Remove
+  Downloaded Copy** deletes it); or **Use My Own** picks an `ffmpeg` already on the computer
+  (macOS: `brew install ffmpeg`). The internet is used only for this optional download. The
+  originals are never changed: copies go beside them or into a chosen folder, with a number added
+  to a taken name (or skipped). This window is the only place FFmpeg is ever run.
+
+  ![The Convert Unsupported Files window, asking about a WMA file](docs/images/converter.png)
 - **Recording like a tape machine:** arm a track (R) and pick its input, press **Record** (it
   blinks: ready), then **Play** starts recording; Record while playing punches in. Nothing records
   without a session and an armed track (Multitrack) or an open file (Waveform; Record offers a new
@@ -441,7 +449,6 @@ Tests never touch the plug-ins installed on your machine. Environment switches:
 
 - `AUDIOCRAFT_NO_PLUGIN_SCAN=1`: don't scan or load CLAP/VST3 plug-ins.
 - `AUDIOCRAFT_PLUGIN_PATH`: scan only these folders (separated like `PATH`) instead of the standard CLAP and VST3 folders.
-- `AUDIOCRAFT_NO_BUNDLED_FFMPEG=1`: ignore the bundled decoder (diagnostics/tests only; PATH still works).
 
 ## Reused open-source code
 
@@ -451,17 +458,15 @@ and `vendor/SOUNDCRAFT-ATTRIBUTION.md`): `soundcraft-dsp` (built-in effects),
 `soundcraft-clap-host` and `soundcraft-vst3-host` (third-party plug-in hosting). AudioCraft
 changed them to add `set_search_paths` (injectable plug-in folders), and in `soundcraft-dsp`
 removed the modules it never used (pan, offline, meter, spectrum, pitch detection) and takes the
-biquad filter designs from craft-audio-dsp (see `docs/CRAFT-LIBS.md`). `vendor/ffmpeg` holds a
-separate, unmodified LGPL-licensed FFmpeg executable used to decode video and encode MP3/AAC; see
-`vendor/ffmpeg/NOTICE.md` for its exact build, source link and licence texts. `cargo build` copies it
-beside `audiocraft.exe`, so the decoder travels with the app.
+biquad filter designs from craft-audio-dsp (see `docs/CRAFT-LIBS.md`). No FFmpeg is bundled.
 
 The Vocal Tract speech model (`src/tract.rs`) is AudioCraft's own implementation of the published
 physical model popularised by **Pink Trombone** by Neil Thapen (MIT licence): an LF glottal source
 (Fant, Liljencrants and Lin, shaped by Rd) driving a Kelly-Lochbaum waveguide tract with a nasal
 branch. Credit for the model and its parameter choices goes to that work; no code was copied.
-Decoders downloaded from Preferences > Video come from their maintainers (BtbN FFmpeg-Builds,
-gyan.dev) under their own LGPL/GPL licences and are installed beside, not into, AudioCraft.
+An FFmpeg downloaded by Convert Unsupported Files comes from its publisher (gyan.dev on Windows,
+John Van Sickle on Linux) under FFmpeg's GPL-3.0 licence; it is a separate program kept in
+AudioCraft's data folder, never bundled with or linked into AudioCraft.
 
 ## Installers
 
@@ -470,8 +475,8 @@ gyan.dev) under their own LGPL/GPL licences and are installed beside, not into, 
 | Windows | `dist/windows/AudioCraft-<version>-setup.exe` | `python scripts/build-windows-installer.py` (on Windows) |
 | Linux   | `dist/AudioCraft-<version>-x86_64.AppImage`   | `bash scripts/build-appimage.sh` (on Linux)              |
 
-**Windows.** The setup program (its source is in `installer/`) carries AudioCraft, its FFmpeg
-and the licences, compressed.
+**Windows.** The setup program (its source is in `installer/`) carries AudioCraft and the
+licences, compressed.
 
 - It installs for your user only, so no administrator rights are needed, into `%LOCALAPPDATA%\Programs\AudioCraft`
   or a folder you choose.
@@ -519,15 +524,15 @@ is `vendor/LICENSE-lucide.txt`. The other icons are AudioCraft's own drawings on
 egui bundles its default fonts (Ubuntu-Light under the Ubuntu Font Licence; Hack under the MIT
 licence with the Bitstream Vera licence; Noto Emoji and emoji-icon-font under the SIL Open Font
 License / Apache-2.0). Rust dependencies keep their own
-licences (MIT and/or Apache-2.0; symphonia is MPL-2.0). The bundled `vendor/ffmpeg/bin/ffmpeg.exe`
-is **FFmpeg (LGPL-3.0-or-later)**, © the FFmpeg developers; its licence texts are
-`vendor/ffmpeg/LICENSE.txt` and `vendor/ffmpeg/COPYING.GPLv3.txt`, and its source and build details
-are in `vendor/ffmpeg/NOTICE.md`. It is started as a separate process, not linked into AudioCraft.
+licences (MIT and/or Apache-2.0; symphonia is MPL-2.0). The test videos in
+`tests/fixtures/video/` are AudioCraft's own synthetic clips (see their README).
 
 ### craft-libs
 
 AudioCraft reads and writes audio files with crates from **craft-libs** (storytold/craft-libs):
-`craft-audio` (with `craft-media` through it). Sessions are read with `craft-xml`, every save goes
+`craft-audio` (with `craft-media` through it), and videos with `craft-media` (containers),
+`craft-video` (pictures) and `craft-audio` (sound, and the MP3 and AAC encoders); no FFmpeg is
+bundled. Sessions are read with `craft-xml`, every save goes
 through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
 copy in `vendor/craft-libs` at commit `d3625865919f5d5737c812bca7faf667d1168bc5` (main,
 2026-12-13; see `docs/CRAFT-LIBS.md`),

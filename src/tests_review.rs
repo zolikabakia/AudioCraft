@@ -26,56 +26,10 @@ fn item41_sample_at_never_panics_on_wild_times() {
     assert_eq!(sample_at(&empty, 0, 0.0), 0.0);
 }
 
-/// Item 26: a release build looks for the bundled FFmpeg only beside the program; a planted
-/// copy in the working folder or a folder above the program is never found.
-#[test]
-fn item26_release_finds_no_planted_ffmpeg() {
-    use crate::ffmpeg::{bundled_in, bundled_roots};
-    let d = temp("planted");
-    let program = d.join("app").join("bin");
-    std::fs::create_dir_all(&program).unwrap();
-    let exe = program.join("audiocraft.exe");
-    let rel = Path::new("vendor").join("ffmpeg").join("bin").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-    // planted in a folder above the program and in the working folder
-    for planted in [d.join("app").join(&rel), d.join("cwd").join(&rel)] {
-        std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
-        std::fs::write(&planted, b"planted").unwrap();
-    }
-    let cwd = d.join("cwd");
-    let release = bundled_roots(Some(&exe), Some(&cwd), Some(&d), false);
-    let own_dirs = crate::ffmpeg::own_folders(Some(&exe));
-    assert_eq!(bundled_in(&release, &own_dirs), None, "neither planted copy is found");
-    assert!(!release.contains(&cwd), "the working folder is not searched");
-    // the copy beside the program is the bundled one
-    let own = program.join(&rel);
-    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
-    std::fs::write(&own, b"own").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    // item 272: the program's own folder (under a world-writable /tmp in this test) is
-    // trusted as the install, wherever the test runner itself is
-    assert_eq!(bundled_in(&release, &own_dirs), Some(own));
-    let _ = std::fs::remove_dir_all(&d);
-}
-
-/// Item 63: on Windows no guessed Unix folder is searched; the bundled and downloaded copies
-/// come before guessed folders.
-#[test]
-fn item63_no_unix_folders_on_windows() {
-    let prefs = crate::prefs::Prefs::default();
-    let win = crate::video::decoder_folders_for(&prefs, "windows");
-    assert!(win.iter().all(|p| !p.to_string_lossy().starts_with('/')), "{win:?}");
-    let linux = crate::video::decoder_folders_for(&prefs, "linux");
-    assert!(linux.contains(&PathBuf::from("/usr/bin")));
-}
-
 /// Item 65: empty and relative PATH entries (the working folder) are never searched.
 #[test]
 fn item65_relative_path_entries_are_skipped() {
-    let dirs = crate::ffmpeg::system_dirs_for_test("windows", if cfg!(windows) { r"C:\a;;.;rel" } else { "/a::.:rel" });
+    let dirs = crate::programs::system_dirs_for_test("windows", if cfg!(windows) { r"C:\a;;.;rel" } else { "/a::.:rel" });
     let want = if cfg!(windows) { PathBuf::from(r"C:\a") } else { PathBuf::from("/a") };
     assert_eq!(dirs, vec![want]);
 }
@@ -871,23 +825,11 @@ fn item260_auto_heal_that_heals_nothing_changes_nothing() {
 #[test]
 fn item135_system_tools_run_by_full_path() {
     for name in ["curl.exe", "tar.exe", r"WindowsPowerShell\v1.0\powershell.exe"] {
-        let p = crate::ffmpeg::system_program(if cfg!(windows) { name } else { "tar" });
+        let p = crate::programs::system_program(if cfg!(windows) { name } else { "tar" });
         assert!(p.is_absolute(), "{}", p.display());
         #[cfg(windows)]
-        assert!(p.starts_with(crate::ffmpeg::system_folder()), "{}", p.display());
+        assert!(p.starts_with(crate::programs::system_folder()), "{}", p.display());
     }
-}
-
-/// Item 192: a development build searches its own folder and its source folder only.
-#[test]
-fn item192_dev_build_never_searches_the_working_folder() {
-    let exe = Path::new("/x/app/target/debug/audiocraft");
-    let cwd = Path::new("/downloads");
-    let src = Path::new("/x/app");
-    let roots = crate::ffmpeg::bundled_roots(Some(exe), Some(cwd), Some(src), true);
-    assert!(!roots.iter().any(|r| r == cwd), "{roots:?}");
-    assert!(!roots.iter().any(|r| r == Path::new("/x/app/target")), "no folder above the program: {roots:?}");
-    assert!(roots.iter().any(|r| r == src));
 }
 
 /// Item 27 (Unix): files holding tokens are readable by this account only, also when an
@@ -1137,39 +1079,20 @@ fn item14_wav_metadata_reads_only_the_headers() {
     assert!(r.read < 1024, "{} bytes read", r.read);
 }
 
-/// A stand-in for FFmpeg that writes part of its output (its last argument) and then fails,
-/// so a test runs everywhere, CI too (REVIEW item 312).
-fn failing_ffmpeg(d: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let p = d.join("ffmpeg-stand-in.cmd");
-        std::fs::write(&p, "@echo off\r\n:next\r\nif \"%~2\"==\"\" goto last\r\nshift\r\ngoto next\r\n:last\r\necho partial> \"%~1\"\r\nexit /b 1\r\n").unwrap();
-        p
-    }
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let p = d.join("ffmpeg-stand-in");
-        std::fs::write(&p, "#!/bin/sh\nfor last; do :; done\nprintf partial > \"$last\"\nexit 1\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
-    }
-}
-
 /// Item 36: a video export that fails over an existing file leaves that file as it was, and
-/// leaves no partial file behind. A stand-in decoder that writes part of the file and fails
-/// (the test ran only with a bundled FFmpeg, never in CI; REVIEW item 312).
+/// leaves no partial file behind (here the video to copy from is not a video at all).
 #[test]
 fn item36_a_failed_video_export_keeps_the_old_file() {
     let d = temp("videoexport");
-    let exe = failing_ffmpeg(&d);
     let out = d.join("clip.mp4");
     std::fs::write(&out, b"the person's earlier export").unwrap();
+    let broken = d.join("broken.mp4");
+    std::fs::write(&broken, b"not a video").unwrap();
     let audio = crate::dsp::gen_tone(8000, 2, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    let r = crate::video::mux_audio_with(&exe, &d.join("no-such-video.mp4"), &audio, &out, 0.0, 0.5, &|_| {}, &cancel);
-    let e = r.expect_err("the stand-in fails");
-    assert!(!e.contains("could not start"), "the stand-in ran: {e}");
+    let r = crate::video::mux_audio_with(&broken, &audio, &out, 0.0, 0.5, &|_| {}, &cancel);
+    let e = r.expect_err("a broken source fails");
+    assert!(!e.is_empty());
     assert_eq!(std::fs::read(&out).unwrap(), b"the person's earlier export");
     assert!(!crate::video::partial_path(&out).exists());
     let _ = std::fs::remove_dir_all(&d);
@@ -1202,11 +1125,7 @@ fn item262_batch_outputs_never_overwrite() {
 /// Items 96, 230: a video header's absurd length or sound rate never sizes an allocation.
 #[test]
 fn item96_absurd_video_headers_are_not_trusted() {
-    use crate::video::{parse_audio_line, parse_duration, prepare_timeline_audio};
-    assert_eq!(parse_duration("  Duration: 99999999:00:00.00, start: 0\n"), None);
-    assert_eq!(parse_duration("  Duration: 00:01:00.00, start: 0\n"), Some(60.0));
-    let line = "  Stream #0:1: Audio: pcm_s16le, 2000000000 Hz, stereo, s16, 1536 kb/s\n";
-    assert_eq!(parse_audio_line(line).map(|a| a.0), Some(768_000));
+    use crate::video::prepare_timeline_audio;
     let d = crate::audio::AudioData::new(8000, 1, 8000);
     let p = prepare_timeline_audio(d, 16, false, 1e9);
     assert!(p.data.frames() <= 8000 + 5 * 8000, "{}", p.data.frames());
@@ -1254,21 +1173,6 @@ fn item220_unreadable_settings_are_never_thrown_away() {
     let fresh = AtomicBool::new(false);
     assert!(crate::prefs::read_settings_file(&d.join("none.json"), &fresh).is_none());
     assert!(!fresh.load(Ordering::Relaxed));
-    let _ = std::fs::remove_dir_all(&d);
-}
-
-/// Item 195: a decoder in a folder chosen in Preferences > Video is found for MP3/AAC export too,
-/// as video import finds it.
-#[test]
-fn item195_export_finds_the_decoder_video_import_finds() {
-    let d = crate::ffmpeg::private_test_dir("chosen-decoder");
-    let exe = d.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-    std::fs::write(&exe, crate::ffmpeg::stand_in_program()).unwrap();
-    crate::ffmpeg::set_selected(None);
-    crate::ffmpeg::set_chosen_folders(vec![d.clone()]);
-    let found = crate::ffmpeg::find();
-    crate::ffmpeg::set_chosen_folders(vec![]);
-    assert_eq!(found, Some(exe));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -2104,35 +2008,6 @@ fn item297_a_lost_input_leaves_playback_running() {
     assert!(!w.take());
 }
 
-/// REVIEW item 300: a stub `ffmpeg` on PATH that doesn't run is not the decoder chosen.
-#[test]
-fn item300_a_stub_ffmpeg_on_path_is_not_used() {
-    let d = temp("item300");
-    // a real program that fails as an FFmpeg that doesn't work would: a text file named
-    // ffmpeg.exe made Windows show an "Unsupported 16-bit application" window when probed
-    let stub = d.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-    #[cfg(windows)]
-    {
-        let sys = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        if std::fs::copy(sys.join("System32").join("whoami.exe"), &stub).is_err() {
-            return;
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let found = {
-        let dir = d.to_string_lossy().to_string();
-        let _env = crate::tests_app::EnvGuard::set(&[("PATH", &dir), (crate::ffmpeg::DISABLE_ENV, "1")]);
-        crate::ffmpeg::find()
-    };
-    assert_ne!(found.as_deref(), Some(stub.as_path()));
-    let _ = std::fs::remove_dir_all(&d);
-}
-
 /// REVIEW item 309: on a loop, the read-ahead past the loop's end takes effect automation at the
 /// loop's start (as its audio): a lane that drops after the loop end never mutes the repeats.
 #[test]
@@ -2395,45 +2270,6 @@ fn item9_tokens_come_from_the_random_source() {
     assert_eq!(a.len(), 64);
     assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(a, b);
-}
-
-/// REVIEW item 196: only a program inside `X.app/Contents/MacOS` searches the bundle's Resources.
-#[test]
-fn item196_resources_only_inside_a_bundle() {
-    use crate::ffmpeg::bundle_resources;
-    assert_eq!(bundle_resources(Path::new("/x/bin")), None);
-    assert_eq!(bundle_resources(Path::new("/home/me/.cargo/bin")), None);
-    assert_eq!(bundle_resources(Path::new("/x/Contents/MacOS")), None, "not inside an .app");
-    assert_eq!(
-        bundle_resources(Path::new("/Applications/AudioCraft.app/Contents/MacOS")),
-        Some(PathBuf::from("/Applications/AudioCraft.app/Contents/Resources"))
-    );
-}
-
-/// REVIEW item 197: a decoder given by a bare name or a relative path is not taken.
-#[test]
-fn item197_a_relative_decoder_path_is_refused() {
-    let d = temp("item197");
-    std::fs::write(d.join("ffmpeg"), b"x").unwrap();
-    // the working folder comes back even when an assertion fails in between (ISSUES #442)
-    struct CwdGuard(PathBuf);
-    impl Drop for CwdGuard {
-        fn drop(&mut self) {
-            let _ = std::env::set_current_dir(&self.0);
-        }
-    }
-    let guard = CwdGuard(std::env::current_dir().unwrap());
-    std::env::set_current_dir(&d).unwrap();
-    crate::ffmpeg::set_selected(Some(PathBuf::from("ffmpeg")));
-    let bare = crate::ffmpeg::selected();
-    drop(guard);
-    crate::ffmpeg::set_selected(None);
-    assert_eq!(bare, None);
-    let prefs = crate::prefs::Prefs { video_decoder_exe: "ffmpeg".into(), ..Default::default() };
-    if let Ok(p) = crate::video::ensure_decoder(&prefs) {
-        assert!(p.is_absolute(), "{}", p.display());
-    }
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// REVIEW item 140: dragging a clip far below the last track makes one new track, not one per
@@ -2832,41 +2668,6 @@ fn item181_golden_switch_names_its_file() {
     assert!(!crate::tests_dsp_golden::writes_golden("sesx"), "the sesx golden still compares");
 }
 
-/// REVIEW item 199: the decoder search order, on the real code: an installed copy wins over a
-/// guessed folder, and a guessed copy is taken only when trusted.
-#[test]
-fn item199_installed_decoders_beat_guessed_folders() {
-    let d = temp("item199");
-    let guessed = d.join("guessed");
-    std::fs::create_dir_all(&guessed).unwrap();
-    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-    std::fs::write(guessed.join(name), b"planted").unwrap();
-    let own = d.join("own").join(name);
-    let prefs = crate::prefs::Prefs { video_decoder_folder: String::new(), video_decoder_repos: String::new(), ..Default::default() };
-    let yes = |_: &Path| true;
-    let no = |_: &Path| false;
-    let got = crate::video::detect_decoder_in(&prefs, std::slice::from_ref(&own), std::slice::from_ref(&guessed), yes);
-    assert_eq!(got, Ok(own), "the installed copy first");
-    let got = crate::video::detect_decoder_in(&prefs, &[], std::slice::from_ref(&guessed), yes);
-    assert_eq!(got, Ok(guessed.join(name)));
-    assert!(crate::video::detect_decoder_in(&prefs, &[], std::slice::from_ref(&guessed), no).is_err(), "an untrusted copy is never taken");
-    let _ = std::fs::remove_dir_all(&d);
-}
-
-/// REVIEW item 180: a file of the same size but other bytes is copied again.
-#[test]
-fn item180_same_size_other_bytes_is_copied() {
-    let d = temp("item180");
-    let (a, b) = (d.join("a"), d.join("b"));
-    std::fs::write(&a, b"new!").unwrap();
-    std::fs::write(&b, b"old!").unwrap();
-    assert!(!crate::buildcopy::same_file_content(&a, &b));
-    assert!(crate::buildcopy::copy_if_changed(&a, &b));
-    assert_eq!(std::fs::read(&b).unwrap(), b"new!");
-    assert!(crate::buildcopy::same_file_content(&a, &b));
-    let _ = std::fs::remove_dir_all(&d);
-}
-
 /// REVIEW item 16: an AIFF past its 4 GB sizes is refused, never written wrapped.
 #[test]
 fn item16_aiff_past_4_gb_is_refused() {
@@ -2912,10 +2713,9 @@ fn item194_a_world_writable_decoders_folder_lists_nothing() {
 fn item232_a_replaced_video_import_is_ignored() {
     let d = temp("item232");
     let path = d.join("clip.mp4");
-    let exe = d.join("no-decoder-here");
     let mut q = crate::video::VideoQueue::default();
-    q.start(path.clone(), exe.clone(), Default::default(), None);
-    q.start(path.clone(), exe, Default::default(), None);
+    q.start(path.clone(), Default::default(), None);
+    q.start(path.clone(), Default::default(), None);
     let start = std::time::Instant::now();
     let mut dones = 0;
     while start.elapsed() < std::time::Duration::from_secs(5) {
@@ -3569,50 +3369,6 @@ fn item2_a_long_hold_is_given_up_on_in_time() {
     assert!(took < std::time::Duration::from_secs(1), "gave up in time, not when the hold ended ({took:?})");
 }
 
-/// ISSUES.md #317: a long video's sound is decoded in parts straight into the final channels:
-/// every part but the last writes into its own range of them (cut or left silent at its exact
-/// length), the last is appended into room kept for it (nothing moves), and a failed part
-/// fails the whole.
-#[test]
-fn issue317_video_parts_decode_into_the_joined_channels() {
-    use std::sync::Mutex;
-    let seen: Mutex<Vec<(usize, usize, usize, usize)>> = Mutex::new(vec![]);
-    let fill = |i: usize, out: &mut [&mut [f32]]| -> bool {
-        for (c, o) in out.iter_mut().enumerate() {
-            seen.lock().unwrap().push((i, c, o.as_ptr() as usize, o.len()));
-            // part 0 fills its range; part 1 decodes only half of it (the rest stays silence)
-            let n = if i == 1 { o.len() / 2 } else { o.len() };
-            for (k, x) in o.iter_mut().take(n).enumerate() {
-                *x = (i * 100 + k) as f32 + c as f32 * 0.5;
-            }
-        }
-        true
-    };
-    let tail = || Some(vec![(0..7).map(|k| 900.0 + k as f32).collect::<Vec<f32>>(), (0..7).map(|k| 900.5 + k as f32).collect()]);
-    let ch = crate::video::decode_in_parts(3, 1.0, 10, 2, 3.0, fill, tail).expect("the sound");
-    assert_eq!(ch.len(), 2);
-    assert_eq!(ch[0].len(), 27, "10 + 10 + the last part's 7");
-    let want: Vec<f32> = (0..10).map(|k| k as f32).chain((100..105).map(|k| k as f32)).chain([0.0; 5]).chain((900..907).map(|k| k as f32)).collect();
-    assert_eq!(ch[0], want);
-    assert_eq!(ch[1][0], 0.5);
-    assert_eq!(ch[1][26], 906.5);
-    // the parts wrote into the joined channels themselves, and the last part's append moved
-    // nothing (no second copy of the sound)
-    let seen = seen.into_inner().unwrap();
-    assert_eq!(seen.len(), 4, "two parts in ranges, two channels each");
-    for (i, c, ptr, len) in seen {
-        let base = ch[c].as_ptr() as usize;
-        assert_eq!(len, 10);
-        assert_eq!(ptr, base + i * 10 * 4, "part {i}, channel {c} wrote in place");
-    }
-    // a part that fails fails the whole; so does a missing last part
-    assert!(crate::video::decode_in_parts(3, 1.0, 10, 2, 3.0, |i, _| i != 1, || Some(vec![vec![1.0], vec![1.0]])).is_none());
-    assert!(crate::video::decode_in_parts(2, 1.0, 10, 1, 2.0, |_, _| true, || None).is_none());
-    // wild lengths never panic
-    let _ = crate::video::decode_in_parts(4, f64::NAN, 48000, 2, f64::INFINITY, |_, _| true, || Some(vec![vec![0.0; 4]; 2]));
-    let _ = crate::video::decode_in_parts(0, -1.0, 48000, 0, -5.0, |_, _| true, || Some(vec![]));
-}
-
 /// ISSUES.md #231: Open Append reads its files on a worker: starting it returns before any file
 /// is read, the frames after it finish it, onto the file as one undoable edit or into a new
 /// file; a file that can't be read is skipped and named.
@@ -3768,35 +3524,6 @@ fn issue335_only_sysui_opens_file_dialogs() {
     }
     assert!(seen > 20, "the sources were read ({seen})");
     assert!(found.is_empty(), "native dialogs opened outside sysui: {found:?}");
-}
-
-/// ISSUES.md #336: choosing "Other:" for the video decoder stays chosen (with an empty path or
-/// a found decoder's path) and puts the cursor in the path box; Automatic and a found decoder
-/// set the path and end it.
-#[test]
-fn issue336_choosing_other_decoder_stays_chosen() {
-    use crate::prefs_ui::{decoder_choice, decoder_pick};
-    let found = vec![std::path::PathBuf::from("C:/ff/ffmpeg.exe")];
-    let mut path = String::new();
-    assert_eq!(decoder_choice(&path, &found, false), "auto");
-    // Other chosen with an empty path: it stays Other next frame, and the box takes the cursor
-    let (other, focus) = decoder_pick("other", &mut path);
-    assert!(other && focus);
-    assert_eq!(path, "", "the path is kept as it was");
-    assert_eq!(decoder_choice(&path, &found, other), "other", "it snapped back to Automatic");
-    // and with a found decoder's path in the box
-    let mut path = "C:/ff/ffmpeg.exe".to_string();
-    assert_eq!(decoder_choice(&path, &found, false), "C:/ff/ffmpeg.exe");
-    let (other, _) = decoder_pick("other", &mut path);
-    assert_eq!(decoder_choice(&path, &found, other), "other");
-    // Automatic and a found decoder end it
-    let (other, focus) = decoder_pick("auto", &mut path);
-    assert!(!other && !focus && path.is_empty());
-    assert_eq!(decoder_choice(&path, &found, other), "auto");
-    let (other, _) = decoder_pick("C:/ff/ffmpeg.exe", &mut path);
-    assert_eq!(decoder_choice(&path, &found, other), "C:/ff/ffmpeg.exe");
-    // a typed path no list holds shows as Other on its own
-    assert_eq!(decoder_choice("D:/mine/ffmpeg.exe", &found, false), "other");
 }
 
 /// ISSUES.md #320: trimming a grouped clip trims the others of its group by the same amount,
@@ -6096,33 +5823,6 @@ fn closing_with_several_sessions_open() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// ISSUES.md #376: a decoder folder chosen as a relative path (read against the working
-/// folder, where a downloaded folder could plant a program) is never searched.
-#[test]
-fn issue376_relative_decoder_folders_are_ignored() {
-    let abs = std::env::temp_dir().join("decoders");
-    let kept = crate::ffmpeg::absolute_only(&[std::path::PathBuf::from("bin"), abs.clone(), std::path::PathBuf::from("./x")]);
-    assert_eq!(kept, vec![abs]);
-    let prefs = crate::prefs::Prefs { video_decoder_folder: "bin".into(), video_decoder_repos: "tools\nffmpeg/bin".into(), ..Default::default() };
-    assert!(crate::video::chosen_folders(&prefs).is_empty(), "no relative folder is searched");
-}
-
-/// ISSUES.md #503: a build half unpacked in the hidden `.staging` folder is not listed as
-/// installed; a real one beside it is.
-#[test]
-fn issue503_the_staging_folder_holds_no_installed_build() {
-    let base = crate::ffmpeg::private_test_dir("issue503");
-    for d in [".staging/half/bin", "mine/bin"] {
-        let f = base.join(d);
-        std::fs::create_dir_all(&f).unwrap();
-        std::fs::write(f.join(crate::ffmpeg::exe_name()), b"x").unwrap();
-    }
-    let found = crate::ffmpeg::builds_in(&base);
-    assert!(!found.iter().any(|i| i.path.to_string_lossy().contains(".staging")), "{:?}", found.iter().map(|i| i.label.clone()).collect::<Vec<_>>());
-    assert!(found.iter().any(|i| i.label.starts_with("mine")), "the real build is listed");
-    let _ = std::fs::remove_dir_all(&base);
-}
-
 /// ISSUES #642: a stand-in decoder in a test's private folder passes `trusted`, so the decoder
 /// tests find it on Linux too (under the world-writable `/tmp` none was found).
 #[test]
@@ -6189,25 +5889,6 @@ fn issue513_514_imported_settings_bring_no_token_and_no_instance_file() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// ISSUES.md #377: a stub `ffmpeg` on PATH that does not run is not offered to video import.
-#[test]
-fn issue377_a_stub_ffmpeg_on_path_is_not_offered() {
-    let base = std::env::temp_dir().join(format!("ac-issue377-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let stub = base.join(crate::ffmpeg::exe_name());
-    std::fs::write(&stub, b"not a program").unwrap();
-    // the search list given, never the process's PATH (other tests may run beside this one)
-    let found = crate::ffmpeg::system_build(Some(base.as_os_str()));
-    assert_eq!(found, None, "the stub was offered");
-    // and it was never started: on Windows a text file named ffmpeg.exe made Windows stop with
-    // "Unsupported 16-Bit Application" and wait for a click (it held the whole test run)
-    assert!(!crate::ffmpeg::looks_runnable(&stub) || !cfg!(windows), "a stub is not a program");
-    let real = std::env::current_exe().expect("the test program");
-    assert!(crate::ffmpeg::looks_runnable(&real), "a real program is");
-    let _ = std::fs::remove_dir_all(&base);
-}
-
 /// ISSUES.md #400: an imported settings file never chooses the video decoder AudioCraft runs,
 /// nor turns the assistants' server on: this computer's own values stay.
 #[test]
@@ -6218,7 +5899,7 @@ fn issue400_imported_settings_keep_this_computers_decoder_and_mcp() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("preferences.json"),
-        serde_json::json!({ "mcp_enabled": false, "mcp_level": 1, "mcp_confirm": true, "video_decoder_exe": "", "volume": 3 }).to_string(),
+        serde_json::json!({ "mcp_enabled": false, "mcp_level": 1, "mcp_confirm": true, "converter_ffmpeg": "", "volume": 3 }).to_string(),
     )
     .unwrap();
     let bundle = base.join("bundle.json");
@@ -6226,7 +5907,8 @@ fn issue400_imported_settings_keep_this_computers_decoder_and_mcp() {
         "audiocraft_settings": 1,
         "files": { "preferences.json": {
             "mcp_enabled": true, "mcp_level": 3, "mcp_confirm": false, "mcp_port": 4444,
-            "video_decoder_exe": "C:\\Users\\Public\\x.exe", "video_decoder_folder": "D:\\tools",
+            "converter_ffmpeg": "C:\\Users\\Public\\x.exe", "converter_folder": "D:\\tools",
+            "video_decoder_exe": "C:\\Users\\Public\\y.exe",
             "volume": 7
         } }
     });
@@ -6236,8 +5918,8 @@ fn issue400_imported_settings_keep_this_computers_decoder_and_mcp() {
     assert_eq!(p["mcp_enabled"], false);
     assert_eq!(p["mcp_level"], 1);
     assert_eq!(p["mcp_confirm"], true);
-    assert_eq!(p["video_decoder_exe"], "");
-    assert!(p.get("mcp_port").is_none() && p.get("video_decoder_folder").is_none(), "left at their defaults: {p}");
+    assert_eq!(p["converter_ffmpeg"], "");
+    assert!(p.get("mcp_port").is_none() && p.get("converter_folder").is_none() && p.get("video_decoder_exe").is_none(), "left at their defaults: {p}");
     assert_eq!(p["volume"], 7, "the other settings come in");
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -7941,18 +7623,6 @@ fn issue427_the_media_browser_lists_every_session_kind() {
     }
     assert!(!names.iter().any(|x| x == "notes.txt"));
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// ISSUES #347: "Other:" picked for the video decoder in a cancelled Preferences window does
-/// not show when Preferences opens again.
-#[test]
-fn issue347_a_cancelled_other_decoder_choice_is_forgotten() {
-    let mut h = crate::tests_app::Harness::new(false, false);
-    h.app.extra.video_other = true;
-    h.app.open_prefs("Video");
-    assert!(!h.app.extra.video_other, "the window opens with the setting in effect");
-    h.app.prefs_edit = None;
-    h.app.prefs_before = None;
 }
 
 /// ISSUES #356: the rack's and Diagnostics' commands are on their panels' menus.

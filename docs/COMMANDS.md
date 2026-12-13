@@ -9,7 +9,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `file.open` | Open | Ctrl+O | Open a session or AudioCraft project first; audio files and videos are also available. |
 | `file.import_video` | Import Video File... | Ctrl+Shift+I | Import a video in the background, show its frames in the Video panel and play its audio. |
 | `file.import_folder` | Import Folder... |  | Import every audio file, video and session in a folder and its sub-folders (dragging a folder in does the same). |
-| `video.detect_decoder` | Detect Video Decoder |  | Find the bundled free FFmpeg decoder, or one in the configured folders and the system PATH. |
+| `file.convert_unsupported` | Convert Unsupported Files |  | Convert files AudioCraft can't read (WMV, WMA, FLV, AMR, DTS, DivX / Xvid and others) into formats it reads, with an FFmpeg downloaded on request or one you choose. The originals are never changed. |
 | `file.save` | Save | Ctrl+S | Save the current file as WAV, or the session in Multitrack. |
 | `file.save_as` | Save As | Ctrl+Shift+S | Save under a new name. |
 | `file.close` | Close File | Ctrl+W | Close the current file. |
@@ -271,7 +271,6 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `window.dock_all` | Dock All Windows |  | Put the panels of every separate window back into the main window. |
 | `help.search` | Search Help |  | Search every command by name and description; pick one to run it or read its help. |
 | `transport.record_ready` | Record (Ready) | Shift+Space | Get recording ready on the armed tracks (or the open file); recording starts when you press Play. Pressing it while playing punches in at once. |
-| `video.decoders` | Video Decoders... |  | Choose which installed video decoder is used, or download a free one (Edit > Preferences > Video). |
 | `midi.test_note` | Send Test Note to MIDI Out |  | Play a short middle C on the MIDI output chosen in Preferences > Audio Hardware, to check it is connected (the MIDI Out light flashes). |
 | `midi.rescan` | Rescan MIDI Devices |  | Close the MIDI input and output and open them again: for a MIDI device plugged in after AudioCraft started. |
 | `edit.export_shortcut_set` | Export Shortcut Set... |  | Write the shortcuts in use now to a file, as a named set, to use on another computer or share. |

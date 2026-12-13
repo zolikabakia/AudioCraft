@@ -361,7 +361,6 @@ impl eframe::App for App {
         self.tick_video_import(&ctx);
         self.tick_live_take();
         self.sync_input();
-        self.decoder_download_poll();
         // a non-looping Files preview that reached its end clears itself in the engine;
         // reflect that state in the button. The preview never uses the main transport.
         if self.files_preview.is_some() && self.engine.lock().files_preview.is_none() {
@@ -495,6 +494,7 @@ impl eframe::App for App {
         self.follow_mixer_request();
         // a video being written with the mix
         self.poll_video_export(&ctx);
+        self.converter_window(&ctx);
         // the next Sample Rate Mismatch question once the one before is answered
         // (a message waiting first; neither ever opens over the Save Changes prompt)
         if self.dialog.is_none() {
@@ -1712,8 +1712,8 @@ impl App {
                 this.menu_cmd(
                     ui,
                     true,
-                    "Detect Video Decoder...",
-                    "video.detect_decoder",
+                    "Convert Unsupported Files...",
+                    "file.convert_unsupported",
                     &ctx,
                 );
                 this.menu_cmd(

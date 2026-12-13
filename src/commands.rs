@@ -51,10 +51,10 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Import every audio file, video and session in a folder and its sub-folders (dragging a folder in does the same)."
     ),
     (
-        "video.detect_decoder",
-        "Detect Video Decoder",
+        "file.convert_unsupported",
+        "Convert Unsupported Files",
         "",
-        "Find the bundled free FFmpeg decoder, or one in the configured folders and the system PATH."
+        "Convert files AudioCraft can't read (WMV, WMA, FLV, AMR, DTS, DivX / Xvid and others) into formats it reads, with an FFmpeg downloaded on request or one you choose. The originals are never changed."
     ),
     (
         "file.save",
@@ -1322,8 +1322,8 @@ impl App {
                 }
                 return Ok(());
             }
-            "video.detect_decoder" => {
-                self.detect_video_decoder();
+            "file.convert_unsupported" => {
+                self.open_converter(Vec::new());
                 return Ok(());
             }
             _ => {}

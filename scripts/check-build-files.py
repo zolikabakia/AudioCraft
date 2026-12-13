@@ -125,11 +125,7 @@ for script in sorted((ROOT / "scripts").glob("*.sh")) + sorted((ROOT / "scripts"
         continue
     for m in re.finditer(r'\b((?:packaging|docs|vendor|tests)/[\w./-]+)', script.read_text(encoding="utf-8", errors="replace")):
         needed.add(clean(m.group(1)))
-# read by the code but left out of a package on purpose (each fetched on its own)
-FETCHED = ["vendor/ffmpeg/bin"]  # CI downloads it; see vendor/ffmpeg/NOTICE.md
 for rel in sorted(needed):
-    if any(covers(f, rel) for f in FETCHED):
-        continue
     if (ROOT / rel).exists() and not is_listed(rel):
         problems.append(f"build-files.txt does not list {rel}, which the build, a test or a script reads")
 

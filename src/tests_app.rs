@@ -655,35 +655,26 @@ fn an_env_guard_restores_after_a_panic() {
     assert!(std::env::var_os("AUDIOCRAFT_TEST_GUARD").is_none());
 }
 
+/// Opening a file CraftLibs can't read (a WMA, a WMV) never starts an import that fails: the
+/// converter opens with the file on its list and asks to convert it, naming the format.
 #[test]
-fn dropping_a_video_without_decoder_is_refused_cleanly() {
+fn opening_an_unreadable_file_offers_the_converter() {
     let mut h = Harness::new(false, false);
-    // Point at empty locations and hide the bundled copy so this test stays deterministic.
-    h.app.prefs.video_decoder_exe.clear();
-    h.app.prefs.video_decoder_folder = std::env::temp_dir()
-        .join(format!("ac-no-decoder-{}", std::process::id()))
-        .to_string_lossy()
-        .to_string();
-    h.app.prefs.video_decoder_repos.clear();
-    {
-        let _env = EnvGuard::set(&[("PATH", ""), (crate::ffmpeg::DISABLE_ENV, "1")]);
-        h.app.open_path(&PathBuf::from("holiday.mp4"));
-    }
-    assert!(
-        h.app.files.is_empty(),
-        "a video with no decoder must not be imported"
-    );
-    assert!(
-        matches!(h.app.video, crate::video::VideoState::Error(_)),
-        "missing decoder should be reported"
-    );
-    assert!(
-        h.app.status.contains("not imported")
-            || h.app.status.to_ascii_lowercase().contains("decoder"),
-        "{}",
-        h.app.status
-    );
+    let dir = std::env::temp_dir().join(format!("ac-unreadable-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let wma = dir.join("tone.wma");
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/tone.wma"), &wma).unwrap();
+    h.app.open_path(&wma);
+    assert!(h.app.files.is_empty(), "nothing is imported");
+    let c = h.app.extra.converter.as_ref().expect("the converter opens");
+    assert!(c.items.iter().any(|i| i.path == wma), "with the file on its list");
+    let (p, what) = c.asked_for.clone().expect("asking about it");
+    assert_eq!(p, wma);
+    assert!(what.contains("WMA"), "{what}");
+    assert!(h.app.status.contains("can't read"), "{}", h.app.status);
     h.frames(2);
+    assert!(find_named(&mut h, "Convert").is_some(), "the window shows its Convert button");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -696,7 +687,7 @@ fn video_panel_draws_loading_error_and_ready_states() {
 
     h.app.video = VideoState::Error(crate::video::VideoError {
         path: PathBuf::from("clip.mp4"),
-        message: "No decoder found. Set the decoder folder in Preferences.".into(),
+        message: "AudioCraft can't read WMV video. Convert it (File > Convert Unsupported Files).".into(),
     });
     h.frames(2);
 
@@ -796,29 +787,20 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 /// The whole way, as the person goes: Export Video with Mix, the window's Export button, a save
 /// name typed without an extension. A progress window shows while it is written, the video
 /// file is there afterwards (with the extension added), and a window says where it went.
-// listed as ignored where it can't run, never passed without running (REVIEW item 173)
 #[test]
-#[cfg_attr(not(windows), ignore = "needs the FFmpeg bundled with the Windows build")]
 fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     use crate::app::Dialog;
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let exe = crate::ffmpeg::bundled().expect("the Windows build ships FFmpeg in vendor/ffmpeg");
     let dir = std::env::temp_dir().join(format!("audiocraft-video-window-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let clip = dir.join("clip.mp4");
-    let made = crate::ffmpeg::command(&exe)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=4", "-c:v", "libopenh264", "-pix_fmt", "yuv420p"])
-        .arg(&clip)
-        .output()
-        .expect("run bundled ffmpeg");
-    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
     let mut h = Harness::new(true, true);
-    h.app.prefs.video_decoder_exe = exe.to_string_lossy().to_string();
     h.frames(2);
-    let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 4.0, width: 320, height: 180, fps: 25.0 });
+    let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 });
     media.complete = true;
     h.app.video = VideoState::Ready(Box::new(media));
-    h.app.session.as_mut().unwrap().selection = Some((1.0, 3.0));
+    h.app.session.as_mut().unwrap().selection = Some((0.5, 1.5));
     let ctx = h.ctx.clone();
     h.app.exec("file.export_video", &ctx).expect("the window opens");
     h.frames(2);

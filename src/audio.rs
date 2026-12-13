@@ -664,8 +664,8 @@ pub const SAVE_FILTERS: &[(&str, &[&str])] = &[
     ("Wave PCM / Broadcast Wave (*.wav)", &["wav"]),
     ("AIFF (*.aif, *.aiff)", &["aif", "aiff"]),
     ("FLAC (*.flac)", &["flac"]),
-    ("MP3 (*.mp3, bundled FFmpeg)", &["mp3"]),
-    ("AAC (*.m4a, bundled FFmpeg)", &["m4a"]),
+    ("MP3 (*.mp3)", &["mp3"]),
+    ("AAC (*.m4a)", &["m4a"]),
 ];
 
 /// Triangular (TPDF) dither noise in least-significant bits, from a small fixed-seed
@@ -1014,12 +1014,6 @@ fn flac_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("FLAC encoding failed: {e}"))
 }
 
-/// Find an FFmpeg executable for MP3/AAC export. The bundled decoder is used first so exporting
-/// works on a machine with no FFmpeg installed; a system copy is still accepted as a fallback.
-pub fn ffmpeg() -> Option<std::path::PathBuf> {
-    crate::ffmpeg::find()
-}
-
 /// RIFF INFO fields: (key in the metadata map, chunk id).
 pub const RIFF_INFO: [(&str, &[u8; 4]); 8] = [
     ("Title", b"INAM"),
@@ -1241,84 +1235,159 @@ fn save_encoded(
         }
         SaveFormat::Aiff => write_atomic(path, &aiff_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Flac => write_atomic(path, &flac_bytes(d, if float { 24 } else { bits })?),
-        SaveFormat::Mp3 | SaveFormat::Aac => {
-            let exe = ffmpeg().ok_or("MP3 and AAC export use FFmpeg, which was not found beside the app or on PATH. Reinstall AudioCraft with vendor/ffmpeg, or save as WAV, AIFF or FLAC.")?;
-            // a name of its own for every export (REVIEW item 15): two exports at once never
-            // share, overwrite or delete each other's input
-            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let tmp = crate::prefs::temp_dir()
-                .join(format!("audiocraft-export-{}-{n}.wav", std::process::id()));
-            // removed however this ends (a full disk while writing it left gigabytes behind;
-            // ISSUES #374), and past a 24-bit WAV's 4 GB the intermediate is a float (RF64) one,
-            // instead of advice about WAV files for an MP3
-            struct Gone(std::path::PathBuf);
-            impl Drop for Gone {
-                fn drop(&mut self) {
-                    let _ = std::fs::remove_file(&self.0);
-                }
-            }
-            let _gone = Gone(tmp.clone());
-            let bytes = wav_bytes(d, 24, false).or_else(|_| wav_bytes(d, 32, true))?;
-            std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-            let out_tmp = path.with_extension(format!(
-                "partial.{}",
-                path.extension().and_then(|e| e.to_str()).unwrap_or("mp3")
-            ));
-            let rate = format!("{}k", kbps.clamp(32, 512));
-            let codec: Vec<&str> = if fmt == SaveFormat::Mp3 {
-                vec!["-c:a", "libmp3lame", "-b:a", &rate]
-            } else {
-                vec!["-c:a", "aac", "-b:a", &rate]
-            };
-            // ID3 / iTunes-style tags from the metadata
-            let mut tags: Vec<String> = vec![];
-            for (k, tag) in [
-                ("Title", "title"),
-                ("Artist", "artist"),
-                ("Album", "album"),
-                ("Genre", "genre"),
-                ("Comment", "comment"),
-                ("Date", "date"),
-                ("Track", "track"),
-            ] {
-                if let Some(v) = meta.get(k).filter(|v| !v.is_empty()) {
-                    tags.push("-metadata".into());
-                    tags.push(format!("{tag}={v}"));
-                }
-            }
-            let result = crate::ffmpeg::command(exe)
-                .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
-                .arg(&tmp)
-                // Hound writes mono WAVs with a front-left mask; recent FFmpeg's AAC encoder
-                // rejects it. Restating the channel count gives every layout a standard mask.
-                .arg("-ac")
-                .arg(d.channels().to_string())
-                .args(codec)
-                .args(&tags)
-                .arg(&out_tmp)
-                .output();
-            let _ = std::fs::remove_file(&tmp);
-            match result {
-                Ok(out) if out.status.success() => {
-                    std::fs::rename(&out_tmp, path).map_err(|e| e.to_string())
-                }
-                Ok(out) => {
-                    let _ = std::fs::remove_file(&out_tmp);
-                    let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    Err(if msg.is_empty() {
-                        "FFmpeg failed".into()
-                    } else {
-                        msg
-                    })
-                }
-                Err(e) => {
-                    let _ = std::fs::remove_file(&out_tmp);
-                    Err(format!("could not run FFmpeg: {e}"))
-                }
-            }
+        SaveFormat::Mp3 => write_atomic(path, &mp3_bytes(d, kbps, meta)?),
+        SaveFormat::Aac => write_atomic(path, &m4a_bytes(d, kbps, meta)?),
+    }
+}
+
+/// The tags MP3 and AAC exports carry: (metadata key, ID3v2 frame, MP4 key).
+const LOSSY_TAGS: [(&str, &str, &str); 7] = [
+    ("Title", "TIT2", "\u{a9}nam"),
+    ("Artist", "TPE1", "\u{a9}ART"),
+    ("Album", "TALB", "\u{a9}alb"),
+    ("Genre", "TCON", "\u{a9}gen"),
+    ("Comment", "COMM", "\u{a9}cmt"),
+    ("Date", "TYER", "\u{a9}day"),
+    ("Track", "TRCK", "trkn"),
+];
+
+/// An ID3v2.3 tag of the metadata (UTF-16 text frames, a comment frame for Comment), or nothing
+/// when there is none.
+pub fn id3_tag(meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
+    let mut frames = Vec::new();
+    for (key, id, _) in LOSSY_TAGS {
+        let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) else { continue };
+        // UTF-16 with a byte-order mark (encoding 1): any language survives
+        let mut text: Vec<u8> = vec![0xFF, 0xFE];
+        text.extend(v.encode_utf16().flat_map(u16::to_le_bytes));
+        let mut body = vec![1u8];
+        if id == "COMM" {
+            // language, then an empty description
+            body.extend_from_slice(b"und");
+            body.extend_from_slice(&[0xFF, 0xFE, 0, 0]);
+        }
+        body.extend(text);
+        frames.extend_from_slice(id.as_bytes());
+        frames.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        frames.extend_from_slice(&[0, 0]);
+        frames.extend(body);
+    }
+    if frames.is_empty() {
+        return Vec::new();
+    }
+    // the tag size in four 7-bit bytes ("synchsafe")
+    let n = frames.len() as u32;
+    let size = [(n >> 21) as u8 & 0x7F, (n >> 14) as u8 & 0x7F, (n >> 7) as u8 & 0x7F, n as u8 & 0x7F];
+    let mut out = b"ID3\x03\x00\x00".to_vec();
+    out.extend_from_slice(&size);
+    out.extend(frames);
+    out
+}
+
+/// The channels of `d` for a lossy encoder (at most two: MP3 has no more, and AAC exports keep
+/// the stereo mix the file holds), sample rate checked against `rates`.
+fn lossy_buffer(d: &AudioData, what: &str, rates: std::ops::RangeInclusive<u32>) -> Result<craft_audio::AudioBuffer, String> {
+    if d.frames() == 0 {
+        return Err("There is no audio to export.".into());
+    }
+    if !rates.contains(&d.rate) {
+        return Err(format!("{what} takes sample rates from {} to {} kHz; this audio is at {} Hz. Convert the sample rate first (Edit > Convert Sample Type).", rates.start() / 1000, rates.end() / 1000, d.rate));
+    }
+    Ok(craft_audio::AudioBuffer { sample_rate: d.rate, channels: d.ch.iter().take(2).cloned().collect() })
+}
+
+/// An MP3 file of `d` at `kbps`, through craft-audio's MP3 encoder, with an ID3v2 tag of the
+/// metadata.
+fn mp3_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
+    use craft_audio::{EncodeFormat, EncodeOptions};
+    let buf = lossy_buffer(d, "MP3", 8000..=48000)?;
+    let opts = EncodeOptions::new(EncodeFormat::Mp3).with_bitrate(kbps.clamp(32, 320) * 1000);
+    let body = craft_audio::encode(&buf, &opts).map_err(|e| format!("MP3 encoding failed: {e}"))?;
+    let mut out = id3_tag(meta);
+    // the encoder's delay and padding in an Info frame, so the file plays exactly its length (a
+    // raw stream starts with 1057 frames of delay and ends padded to a whole frame)
+    out.extend(mp3_info_frame(&body, d.frames() as u64).unwrap_or_default());
+    out.extend(body);
+    Ok(out)
+}
+
+/// The encoder's delay (frames before the audio) of craft-audio's MP3 encoder.
+const MP3_PRIMING: u64 = 1057;
+
+/// A Xing "Info" frame with a LAME extension for the MP3 stream `body` holding `frames` frames
+/// of audio: the frame count, and the encoder delay and padding, which gapless players (and
+/// craft-audio's own reader) use to play exactly the audio written. The frame is silent for
+/// players that don't read it. `None` when the stream's first frame can't be read.
+pub fn mp3_info_frame(body: &[u8], frames: u64) -> Option<Vec<u8>> {
+    use craft_audio::mpa;
+    let h = mpa::parse_header(body).ok().filter(|h| h.layer == 3)?;
+    let per = h.samples() as u64;
+    // count the frames of the stream
+    let mut n = 0u32;
+    let mut at = 0usize;
+    while let Some(hh) = body.get(at..).and_then(|b| mpa::parse_header(b).ok()) {
+        if hh.frame_bytes == 0 {
+            break;
+        }
+        n += 1;
+        at += hh.frame_bytes;
+    }
+    let decoded = u64::from(n) * per;
+    let tail = decoded.saturating_sub(MP3_PRIMING + frames);
+    // the decoder's own delay (529) is counted in both, as LAME writes them
+    let (delay, padding) = ((MP3_PRIMING - 529).min(4095) as u32, (tail + 529).min(4095) as u32);
+    let mut f = vec![0u8; h.frame_bytes];
+    f[..4].copy_from_slice(&body[..4]);
+    let side = match (h.version == mpa::Version::Mpeg1, h.channels()) {
+        (true, 1) => 17,
+        (true, _) => 32,
+        (false, 1) => 9,
+        (false, _) => 17,
+    };
+    let mut p = 4 + side;
+    let put = |f: &mut Vec<u8>, p: &mut usize, b: &[u8]| {
+        if let Some(dst) = f.get_mut(*p..*p + b.len()) {
+            dst.copy_from_slice(b);
+        }
+        *p += b.len();
+    };
+    put(&mut f, &mut p, b"Info");
+    put(&mut f, &mut p, &1u32.to_be_bytes()); // the frame count is given
+    put(&mut f, &mut p, &n.to_be_bytes());
+    put(&mut f, &mut p, b"LAME3.100");
+    p += 12; // version, lowpass, replay gain, flags, bitrate: none given
+    put(&mut f, &mut p, &[(delay >> 4) as u8, (((delay & 15) << 4) | (padding >> 8)) as u8, padding as u8]);
+    (p <= f.len()).then_some(f)
+}
+
+/// An M4A file of `d` at `kbps`: AAC packets from craft-audio's encoder in craft-media's MP4
+/// muxer, with the encoder's delay in an edit list (so the file starts on the first sample)
+/// and the metadata as the file's text tags.
+fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
+    use craft_media::isobmff;
+    let buf = lossy_buffer(d, "AAC", 8000..=96000)?;
+    let chans = buf.channels.len() as u16;
+    let opts = craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Aac).with_bitrate(kbps.clamp(32, 512) * 1000);
+    let mut enc = craft_audio::PacketEncoder::new(craft_audio::CodecId::Aac, &opts, d.rate, chans).map_err(|e| format!("AAC encoding failed: {e}"))?;
+    let mut packets = enc.encode(&buf.channels, d.frames()).map_err(|e| format!("AAC encoding failed: {e}"))?;
+    packets.extend(enc.finish().map_err(|e| format!("AAC encoding failed: {e}"))?);
+    let mut wopts = isobmff::WriterOptions::new(isobmff::Brand::Mp4);
+    wopts.compatible_brands.push(*b"M4A ");
+    for (key, _, mp4) in LOSSY_TAGS {
+        if let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            wopts.metadata.push((mp4.to_string(), v.to_string()));
         }
     }
+    let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), wopts).map_err(|e| e.to_string())?;
+    let mut cfg = isobmff::TrackConfig::new(isobmff::SampleEntry::aac(enc.extradata(), u32::from(chans), d.rate), d.rate);
+    let length_ms = (d.frames() as f64 * 1000.0 / d.rate as f64).round() as u64;
+    cfg.edits = vec![isobmff::Edit { segment_duration: length_ms, media_time: i64::from(enc.priming()), media_rate: 0x0001_0000 }];
+    cfg.roll_distance = Some(-1);
+    let track = w.add_track(cfg).map_err(|e| e.to_string())?;
+    for p in &packets {
+        w.write_sample(track, isobmff::WriteSample { data: &p.data, duration: p.duration, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
+    }
+    Ok(w.finish_faststart().map_err(|e| e.to_string())?.into_inner())
 }
 
 #[cfg(test)]

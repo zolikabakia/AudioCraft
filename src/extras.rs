@@ -35,12 +35,6 @@ pub const EXTRA_COMMANDS: &[Cmd] = &[
         doc: "Get recording ready on the armed tracks (or the open file); recording starts when you press Play. Pressing it while playing punches in at once.",
     },
     Cmd {
-        id: "video.decoders",
-        title: "Video Decoders...",
-        shortcut: "",
-        doc: "Choose which installed video decoder is used, or download a free one (Edit > Preferences > Video).",
-    },
-    Cmd {
         id: "midi.test_note",
         title: "Send Test Note to MIDI Out",
         shortcut: "",
@@ -240,19 +234,10 @@ pub struct Extras {
     pub splitters: Vec<(usize, usize, egui::Rect)>,
     /// The command whose help is showing (Help window).
     pub help_topic: Option<&'static str>,
-    pub download: Option<(String, Receiver<Result<PathBuf, String>>)>,
-    pub download_status: String,
-    /// A download just finished: the Video page takes it as the choice once (REVIEW item 64).
-    pub download_fresh: bool,
-    /// Set to stop the running decoder download (its Cancel button).
-    pub download_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The Convert Unsupported Files window, while it is open.
+    pub converter: Option<crate::converter::Converter>,
     /// A colour-space warning already shown for this video.
     pub color_asked: Option<PathBuf>,
-    /// Decoders found for Preferences > Video (refreshed on demand).
-    pub decoder_list: Option<Vec<crate::ffmpeg::Installed>>,
-    /// Preferences > Video: "Other:" was chosen (kept while the path box is still empty or
-    /// holds a found decoder; ISSUES.md #336).
-    pub video_other: bool,
     /// Space and Enter presses `claim_button_keys` took: only their releases are taken too.
     pub claimed_keys: Vec<egui::Key>,
     /// The Generate Speech preview is playing (on the separate preview player).
@@ -350,13 +335,8 @@ impl Default for Extras {
             loudness_cache: Default::default(),
             splitters: Vec::new(),
             help_topic: None,
-            download: None,
-            download_status: String::new(),
-            download_fresh: false,
-            download_cancel: Default::default(),
+            converter: None,
             color_asked: None,
-            decoder_list: None,
-            video_other: false,
             claimed_keys: Vec::new(),
             speech_previewing: false,
             save_all: None,
@@ -424,7 +404,6 @@ impl App {
                 self.help_topic_open(None);
             }
             "transport.record_ready" => self.toggle_record(),
-            "video.decoders" => self.open_prefs("Video"),
             "video.convert_color" => self.convert_video_color()?,
             "midi.test_note" => {
                 let out = self.extra.midi_out.as_ref().ok_or("Choose a MIDI output first (Edit > Preferences > Audio Hardware).")?;
@@ -1069,65 +1048,12 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ decoders
-
-    pub fn decoder_download_start(&mut self, id: &str) {
-        if self.extra.download.is_some() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        let id2 = id.to_string();
-        let ctx = self.engine.ctx.clone();
-        self.extra.download_cancel = Default::default();
-        let cancel = self.extra.download_cancel.clone();
-        let refused = tx.clone();
-        let started = crate::par::spawn("decoder-download", move || {
-            let _ = tx.send(crate::ffmpeg::download_with(&id2, &cancel));
-            if let Some(c) = ctx {
-                c.request_repaint();
-            }
-        });
-        if let Err(e) = started {
-            let _ = refused.send(Err(format!("Could not start the download: {e}")));
-        }
-        self.extra.download = Some((id.to_string(), rx));
-        self.extra.download_status = "Downloading... (this can take a minute)".into();
-    }
-
-    /// Finished downloads become the chosen decoder of the preferences being edited.
-    pub fn decoder_download_poll(&mut self) {
-        let Some((_, rx)) = &self.extra.download else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(Ok(exe)) => {
-                self.extra.download = None;
-                self.extra.download_fresh = true;
-                self.extra.download_status = format!("Installed {} — now selected", exe.display());
-                let s = exe.to_string_lossy().to_string();
-                if let Some((p, _, _)) = &mut self.prefs_edit {
-                    p.video_decoder_exe = s.clone();
-                }
-                self.prefs.video_decoder_exe = s;
-                crate::ffmpeg::set_selected(Some(exe));
-                crate::prefs::save(&self.prefs);
-            }
-            Ok(Err(e)) => {
-                self.extra.download = None;
-                self.extra.download_status = e;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => self.extra.download = None,
-            Err(mpsc::TryRecvError::Empty) => {}
-        }
-    }
-
     /// Decode the preview frames again, converted to Rec.709.
     pub fn convert_video_color(&mut self) -> Result<(), String> {
         let (path, quality) = match &self.video {
             crate::video::VideoState::Ready(m) => (m.path.clone(), self.prefs.video_quality),
             _ => return Err("Import a video first.".into()),
         };
-        let exe = crate::video::ensure_decoder(&self.prefs)?;
         if let crate::video::VideoState::Ready(m) = &mut self.video {
             m.frames.clear();
             m.complete = false;
@@ -1140,7 +1066,7 @@ impl App {
             frames_only: true,
         };
         self.video_queue
-            .start(path, exe, opts, self.engine.ctx.clone());
+            .start(path, opts, self.engine.ctx.clone());
         self.status = "Converting the video preview to Rec.709...".into();
         Ok(())
     }
@@ -1239,14 +1165,18 @@ impl App {
         let audio = self
             .export_mix_audio_range(a0, a1)
             .ok_or("There is no sound in that range: the sound's To must come after its From.")?;
-        let exe = crate::video::ensure_decoder(&self.prefs)?;
-        let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "mp4".into());
+        // MP4 or MOV, as the source when it is one (the picture is copied as it is)
+        let ext = src
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .filter(|e| crate::video::EXPORT_EXTS.contains(&e.as_str()))
+            .unwrap_or_else(|| "mp4".into());
         let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Video".into());
         use crate::sysui::Ask as _;
         let chosen = match self.extra.test_save_path.take() {
             Some(p) => Some(p),
             None => rfd::FileDialog::new()
-                .add_filter("Video", &[ext.as_str()])
+                .add_filter("Video", crate::video::EXPORT_EXTS)
                 .set_file_name(format!("{stem}_AudioCraft.{ext}"))
                 .ask_save(),
         };
@@ -1260,13 +1190,13 @@ impl App {
         if crate::library::same_file(&out, &src) || same_disk {
             return Err("Choose another name: the video being exported is read from this file.".into());
         }
-        self.start_video_export(exe, src, audio, out, v0, v1 - v0);
+        self.start_video_export(src, audio, out, v0, v1 - v0);
         Ok(())
     }
 
     /// Writes the video on its own thread, with a progress window and Cancel; a message says
     /// where it went when it is done.
-    pub fn start_video_export(&mut self, exe: std::path::PathBuf, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, start: f64, len: f64) {
+    pub fn start_video_export(&mut self, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, start: f64, len: f64) {
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         let (tx, rx) = std::sync::mpsc::channel();
         let progress = std::sync::Arc::new(AtomicU32::new(0));
@@ -1274,7 +1204,7 @@ impl App {
         let (p, c, path) = (progress.clone(), cancel.clone(), out.clone());
         let spawned = std::thread::Builder::new().name("video-export".into()).spawn(move || {
             let set = |f: f64| p.store((f.clamp(0.0, 1.0) * 10_000.0) as u32, Ordering::Relaxed);
-            let r = crate::video::mux_audio_with(&exe, &src, &audio, &path, start, len, &set, &c).map(|_| path);
+            let r = crate::video::mux_audio_with(&src, &audio, &path, start, len, &set, &c).map(|_| path);
             let _ = tx.send(r);
         });
         if let Err(e) = spawned {

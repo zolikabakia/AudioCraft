@@ -1106,13 +1106,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("folder");
         std::fs::write(dir.join("audiocraft.exe"), b"exe").expect("write");
-        std::fs::write(dir.join("ffmpeg.exe"), b"ff").expect("write");
+        std::fs::write(dir.join("notes.txt"), b"ff").expect("write");
         std::fs::write(dir.join(MANIFEST), "audiocraft.exe
-ffmpeg.exe
+notes.txt
 uninstall.exe").expect("write");
         let hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("audiocraft.exe")).expect("held");
         assert!(closed_for_uninstall(&dir).is_err(), "refused while it runs");
-        assert!(dir.join("ffmpeg.exe").exists(), "nothing was removed");
+        assert!(dir.join("notes.txt").exists(), "nothing was removed");
         // a listed file that stays is reported
         let left = remove_installed(&dir).expect("ran");
         assert_eq!(left, vec![dir.join("audiocraft.exe")]);
@@ -1165,11 +1165,11 @@ uninstall.exe").expect("write");
         let dir = std::env::temp_dir().join(format!("ac_setup_gone_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("folder");
-        std::fs::write(dir.join("ffmpeg.exe"), b"ff").expect("write");
-        std::fs::write(dir.join(MANIFEST), "audiocraft.exe\nffmpeg.exe\nuninstall.exe").expect("write");
+        std::fs::write(dir.join("notes.txt"), b"ff").expect("write");
+        std::fs::write(dir.join(MANIFEST), "audiocraft.exe\nnotes.txt\nuninstall.exe").expect("write");
         assert!(is_installed_copy(&dir), "the list says it is a copy");
         assert!(remove_installed(&dir).expect("ran").is_empty());
-        assert!(!dir.join("ffmpeg.exe").exists(), "the listed files go");
+        assert!(!dir.join("notes.txt").exists(), "the listed files go");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

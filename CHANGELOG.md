@@ -9,6 +9,36 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.33.0 (2026-12-13)
+
+### Changed: no more FFmpeg inside AudioCraft (CraftLibs task 1)
+- **Videos are read by AudioCraft itself**, through CraftLibs: MP4, MOV, 3GP, MKV, WebM, AVI,
+  MPEG-TS/PS and Ogg files; H.264, HEVC, VP8, VP9, AV1, MPEG-1/2, ProRes, DNxHD/HR, Motion JPEG,
+  FFV1 and Theora pictures; AAC, MP3, MP2, AC-3/E-AC-3, Opus, Vorbis, FLAC, ALAC and PCM sound.
+  Import, the frame under a stopped playhead, playback and the colour conversion work as before.
+- **Export Video with Mix** copies the picture of an MP4 or MOV video as it is (no quality lost,
+  no re-encoding) and puts the mix under it as AAC; a cut starts on its exact frame. It writes
+  MP4 and MOV (not MKV, WebM, AVI, WMV or MPG any more).
+- **MP3 and AAC export** use CraftLibs' encoders, with the tags, and an MP3 still plays exactly
+  its length.
+- The bundled FFmpeg is gone: a smaller download, nothing else shipped, and nothing run to read
+  or write a file. Preferences > Video no longer has a decoder section.
+
+### Added
+- **Convert Unsupported Files** (File menu, Preferences > Video): the few formats CraftLibs can't
+  read (WMV, WMA, ASF, FLV, AMR, RealMedia, Monkey's Audio, WavPack, Musepack; DivX/Xvid, WMV or
+  H.263 pictures; DTS or AMR sound) are converted once into formats AudioCraft reads: sound to
+  FLAC or WAV, video to MP4 (H.264 + AAC) or its sound alone. Files or whole folders, progress
+  per file, Cancel, a summary and Open Converted. The originals are never changed. It uses an
+  FFmpeg you get on request: a pinned official build downloaded over HTTPS and checked against
+  its SHA-256 before it runs (Windows and Linux; size, source and licence shown first; removable),
+  or one you already have. Opening such a file offers the conversion.
+
+### Removed
+- The tests of the removed FFmpeg search, build copy and decoder picker (items 26, 63, 180, 192, 195, 196, 197,
+  199, 300, 317, 336, 347, 376, 377, 503 and the bundled-copy tests); the export and import tests
+  now run on every system on the video fixtures in `tests/fixtures/video`.
+
 ## 0.32.13 (2026-12-13)
 
 ### Fixed (ISSUES.md)

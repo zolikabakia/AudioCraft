@@ -1232,8 +1232,6 @@ pub struct App {
     pub video_queue: crate::video::VideoQueue,
     /// The one frame currently uploaded to the GPU, cached by index.
     pub video_tex: Option<(usize, egui::TextureHandle)>,
-    /// Result of the Preferences > Video decoder search.
-    pub video_detector_status: String,
     /// Recording workflow, help search, background jobs and other newer features.
     pub extra: crate::extras::Extras,
 }
@@ -1412,7 +1410,6 @@ impl App {
             video: crate::video::VideoState::Empty,
             video_queue: crate::video::VideoQueue::default(),
             video_tex: None,
-            video_detector_status: String::new(),
             extra: Default::default(),
             rack_preset_name: "(Default)".into(),
             rack_selected: None,
@@ -1441,7 +1438,6 @@ impl App {
             app.hosted = crate::plugins::saved_list();
         }
         crate::video::set_preview_res(app.prefs.video_resolution);
-        crate::ffmpeg::set_selected(Some(PathBuf::from(&app.prefs.video_decoder_exe)));
         app.time_format = TimeFormat::from_index(app.prefs.time_format);
         let no_files = files.is_empty();
         // the files AudioCraft was started with, all at once (a session first, its audio into it)
@@ -1654,6 +1650,10 @@ impl App {
                 // the Command Palette with a search typed, and the AudioCraft Help window
                 // (ISSUES.md #326)
                 Some("palette") => app.palette = Some(String::new()),
+                // the converter, with a file it would convert and FFmpeg not set up yet
+                Some("converter") => {
+                    app.offer_conversion(std::path::Path::new("Interview.wma"), "WMA sound");
+                }
                 Some("manual") => {
                     let _ = app.exec("help.manual", &cc.egui_ctx);
                 }
@@ -2293,6 +2293,12 @@ impl App {
             self.open_paths_asking(vec![p.to_path_buf()]);
             return;
         }
+        // a format CraftLibs can't read (WMA, WMV, FLV, AMR...): the converter offers to
+        // convert it, instead of an import that would only fail
+        if let Some(what) = crate::converter::unreadable_quick(p) {
+            self.offer_conversion(p, &what);
+            return;
+        }
         // A video always goes back to the Video panel, even if its audio was imported before.
         if crate::video::is_video_path(p) {
             let name = p
@@ -2545,23 +2551,9 @@ impl App {
         }
     }
 
-    /// Start a streaming video import. The decoder is found without starting any process, the
-    /// panel shows the clip as soon as its size is known, and nothing heavy runs here.
+    /// Start a streaming video import (through CraftLibs, on its own threads): the panel shows
+    /// the clip as soon as its size is known, and nothing heavy runs here.
     pub fn start_video_import(&mut self, path: PathBuf, name: &str) {
-        let exe = match crate::video::ensure_decoder(&self.prefs) {
-            Ok(exe) => exe,
-            Err(e) => {
-                // a missing decoder must never look like a broken WAV
-                self.video = crate::video::VideoState::Error(crate::video::VideoError {
-                    path,
-                    message: e.clone(),
-                });
-                self.video_tex = None;
-                self.status = format!("Video not imported: {e}");
-                self.ws.show_for_media(crate::workspace::PanelId::Video);
-                return;
-            }
-        };
         self.video = crate::video::VideoState::Loading(path.clone());
         self.video_tex = None;
         self.status = format!("Importing video {name}...");
@@ -2570,7 +2562,7 @@ impl App {
             ..Default::default()
         };
         self.video_queue
-            .start(path, exe, opts, self.engine.ctx.clone());
+            .start(path, opts, self.engine.ctx.clone());
         // shown for this video; it goes again at the next start unless the person keeps it
         self.ws.show_for_media(crate::workspace::PanelId::Video);
     }
@@ -2697,47 +2689,6 @@ impl App {
         }
     }
 
-    /// Search the person's decoder folders and the system PATH, then remember what was found.
-    /// If a video failed because no decoder was available, try importing it again.
-    pub fn detect_video_decoder(&mut self) {
-        let mut prefs = self
-            .prefs_edit
-            .as_ref()
-            .map(|p| p.0.clone())
-            .unwrap_or_else(|| self.prefs.clone());
-        let found = match crate::video::configure_decoder(&mut prefs) {
-            Ok(status) => {
-                self.video_detector_status = status;
-                true
-            }
-            Err(e) => {
-                self.video_detector_status = e;
-                false
-            }
-        };
-        if let Some((p, _, _)) = &mut self.prefs_edit {
-            *p = prefs.clone();
-        } else {
-            self.prefs = prefs.clone();
-        }
-        if found {
-            self.retry_failed_video();
-        }
-    }
-
-    /// After a decoder is found, retry a video that could not be opened before.
-    fn retry_failed_video(&mut self) {
-        let failed_path = match &self.video {
-            crate::video::VideoState::Error(e) => Some(e.path.clone()),
-            _ => None,
-        };
-        let Some(path) = failed_path else { return };
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Video".into());
-        self.start_video_import(path, &name);
-    }
 
     /// Show a message. A question on screen (a Sample Rate Mismatch, another message, the
     /// Save Changes prompt) is never replaced: the message waits and comes after it.

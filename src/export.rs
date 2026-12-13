@@ -250,13 +250,14 @@ pub fn doppler(d: &mut AudioData, a: usize, b: usize, p: &Doppler) {
 /// hand-over file (its port and token; REVIEW item 108).
 const NOT_SETTINGS: [&str; 1] = ["instance.json"];
 
-/// Preferences that belong to this computer, never taken from a settings file: which programs
-/// it runs as the video decoder, and whether and how AI assistants may connect (a file someone
-/// sends could name a program, or turn the server on with no confirmation; ISSUES.md #400).
+/// Preferences that belong to this computer, never taken from a settings file: which program
+/// the converter runs (and the decoder path of earlier versions), and whether and how AI
+/// assistants may connect (a file someone sends could name a program, or turn the server on with
+/// no confirmation; ISSUES.md #400).
 const LOCAL_PREFS: [&str; 8] = [
+    "converter_ffmpeg",
     "video_decoder_exe",
-    "video_decoder_folder",
-    "video_decoder_repos",
+    "converter_folder",
     "mcp_enabled",
     "mcp_level",
     "mcp_confirm",
@@ -869,9 +870,8 @@ impl App {
             self.prefs.mcp_confirm = mine.mcp_confirm;
             self.prefs.mcp_port = mine.mcp_port;
             self.prefs.mcp_rate_per_min = mine.mcp_rate_per_min;
-            self.prefs.video_decoder_exe = mine.video_decoder_exe;
-            self.prefs.video_decoder_folder = mine.video_decoder_folder;
-            self.prefs.video_decoder_repos = mine.video_decoder_repos;
+            self.prefs.converter_ffmpeg = mine.converter_ffmpeg;
+            self.prefs.converter_folder = mine.converter_folder;
             crate::prefs::set_live(&self.prefs);
             crate::prefs::save(&self.prefs);
             self.ws = crate::workspace::Workspaces::load();

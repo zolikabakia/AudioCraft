@@ -195,14 +195,19 @@ pub struct Prefs {
     pub video_quality: u8,
     /// Picture size of the video preview: 0 = fit the panel, 1 = 720p, 2 = 1080p, 3 = native.
     pub video_resolution: u8,
-    /// Explicit path to a different FFmpeg decoder (empty = use the bundled copy, then PATH).
-    pub video_decoder_exe: String,
-    /// Folder containing ffmpeg.exe / ffmpeg, chosen in Preferences > Video.
-    pub video_decoder_folder: String,
-    /// More decoder folders, one per line, searched by the Detect button.
-    pub video_decoder_repos: String,
-    /// Public repositories for free FFmpeg encoder/decoder builds, one per line (informational).
-    pub video_decoder_sources: String,
+    /// The FFmpeg Convert Unsupported Files runs (downloaded or the person's own; empty: none
+    /// yet). AudioCraft itself never runs it: it reads through CraftLibs. (The decoder path of
+    /// earlier versions is taken over.)
+    #[serde(alias = "video_decoder_exe")]
+    pub converter_ffmpeg: String,
+    /// The converter writes sound as WAV (else FLAC).
+    pub converter_wav: bool,
+    /// The converter keeps only a video's sound (else it makes an MP4).
+    pub converter_sound_only: bool,
+    /// Where the converter writes (empty: beside the original).
+    pub converter_folder: String,
+    /// The converter skips a file whose new name is taken (else it adds a number).
+    pub converter_skip_taken: bool,
 }
 
 impl Default for Prefs {
@@ -311,16 +316,11 @@ impl Default for Prefs {
             video_preview: true,
             video_quality: 1,
             video_resolution: 0,
-            video_decoder_exe: String::new(),
-            video_decoder_folder: String::new(),
-            video_decoder_repos: String::new(),
-            video_decoder_sources: concat!(
-                "https://ffmpeg.org/download.html\n",
-                "https://www.gyan.dev/ffmpeg/builds/\n",
-                "https://github.com/BtbN/FFmpeg-Builds/releases\n",
-                "https://evermeet.cx/ffmpeg/"
-            )
-            .into(),
+            converter_ffmpeg: String::new(),
+            converter_wav: false,
+            converter_sound_only: false,
+            converter_folder: String::new(),
+            converter_skip_taken: false,
         }
     }
 }
@@ -530,7 +530,6 @@ pub fn follow_view(view: (f64, f64), cursor: f64, max_start: Option<f64>, mode: 
 
 pub fn set_live(p: &Prefs) {
     use std::sync::atomic::Ordering::Relaxed;
-    crate::ffmpeg::set_chosen_folders(crate::video::chosen_folders(p));
     crate::plugins::set_wanted_folders(&p.vst_scan_folders);
     UNDO_LIMIT.store(p.undo_steps.clamp(1, 100_000) as usize, Relaxed);
     TRACK_HEIGHT.store(p.default_track_height.clamp(40.0, 400.0) as u32, Relaxed);
@@ -804,6 +803,18 @@ pub fn save(p: &Prefs) {
 
 #[cfg(test)]
 mod tests {
+
+    /// No FFmpeg is set up until the person asks for one; the converter writes FLAC beside the
+    /// original and adds a number to a taken name; the decoder path of earlier versions is kept
+    /// as the converter's.
+    #[test]
+    fn converter_defaults_and_the_old_decoder_path() {
+        let p = Prefs::default();
+        assert!(p.converter_ffmpeg.is_empty() && p.converter_folder.is_empty());
+        assert!(!p.converter_wav && !p.converter_sound_only && !p.converter_skip_taken);
+        let old: Prefs = serde_json::from_str(r#"{"video_decoder_exe": "C:/tools/ffmpeg.exe", "video_decoder_folder": "D:/x"}"#).expect("an old file reads");
+        assert_eq!(old.converter_ffmpeg, "C:/tools/ffmpeg.exe");
+    }
     use super::*;
 
     #[test]
@@ -841,16 +852,4 @@ mod tests {
         assert!(p.key_size() >= 2.0);
     }
 
-    #[test]
-    fn video_defaults_offer_repositories_but_do_not_pretend_a_decoder_exists() {
-        let p = Prefs::default();
-        assert!(p.video_decoder_exe.is_empty());
-        assert!(p.video_decoder_folder.is_empty());
-        assert!(p.video_decoder_repos.is_empty());
-        assert!(
-            p.video_decoder_sources
-                .lines()
-                .any(|s| s.starts_with("https://"))
-        );
-    }
 }

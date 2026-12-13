@@ -9,8 +9,9 @@
 #
 # Needs Rust 1.95 or newer and the Xcode command-line tools (xcode-select --install). The app is
 # signed ad hoc (Apple silicon refuses unsigned programs); with no Developer ID it opens the
-# first time with right-click > Open. FFmpeg is not bundled: install it (brew install ffmpeg)
-# for the formats AudioCraft hands to FFmpeg.
+# first time with right-click > Open. AudioCraft reads every format through CraftLibs; to convert
+# the few it can't (WMA, WMV...), File > Convert Unsupported Files uses an FFmpeg you install
+# (brew install ffmpeg).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

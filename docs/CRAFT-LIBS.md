@@ -31,6 +31,9 @@ build reads outside the folder.
 | `craft-audio-dsp` | none | the RBJ biquad designs inside `vendor/soundcraft-dsp` | 2 |
 | `craft-xml` | none | roxmltree (reading `.sesx` sessions) | 3 |
 | `craft-atomic` | none | AudioCraft's own temp-file-and-rename in `audio::write_atomic` | 3 |
+| `craft-media` | `isobmff`, `matroska`, `avi`, `mpegts`, `ogg` | the bundled FFmpeg: reading videos (MP4/MOV/3GP, Matroska/WebM, AVI, MPEG-TS/PS, Ogg) and writing Export Video with Mix and M4A | task 1 |
+| `craft-video` | `h264-decode`, `hevc-decode`, `vp8-decode`, `vp9-decode`, `av1-decode`, `mpeg2-decode`, `prores`, `dnx`, `mjpeg`, `ffv1`, `theora-decode`, `threads` | the bundled FFmpeg: video pictures | task 1 |
+| `craft-audio` | `encode`, `flac-decode` (added) | the bundled FFmpeg: the sound of videos, MP3 and AAC export | task 1 |
 
 `craft-audio`'s `decode` still brings in symphonia 0.6.1 (MPL-2.0) itself, for FLAC, Vorbis and
 CAF. hound remains a dev-dependency: some tests write WAV files with it as an independent writer.
@@ -289,10 +292,12 @@ egui fork (`b9770908` to `dab3e05b`) and the winit fork (`a517b384` to `60d49bec
 
 ## Where the move onto craft-libs stands
 
-- **On craft-libs:** audio files (`craft-audio`, `craft-media`), sessions (`craft-xml`), saving
-  (`craft-atomic`), filter designs and the FFT (`craft-audio-dsp`, as a modified copy in
-  `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels (`craft-ui`,
-  `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
+- **On craft-libs:** audio files (`craft-audio`, `craft-media`), video pictures and sound and
+  Export Video with Mix (`craft-media`, `craft-video`, `craft-audio`; task 1: no FFmpeg is
+  bundled or run for reading or writing), MP3 and AAC export (`craft-audio`), sessions
+  (`craft-xml`), saving (`craft-atomic`), filter designs and the FFT (`craft-audio-dsp`, as a
+  modified copy in `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels
+  (`craft-ui`, `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
   `craft-window`).
 - **Left:** the waveform peaks (AudioCraft's own, see "Not used, and why"); Preferences, Help,
   Relink Media and the effect windows still in egui windows (ISSUES #334) and the snap-target
@@ -306,12 +311,32 @@ Goal: everything craft-libs can do comes from craft-libs. Work top down; tick ea
 a dated note under it. The sound must not change (tests prove it, or a note says what changed
 and why); the look may become craft-libs'.
 
-- [ ] **1. Replace the bundled FFmpeg.** Read a video's sound with `craft-media` (MP4, MOV,
+- [x] **1. Replace the bundled FFmpeg.** Read a video's sound with `craft-media` (MP4, MOV,
   MKV/WebM, MPEG-TS, AVI, Ogg demuxers) and `craft-audio` (AAC, MP3, AC-3/E-AC-3, Opus, Vorbis,
   ALAC, FLAC, PCM decoders) instead of running `vendor/ffmpeg`. Test on files of each container
   and codec. Then remove `vendor/ffmpeg`, `src/ffmpeg.rs`, its download and trust check, its
   packaging and licence entries, and the README's FFmpeg notes. If a format craft-libs can't read
   turns up, list it here and ask before dropping it.
+  - **2026-12-13, done (0.33.0).** `src/movie.rs` opens every container through craft-media and
+    decodes pictures with craft-video (`TrackDecoder`, and the Theora decoder) and sound with
+    craft-audio; `src/video.rs` streams imports, the frame under the playhead and playback from
+    it, and writes Export Video with Mix with craft-media's MP4 muxer (the picture copied, an edit
+    list for an exact cut, the mix as AAC). MP3 and AAC export use craft-audio's encoders (the
+    MP3 gets an Info/LAME frame with the encoder delay and padding, so it plays exactly its
+    length, as LAME's did; the tags are written as ID3v2 and MP4 text tags). `vendor/ffmpeg`, the
+    bundled-decoder search, its Preferences page, the build copy (`build.rs`, `src/buildcopy.rs`),
+    the CI download and the installer payload are gone. Tested on 31 fixtures in
+    `tests/fixtures/video/` (colours, size, pitch and length checked for each container and codec).
+  - **Can't be read by craft-libs (asked; the person chose to drop them and add a converter):**
+    the containers ASF (WMV, WMA) and FLV; MPEG-4 Part 2 (DivX/Xvid), WMV/VC-1, H.263 and
+    Golomb-Rice-coded FFV1 pictures; DTS, WMA, AMR and TrueHD sound; and the export types
+    `.wmv`/`.mpg`/`.mkv` (Export Video with Mix writes MP4 and MOV, from MP4 and MOV videos).
+    Also not wired: DV pictures (craft-video has a decoder, `TrackDecoder` doesn't use it).
+    **Convert Unsupported Files** (`src/converter.rs`) converts such files once with an FFmpeg
+    downloaded on request (pinned builds, SHA-256 checked before running) or the person's own;
+    `src/ffmpeg.rs` keeps only what that window needs (trust check, version probe, checked
+    install). HEVC is read by the same code as the other `TrackDecoder` codecs but has no fixture
+    (no HEVC encoder ran here); it is not tested on a real file yet.
 - [ ] **2. Preferences, Help, Relink Media and the effect windows** onto craft-ui (#334), and the
   snap-target popup (#333).
 - [ ] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once

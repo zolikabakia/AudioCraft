@@ -27,8 +27,6 @@
 /tools/ref_words.txt
 /tools/match_strip.py
 __pycache__/
-# ffmpeg binary (138 MB, over GitHub's 100 MB limit)
-/vendor/ffmpeg/bin/
 # installer build output, AI tool requests/answers and pasted screenshots (local only)
 /installer/target/
 /questions.json

@@ -39,7 +39,7 @@ fn launch(windows_raw: std::ffi::OsString, macos: Vec<std::ffi::OsString>, other
     {
         use std::os::windows::process::CommandExt as _;
         let _ = (macos, other);
-        let windows_dir = crate::ffmpeg::system_folder().parent().map(Path::to_path_buf).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        let windows_dir = crate::programs::system_folder().parent().map(Path::to_path_buf).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
         std::process::Command::new(windows_dir.join("explorer.exe")).raw_arg(windows_raw).spawn().map(|_| ())
     }
     #[cfg(not(windows))]
@@ -48,7 +48,7 @@ fn launch(windows_raw: std::ffi::OsString, macos: Vec<std::ffi::OsString>, other
         let (prog, args) = if cfg!(target_os = "macos") {
             (std::path::PathBuf::from("/usr/bin/open"), macos)
         } else {
-            (crate::ffmpeg::system_program("xdg-open"), other)
+            (crate::programs::system_program("xdg-open"), other)
         };
         std::process::Command::new(prog).args(args).spawn().map(|_| ())
     }

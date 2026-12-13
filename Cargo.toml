@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.32.13"
+version = "0.33.0"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -25,7 +25,13 @@ serde_json = "1.0.157"
 getrandom = "0.3"
 # craft-libs (storytold/craft-libs), vendored in vendor/craft-libs (the whole workspace) at commit
 # d3625865919f5d5737c812bca7faf667d1168bc5 (main, 2026-12-13) (see docs/CRAFT-LIBS.md)
-craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "lossless-encode"] }
+# audio files, and since task 1 of docs/CRAFT-LIBS.md also the sound of videos and the MP3 / AAC /
+# Opus encoders behind MP3 and AAC export and Export Video with Mix
+craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "flac-decode", "encode"] }
+# videos (task 1, replacing the bundled FFmpeg): the MP4/MOV, Matroska/WebM, AVI, MPEG-TS/PS and Ogg
+# demuxers and the MP4, Matroska and AVI muxers, and the picture decoders
+craft-media = { path = "vendor/craft-libs/crates/media", features = ["isobmff", "matroska", "avi", "mpegts", "ogg"] }
+craft-video = { path = "vendor/craft-libs/crates/video", features = ["h264-decode", "hevc-decode", "vp8-decode", "vp9-decode", "av1-decode", "mpeg2-decode", "prores", "dnx", "mjpeg", "ffv1", "theora-decode", "threads"] }
 craft-xml = { path = "vendor/craft-libs/crates/xml" }
 craft-atomic = { path = "vendor/craft-libs/crates/atomic" }
 # vendored and modified (public FFT): vendor/craft-audio-dsp/VENDORED.md

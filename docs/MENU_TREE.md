@@ -95,7 +95,7 @@ Generated from the source by `tools/system_map.py` (labels and command ids as th
   - Gain... `process.gain`
   - Repair Clipped Peaks `process.declip`
   - Edit Source File `clip.edit_source`
-  - Detect Video Decoder... `video.detect_decoder`
+  - Convert Unsupported Files... `file.convert_unsupported`
   - Keyboard Shortcuts... `edit.keyboard_shortcuts`
   - **Preferences** ▸
 - **Multitrack** ▸

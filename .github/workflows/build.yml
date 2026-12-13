@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 # A newer push cancels the builds and tests still running for an older one of the same branch,
-# job by job (each job and matrix leg its own group). The jobs that publish (the FFmpeg mirror and the release)
-# are never cancelled partway: a release cut off in `gh release create` kept the downloads it
+# job by job (each job and matrix leg its own group). The job that publishes (the release) is
+# never cancelled partway: a release cut off in `gh release create` kept the downloads it
 # had, and the next run took the version as released (ISSUES #433).
 
-# read-only by default: only the FFmpeg mirror and the release jobs may write, and they build
-# nothing (REVIEW item 165)
+# read-only by default: only the release job may write, and it builds nothing (REVIEW item 165).
+# No FFmpeg is fetched or bundled: AudioCraft reads every format through CraftLibs.
 permissions:
   contents: read
 
@@ -86,55 +86,7 @@ jobs:
           path: dist/*.AppImage
           if-no-files-found: error
 
-  ffmpeg:
-    # fetches the pinned FFmpeg archive and keeps a copy in a release of this repo. The only job
-    # that may write to the repo, and it builds nothing: no build script ever runs next to a
-    # write token (REVIEW item 165)
-    runs-on: ubuntu-latest
-    concurrency:
-      group: ${{ github.workflow }}-ffmpeg
-      cancel-in-progress: false
-    permissions:
-      contents: write # keeps the pinned FFmpeg archive in a release of this repo
-    steps:
-      - name: Fetch and check the bundled FFmpeg
-        # vendor/ffmpeg/bin is not in git (the exe is 138 MB). The build is the pinned BtbN one that
-        # vendor/ffmpeg/NOTICE.md describes. BtbN prunes old daily releases, so the first run copies
-        # the checked archive to this repo's pre-release "ffmpeg-N-129166-gae9f4540cb" and later
-        # runs download it from there. Its hash is checked whichever source is used.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          zip=ffmpeg-N-129166-gae9f4540cb-win64-lgpl.zip
-          mirror=ffmpeg-N-129166-gae9f4540cb
-          upstream=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-21-12-37/$zip
-          mkdir -p ffmpeg-in
-          cd ffmpeg-in
-          fresh=0
-          if gh release download "$mirror" -R "$GITHUB_REPOSITORY" -p "$zip" 2>/dev/null; then
-            echo "FFmpeg from this repo's release $mirror"
-          else
-            echo "FFmpeg from BtbN (not mirrored yet)"
-            curl -sSfL --proto =https --retry 3 -o "$zip" "$upstream"
-            fresh=1
-          fi
-          echo "4a365a84e0be66214a65bd2d4406bd9ffa9c9260e20a993f385d14ed9a0a8c66  $zip" | sha256sum -c -
-          if [ "$fresh" = 1 ]; then
-            gh release create "$mirror" "$zip" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "FFmpeg $mirror (build input)" \
-              --notes "Unmodified BtbN LGPL build bundled in the Windows installer; see vendor/ffmpeg/NOTICE.md. Source: $upstream" \
-              || gh release upload "$mirror" "$zip" -R "$GITHUB_REPOSITORY" --clobber \
-              || echo "::warning::could not keep a copy of FFmpeg in release $mirror"
-          fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ffmpeg-archive
-          path: ffmpeg-in/*.zip
-          if-no-files-found: error
-
   windows:
-    needs: [ffmpeg]
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows
       cancel-in-progress: true
@@ -149,24 +101,6 @@ jobs:
         with:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ffmpeg-archive
-          path: ffmpeg-in
-      - name: Unpack the bundled FFmpeg
-        shell: bash
-        run: |
-          set -euo pipefail
-          zip=ffmpeg-in/ffmpeg-N-129166-gae9f4540cb-win64-lgpl.zip
-          echo "4a365a84e0be66214a65bd2d4406bd9ffa9c9260e20a993f385d14ed9a0a8c66  $zip" | sha256sum -c -
-          mkdir -p vendor/ffmpeg/bin ffmpeg-in/x
-          # Windows' own bsdtar reads zip files; the runner's Git Bash has no unzip (REVIEW item 643)
-          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$zip" -C ffmpeg-in/x
-          found=$(find ffmpeg-in/x -path '*/bin/ffmpeg.exe' | head -1)
-          [ -n "$found" ] || { echo "ffmpeg.exe is not in $zip"; exit 1; }
-          cp "$found" vendor/ffmpeg/bin/ffmpeg.exe
-          rm -rf ffmpeg-in
-          echo "674099b77826e5619ad4d953d910e4ad0cc693eae4c881c1a5a7fe97917c0bb2  vendor/ffmpeg/bin/ffmpeg.exe" | sha256sum -c -
       - name: Test the installer
         # its unpacking, uninstall list and file writing, on the system it runs on (REVIEW item 173)
         shell: bash
@@ -235,7 +169,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          # the builds only (the FFmpeg archive is a build input, not a download)
+          # the builds only
           pattern: audiocraft-*
           path: out
           merge-multiple: true

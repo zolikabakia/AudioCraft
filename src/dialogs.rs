@@ -963,7 +963,7 @@ impl App {
             }
             let _ = Checkbox::new(Bind::bound(&mut o.meta)).label("Include markers and other metadata").show(ui);
             if matches!(o.ext(), "mp3" | "m4a") {
-                craft_note(ui, "MP3 and AAC are written with the FFmpeg bundled in AudioCraft.");
+                craft_note(ui, "MP3 and AAC are written with CraftLibs' own encoders (no other program is needed).");
             }
             craft_note(ui, format!("Estimated File Size: {}", crate::export::human_size(o.estimate(secs))));
             if let Some(note) = o.name_note() {
