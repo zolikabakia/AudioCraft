@@ -250,8 +250,6 @@ fn pick<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui, label: 
         .show(ui);
 }
 
-/// A craft text field over a preference; `hint` shows while it is empty, `rows` > 1 makes it
-/// several lines tall. Returns the field's response.
 /// Which Video decoder choice shows: "other" while the person chose it (`other`), else worked
 /// out from the path ("auto" when empty, a found decoder's path, or "other").
 pub(crate) fn decoder_choice(path: &str, list: &[std::path::PathBuf], other: bool) -> String {
@@ -284,6 +282,8 @@ pub(crate) fn decoder_pick(choice: &str, path: &mut String) -> (bool, bool) {
     }
 }
 
+/// A craft text field over a preference; `hint` shows while it is empty, `rows` > 1 makes it
+/// several lines tall. Returns the field's response.
 fn text_field(ui: &mut egui::Ui, v: &mut String, hint: &str, width: f32, rows: usize) -> egui::Response {
     let mut f = craft_ui::text::TextField::new("Text", Bind::bound(&mut *v));
     if !hint.is_empty() {

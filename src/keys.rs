@@ -73,6 +73,24 @@ impl EnvTarget {
     }
 }
 
+/// A dragged keyframe's value kept to what its lane allows. A plug-in setting's range can hold a
+/// NaN (from the plug-in), where `clamp` panicked: `audio::fit` never does (ISSUES #544).
+pub fn fit_key_value(kind: VKind, val: f32) -> f32 {
+    use crate::audio::fit;
+    match kind {
+        VKind::Vol => fit((val * 10.0).round() / 10.0, -96.0, 6.1),
+        VKind::Pan => fit(val, -1.0, 1.0),
+        VKind::Fade => fit(val, 0.0, 1.0),
+        VKind::Lin { min, max, binary } => {
+            if binary {
+                if val >= (min + max) * 0.5 { max } else { min }
+            } else {
+                fit(val, min, max)
+            }
+        }
+    }
+}
+
 /// How a value maps to a height on screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VKind {
@@ -941,19 +959,7 @@ impl App {
             }
             let t = if hi > lo { t.clamp(lo, hi) } else { lo };
             let val = if moving.len() == 1 { nv } else { v0 + dv };
-            let val = match v.kind {
-                VKind::Vol => ((val * 10.0).round() / 10.0).clamp(-96.0, 6.1),
-                VKind::Pan => val.clamp(-1.0, 1.0),
-                VKind::Fade => val.clamp(0.0, 1.0),
-                VKind::Lin { min, max, binary } => {
-                    if binary {
-                        if val >= (min + max) * 0.5 { max } else { min }
-                    } else {
-                        val.clamp(min, max.max(min))
-                    }
-                }
-            };
-            env[j] = (t, val);
+            env[j] = (t, fit_key_value(v.kind, val));
         }
         // keep the order (the clamps above already do, this guards odd input), each keyframe
         // with its own curve handles (ISSUES #432: the handles stayed where they were)

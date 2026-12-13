@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-13: 192 open issues** (0 High, 23 Medium, 169 Low; 99 open, 24 fixed in part, 69 fixed and not verified yet).
+**On 2026-12-13: 192 open issues** (0 High, 23 Medium, 169 Low; 85 open, 24 fixed in part, 83 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -23,7 +23,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 382 | Security and network | Low | A connection thread that panics never gives back its slot | Open | 2026-12-08 |  |
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
-| 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Open | 2026-12-08 |  |
+| 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Fixed | 2026-12-08 | 2026-12-13 |
 | 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Fixed in part | 2026-12-09 | 2026-12-11 |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
@@ -74,11 +74,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
 | 416 | Effects and plug-ins | Medium | Automating a delay time resizes delay lines on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Open | 2026-12-08 |  |
-| 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Open | 2026-12-08 |  |
-| 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Open | 2026-12-08 |  |
+| 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Fixed | 2026-12-08 | 2026-12-13 |
+| 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Fixed | 2026-12-08 | 2026-12-13 |
+| 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Fixed | 2026-12-08 | 2026-12-13 |
 | 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Open | 2026-12-08 |  |
-| 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Open | 2026-12-08 |  |
+| 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-13 |
 | 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
 | 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
 | 527 | Effects and plug-ins | Medium | Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz | Fixed in part | 2026-12-09 | 2026-12-09 |
@@ -118,10 +118,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Fixed | 2026-12-08 | 2026-12-12 |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Open | 2026-12-08 |  |
-| 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Open | 2026-12-08 |  |
+| 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Fixed | 2026-12-08 | 2026-12-13 |
 | 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Open | 2026-12-09 |  |
+| 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed | 2026-12-09 | 2026-12-13 |
 | 546 | Interface | Low | Import Markers in the Waveform editor makes no undo step | Fixed | 2026-12-09 | 2026-12-13 |
 | 547 | Interface | Low | Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index | Fixed | 2026-12-09 | 2026-12-12 |
 | 548 | Interface | Low | Keys test the Effects Rack's place from two frames back | Fixed | 2026-12-09 | 2026-12-12 |
@@ -153,9 +153,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 434 | Tests and startup | Low | On Windows `audiocraft --bench` prints nothing | Fixed | 2026-12-08 | 2026-12-13 |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
-| 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
+| 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
 | 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
-| 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Open | 2026-12-08 |  |
+| 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
 | 465 | Tests and startup | Low | The "request while Preferences is open" check passes when the Allow button never appears | Open | 2026-12-08 |  |
 | 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Open | 2026-12-08 |  |
@@ -186,14 +186,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
-| 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Open | 2026-12-08 |  |
-| 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Open | 2026-12-08 |  |
-| 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Open | 2026-12-08 |  |
-| 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Open | 2026-12-08 |  |
+| 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Fixed | 2026-12-08 | 2026-12-13 |
+| 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Fixed | 2026-12-08 | 2026-12-13 |
+| 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Fixed | 2026-12-08 | 2026-12-13 |
+| 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Fixed | 2026-12-08 | 2026-12-13 |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Open | 2026-12-09 |  |
 | 568 | Code quality | Low | The Lucide SVG reader misreads exponents and compact arc flags | Open | 2026-12-09 |  |
-| 587 | Code quality | Low | main.rs: a doc comment on the wrong item, a stray allow, and --help missing options | Open | 2026-12-09 |  |
+| 587 | Code quality | Low | main.rs: a doc comment on the wrong item, a stray allow, and --help missing options | Fixed | 2026-12-09 | 2026-12-13 |
 | 598 | Code quality | Low | The `Snapshot` doc comment doesn't mention the session identity | Open | 2026-12-09 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -339,9 +339,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** add `--max-filesize` (e.g. 1 GB) and a generous `--max-time`. **Test:** the curl arguments hold both limits.
 
-### - [ ] 385. A hash-only line in a checksum list is taken for any file (Low)
+### - [x] 385. A hash-only line in a checksum list is taken for any file (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: A hash-only line counts only when the list has a single non-empty line. Test: `issue385_a_bare_hash_only_counts_alone`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:591`-`:602` (`listed_sha256`) accepts a hash with no file name after it for whatever `name` was asked, meant for gyan.dev's single-hash file but applied inside multi-line lists too. A bare hash line ahead of BtbN's entries would be returned for every archive: a good download refused, or another file's hash accepted.
@@ -861,27 +862,30 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** call `crate::fx3::show_readings(None)` after the form. **Test:** after the dialog is drawn, no readings are left set.
 
-### - [ ] 418. Chorus/Flanger, Analog Delay and Phaser tails sink into denormals (Low)
+### - [x] 418. Chorus/Flanger, Analog Delay and Phaser tails sink into denormals (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The Flanger/Chorus delay line, the Analog Delay's feedback and its low-pass state (`BqState::flush`) and the Phaser's all-pass states and feedback go through `flush_denormal`. Test: `issue418_feedback_tails_never_sink_into_denormals` (each of the three fails with its flush undone)
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/dsp.rs:5520` (`ModDelay` writes `x + delayed * self.fb` unflushed), `src/fx2.rs:175` (AnalogDelay's feedback and low-pass state) and `src/fx2.rs:87` (the Phaser's `*last * self.fb` and all-pass state); item 50's `flush_denormal` went only into `DelayFx`, `Comb` and `Allpass`, and the audio thread sets no FTZ/DAZ. After a Flanger at 0.9 feedback goes quiet, every sample can run 10-100x slower.
 
 **Fix:** run these feedback writes and filter states through `flush_denormal`. **Test:** after a long silence, the states hold no subnormal values.
 
-### - [ ] 420. At low sample rates the Phaser goes unstable and silences the chain after it (Low)
+### - [x] 420. At low sample rates the Phaser goes unstable and silences the chain after it (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: `Phaser::new` keeps the sweep's top at 0.45 x rate and its bottom at most half of it. Test: `issue420_the_phaser_works_at_low_sample_rates`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/fx2.rs:70`-`:84`: the sweep runs between fixed 200 and 4000 Hz; past Nyquist `tan(PI*f/rate)` turns negative, the all-pass coefficient passes ±1 and the state blows up to inf/NaN. `Chain::process` turns NaN into silence, but the Phaser's state stays NaN: the default Phaser on a 6 kHz file silences the rest of the selection. `every_effect_runs_at_low_sample_rates` passes only because NaN becomes 0.
 
 **Fix:** limit `hi` and `lo` to below about 0.45 x rate in `Phaser::new`, as `Biquad::new` does with `fit`. **Test:** the Phaser at 6 kHz gives finite, non-silent output.
 
-### - [ ] 421. An extreme EQ gain makes a band go silent for good (Low)
+### - [x] 421. An extreme EQ gain makes a band go silent for good (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: `Biquad::new` keeps the gain within ±150 dB (a non-finite gain is 0 dB). Test: `issue421_extreme_eq_gains_stay_finite`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/dsp.rs:63` (`safe_value`) leaves every `*_db` field unlimited, and `Biquad::new` computes `a = 10^(gain_db/40)`, which underflows to 0 or overflows: a Parametric EQ band at `gain_db: -2000` from a session or preset gets NaN coefficients and the track plays silence.
@@ -897,9 +901,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** keep band values for every channel (a scratch Vec sized once), or apply the gains to all. **Test:** a 10-channel file: channels 9 and 10 change like the others.
 
-### - [ ] 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
+### - [x] 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The glottal phase moves through `tract::advance_phase`, which wraps with `rem_euclid` (a non-finite step restarts the cycle). Test: `issue424_the_glottal_phase_always_wraps`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/tract.rs:810`: the phase wraps once per sample (`if phase >= 1.0 { phase -= 1.0 }`), so when strong vibrato or intonation makes `f0 * dt` reach 1 or more it stays above 1, `lf.at` stays on its decay branch, and the voice becomes a DC-like hum.
@@ -1308,18 +1313,20 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** cap the ScrollArea at the screen's free height minus the window's other rows. **Test:** a rack window opened on a 560 pt high screen fits on it.
 
-### - [ ] 478. A clip name with leading spaces can be shortened to a bare "…" (Low)
+### - [x] 478. A clip name with leading spaces can be shortened to a bare "…" (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: `fit_end` returns None when the start that fits is only spaces. Test: `issue478_fit_end_never_shows_a_bare_ellipsis`
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 
 `src/ui_multi.rs:859` (`fit_end`, 0.29.1): the longest start that fits is trimmed with `trim_end()` after the `lo > 0` check, so a name " X long name" with room for one character shows only "…".
 
 **Fix:** check for an empty start after trimming (return None), or trim the name before the search. **Test:** `fit_end` never returns "…" alone.
 
-### - [ ] 544. Dragging a keyframe on a plug-in setting's lane can crash on a NaN range (Low)
+### - [x] 544. Dragging a keyframe on a plug-in setting's lane can crash on a NaN range (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: A dragged keyframe's value is limited by `keys::fit_key_value` through `audio::fit`; `theme::knob_angle` refuses a NaN range too. Test: `issue544_a_nan_lane_range_never_panics`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/keys.rs:937`: `val.clamp(min, max.max(min))` panics when `min` is NaN; `lanes::kind_of` copies `AutoParam.min`, which `TrackAuto::param_mut` keeps from a plug-in's range. The interface twin of item 390; against AGENTS.md (clamp with bounds that can cross).
@@ -1642,9 +1649,10 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** wait until the stale import has finished before asserting. **Test:** the tests fail with the guard removed, also under load.
 
-### - [ ] 441. `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing (Low)
+### - [x] 441. `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: Both parses `.expect` and the checks are unconditional. Test: the test passes with its checks running (by reading)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `src/tests_review.rs:242`: both checks sit inside `if let Ok(e) = serde_json::from_value::<Effect>(...)`, so a renamed field or variant skips them silently and items 34 and 122 are no longer tested.
@@ -1660,9 +1668,10 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** restore the folder in a drop guard, as `EnvGuard` does for variables. **Test:** none (test hygiene).
 
-### - [ ] 463. The reverb settings check can't fail if its JSON stops parsing (Low)
+### - [x] 463. The reverb settings check can't fail if its JSON stops parsing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The parse `.expect`s and the check is unconditional. Test: the test passes with its check running (by reading)
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 
 `src/tests_review.rs:926` (items 184, 185, 243): the assertions sit inside `if let Ok(e) = serde_json::from_value::<Effect>(wild)`, the mistake of #441 at a place it doesn't name; renaming the Reverb variant or `damping` skips them.
@@ -1931,36 +1940,40 @@ Kept on purpose, could go later: the tool buttons beside it must answer while it
 
 Kept on purpose, could go later: their chrome is AudioCraft's craft header and frame (`cw::window_header`, `cw::window_frame`); the window itself is still egui's.
 
-### - [ ] 348. `text_field`'s doc comment now sits on `decoder_choice` (Low)
+### - [x] 348. `text_field`'s doc comment now sits on `decoder_choice` (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: `text_field`'s doc comment is back above `text_field`. Test: by reading (a comment)
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 
 `src/prefs_ui.rs:231`-`:235` (#336's fix): `decoder_choice` and `decoder_pick` were put between `text_field`'s doc comment and `text_field`, so `decoder_choice` starts "A craft text field over a preference..." and `text_field` has no doc.
 
 **Fix:** move the two new functions above `text_field`'s doc comment. **Test:** none (a comment).
 
-### - [ ] 357. Doc comments sit on the wrong items in audio.rs and mcp.rs (Low)
+### - [x] 357. Doc comments sit on the wrong items in audio.rs and mcp.rs (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: Each comment is above its own item: `set_rack`, `widest`, `ChainCache::flush`, `proc_for`, `clip_ref`, `is_edit`, `add_bext`; the repeated "(REVIEW item 46)" is gone. Test: by reading (comments)
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
 
 `src/engine.rs:172`: "Set the file effects rack..." heads `live_chain`, not `set_rack`; `:1049`-`:1051`: `widest`'s doc runs into `out_total`'s, leaving `widest` without one; `:399`-`:401` repeat "(REVIEW item 46)" (added by part 1's review, 2026-12-08). `src/session.rs:2100`: "Clear every track, clip and master effect's held sound" heads `ChainCache::leads`, not `flush` (`:2241`), and `src/dsp.rs:5004`: "The processor running the `nth` enabled slot" heads `adopt_slot`, not `proc_for` (`:5024`) (added by part 1's second pass, 2026-12-09). `src/mcp.rs:2334`: "The (track, clip) indices of a clip tool's arguments." heads `route_out`, not `clip_ref` (`:2722`) (part 3's second pass, 2026-12-09). `src/audio.rs:754`: "Insert a Broadcast Wave `bext` chunk into WAV bytes" now documents `MARKERS_KEY`, and `add_bext` has none. `src/mcp.rs:2288`: "Whether a message ... holds an edit" now heads `enum Held`, not `is_edit` (`:2307`).
 
 **Fix:** move each comment back above its function. **Test:** none (comments).
 
-### - [ ] 366. Test helpers' doc comments still say 5 s (Low)
+### - [x] 366. Test helpers' doc comments still say 5 s (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The helpers' comments say `WAIT_DEADLINE`; `wait_for`'s old line is gone. Test: by reading (comments)
 - **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
 
 `src/tests_app.rs:3471` (`wait_relinks`) and `src/tests_rules.rs:352` (`wait_clear_missing`) say "at most 5 s" but wait `WAIT_DEADLINE` (60 s); `wait_for` (`src/tests_app.rs:8898`) has its old doc line left above the new one. One failing wait now takes half of AGENTS.md's 120 s limit.
 
 **Fix:** fix the comments; consider a shorter deadline. **Test:** none (comments).
 
-### - [ ] 443. build-macos.sh names a workflow that doesn't exist (Low)
+### - [x] 443. build-macos.sh names a workflow that doesn't exist (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The comment names the macOS jobs in build.yml. Test: by reading (a comment)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `scripts/build-macos.sh:4` says `.github/workflows/build-macos.yml` runs it; the macOS jobs are in `.github/workflows/build.yml`.
@@ -1994,9 +2007,10 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 
 **Fix:** read exponents in the number scanner and arc flags as single digits. **Test:** "M3 3a2 2 0 01-2 2" parses to the expected arc.
 
-### - [ ] 587. main.rs: a doc comment on the wrong item, a stray allow, and --help missing options (Low)
+### - [x] 587. main.rs: a doc comment on the wrong item, a stray allow, and --help missing options (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.12: The icon comment is on `app_icon`, the stray `allow(unused_mut)` is gone, and --help lists `--pitch`, `--selshot`, `--workspace` and `--probe-plugin`. Test: by reading (docs)
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `src/main.rs:507`: "The window and taskbar icon…" sits above `mod linux_libs`, not `fn app_icon`; `#[allow(unused_mut)]` at `:464` is on a `let` without `mut`; `--help` (`:97`) leaves out `--probe-plugin`, `--workspace`, `--pitch` and `--selshot`, which `check_args` accepts.

@@ -875,7 +875,11 @@ pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Optio
             hi = mid - 1;
         }
     }
-    (lo > 0).then(|| chars[..lo].iter().collect::<String>().trim_end().to_owned() + "\u{2026}")
+    // a start of only spaces (" X long name" with room for one letter) is no letter: the name
+    // doesn't fit, rather than showing a bare "…" (ISSUES #478)
+    let start = chars[..lo].iter().collect::<String>();
+    let start = start.trim_end();
+    (!start.trim_start().is_empty()).then(|| start.to_owned() + "\u{2026}")
 }
 
 /// Width of the coloured strip at the left of each track header.

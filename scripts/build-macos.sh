@@ -2,7 +2,7 @@
 # Build AudioCraft for macOS: dist/macos/AudioCraft-<version>-macos-<arch>.dmg holding
 # AudioCraft.app beside a shortcut to Applications. Runs only on a Mac (the linker, hdiutil and
 # codesign exist only there). It builds for the Mac's own processor (Apple silicon: arm64,
-# Intel: x86_64); .github/workflows/build-macos.yml runs it on both kinds of GitHub Mac.
+# Intel: x86_64); the macOS jobs in .github/workflows/build.yml run it on both kinds of GitHub Mac.
 #
 #   bash scripts/build-macos.sh             builds the release first
 #   bash scripts/build-macos.sh --no-build  packs the release that is already built

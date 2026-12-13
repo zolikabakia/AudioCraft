@@ -778,7 +778,6 @@ fn utc_now() -> (String, String) {
     )
 }
 
-/// Insert a Broadcast Wave `bext` chunk into WAV bytes.
 /// The metadata key an export puts its markers under (JSON: `[[seconds, length, name], ...]`).
 pub const MARKERS_KEY: &str = "markers";
 
@@ -855,6 +854,7 @@ pub fn riff_size(len: usize) -> Result<u32, String> {
         .map_err(|_| "the file with its metadata would be larger than a WAV can hold (4 GB): save as RF64 by choosing 32-bit float, or untick the metadata".to_string())
 }
 
+/// Insert a Broadcast Wave `bext` chunk into WAV bytes.
 fn add_bext(mut wav: Vec<u8>, description: &str, time_reference: u64) -> Vec<u8> {
     if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return wav;

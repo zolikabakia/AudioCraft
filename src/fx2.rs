@@ -41,6 +41,11 @@ pub struct Phaser {
 
 impl Phaser {
     pub fn new(rate: f32, stages: u32, lfo_hz: f32, depth: f32, feedback: f32, mix: f32) -> Self {
+        // the sweep stays below Nyquist: past it the all-pass coefficient leaves -1..1 and the
+        // state blows up (a 6 kHz file went silent after the default Phaser, ISSUES #420)
+        let top = 0.45 * rate.max(1.0);
+        let hi = 4000.0f32.min(top);
+        let lo = 200.0f32.min(hi * 0.5);
         Phaser {
             rate,
             lfo: 0.0,
@@ -49,8 +54,8 @@ impl Phaser {
             depth: depth.clamp(0.0, 1.0),
             fb: feedback.clamp(-0.95, 0.95),
             mix: mix.clamp(0.0, 1.0),
-            lo: 200.0,
-            hi: 4000.0,
+            lo,
+            hi,
             state: vec![],
         }
     }
@@ -88,12 +93,14 @@ impl Processor for Phaser {
                 let (z, last) = &mut self.state[ci];
                 let x = c[i];
                 let mut y = x + *last * self.fb;
+                // the all-pass states and the feedback flushed: a fading tail never runs on in
+                // denormals (ISSUES #418)
                 for s in z.iter_mut().take(self.stages) {
                     let out = a * y + *s;
-                    *s = y - a * out;
+                    *s = crate::dsp::flush_denormal(y - a * out);
                     y = out;
                 }
-                *last = y;
+                *last = crate::dsp::flush_denormal(y);
                 c[i] = x * (1.0 - self.mix * 0.5) + y * self.mix * 0.5 * 2.0 * 0.5;
             }
             self.lfo = (self.lfo + self.inc) % (2.0 * PI);
@@ -191,11 +198,14 @@ impl Processor for AnalogDelay {
                 let p = self.pos[ci];
                 let d = line[p];
                 let fed = self.lp[ci].run(&self.filt, *s + d * self.fb);
-                line[p] = if self.drive > 0.0 {
+                // the feedback and its filter flushed: a fading tail never runs on in
+                // denormals (ISSUES #418)
+                self.lp[ci].flush();
+                line[p] = crate::dsp::flush_denormal(if self.drive > 0.0 {
                     (fed * k).tanh() * norm
                 } else {
                     fed
-                };
+                });
                 *s = *s * (1.0 - self.mix * 0.5) + d * self.mix;
                 self.pos[ci] = (p + 1) % len;
             }

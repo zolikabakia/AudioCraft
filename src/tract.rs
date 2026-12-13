@@ -133,6 +133,14 @@ fn vowel(c: char) -> Option<(f32, f32)> {
     })
 }
 
+/// The glottal phase one sample on, by `step` cycles, kept in 0..1 however large the step: one
+/// wrap per sample left it above 1 once vibrato or intonation pushed a step to a cycle or more,
+/// and the voice became a hum (ISSUES #424). A non-finite step starts the cycle again.
+pub fn advance_phase(phase: f32, step: f32) -> f32 {
+    let p = (phase + step).rem_euclid(1.0);
+    if p.is_finite() && p < 1.0 { p } else { 0.0 }
+}
+
 /// English spelling to the simple letters the targets understand: digraphs become one sound
 /// (ee, oo, ou, ai, ng, ph, ck, qu, tion, igh), c is soft before e/i/y and hard elsewhere, x is
 /// "ks", a silent final e is dropped and a final y after a consonant sounds like "ee".
@@ -806,10 +814,7 @@ fn render_at(p: &TractParams, rate: u32) -> Result<AudioData, String> {
         };
         let semis = p.vibrato * (time * 6.0 * 2.0 * PI).sin() + wobble + fall;
         let f0 = p.pitch.clamp(40.0, 900.0) * 2f32.powf(semis / 12.0);
-        phase += f0 * dt;
-        if phase >= 1.0 {
-            phase -= 1.0;
-        }
+        phase = advance_phase(phase, f0 * dt);
         let pulse = lf.at(phase);
         let aspiration = noise.next()
             * 0.2

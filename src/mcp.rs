@@ -2486,7 +2486,6 @@ fn find_knob(e: &crate::dsp::Effect, want: &str) -> Option<Knob> {
     }).map(|(_, k)| k)
 }
 
-/// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
 /// What becomes of a request that arrives while the person may be dragging.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Held {
@@ -2505,6 +2504,7 @@ pub(crate) fn while_dragging(dragging: bool, held: usize, edit: bool) -> Held {
     }
 }
 
+/// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
 fn is_edit(msg: &Value) -> bool {
     // a notification (no id) never runs a tool: it is no edit (REVIEW item 91)
     let one = |m: &Value| {
@@ -2532,7 +2532,6 @@ fn clean_name(v: Option<&Value>) -> Option<String> {
     (!n.trim().is_empty()).then_some(n)
 }
 
-/// The (track, clip) indices of a clip tool's arguments.
 /// A routing name as list_tracks shows it: "master", "none", a bus by its track index and name,
 /// or a hardware output.
 fn route_out(s: &crate::session::Session, name: &str) -> Value {
@@ -2930,6 +2929,7 @@ fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f
     v
 }
 
+/// The (track, clip) indices of a clip tool's arguments.
 fn clip_ref(args: &Value) -> Result<(usize, usize), String> {
     let t = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
     let c = args.get("clip").and_then(|v| v.as_u64()).ok_or("clip must be a clip index from list_tracks")? as usize;

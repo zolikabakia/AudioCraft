@@ -245,26 +245,25 @@ fn item240_editors_follow_their_instance_and_track() {
 fn item34_effect_settings_from_outside_are_safe() {
     use crate::dsp::Effect;
     let wild = serde_json::json!({ "Delay": { "time_ms": 1e15, "feedback": 1.0, "mix": 0.5 } });
-    if let Ok(e) = serde_json::from_value::<Effect>(wild) {
-        let s = e.sanitized();
-        let v = serde_json::to_value(&s).unwrap();
-        assert!(v["Delay"]["time_ms"].as_f64().unwrap() <= 5000.0);
-        // any stable feedback (under 1), negative too (item 184)
+    // the parse must succeed: a renamed field or variant skipped every check below (ISSUES #441)
+    let e = serde_json::from_value::<Effect>(wild).expect("the Delay settings still parse");
+    let s = e.sanitized();
+    let v = serde_json::to_value(&s).unwrap();
+    assert!(v["Delay"]["time_ms"].as_f64().unwrap() <= 5000.0);
+    // any stable feedback (under 1), negative too (item 184)
     assert!(v["Delay"]["feedback"].as_f64().unwrap() < 0.98);
-        let mut p = s.make(48000.0);
-        let mut buf = vec![vec![0.1f32; 512]; 2];
-        p.process(&mut buf);
-        assert!(buf.iter().flatten().all(|x| x.is_finite()));
-    }
+    let mut p = s.make(48000.0);
+    let mut buf = vec![vec![0.1f32; 512]; 2];
+    p.process(&mut buf);
+    assert!(buf.iter().flatten().all(|x| x.is_finite()));
     // item 122
     let hum = serde_json::json!({ "DeHum": { "freq": 0.0, "harmonics": 4294967295u64, "q": 30.0 } });
-    if let Ok(e) = serde_json::from_value::<Effect>(hum) {
-        let t = std::time::Instant::now();
-        let mut p = e.sanitized().make(48000.0);
-        let mut buf = vec![vec![0.1f32; 512]; 2];
-        p.process(&mut buf);
-        assert!(t.elapsed() < std::time::Duration::from_secs(2), "quick, not 4e9 filters");
-    }
+    let e = serde_json::from_value::<Effect>(hum).expect("the DeHum settings still parse");
+    let t = std::time::Instant::now();
+    let mut p = e.sanitized().make(48000.0);
+    let mut buf = vec![vec![0.1f32; 512]; 2];
+    p.process(&mut buf);
+    assert!(t.elapsed() < std::time::Duration::from_secs(2), "quick, not 4e9 filters");
     // item 120: automation never widens the range to take a wild value in
     let mut d = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("a delay");
     assert!(d.set_auto_param("time_ms", 1e12));
@@ -938,16 +937,16 @@ fn item184_safe_values_keep_real_settings_and_stop_wild_ones() {
     assert_eq!(safe_value("mix", 7.0), 1.0);
     // a reverb with a wild damping, after loading, rings out and stays bounded
     let wild = serde_json::json!({ "Reverb": { "room": 0.5, "damping": 5.0, "width": 1.0, "mix": 0.5 } });
-    if let Ok(e) = serde_json::from_value::<Effect>(wild) {
-        let mut p = e.sanitized().make(48000.0);
-        let mut b = vec![vec![0.0f32; 48000]; 2];
-        b[0][0] = 1.0;
-        b[1][0] = 1.0;
-        p.process(&mut b);
-        let mut tail = vec![vec![0.0f32; 96000]; 2];
-        p.process(&mut tail);
-        assert!(tail.iter().flatten().all(|v| v.is_finite() && v.abs() < 1.0));
-    }
+    // the parse must succeed: a renamed variant or field skipped the check (ISSUES #463)
+    let e = serde_json::from_value::<Effect>(wild).expect("the Reverb settings still parse");
+    let mut p = e.sanitized().make(48000.0);
+    let mut b = vec![vec![0.0f32; 48000]; 2];
+    b[0][0] = 1.0;
+    b[1][0] = 1.0;
+    p.process(&mut b);
+    let mut tail = vec![vec![0.0f32; 96000]; 2];
+    p.process(&mut tail);
+    assert!(tail.iter().flatten().all(|v| v.is_finite() && v.abs() < 1.0));
 }
 
 /// Item 239: Apply leaves a bypassed effect in the rack (it was never applied).
@@ -8011,4 +8010,113 @@ fn issue536_phase_range_switch_counts_as_a_change() {
     assert!(fit_phase_points(&mut p, false), "a point at +300° is a change");
     assert_eq!(p, vec![(100.0, 180.0), (1000.0, -10.0)]);
     assert!(!fit_phase_points(&mut p, false), "already in range: no change");
+}
+
+/// ISSUES #418: after a feedback tail fades, the Flanger, Analog Delay and Phaser give no
+/// denormal samples (each one costs 10-100x the time on most processors).
+#[test]
+fn issue418_feedback_tails_never_sink_into_denormals() {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48000;
+    let mut bad = vec![];
+    for e in [
+        Effect::Flanger { rate: 0.5, depth_ms: 2.0, feedback: 0.9, mix: 0.5 },
+        Effect::AnalogDelay { time_ms: 20.0, feedback: 0.9, drive: 0.0, spread_ms: 0.0, tone_hz: 8000.0, mix: 0.5 },
+        Effect::Phaser { stages: 8, rate: 0.5, depth: 1.0, feedback: 0.9, mix: 1.0 },
+    ] {
+        // an impulse, then 30 s of silence: long enough for each tail to fall past 1e-38
+        let mut d = AudioData { rate, ch: vec![vec![0.0; rate as usize * 30]] };
+        d.ch[0][0] = 1.0;
+        let n = d.frames();
+        crate::dsp::apply_chain(&mut d, 0, n, &[EffectSlot::new(e.clone())]);
+        let subnormal = d.ch[0].iter().filter(|x| x.is_subnormal()).count();
+        if subnormal > 0 {
+            bad.push(format!("{}: {subnormal} denormal samples in the tail", e.name()));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// ISSUES #420: the default Phaser on a 6 kHz file gives finite, non-silent output (its sweep
+/// went past Nyquist and its state blew up).
+#[test]
+fn issue420_the_phaser_works_at_low_sample_rates() {
+    use crate::dsp::{Effect, EffectSlot};
+    let ph = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::Phaser { .. })).expect("a Phaser");
+    for rate in [1000u32, 6000, 8000] {
+        let mut d = crate::dsp::gen_tone(rate, 1, 1.0, 300.0, crate::dsp::Wave::Sine, -6.0);
+        let n = d.frames();
+        crate::dsp::apply_chain(&mut d, 0, n, &[EffectSlot::new(ph.clone())]);
+        assert!(d.ch[0].iter().all(|x| x.is_finite()), "finite at {rate} Hz");
+        let tail = &d.ch[0][n / 2..];
+        assert!(tail.iter().any(|x| x.abs() > 0.01), "still sounding at {rate} Hz");
+    }
+}
+
+/// ISSUES #421: an EQ band with a gain far past its knob (-2000 dB, +2000 dB) still gives
+/// finite sound; it went silent for good.
+#[test]
+fn issue421_extreme_eq_gains_stay_finite() {
+    use crate::dsp::{Biquad, FilterKind};
+    for g in [-2000.0f32, 2000.0, f32::NAN] {
+        for kind in [FilterKind::Peak, FilterKind::LowShelf, FilterKind::HighShelf] {
+            let f = Biquad::new(kind, 48000.0, 1000.0, 1.0, g);
+            let mut st = crate::dsp::BqState::default();
+            let out: Vec<f32> = (0..4800).map(|i| st.run(&f, ((i as f32) * 0.13).sin() * 0.5)).collect();
+            assert!(out.iter().all(|x| x.is_finite()), "{kind:?} at {g} dB");
+        }
+    }
+}
+
+/// ISSUES #424: the glottal phase stays in 0..1 when one step is a cycle or more (strong
+/// vibrato or intonation); it stuck above 1 and the voice became a hum.
+#[test]
+fn issue424_the_glottal_phase_always_wraps() {
+    use crate::tract::advance_phase;
+    for (p, step) in [(0.9f32, 2.7f32), (0.5, 1.0), (0.0, 13.25), (0.3, -0.5), (0.2, f32::INFINITY), (0.2, f32::NAN)] {
+        let q = advance_phase(p, step);
+        assert!((0.0..1.0).contains(&q), "{p} + {step} gave {q}");
+    }
+    assert!((advance_phase(0.25, 0.5) - 0.75).abs() < 1e-6, "an ordinary step is unchanged");
+}
+
+/// ISSUES #544: moving a keyframe on a lane whose range holds a NaN (a plug-in's) never panics.
+#[test]
+fn issue544_a_nan_lane_range_never_panics() {
+    use crate::keys::{VKind, fit_key_value};
+    for (min, max) in [(f32::NAN, 1.0f32), (0.0, f32::NAN), (f32::NAN, f32::NAN), (1.0, 0.0)] {
+        let _ = fit_key_value(VKind::Lin { min, max, binary: false }, 0.5);
+        let _ = fit_key_value(VKind::Lin { min, max, binary: true }, 0.5);
+        let _ = crate::theme::knob_angle(0.5, min, max);
+    }
+    assert_eq!(fit_key_value(VKind::Lin { min: 0.0, max: 1.0, binary: false }, 3.0), 1.0, "still limited");
+    assert_eq!(fit_key_value(VKind::Pan, f32::NAN), -1.0, "a NaN value lands on the range");
+}
+
+/// ISSUES #478: a name whose start that fits is only spaces is not shown as a bare "…".
+#[test]
+fn issue478_fit_end_never_shows_a_bare_ellipsis() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(1);
+    let p = egui::Painter::new(h.ctx.clone(), egui::LayerId::background(), egui::Rect::EVERYTHING);
+    let font = egui::FontId::proportional(12.0);
+    let name = "      X a long clip name that cannot fit";
+    let w1 = p.layout_no_wrap("X\u{2026}".into(), font.clone(), egui::Color32::WHITE).size().x;
+    for w in [w1 * 0.6, w1 * 0.9, w1 * 1.5, w1 * 3.0, w1 * 8.0] {
+        if let Some(s) = crate::ui_multi::fit_end(&p, name, font.clone(), w) {
+            assert!(s.trim_start().trim_end_matches('\u{2026}').trim() != "", "{w}: {s:?}");
+        }
+    }
+}
+
+/// ISSUES #385: a bare hash counts only in a one-line list; in a list of named entries the
+/// named one is returned, not the bare line.
+#[test]
+fn issue385_a_bare_hash_only_counts_alone() {
+    use crate::ffmpeg::listed_sha256;
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    let mixed = format!("{a}\n{b}  ffmpeg-win64.zip\n");
+    assert_eq!(listed_sha256(&mixed, "ffmpeg-win64.zip"), Some(b.clone()));
+    assert_eq!(listed_sha256(&mixed, "other.zip"), None, "the bare line stands for no file here");
+    assert_eq!(listed_sha256(&format!("{a}\n"), "anything.7z"), Some(a.clone()), "gyan.dev's one-hash file");
 }

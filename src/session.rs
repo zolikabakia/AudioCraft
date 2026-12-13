@@ -2222,7 +2222,6 @@ impl ChainCache {
         }
     }
 
-    /// Clear every track, clip and master effect's held sound (see `Chain::flush`).
     /// How far ahead each track's input is read so that what comes out of it is on time (delay
     /// compensation): `(own, after)` frames per track, `own` for its own effects, `after` for
     /// the bus it plays into and the Master.
@@ -2365,6 +2364,7 @@ impl ChainCache {
         self.pre_done = 0;
     }
 
+    /// Clear every track, clip and master effect's held sound (see `Chain::flush`).
     pub fn flush(&mut self) {
         self.primed = false;
         self.pre_done = 0;

@@ -113,8 +113,13 @@ Usage:
                                              process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
                                              [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual] [--autoshot]
+                                             [--pitch] [--selshot] [--workspace NAME]
                                              open a panel or dialog (diagnostic);
-                                             --autoshot opens volume automation lanes for the shot
+                                             --autoshot opens volume automation lanes for the shot,
+                                             --pitch the pitch display, --selshot a multi-clip selection,
+                                             --workspace starts in that workspace's layout
+  audiocraft --probe-plugin NAME             load one plug-in in its own process and report whether it works
+                                             (used by the plug-in scan)
 
 On Windows, `start /wait audiocraft --batch ...` waits for it to finish and gives its exit code.
 
@@ -500,7 +505,6 @@ fn main() -> eframe::Result<()> {
             viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
         }
     }
-    #[allow(unused_mut)]
     // OpenGL starts in a fraction of the time the wgpu renderer takes on Windows;
     // AUDIOCRAFT_RENDERER=wgpu switches back.
     // Preferences > Effects > "Draw through the graphics card's own interface" picks wgpu too
@@ -543,7 +547,6 @@ fn main() -> eframe::Result<()> {
     )
 }
 
-/// The window and taskbar icon (the same drawing the .exe and the package icons use).
 /// The libraries the window loads on Linux when it opens (they are not linked, so a missing one
 /// only shows when AudioCraft starts): found or not, and the packages that bring them.
 #[cfg(target_os = "linux")]
@@ -608,6 +611,7 @@ mod linux_libs {
     }
 }
 
+/// The window and taskbar icon (the same drawing the .exe and the package icons use).
 fn app_icon(size: u32) -> egui::IconData {
     egui::IconData {
         rgba: icon::rgba(size),

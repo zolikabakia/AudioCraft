@@ -60,6 +60,9 @@ impl Biquad {
     pub fn new(kind: FilterKind, rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
         let freq = fit(freq, 10.0, rate * 0.49);
         let q = q.max(0.05);
+        // a gain far past any knob (-2000 dB from a session or preset) underflowed or overflowed
+        // `a` and the band played silence for good (ISSUES #421); ±150 dB is still finite
+        let gain_db = if gain_db.is_finite() { gain_db.clamp(-150.0, 150.0) } else { 0.0 };
         let a = 10f32.powf(gain_db / 40.0);
         let w0 = 2.0 * PI * freq / rate;
         let (sn, cs) = w0.sin_cos();
@@ -149,6 +152,14 @@ impl BqState {
         self.z1 = f.b1 * x - f.a1 * y + self.z2;
         self.z2 = f.b2 * x - f.a2 * y;
         y
+    }
+
+    /// Its state with values too small to hear set to zero, for a filter inside a feedback
+    /// path, whose tail would otherwise sink into slow denormals (ISSUES #418).
+    #[inline]
+    pub(crate) fn flush(&mut self) {
+        self.z1 = flush_denormal(self.z1);
+        self.z2 = flush_denormal(self.z2);
     }
 }
 
@@ -5136,7 +5147,6 @@ impl Chain {
     pub fn is_empty(&self) -> bool {
         self.procs.is_empty()
     }
-    /// The processor running the `nth` enabled slot, when that slot is `slot`.
     /// Take `slot` as the settings of running effect `nth` without sending anything to its
     /// processor: for edits the processor already has (made in its own plug-in window), so the
     /// next `update` finds nothing to change. Only for the same plug-in.
@@ -5156,6 +5166,7 @@ impl Chain {
         self.procs.iter().find_map(|p| crate::fx3::readings_of(p.0.as_ref()))
     }
 
+    /// The processor running the `nth` enabled slot, when that slot is `slot`.
     pub fn proc_for(&mut self, nth: usize, slot: &EffectSlot) -> Option<&mut Box<dyn Processor>> {
         let same = match (self.slots.get(nth).map(|s| &s.effect), &slot.effect) {
             (Some(Effect::Plugin { id: a, .. }), Effect::Plugin { id: b, .. }) => a == b,
@@ -5720,7 +5731,8 @@ impl Processor for ModDelay {
                 let fr = rp - rp.floor();
                 let delayed = line[i0] * (1.0 - fr) + line[i1] * fr;
                 let x = c[i];
-                line[self.pos] = x + delayed * self.fb;
+                // flushed, so a fading feedback tail never runs on in denormals (ISSUES #418)
+                line[self.pos] = flush_denormal(x + delayed * self.fb);
                 c[i] = x * (1.0 - self.mix * 0.5) + delayed * self.mix;
             }
             self.pos = (self.pos + 1) % len;

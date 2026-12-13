@@ -349,7 +349,7 @@ fn r2_a_file_that_is_no_session_leaves_by_itself() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// Waits (at most 5 s) for Clear Missing's answer.
+/// Waits (at most `WAIT_DEADLINE`) for Clear Missing's answer.
 fn wait_clear_missing(h: &mut crate::tests_app::Harness) {
     let start = std::time::Instant::now();
     while start.elapsed() < crate::tests_app::WAIT_DEADLINE {

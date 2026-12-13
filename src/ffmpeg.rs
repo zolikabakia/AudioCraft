@@ -722,11 +722,18 @@ fn fetch(url: &str, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result
 /// file holding only the hash (gyan.dev's `.sha256`).
 pub fn listed_sha256(list: &str, name: &str) -> Option<String> {
     let is_hash = |h: &str| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit());
+    // a bare hash names no file: it stands for `name` only in a one-line list (gyan.dev's), never
+    // inside a list of named entries, where it was taken for every archive (ISSUES #385)
+    let single = list.lines().filter(|l| !l.trim().is_empty()).count() == 1;
     for line in list.lines() {
         let mut parts = line.split_whitespace();
         let (Some(h), rest) = (parts.next(), parts.next()) else { continue };
         let file = rest.map(|f| f.trim_start_matches('*'));
-        if is_hash(h) && file.is_none_or(|f| f == name || f.rsplit('/').next() == Some(name)) {
+        let names_it = match file {
+            None => single,
+            Some(f) => f == name || f.rsplit('/').next() == Some(name),
+        };
+        if is_hash(h) && names_it {
             return Some(h.to_ascii_lowercase());
         }
     }

@@ -169,7 +169,6 @@ impl Shared {
         }
     }
 
-    /// Set the file effects rack. UI thread only: hosted plug-ins are created here.
     /// The playing chain of a rack: the file rack (`None`), a track's (`Some(Ok(index))`, the
     /// Master at `MASTER_INDEX`) or a clip's (`Some(Err(clip id))`). UI thread.
     pub fn live_chain(&mut self, which: Option<Result<usize, u64>>) -> Option<&mut Chain> {
@@ -181,6 +180,7 @@ impl Shared {
         }
     }
 
+    /// Set the file effects rack. UI thread only: hosted plug-ins are created here.
     pub fn set_rack(
         &mut self,
         slots: &[EffectSlot],
@@ -417,7 +417,6 @@ impl Shared {
                     };
                     self.scrub_fresh = true;
                     // a jump: the delayed effects are fed the audio before the new place again
-                    // (REVIEW item 46)
                     // (REVIEW item 46), from the start of it: a jump mid pre-roll fed only its
                     // tail (item 296)
                     self.cache.reprime();
@@ -1221,9 +1220,6 @@ impl ExtraOut {
     }
 }
 
-/// The device format with the most channels at the default format's rate. Windows' shared mode
-/// lists only the system's mix format; other systems list every layout a multichannel interface
-/// has. The default format wins ties, and among the rest the default's sample type comes first.
 /// The numbered outputs the output callback mixes: every channel of the device (`chans`) and
 /// of the extra devices (`out_channels`), at most `MAX_CHANNELS`, at least one. A device whose
 /// default format has more than `MAX_CHANNELS` channels made `clamp` panic on the audio thread.
@@ -1231,6 +1227,9 @@ pub fn out_total(out_channels: usize, chans: usize) -> usize {
     out_channels.max(chans).clamp(1, MAX_CHANNELS)
 }
 
+/// The device format with the most channels at the default format's rate. Windows' shared mode
+/// lists only the system's mix format; other systems list every layout a multichannel interface
+/// has. The default format wins ties, and among the rest the default's sample type comes first.
 pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>) -> cpal::SupportedStreamConfig {
     let rate = default.sample_rate();
     let fmt = default.sample_format();

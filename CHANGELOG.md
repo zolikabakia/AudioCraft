@@ -9,6 +9,22 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.32.12 (2026-12-13)
+
+### Fixed (ISSUES.md)
+- **Effects:** the Flanger, Chorus, Analog Delay and Phaser no longer slow the computer down
+  as their echoes fade out (418); the Phaser works on low-sample-rate files instead of
+  silencing everything after it (420); an absurd EQ gain from a damaged session no longer
+  silences the band for good (421); Vocal Tract keeps its voice with very strong vibrato (424).
+- **Automation:** dragging a keyframe on a plug-in setting whose range is broken no longer
+  crashes; nor does drawing its knob (544).
+- **Multitrack:** a clip name that starts with spaces is never shortened to a bare "…" (478).
+- **Decoder download:** a checksum list with a hash and no file name no longer vouches for
+  every file in it (385).
+- **Tests and docs:** two tests that silently skipped their checks now always run them
+  (441, 463); `--help` lists every option (587); misplaced and outdated comments fixed (348,
+  357, 366, 443).
+
 ## 0.32.11 (2026-12-13)
 
 ### Changed

@@ -3468,7 +3468,7 @@ fn offline_media_keeps_its_clips_and_relinks() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// Waits (at most 5 s) for the relinks asked for to arrive and be swapped in.
+/// Waits (at most `WAIT_DEADLINE`) for the relinks asked for to arrive and be swapped in.
 fn wait_relinks(h: &mut Harness) {
     let start = std::time::Instant::now();
     while start.elapsed() < WAIT_DEADLINE {
@@ -8840,7 +8840,6 @@ fn typing_a_new_duration_sets_the_stretch() {
     assert!((ratio - 0.5).abs() < 0.01, "a duration twice as long stretches to 200 % (tempo {ratio}, {cd} s -> {want} s)");
 }
 
-/// Waits (frame by frame, as the app runs) until `until` holds.
 /// Draw frames until `until` holds, for at most `WAIT_DEADLINE`; past it the test fails
 /// with a clear message instead of going on as if it had happened (REVIEW item 170).
 pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {

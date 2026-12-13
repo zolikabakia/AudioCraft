@@ -2914,10 +2914,12 @@ pub fn knob_angle(v: f32, min: f32, max: f32) -> f32 {
     let start = PI * 0.75; // lower left
     let up = PI * 1.5; // straight up
     let end = PI * 2.25; // lower right
-    if max <= min {
+    // also a NaN bound (a plug-in's range): `max <= min` let it through to `clamp`, which
+    // panics (ISSUES #544's kind)
+    if min.partial_cmp(&max) != Some(std::cmp::Ordering::Less) {
         return up;
     }
-    let v = v.clamp(min, max);
+    let v = crate::audio::fit(v, min, max);
     if min < 0.0 && max > 0.0 {
         if v < 0.0 {
             start + (v - min) / (0.0 - min) * (up - start)
