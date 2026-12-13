@@ -692,8 +692,28 @@ impl App {
         let mut sound_only = self.prefs.converter_sound_only;
         let mut skip_taken = self.prefs.converter_skip_taken;
         let mut folder = self.prefs.converter_folder.clone();
-        let mut shut = false;
-        crate::cw::tool_window(ctx, "Convert Unsupported Files", "converter", &mut open, egui::vec2(640.0, 520.0), |ui| {
+        // the footer's buttons (Convert / Cancel Converting, Open Converted, Close): pressed in the
+        // footer, acted on after the window (the body holds `act`)
+        let any_done = c.items.iter().any(|i| matches!(i.state, ItemState::Done(_)));
+        let pressed: std::cell::Cell<Option<u8>> = std::cell::Cell::new(None);
+        let footer = |ui: &mut egui::Ui| {
+            ui.horizontal(|ui| {
+                if busy {
+                    if crate::cw::button(ui, "Cancel Converting").clicked() {
+                        pressed.set(Some(1));
+                    }
+                } else if crate::cw::button(ui, "Convert").clicked() {
+                    pressed.set(Some(0));
+                }
+                if any_done && !busy && crate::cw::button(ui, "Open Converted").clicked() {
+                    pressed.set(Some(2));
+                }
+                if crate::cw::button(ui, "Close").clicked() {
+                    pressed.set(Some(3));
+                }
+            });
+        };
+        crate::cw::tool_window_footed(ctx, "Convert Unsupported Files", "converter", &mut open, egui::vec2(640.0, 470.0), footer, |ui| {
                 ui.set_min_width(560.0);
                 let look = crate::cw::Look::new();
                 if let Some((p, what)) = &c.asked_for {
@@ -830,26 +850,13 @@ impl App {
                     ui.add_space(4.0);
                     crate::cw::text_as(ui, c.note.clone(), look.caption());
                 }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if busy {
-                        if crate::cw::button(ui, "Cancel Converting").clicked() {
-                            act.push(Act::CancelRun);
-                        }
-                    } else if crate::cw::button(ui, "Convert").clicked() {
-                        act.push(Act::Convert);
-                    }
-                    let any_done = c.items.iter().any(|i| matches!(i.state, ItemState::Done(_)));
-                    if any_done && !busy && crate::cw::button(ui, "Open Converted").clicked() {
-                        act.push(Act::OpenConverted);
-                    }
-                    if crate::cw::button(ui, "Close").clicked() {
-                        shut = true;
-                    }
-                });
             });
-        if shut {
-            open = false;
+        match pressed.get() {
+            Some(0) => act.push(Act::Convert),
+            Some(1) => act.push(Act::CancelRun),
+            Some(2) => act.push(Act::OpenConverted),
+            Some(3) => open = false,
+            _ => {}
         }
         // the settings are kept for the next time
         if (wav, sound_only, skip_taken, &folder) != (self.prefs.converter_wav, self.prefs.converter_sound_only, self.prefs.converter_skip_taken, &self.prefs.converter_folder) {

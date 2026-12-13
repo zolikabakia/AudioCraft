@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.35.1 (2026-12-13)
+
+### Fixed
+- **Convert Unsupported Files** opened taller than what it shows, with empty space under its
+  buttons. Convert (or Cancel Converting), Open Converted and Close now stand in the window's
+  footer, as in Preferences, and the window starts shorter.
+
 ## 0.35.0 (2026-12-13)
 
 ### Changed: more of AudioCraft on CraftLibs (tasks 3, 4 and 6)
