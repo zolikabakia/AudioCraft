@@ -17,6 +17,12 @@ The project rules are in AGENTS.md: @AGENTS.md
 - Commit only when the build and tests pass. Never commit secrets, `craft.json.bak`, `attachments/`
   or `questions.json`.
 
+## Goal: completely onto CraftLibs
+
+- Work through "Task list: completely onto craft-libs" in `docs/CRAFT-LIBS.md`, top down, when
+  no other task is given. First: replace the bundled FFmpeg with `craft-media` + `craft-audio`.
+  Why: one library for everything, a smaller download, no outside program to ship.
+
 ## CraftLibs progress
 
 - End each job's summary with one CraftLibs line: the pinned commit, what moved onto it this job,

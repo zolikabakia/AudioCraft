@@ -299,3 +299,28 @@ egui fork (`b9770908` to `dab3e05b`) and the winit fork (`a517b384` to `60d49bec
   popup (#333); the 19 old effects in `vendor/soundcraft-dsp` and the overlap between the
   Effects menu and the craft effects ("Redundant code that remains"); `vendor/craft-audio-dsp`
   is a modified copy rather than the crate in `vendor/craft-libs`.
+
+## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
+
+Goal: everything craft-libs can do comes from craft-libs. Work top down; tick each item and add
+a dated note under it. The sound must not change (tests prove it, or a note says what changed
+and why); the look may become craft-libs'.
+
+- [ ] **1. Replace the bundled FFmpeg.** Read a video's sound with `craft-media` (MP4, MOV,
+  MKV/WebM, MPEG-TS, AVI, Ogg demuxers) and `craft-audio` (AAC, MP3, AC-3/E-AC-3, Opus, Vorbis,
+  ALAC, FLAC, PCM decoders) instead of running `vendor/ffmpeg`. Test on files of each container
+  and codec. Then remove `vendor/ffmpeg`, `src/ffmpeg.rs`, its download and trust check, its
+  packaging and licence entries, and the README's FFmpeg notes. If a format craft-libs can't read
+  turns up, list it here and ask before dropping it.
+- [ ] **2. Preferences, Help, Relink Media and the effect windows** onto craft-ui (#334), and the
+  snap-target popup (#333).
+- [ ] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once
+  (a cache-version bump), and the drawn waveform is checked by screenshot.
+- [ ] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
+  `craft-audio-dsp`; remove the overlap in the Effects menu.
+- [ ] **5. Use `vendor/craft-libs/crates/audio-dsp` itself**, not the modified copy in
+  `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
+- [ ] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a
+  minimal wrapper, listed here.
+- **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
+  `vendor/soundcraft-vst3-host`).
