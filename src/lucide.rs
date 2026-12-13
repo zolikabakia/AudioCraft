@@ -407,16 +407,28 @@ enum Tok {
     Num(f32),
 }
 
+/// The path's commands and numbers. Numbers may carry an exponent ("1e-3"), and in an arc
+/// ("a"/"A": rx ry rotation large-arc sweep x y) the two flags are single digits, so the compact
+/// "a2 2 0 01-2 2" reads 0, 1, -2 (it read "1e-3" as 1 and -3, and "01" as one number; ISSUES
+/// #568).
 fn tokens(d: &str) -> Vec<Tok> {
     let b = d.as_bytes();
     let mut out = vec![];
     let mut i = 0;
+    // the current command and how many numbers it has had (an arc repeats in groups of seven)
+    let (mut cmd, mut count) = (' ', 0usize);
     while i < b.len() {
         let c = b[i] as char;
         if c.is_ascii_alphabetic() && c != 'e' && c != 'E' {
             out.push(Tok::Cmd(c));
+            cmd = c;
+            count = 0;
             i += 1;
-        } else if c == '-' || c == '.' || c.is_ascii_digit() {
+        } else if matches!(cmd, 'a' | 'A') && matches!(count % 7, 3 | 4) && (c == '0' || c == '1') {
+            out.push(Tok::Num(if c == '1' { 1.0 } else { 0.0 }));
+            count += 1;
+            i += 1;
+        } else if c == '-' || c == '+' || c == '.' || c.is_ascii_digit() {
             let start = i;
             i += 1;
             let mut dot = c == '.';
@@ -427,12 +439,23 @@ fn tokens(d: &str) -> Vec<Tok> {
                 } else if ch == '.' && !dot {
                     dot = true;
                     i += 1;
+                } else if (ch == 'e' || ch == 'E')
+                    && b.get(i + 1).is_some_and(|n| n.is_ascii_digit()
+                        || ((*n == b'-' || *n == b'+') && b.get(i + 2).is_some_and(|m| m.is_ascii_digit())))
+                {
+                    // an exponent: e, its sign, its digits
+                    i += 2;
+                    while i < b.len() && (b[i] as char).is_ascii_digit() {
+                        i += 1;
+                    }
+                    break;
                 } else {
                     break;
                 }
             }
             if let Ok(v) = d[start..i].parse::<f32>() {
                 out.push(Tok::Num(v));
+                count += 1;
             }
         } else {
             i += 1;

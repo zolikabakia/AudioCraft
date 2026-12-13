@@ -62,6 +62,55 @@ pub fn move_slot<T>(slots: &mut Vec<T>, from: usize, to: usize) -> Option<usize>
     Some(dest)
 }
 
+/// What an effect's lanes need of the effect that takes them over by place: the same effect, a
+/// plug-in by its id (a VST3 and a CLAP build share a display name, ISSUES #610).
+pub fn lane_kind(e: &Effect) -> String {
+    match e {
+        Effect::Plugin { id, .. } => format!("plugin {id}"),
+        _ => e.name().to_string(),
+    }
+}
+
+/// Where the lanes of old slot `k` go when a rack's effects change (`old`/`new`: the slots'
+/// instance ids, `*_kinds`: their `lane_kind`): to the same instance wherever it moved; failing
+/// that, by place, only when the rack kept its length, the old effect is gone, the effect now in
+/// slot `k` is a new one and of the same kind. Without the "new one" check, [A, B] set to
+/// [B, C] gave A's lanes to B as well (ISSUES #610; the kind check is #419's).
+pub fn lane_target(old: &[u64], new: &[u64], old_kinds: &[String], new_kinds: &[String], k: usize) -> Option<usize> {
+    let u = old.get(k)?;
+    new.iter().position(|n| n == u).or_else(|| {
+        let fresh = new.get(k).is_some_and(|n| !old.contains(n));
+        (old.len() == new.len() && !new.contains(u) && fresh && old_kinds.get(k) == new_kinds.get(k)).then_some(k)
+    })
+}
+
+/// The picked slots after the effect at `from` moved to `dest` (as `move_slot` does): each pick
+/// follows its effect, so Delete after a reorder removes what was picked (ISSUES #532).
+pub fn picks_after_move(picked: &mut [usize], from: usize, dest: usize) {
+    for p in picked.iter_mut() {
+        *p = if *p == from {
+            dest
+        } else if from < dest && *p > from && *p <= dest {
+            *p - 1
+        } else if dest < from && *p >= dest && *p < from {
+            *p + 1
+        } else {
+            *p
+        };
+    }
+}
+
+/// The picked slots after the effect at `gone` was removed: it leaves the pick and the ones
+/// after it move up one (ISSUES #532).
+pub fn picks_after_remove(picked: &mut Vec<usize>, gone: usize) {
+    picked.retain(|p| *p != gone);
+    for p in picked.iter_mut() {
+        if *p > gone {
+            *p -= 1;
+        }
+    }
+}
+
 /// A new preset's name: `base` and the lowest number from 1 that no existing name uses. Counting
 /// the presets instead gave a deleted one's successor an existing name, and picking or deleting
 /// it then hit both (ISSUES #533).
@@ -543,17 +592,9 @@ impl App {
                         let old: Vec<u64> = tr.rack.iter().map(|x| x.uid).collect();
                         let new: Vec<u64> = slots.iter().map(|x| x.uid).collect();
                         if old != new {
-                            let same_len = old.len() == new.len();
-                            // by place only when the same effect is there: a Reverb put in a
-                            // Delay's slot kept driving the Delay's lanes (ISSUES.md #419)
-                            let old_names: Vec<String> = tr.rack.iter().map(|x| x.effect.name().to_string()).collect();
-                            let new_names: Vec<String> = slots.iter().map(|x| x.effect.name().to_string()).collect();
-                            tr.remap_fx_automation(|k| {
-                                let u = old.get(k)?;
-                                new.iter().position(|n| n == u).or_else(|| {
-                                    (same_len && !new.contains(u) && old_names.get(k) == new_names.get(k)).then_some(k)
-                                })
-                            });
+                            let old_kinds: Vec<String> = tr.rack.iter().map(|x| lane_kind(&x.effect)).collect();
+                            let new_kinds: Vec<String> = slots.iter().map(|x| lane_kind(&x.effect)).collect();
+                            tr.remap_fx_automation(|k| lane_target(&old, &new, &old_kinds, &new_kinds, k));
                         }
                         tr.rack = slots;
                         s.touch();
@@ -1449,6 +1490,10 @@ impl App {
                 if released && !cancel
                     && let Some(dest) = move_slot(&mut slots, from, to) {
                         self.rack_selected = Some(dest);
+                        // the picked effects keep pointing at the same effects (ISSUES #532)
+                        if self.extra.rack_picked.0 == Some(t) {
+                            picks_after_move(&mut self.extra.rack_picked.1, from, dest);
+                        }
                         reordered = true;
                     }
             }
@@ -1456,6 +1501,11 @@ impl App {
         if let Some(i) = remove {
             if i < slots.len() {
                 slots.remove(i);
+                // the picked effects after it move up with them (ISSUES #532)
+                if self.extra.rack_picked.0 == Some(t) {
+                    picks_after_remove(&mut self.extra.rack_picked.1, i);
+                }
+                self.rack_selected = self.rack_selected.filter(|s| *s != i).map(|s| if s > i { s - 1 } else { s });
             }
             self.rack_window = None;
         }

@@ -696,7 +696,9 @@ pub struct Activity {
 }
 
 /// The parts of the project whose change is a change worth telling: each editor's history
-/// (position, length, the step's name) and the markers.
+/// (position, length, the step's name) and the markers, with the open session's identity (its
+/// `uid`, ISSUES #394): a changed uid is reported as another session opened, not as edits to
+/// this one.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
     session: Option<(usize, usize, String, usize, u64)>,

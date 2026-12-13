@@ -1814,7 +1814,8 @@ pub fn fade_table(pts: &[(f64, f32)], hs: &[Handles]) -> Vec<(f64, f32)> {
         return vec![];
     }
     let (full, fh) = curves::fade_full(pts, hs);
-    curves::bake(&full, &fh, true, 0.0005)
+    // straight segments with the smoothing preference off, as `fade_gain` (ISSUES #530)
+    curves::bake(&full, &fh, crate::prefs::smooth_fade_points(), 0.0005)
 }
 
 /// Fade gain at `x` through a fade: its point table when it has one, else the plain curve.

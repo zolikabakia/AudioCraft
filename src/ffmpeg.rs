@@ -276,7 +276,6 @@ pub const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// What `exe -version` prints when it succeeds within `limit`; a program that hangs (a GUI
 /// tool, a wrapper waiting for input) is stopped, never waited for (REVIEW item 70).
 pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
-    use std::io::Read as _;
     // never started when Windows would stop to ask about it (see `looks_runnable`)
     if !looks_runnable(exe) {
         return None;
@@ -289,17 +288,7 @@ pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
     // ISSUES.md #378)
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
     let reader = crate::par::spawn("decoder-version", move || {
-        let mut buf = [0u8; 4096];
-        loop {
-            match out.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
+        read_capped(&mut out, VERSION_OUTPUT_CAP, |chunk| tx.send(chunk).is_ok());
     });
     // no thread for the reader (ISSUES #525): no answer, and the program is stopped
     if reader.is_err() {
@@ -682,13 +671,49 @@ pub fn download_with(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result
     install_checked(&archive.0, &list, name, &dest, &tar)
 }
 
+/// The most of a decoder's `-version` output that is read: the answer is a few lines, and a
+/// broken or hostile program writing without end filled the memory (ISSUES #510).
+pub const VERSION_OUTPUT_CAP: usize = 64 * 1024;
+
+/// Read `r` in chunks, handing each to `each` (which says whether to go on), until it ends,
+/// fails or `cap` bytes have been read. Stopping drops the pipe, so the program writing it
+/// gets an error instead of filling the memory on our side (ISSUES #510).
+pub fn read_capped(r: &mut impl std::io::Read, cap: usize, mut each: impl FnMut(Vec<u8>) -> bool) {
+    let mut buf = [0u8; 4096];
+    let mut total = 0usize;
+    while total < cap {
+        let want = buf.len().min(cap - total);
+        match r.read(&mut buf[..want]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                total += n;
+                if !each(buf[..n].to_vec()) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// curl's arguments for a decoder download: https only (redirects too), a minute to connect,
+/// stopped below 1 KB/s for a minute, and at most 1 GB and an hour in all, so a redirect or a
+/// misbehaving proxy can never stream into the decoders folder until the disk is full
+/// (REVIEW item 69, ISSUES #384). The output file and the URL follow.
+pub fn fetch_args() -> [&'static str; 18] {
+    [
+        "-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https",
+        "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60",
+        "--max-filesize", "1073741824", "--max-time", "3600",
+    ]
+}
+
 /// Download `url` into `to` over https only (a dropped connection or a captive portal ends it
 /// within a minute or so; REVIEW item 69). Stopped when `cancel` is set.
 fn fetch(url: &str, to: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     let curl = system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
     let mut child = command(&curl)
-        .args(["-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https"])
-        .args(["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60", "-o"])
+        .args(fetch_args())
+        .arg("-o")
         .arg(to)
         .arg(url)
         .stdout(Stdio::null())

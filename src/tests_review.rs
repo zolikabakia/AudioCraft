@@ -297,12 +297,34 @@ fn item104_wild_session_numbers_open_safely_or_are_refused() {
     let s = h.app.session.as_ref().unwrap();
     assert_eq!(s.rate, 48000);
     assert_eq!(s.bits, 32);
-    // a clip of negative length is left out by the load
+    // a clip of negative length is left out by the load, a sound one kept (item 143; the check
+    // had no clip at all, ISSUES #473)
     let mut s2 = crate::session::Session::new("S", 48000, 1);
-    let mut c = crate::session::Session::new("x", 48000, 0);
-    let _ = &mut c;
+    let clip = |id: u64, len: f64| crate::session::Clip {
+        id,
+        file_id: 1,
+        name: String::new(),
+        start: 0.0,
+        offset: 0.0,
+        len,
+        gain_db: 0.0,
+        muted: false,
+        env: vec![],
+        pan_env: vec![],
+        rack: vec![],
+        speed: 1.0,
+        fx: Default::default(),
+        auto_in: true,
+        auto_out: true,
+        curves: Default::default(),
+        fade_in: 0.0,
+        fade_out: 0.0,
+    };
+    s2.tracks[0].clips = vec![clip(1, -2.0), clip(2, 1.0)];
     s2.tracks[0].height = -5.0;
     s2.sanitize_loaded();
+    let kept: Vec<u64> = s2.tracks[0].clips.iter().map(|c| c.id).collect();
+    assert_eq!(kept, vec![2], "the negative-length clip is dropped, the sound one kept");
     assert!(s2.tracks[0].height >= crate::session::MIN_TRACK_H);
     // item 93: a huge id is refused, and id() never overflows
     // (the saved session's own track with only its id changed: it parses, so only the id
@@ -2393,11 +2415,18 @@ fn item196_resources_only_inside_a_bundle() {
 fn item197_a_relative_decoder_path_is_refused() {
     let d = temp("item197");
     std::fs::write(d.join("ffmpeg"), b"x").unwrap();
-    let here = std::env::current_dir().unwrap();
+    // the working folder comes back even when an assertion fails in between (ISSUES #442)
+    struct CwdGuard(PathBuf);
+    impl Drop for CwdGuard {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+    let guard = CwdGuard(std::env::current_dir().unwrap());
     std::env::set_current_dir(&d).unwrap();
     crate::ffmpeg::set_selected(Some(PathBuf::from("ffmpeg")));
     let bare = crate::ffmpeg::selected();
-    std::env::set_current_dir(&here).unwrap();
+    drop(guard);
     crate::ffmpeg::set_selected(None);
     assert_eq!(bare, None);
     let prefs = crate::prefs::Prefs { video_decoder_exe: "ffmpeg".into(), ..Default::default() };
@@ -8119,4 +8148,135 @@ fn issue385_a_bare_hash_only_counts_alone() {
     assert_eq!(listed_sha256(&mixed, "ffmpeg-win64.zip"), Some(b.clone()));
     assert_eq!(listed_sha256(&mixed, "other.zip"), None, "the bare line stands for no file here");
     assert_eq!(listed_sha256(&format!("{a}\n"), "anything.7z"), Some(a.clone()), "gyan.dev's one-hash file");
+}
+
+/// ISSUES #423: the Multiband Compressor treats every channel alike, the 9th and 10th too (they
+/// passed through while 1-8 got compression and makeup gain).
+#[test]
+fn issue423_multiband_processes_every_channel() {
+    use crate::dsp::{Effect, EffectSlot};
+    let one = crate::dsp::gen_tone(48000, 1, 0.5, 220.0, crate::dsp::Wave::Sine, -6.0);
+    let mut d = AudioData { rate: 48000, ch: vec![one.ch[0].clone(); 10] };
+    let n = d.frames();
+    let mb = Effect::Multiband { x1: 200.0, x2: 2000.0, thr_low: -30.0, thr_mid: -30.0, thr_high: -30.0, ratio: 4.0, makeup: 6.0 };
+    crate::dsp::apply_chain(&mut d, 0, n, &[EffectSlot::new(mb)]);
+    assert!(d.ch[0].iter().zip(&one.ch[0]).any(|(a, b)| (a - b).abs() > 1e-3), "(channel 1 is processed)");
+    for c in [8, 9] {
+        assert!(d.ch[c].iter().zip(&d.ch[0]).all(|(a, b)| (a - b).abs() < 1e-6), "channel {} like channel 1", c + 1);
+    }
+}
+
+/// ISSUES #529: dragging a curve point past its neighbour stops at the neighbour, whose value
+/// stays as it was.
+#[test]
+fn issue529_a_dragged_curve_point_never_passes_its_neighbour() {
+    let mut pts = vec![(100.0f32, 0.0f32), (1000.0, 3.0), (5000.0, -6.0)];
+    crate::dsp::move_curve_point(&mut pts, 1, (8000.0, 9.0));
+    assert_eq!(pts[2], (5000.0, -6.0), "the neighbour keeps its place and value");
+    assert_eq!(pts[1], (5000.0, 9.0), "the dragged point stops at it, with its new value");
+    crate::dsp::move_curve_point(&mut pts, 0, (10.0, 1.0));
+    assert_eq!(pts[0], (10.0, 1.0), "the first point moves freely below its neighbour");
+}
+
+/// ISSUES #532: after a reorder or a removal, the picked slots follow their effects.
+#[test]
+fn issue532_rack_picks_follow_their_effects() {
+    use crate::rack::{move_slot, picks_after_move, picks_after_remove};
+    let mut slots = vec!['a', 'b', 'c', 'd', 'e'];
+    let mut picked = vec![0usize, 1];
+    let dest = move_slot(&mut slots, 0, 4).expect("moved");
+    picks_after_move(&mut picked, 0, dest);
+    let names: Vec<char> = picked.iter().map(|&p| slots[p]).collect();
+    assert_eq!(names, vec!['a', 'b'], "the picks still name a and b: {slots:?} {picked:?}");
+    let mut picked = vec![1usize, 3];
+    let mut slots = vec!['a', 'b', 'c', 'd'];
+    slots.remove(2);
+    picks_after_remove(&mut picked, 2);
+    let names: Vec<char> = picked.iter().map(|&p| slots[p]).collect();
+    assert_eq!(names, vec!['b', 'd']);
+    let mut picked = vec![1usize, 2];
+    picks_after_remove(&mut picked, 1);
+    assert_eq!(picked, vec![1], "the removed one leaves the pick");
+}
+
+/// ISSUES #610: by place, lanes go only to an effect that is new in that slot and of the same
+/// kind; plug-ins by id. [A, B] set to [B, C]: B keeps its own lanes and A's never land on it.
+#[test]
+fn issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind() {
+    use crate::rack::lane_target;
+    let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let (old, new) = ([1u64, 2], [2u64, 3]);
+    let delays = k(&["Delay", "Delay"]);
+    assert_eq!(lane_target(&old, &new, &delays, &delays, 1), Some(0), "B follows B");
+    assert_eq!(lane_target(&old, &new, &delays, &delays, 0), None, "A's lanes never go to B");
+    // a preset reload: every instance new, same effects in the same places
+    assert_eq!(lane_target(&[1, 2], &[7, 8], &delays, &delays, 1), Some(1));
+    // a VST3 swapped for the CLAP build of the same plug-in (one display name): not the same
+    let plug = |id: &str| crate::dsp::Effect::Plugin { id: id.into(), name: "Same Name".into(), params: vec![], state: None };
+    let (a, b) = (vec![crate::rack::lane_kind(&plug("vst3:x"))], vec![crate::rack::lane_kind(&plug("clap:x"))]);
+    assert_ne!(a, b, "plug-ins are told apart by id, not by name");
+    assert_eq!(lane_target(&[1], &[9], &a, &b, 0), None);
+}
+
+/// ISSUES #384: a decoder download is limited in size and in total time.
+#[test]
+fn issue384_downloads_have_size_and_time_limits() {
+    let a = crate::ffmpeg::fetch_args();
+    let after = |flag: &str| a.iter().position(|x| *x == flag).and_then(|i| a.get(i + 1)).map(|v| v.parse::<u64>().unwrap_or(0));
+    assert!(after("--max-filesize").is_some_and(|v| v > 0 && v <= 2 << 30), "{a:?}");
+    assert!(after("--max-time").is_some_and(|v| v > 0), "{a:?}");
+    assert!(a.contains(&"=https"), "still https only");
+}
+
+/// ISSUES #510: reading a decoder's version output stops at the cap, even from a program that
+/// writes without end (an endless reader here; tests never start programs).
+#[test]
+fn issue510_version_output_is_read_up_to_a_cap() {
+    let mut endless = std::io::repeat(b'x');
+    let mut total = 0usize;
+    crate::ffmpeg::read_capped(&mut endless, crate::ffmpeg::VERSION_OUTPUT_CAP, |c| {
+        total += c.len();
+        true
+    });
+    assert_eq!(total, crate::ffmpeg::VERSION_OUTPUT_CAP);
+    let mut short: &[u8] = b"ffmpeg version 7.1\n";
+    let mut got = vec![];
+    crate::ffmpeg::read_capped(&mut short, crate::ffmpeg::VERSION_OUTPUT_CAP, |c| {
+        got.extend(c);
+        true
+    });
+    assert_eq!(got, b"ffmpeg version 7.1\n", "a short answer is read whole");
+}
+
+/// ISSUES #566: `--bench results-0.29.2` writes `results-0.29.2.md`, not `results-0.29.md`.
+#[test]
+fn issue566_bench_names_keep_their_dotted_parts() {
+    let p = std::path::Path::new("bench/results-0.29.2");
+    assert_eq!(crate::bench::with_suffix(p, "md"), std::path::PathBuf::from("bench/results-0.29.2.md"));
+    assert_eq!(crate::bench::with_suffix(p, "tsv"), std::path::PathBuf::from("bench/results-0.29.2.tsv"));
+}
+
+/// ISSUES #568: an icon path with an exponent or compact arc flags reads as written.
+#[test]
+fn issue568_icon_paths_read_exponents_and_compact_arc_flags() {
+    // "a2 2 0 01-2 2" is rx 2, ry 2, rotation 0, flags 0 and 1, then the end point (-2, 2)
+    let compact = crate::lucide::parse("M3 3a2 2 0 01-2 2");
+    let spaced = crate::lucide::parse("M3 3a2 2 0 0 1 -2 2");
+    let end = |p: &Vec<(Vec<egui::Pos2>, bool)>| *p[0].0.last().unwrap();
+    assert!((end(&compact) - end(&spaced)).length() < 1e-4, "{:?} vs {:?}", end(&compact), end(&spaced));
+    assert!((end(&compact) - egui::pos2(1.0, 5.0)).length() < 1e-3, "{:?}", end(&compact));
+    // 1e1 is ten, not 1 and 1
+    let p = crate::lucide::parse("M0 0L1e1 0");
+    assert!((end(&p).x - 10.0).abs() < 1e-4, "{:?}", end(&p));
+}
+
+/// ISSUES #472 (checked: not a bug): a guard that sets one key twice restores its original.
+#[test]
+fn issue472_an_env_guard_with_a_key_twice_restores_the_original() {
+    let key = "AUDIOCRAFT_TEST_GUARD_TWICE";
+    {
+        let _g = crate::tests_app::EnvGuard::set(&[(key, "first"), (key, "second")]);
+        assert_eq!(std::env::var(key).ok().as_deref(), Some("second"));
+    }
+    assert!(std::env::var_os(key).is_none(), "back to unset");
 }

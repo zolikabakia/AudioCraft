@@ -24,10 +24,10 @@ FIRST = {"error", "dead_code", "unused_variables", "unused_imports", "unused_mut
 
 def clippy(path):
     """The findings, and whether clippy ran at all: cargo ends a build with `build-finished`;
-    without it, or a failed build with no compiler message, cargo stopped before compiling
+    without it, or a failed build with no error in our own code, cargo stopped before compiling
     (Cargo.lock out of date, a vendored crate missing) and "0 findings" would be untrue."""
     seen, items = set(), []
-    finished, success, messages = False, False, 0
+    finished, success = False, False
     try:
         lines = open(path, encoding="utf-8", errors="replace").readlines()
     except OSError:
@@ -42,7 +42,6 @@ def clippy(path):
             continue
         if m.get("reason") != "compiler-message":
             continue
-        messages += 1
         msg = m["message"]
         if msg.get("level") not in ("warning", "error"):
             continue
@@ -67,7 +66,11 @@ def clippy(path):
             fix = c["message"] + (f": `{one[:100]}`" if one and "\n" not in one and "`" not in one else "")
             break
         items.append({"code": code, "level": msg["level"], "file": f, "line": s["line_start"], "msg": msg["message"], "fix": fix})
-    ran = finished and (success or messages > 0)
+    # a failed build counts as run only when one of its errors is in this project's own code:
+    # an error in vendor/ stopped clippy before it reached the app, and was reported as a run
+    # with 0 errors (REVIEW item 584)
+    own_errors = sum(1 for i in items if i["level"] == "error")
+    ran = finished and (success or own_errors > 0)
     return items, ran
 
 

@@ -62,8 +62,8 @@ pub fn effects() -> Vec<Row> {
     rows
 }
 
-/// The offline work on 15 s of stereo (best of three): stretch, pitch shift, resampling (these
-/// use every core) and a mixdown.
+/// The offline work on 15 s of stereo (best of three): stretch, pitch shift and resampling
+/// (these use every core).
 pub fn offline() -> Vec<Row> {
     let rate = 48000u32;
     let n = rate as usize * 15;
@@ -118,6 +118,15 @@ pub fn markdown(effects: &[Row], offline: &[Row]) -> String {
     md
 }
 
+/// `out` with `.ext` added to its name as given: `with_extension` took `results-0.29.2`'s ".2"
+/// for an extension and wrote `results-0.29.md`, which the next version overwrote (ISSUES #566).
+pub fn with_suffix(out: &std::path::Path, ext: &str) -> std::path::PathBuf {
+    let mut s = out.as_os_str().to_owned();
+    s.push(".");
+    s.push(ext);
+    std::path::PathBuf::from(s)
+}
+
 /// `audiocraft --bench OUT`: measure, print the table, write `OUT.md` and `OUT.tsv`.
 pub fn run(out: Option<&std::path::Path>) -> Result<String, String> {
     let e = effects();
@@ -125,8 +134,8 @@ pub fn run(out: Option<&std::path::Path>) -> Result<String, String> {
     let md = markdown(&e, &o);
     if let Some(out) = out {
         let tsv = format!("# {}\n{}{}", machine(), tsv(&e), tsv(&o));
-        crate::audio::write_atomic(&out.with_extension("md"), md.as_bytes())?;
-        crate::audio::write_atomic(&out.with_extension("tsv"), tsv.as_bytes())?;
+        crate::audio::write_atomic(&with_suffix(out, "md"), md.as_bytes())?;
+        crate::audio::write_atomic(&with_suffix(out, "tsv"), tsv.as_bytes())?;
     }
     Ok(md)
 }

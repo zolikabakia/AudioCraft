@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-13: 192 open issues** (0 High, 23 Medium, 169 Low; 85 open, 24 fixed in part, 83 fixed and not verified yet).
+**On 2026-12-13: 191 open issues** (0 High, 23 Medium, 168 Low; 70 open, 24 fixed in part, 97 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -22,13 +22,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 381 | Security and network | Low | `instance.json` can name a listener that never answers | Open | 2026-12-08 |  |
 | 382 | Security and network | Low | A connection thread that panics never gives back its slot | Open | 2026-12-08 |  |
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
-| 384 | Security and network | Low | A decoder download has no size or total-time limit | Open | 2026-12-08 |  |
+| 384 | Security and network | Low | A decoder download has no size or total-time limit | Fixed | 2026-12-08 | 2026-12-13 |
 | 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Fixed | 2026-12-08 | 2026-12-13 |
 | 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Fixed in part | 2026-12-09 | 2026-12-11 |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 510 | Security and network | Low | A decoder probed for its version can fill memory | Open | 2026-12-09 |  |
+| 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-13 |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
@@ -77,22 +77,22 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 418 | Effects and plug-ins | Low | Chorus/Flanger, Analog Delay and Phaser tails sink into denormals | Fixed | 2026-12-08 | 2026-12-13 |
 | 420 | Effects and plug-ins | Low | At low sample rates the Phaser goes unstable and silences the chain after it | Fixed | 2026-12-08 | 2026-12-13 |
 | 421 | Effects and plug-ins | Low | An extreme EQ gain makes a band go silent for good | Fixed | 2026-12-08 | 2026-12-13 |
-| 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Open | 2026-12-08 |  |
+| 423 | Effects and plug-ins | Low | The Multiband Compressor leaves channels past the 8th unprocessed | Fixed | 2026-12-08 | 2026-12-13 |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-13 |
 | 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
 | 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
 | 527 | Effects and plug-ins | Medium | Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Open | 2026-12-09 |  |
-| 530 | Effects and plug-ins | Low | With "Smooth curves through fade points" off, fades with points still curve | Open | 2026-12-09 |  |
+| 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed | 2026-12-09 | 2026-12-13 |
+| 530 | Effects and plug-ins | Low | With "Smooth curves through fade points" off, fades with points still curve | Fixed | 2026-12-09 | 2026-12-13 |
 | 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-09 |  |
-| 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Open | 2026-12-09 |  |
+| 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Fixed | 2026-12-09 | 2026-12-13 |
 | 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Fixed | 2026-12-09 | 2026-12-13 |
 | 534 | Effects and plug-ins | Low | Bypassing a plug-in from the Plug-ins panel can't be undone | Fixed | 2026-12-09 | 2026-12-13 |
 | 535 | Effects and plug-ins | Low | Vocal Tract says "igh" words as "ei" | Fixed | 2026-12-09 | 2026-12-13 |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-13 |
 | 609 | Effects and plug-ins | Low | Opening the Parametric EQ now cuts 21.6-22 kHz at 44.1 kHz, and still cuts gains beyond ±96 dB (#527 in part) | Open | 2026-12-09 |  |
-| 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Open | 2026-12-09 |  |
+| 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Fixed | 2026-12-09 | 2026-12-13 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 347 | Interface | Low | Preferences > Video shows "Other:" after a Cancel while the decoder is automatic | Fixed | 2026-12-08 | 2026-12-12 |
@@ -154,7 +154,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
-| 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Open | 2026-12-08 |  |
+| 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Fixed | 2026-12-08 | 2026-12-13 |
 | 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
 | 465 | Tests and startup | Low | The "request while Preferences is open" check passes when the Allow button never appears | Open | 2026-12-08 |  |
@@ -164,8 +164,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 469 | Tests and startup | Low | item303's lock test has about 20 ms of margin | Open | 2026-12-08 |  |
 | 470 | Tests and startup | Low | p2_write_guards_find_a_file_another_program_replaced can pass without a kept identity | Open | 2026-12-08 |  |
 | 471 | Tests and startup | Low | item107's test never runs Save Selection As | Open | 2026-12-08 |  |
-| 472 | Tests and startup | Low | EnvGuard restores a key listed twice to the test's value | Open | 2026-12-08 |  |
-| 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Open | 2026-12-08 |  |
+| 473 | Tests and startup | Low | item104's test claims to check negative-length clips but doesn't | Fixed | 2026-12-08 | 2026-12-13 |
 | 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
 | 576 | Tests and startup | Low | `--batch ... --out song.flac` writes a WAV file under that name | Fixed | 2026-12-09 | 2026-12-13 |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
@@ -175,14 +174,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Fixed | 2026-12-08 | 2026-12-13 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed | 2026-12-08 | 2026-12-13 |
-| 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Open | 2026-12-09 |  |
+| 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Fixed | 2026-12-09 | 2026-12-13 |
 | 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Fixed | 2026-12-09 | 2026-12-13 |
 | 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Fixed | 2026-12-09 | 2026-12-13 |
 | 643 | CI | Medium | The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` | Fixed | 2026-12-12 | 2026-12-13 |
 | 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Fixed | 2026-12-08 | 2026-12-13 |
 | 579 | CI | Low | Every branch deletion shows a failed Review run | Fixed | 2026-12-09 | 2026-12-13 |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
-| 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Open | 2026-12-09 |  |
+| 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Fixed | 2026-12-09 | 2026-12-13 |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
@@ -191,10 +190,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Fixed | 2026-12-08 | 2026-12-13 |
 | 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Fixed | 2026-12-08 | 2026-12-13 |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
-| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Open | 2026-12-09 |  |
-| 568 | Code quality | Low | The Lucide SVG reader misreads exponents and compact arc flags | Open | 2026-12-09 |  |
+| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-13 |
+| 568 | Code quality | Low | The Lucide SVG reader misreads exponents and compact arc flags | Fixed | 2026-12-09 | 2026-12-13 |
 | 587 | Code quality | Low | main.rs: a doc comment on the wrong item, a stray allow, and --help missing options | Fixed | 2026-12-09 | 2026-12-13 |
-| 598 | Code quality | Low | The `Snapshot` doc comment doesn't mention the session identity | Open | 2026-12-09 |  |
+| 598 | Code quality | Low | The `Snapshot` doc comment doesn't mention the session identity | Fixed | 2026-12-09 | 2026-12-13 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -330,9 +329,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** add the process id or a random suffix to the temporary names. **Test:** two downloads with stand-in fetches use different names.
 
-### - [ ] 384. A decoder download has no size or total-time limit (Low)
+### - [x] 384. A decoder download has no size or total-time limit (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: curl gets `--max-filesize 1073741824` and `--max-time 3600` (`ffmpeg::fetch_args`). Test: `issue384_downloads_have_size_and_time_limits`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
 `src/ffmpeg.rs:559` (`fetch`) passes neither `--max-filesize` nor `--max-time`; `--speed-limit 1024 --speed-time 60` stops only a transfer slower than 1 KB/s. A redirect target or a misbehaving proxy can stream without end into the decoders folder until the disk is full.
@@ -376,9 +376,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
 
-### - [ ] 510. A decoder probed for its version can fill memory (Low)
+### - [x] 510. A decoder probed for its version can fill memory (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
 `src/ffmpeg.rs:223`-`:227` (`probe_version`) reads the program's whole output into a `Vec` with no limit for up to 5 s; a broken or hostile `ffmpeg` on PATH, in a chosen folder or picked as a file that writes without end grows it to gigabytes (Detect, Test Selected, MP3 export).
@@ -892,9 +893,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** limit `gain_db` (and similar dB settings) to a sane range in `safe_value` or `Biquad::new`. **Test:** a band at -2000 dB gives finite output.
 
-### - [ ] 423. The Multiband Compressor leaves channels past the 8th unprocessed (Low)
+### - [x] 423. The Multiband Compressor leaves channels past the 8th unprocessed (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: Each channel's band values live in a per-channel scratch (`bands`, sized with `st`), not a fixed 8. Test: `issue423_multiband_processes_every_channel`
 - **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
 
 `src/fx2.rs:373`: `bands` is a fixed `[[f32; 3]; 8]` and both loops take `nc.min(8)`, so channels 9 and up pass through while 1-8 are compressed and get makeup gain: a 10-channel file with +6 dB makeup comes out unbalanced.
@@ -929,18 +931,20 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** keep `left` within `r.left() + 2` and `r.right() - 2 - w` (with min/max, the bounds can cross). **Test:** a narrow graph's guide names stay inside the plot.
 
-### - [ ] 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
+### - [x] 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: A dragged point moves through `dsp::move_curve_point`, which keeps its frequency between its neighbours'. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/dsp.rs:6545`-`:6566` (`curve_editor`): the points are sorted every frame while the drag keeps its index, so after crossing, index `i` is the neighbour, which jumps to the pointer and loses its value. Example: points at 100 Hz, 1 kHz, 5 kHz; drag 1 kHz past 5 kHz: the 5 kHz point follows the cursor and a 0 dB point is left at about 5 kHz. The fade-curve dialog uses the same editor.
 
 **Fix:** keep the dragged x between its neighbours, as `equi::phase_curve_editor` does. **Test:** a drag past a neighbour leaves the neighbour's value unchanged.
 
-### - [ ] 530. With "Smooth curves through fade points" off, fades with points still curve (Low)
+### - [x] 530. With "Smooth curves through fade points" off, fades with points still curve (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: `fade_gain` and `fade_table` pass the preference as `smooth`; the test at tests_app checks the straight 0.1. Test: `tests_app::clip_preferences_shape_fades_and_overlaps`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/curves.rs:464` (`fade_gain`) and `session::fade_table` always call `eval`/`bake` with `smooth = true`, so segments without handles follow the monotone spline whatever the preference; it only changes which handles the points get (`:513`). Example: one point at (0.5, 0.2), preference off: at 0.25 the gain is about 0.06, not the straight 0.1, on screen and in playback.
@@ -956,9 +960,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** write back only when the widget changed (`r.changed()`), or compare normalized values. **Test:** drawing Generic Controls without input changes no value.
 
-### - [ ] 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
+### - [x] 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: A drag reorder and the slot menu's Remove Effect renumber the picks (`rack::picks_after_move`, `picks_after_remove`) and the selected slot. Test: `issue532_rack_picks_follow_their_effects`
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
 `src/rack.rs:1416` (drag reorder) and `:1423` (Remove Effect from the slot's menu) leave `extra.rack_picked` with the old slot numbers; `remove_picked_effects` clears it, these paths don't. Example: pick slots 1 and 2, drag slot 1 below slot 4, Delete: the effects now in slots 1 and 2 go.
@@ -1014,9 +1019,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** write the fields back only on a user edit, or use the setting's full safe range. **Test:** opening the EQ on a 44.1 kHz file leaves a 22 kHz band unchanged.
 
-### - [ ] 610. rack_set's by-place fallback can put a removed effect's lanes on another effect (Low)
+### - [x] 610. rack_set's by-place fallback can put a removed effect's lanes on another effect (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: The by-place fallback (`rack::lane_target`) also needs the effect now in the slot to be new, and compares plug-ins by id (`lane_kind`). In the example A was removed, so its lanes go with it (the rule for a removed effect) rather than to C; B keeps its own. Test: `issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind` (both parts fail when undone)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/rack.rs:534`: the fallback checks only that the names match, not that the effect now at that slot is new; plug-ins match by display name, so a VST3 and a CLAP build of one plug-in inherit each other's lanes. Example: [Delay A, Delay B] set to [Delay B, Delay C]: both lanes go to B and C gets none.
@@ -1553,7 +1559,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (26: 3 Medium, 23 Low)
+## Tests and startup (25: 3 Medium, 22 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1659,9 +1665,10 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** `.expect` the parse and keep the assertions unconditional. **Test:** renaming the field makes the test fail.
 
-### - [ ] 442. `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic (Low)
+### - [x] 442. `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: A drop guard (`CwdGuard`) restores the working folder. Test: by reading (test hygiene)
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 
 `src/tests_review.rs:2382`: the test changes the process's current folder and restores it only at the end; a panic in between leaves later tests in the same run resolving relative paths against the temporary folder.
@@ -1750,18 +1757,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** drive `save_selection_as` through the save-path hook with the open file's path and assert the refusal and the file unchanged. **Test:** removing the check fails the test.
 
-### - [ ] 472. EnvGuard restores a key listed twice to the test's value (Low)
+### - [x] 473. item104's test claims to check negative-length clips but doesn't (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
-
-`src/tests_app.rs:630`-`:636`: `drop` restores in the order the keys were set; with one key twice, the first override is written back last and stays for every later test.
-
-**Fix:** restore in reverse order, or ignore repeated keys in `set`. **Test:** a guard setting PATH twice restores the original.
-
-### - [ ] 473. item104's test claims to check negative-length clips but doesn't (Low)
-
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: The test adds a negative-length clip and a sound one and asserts the load keeps only the sound one; the dead lines are gone. Test: the test itself
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 
 `src/tests_review.rs:290`-`:296`: `let mut c = Session::new(..); let _ = &mut c;` is never used, and under "a clip of negative length is left out by the load" the test checks a track height; `sanitize_loaded` could stop dropping such clips (item 143) unnoticed.
@@ -1836,9 +1835,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** include `scripts/*.py` in the scan. **Test:** a folder read only by a .py script and missing from build-files.txt makes the check fail.
 
-### - [ ] 577. check-case.py can't find a case mismatch on Windows (Low)
+### - [x] 577. check-case.py can't find a case mismatch on Windows (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: `exact` makes the path absolute as written (no `resolve()`), and the Linux CI test job runs the script. Test: `exact('SRC/MAIN.RS')` is false on Windows, `src/main.rs` true; the script prints OK
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `scripts/check-case.py:22` (`exact`) calls `p.resolve()` first, which on Windows returns the on-disk case (`SRC/MAIN.RS` resolves to `src\main.rs`), so every existing path matches; the `mod` and `#[path]` checks go through it too, and CI doesn't run the script. A wrong-case include passes here and breaks the Linux build.
@@ -1906,9 +1906,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** write the full list to a second file uploaded as the artifact, and add a heading only when an item under it fits. **Test:** none (CI).
 
-### - [ ] 584. A clippy run stopped by an error in vendor/ is reported as run with 0 errors (Low)
+### - [x] 584. A clippy run stopped by an error in vendor/ is reported as run with 0 errors (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: A failed clippy build counts as run only when one of its errors is in the project's own code. Test: the report script fed a vendor-only error says it did not run, an own-code error that it ran
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 
 `.github/review-report.py:54`-`:70`: the vendor error is filtered out but still counts in `messages`, so `ran` is true and the job passes.
@@ -1989,18 +1990,20 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 
 **Fix:** remember the shortened name per clip keyed by (name, width rounded) in `ui.data`. **Test:** none (performance).
 
-### - [ ] 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
+### - [x] 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: `bench::with_suffix` adds `.md`/`.tsv` to the name as given; the docs no longer promise a mixdown row. Test: `issue566_bench_names_keep_their_dotted_parts`
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/bench.rs:372`: `out.with_extension("md")` replaces what looks like an extension, so `results-0.29.2` writes `results-0.29.md`/`.tsv` and the next version overwrites them; the module docs promise a mixdown row that is never measured.
 
 **Fix:** append `.md` and `.tsv` to the name as given; add the row or drop it from the docs. **Test:** none (a developer tool).
 
-### - [ ] 568. The Lucide SVG reader misreads exponents and compact arc flags (Low)
+### - [x] 568. The Lucide SVG reader misreads exponents and compact arc flags (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: The scanner reads exponents, and in an arc the two flags as single digits. Test: `issue568_icon_paths_read_exponents_and_compact_arc_flags` (both parts fail when undone)
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/lucide.rs:419`: "1e-3" is split into 1 and -3, and "a2 2 0 01-2 2" reads the flags "01" as one number; the current icons avoid both, and the test only checks that a path parses.
@@ -2017,9 +2020,10 @@ Kept on purpose, could go later: their chrome is AudioCraft's craft header and f
 
 **Fix:** move the comment, drop the allow, list the options. **Test:** none (docs).
 
-### - [ ] 598. The `Snapshot` doc comment doesn't mention the session identity (Low)
+### - [x] 598. The `Snapshot` doc comment doesn't mention the session identity (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.32.13: The doc comment names the session `uid` and why it is there. Test: by reading (a comment)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/mcp.rs:684`: the comment lists position, length, step name and markers, not the `uid` added by #394, which now decides the 'another session was opened' report.

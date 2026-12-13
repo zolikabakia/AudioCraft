@@ -512,7 +512,9 @@ pub fn fade_gain(pts: &[(f64, f32)], hs: &[Handles], x: f64, base: &dyn Fn(f64) 
         return base(x);
     }
     let (full, fh) = fade_full(pts, hs);
-    eval(&full, &fh, x.clamp(0.0, 1.0), 1.0, true).clamp(0.0, 1.0)
+    // smooth only with Preferences > Multitrack Clips > Smooth curves through fade points: with
+    // it off, a segment without handles is straight (it followed the spline anyway, ISSUES #530)
+    eval(&full, &fh, x.clamp(0.0, 1.0), 1.0, crate::prefs::smooth_fade_points()).clamp(0.0, 1.0)
 }
 
 /// Smooth handles for point `i` that never make the curve overshoot or turn back between its

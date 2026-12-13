@@ -1,8 +1,8 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(192).md](ISSUES(192).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(191).md](ISSUES(191).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-12: 479 fixed**: 451 numbered issues (25 High, 234 Medium, 192 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-13: 480 fixed**: 452 numbered issues (25 High, 234 Medium, 193 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
@@ -12,13 +12,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(192).md](ISSU
 | Files: open, import, export | 8 | 56 | 40 | 104 |
 | Effects and plug-ins | 5 | 32 | 27 | 64 |
 | Interface | 1 | 40 | 27 | 68 |
-| Tests and startup | 0 | 5 | 17 | 22 |
+| Tests and startup | 0 | 5 | 18 | 23 |
 | Build and release | 0 | 12 | 12 | 24 |
 | CI | 1 | 3 | 1 | 5 |
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **234** | **192** | **451** |
+| **All numbered** | **25** | **234** | **193** | **452** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -2413,7 +2413,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(192).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
 - **Verified:** 2026-12-12: mutation: typing no longer holds the catch-ups → `issue638_typing_a_marker_name_is_one_undo_step` fails (4 steps instead of 1)
 
-## Tests and startup (22: 5 Medium, 17 Low)
+## Tests and startup (23: 5 Medium, 18 Low)
+
+### 472. EnvGuard restores a key listed twice to the test's value (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-13, 0.32.13: no change needed: `EnvGuard::set` reads every key's original value before it sets any, so a key listed twice is saved twice as its original and restored to it, in any order. Test: `tests_review::issue472_an_env_guard_with_a_key_twice_restores_the_original`
+- **Verified:** 2026-12-13: Gone, not Fixed: the test sets one key twice and finds it unset again after the guard
 
 ### 4. CI never ran the tests, and 4 fail on Linux (Medium)
 

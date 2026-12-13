@@ -352,6 +352,9 @@ pub struct Multiband {
     lp1: Biquad,
     lp2: Biquad,
     st: Vec<[BqState; 2]>,
+    /// Each channel's three band values in the sample being worked on: one per channel, sized
+    /// with `st` (a fixed 8 left channels 9 and up unprocessed, ISSUES #423).
+    bands: Vec<[f32; 3]>,
     comps: [Comp; 3],
     makeup: f32,
 }
@@ -371,6 +374,7 @@ impl Multiband {
             lp1: Biquad::new(FilterKind::LowPass, rate, x1, 0.707, 0.0),
             lp2: Biquad::new(FilterKind::LowPass, rate, x2, 0.707, 0.0),
             st: vec![],
+            bands: vec![],
             comps: [
                 Comp::new(rate, thr[0], ratio[0], 20.0, 200.0),
                 Comp::new(rate, thr[1], ratio[1], 10.0, 150.0),
@@ -384,6 +388,7 @@ impl Multiband {
 impl Processor for Multiband {
     fn prepare(&mut self, channels: usize) {
         ensure(&mut self.st, channels, || [BqState::default(); 2]);
+        ensure(&mut self.bands, channels, || [0.0; 3]);
     }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
         let Some(f) = fresh.as_any().downcast_ref::<Multiband>() else {
@@ -400,11 +405,11 @@ impl Processor for Multiband {
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
         ensure(&mut self.st, buf.len(), || [BqState::default(); 2]);
-        let nc = buf.len();
-        let mut bands = [[0.0f32; 3]; 8];
+        ensure(&mut self.bands, buf.len(), || [0.0; 3]);
+        let bands = &mut self.bands;
         for i in 0..n {
             let mut lv = [0.0f32; 3];
-            for (ci, (ch, band)) in buf.iter().zip(bands.iter_mut()).enumerate().take(nc.min(8)) {
+            for (ci, (ch, band)) in buf.iter().zip(bands.iter_mut()).enumerate() {
                 let x = ch[i];
                 let low = self.st[ci][0].run(&self.lp1, x);
                 let lowmid = self.st[ci][1].run(&self.lp2, x);
@@ -419,7 +424,7 @@ impl Processor for Multiband {
                 self.comps[1].gain_for(lv[1]),
                 self.comps[2].gain_for(lv[2]),
             ];
-            for (ch, b) in buf.iter_mut().zip(&bands).take(nc.min(8)) {
+            for (ch, b) in buf.iter_mut().zip(bands.iter()) {
                 ch[i] = (b[0] * g[0] + b[1] * g[1] + b[2] * g[2]) * self.makeup;
             }
         }

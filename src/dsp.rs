@@ -6692,6 +6692,17 @@ pub(crate) fn leveler_curve(x: f32, target: f32, max_gain: f32) -> f32 {
 
 /// Editable curve of points in data space (frequency or time on x). Drag a point to move it,
 /// double-click empty space to add one, double-click a point to remove it (two always stay).
+/// Point `i` of a sorted curve moved to `to`, its frequency kept between its neighbours': the
+/// points are sorted again every frame while a drag keeps its index, so a point dragged past a
+/// neighbour made the neighbour jump to the pointer and lose its value (ISSUES #529).
+pub fn move_curve_point(points: &mut [(f32, f32)], i: usize, to: (f32, f32)) {
+    let Some(lo) = (if i == 0 { Some(f32::NEG_INFINITY) } else { points.get(i - 1).map(|p| p.0) }) else { return };
+    let hi = points.get(i + 1).map(|p| p.0).unwrap_or(f32::INFINITY);
+    if let Some(p) = points.get_mut(i) {
+        *p = (crate::audio::fit(to.0, lo, hi), to.1);
+    }
+}
+
 pub fn curve_editor(
     ui: &mut egui::Ui,
     points: &mut Vec<(f32, f32)>,
@@ -6761,7 +6772,7 @@ pub fn curve_editor(
     if resp.dragged()
         && let (Some(i), Some(q)) = (drag, resp.interact_pointer_pos())
             && i < points.len() {
-                points[i] = from_px(q);
+                move_curve_point(points, i, from_px(q));
                 changed = true;
             }
     if resp.drag_stopped() {

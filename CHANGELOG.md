@@ -9,6 +9,27 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.32.13 (2026-12-13)
+
+### Fixed (ISSUES.md)
+- **Effects:** the Multiband Compressor processes every channel of files with more than eight
+  (423); in the FFT Filter and fade-curve editors a point dragged past its neighbour stops there
+  instead of moving the neighbour (529).
+- **Fades:** with "Smooth curves through fade points" off, a fade's segments are straight, on
+  screen and in playback (530).
+- **Effects Rack:** after dragging an effect to another slot or removing one, the picked effects
+  are still the ones you picked (532); automation lanes no longer move onto an effect that was
+  already in the rack, and two builds of one plug-in (VST3 and CLAP) no longer share lanes (610).
+- **Decoder download:** a download is limited to 1 GB and an hour (384), and reading a decoder's
+  version reads at most 64 KB (510).
+- **Icons:** the icon reader understands exponents and compact arc flags (568).
+- **Developer tools:** `--bench results-0.29.2` keeps the full name (566); `check-case.py` finds
+  case mismatches on Windows and runs in the Linux CI (577); the fix-list report no longer calls
+  a clippy run stopped in vendor/ a clean run (584).
+- **Tests and docs:** a test restores the working folder even when it fails (442); a test now
+  really checks that negative-length clips are dropped (473); a comment updated (598). #472 was
+  not a bug (a test now shows it) and moved to FIXED.md.
+
 ## 0.32.12 (2026-12-13)
 
 ### Fixed (ISSUES.md)

@@ -20,8 +20,10 @@ STR = re.compile(r'"((?:assets|icons|packaging|fonts|src|vendor|docs)/[^"]+)"')
 
 
 def exact(p: pathlib.Path) -> bool:
-    """Whether `p` exists with every part in exactly this case."""
-    p = p.resolve()
+    """Whether `p` exists with every part in exactly this case. The path is made absolute as
+    written: `resolve()` returned the case on disk on Windows, so every path matched (REVIEW
+    item 577)."""
+    p = pathlib.Path(os.path.normpath(os.path.abspath(p)))
     parts = p.parts
     cur = pathlib.Path(parts[0])
     for part in parts[1:]:

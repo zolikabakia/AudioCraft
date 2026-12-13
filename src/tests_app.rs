@@ -5819,7 +5819,8 @@ fn clip_preferences_shape_fades_and_overlaps() {
     p.clip_fade_points_smooth = false;
     crate::prefs::set_live(&p);
     let straight = crate::curves::fade_gain(&pts, &[], 0.25, &|x| x as f32);
-    assert!(straight > 0.0 && straight < 0.2, "between the ends when off: {straight}");
+    // straight from (0, 0) to the point (0.5, 0.2): 0.1 halfway (it was a spline, ISSUES #530)
+    assert!((straight - 0.1).abs() < 1e-3, "a straight segment when off: {straight}");
     p.clip_fade_points_smooth = true;
     crate::prefs::set_live(&p);
     let smooth = crate::curves::fade_gain(&pts, &[], 0.25, &|x| x as f32);
