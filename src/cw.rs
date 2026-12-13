@@ -451,6 +451,94 @@ pub fn slider(ui: &mut egui::Ui, name: &str, v: &mut f32, range: std::ops::Range
     r
 }
 
+/// One of AudioCraft's tool windows on craft-ui's own window, `craft_ui_panels::dialog::Dialog`
+/// (CraftLibs task 2, ISSUES #334): modeless, moved by its title band, resized by its edges, its
+/// place and size kept under `key` across runs, with craft's title row and close action. `open`
+/// goes false when it is closed. `size` is the size it first opens at. The body may run twice
+/// in a pass (craft's measuring run, then the real one): a click acts only in the real run, but
+/// any other effect belongs after this returns, set as a flag in the body.
+pub fn tool_window<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut bool, size: egui::Vec2, body: impl FnMut(&mut egui::Ui) -> R) -> Option<R> {
+    tool_window_with(ctx, title, key, open, size, None::<fn(&mut egui::Ui)>, body)
+}
+
+/// [`tool_window`] with a footer across its foot (a window's own buttons: Previous, Next,
+/// Cancel, OK): Escape then closes it, as craft's windows with a footer do (one Escape in a field
+/// first cancels the typing).
+pub fn tool_window_footed<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut bool, size: egui::Vec2, footer: impl FnMut(&mut egui::Ui), body: impl FnMut(&mut egui::Ui) -> R) -> Option<R> {
+    tool_window_with(ctx, title, key, open, size, Some(footer), body)
+}
+
+fn tool_window_with<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut bool, size: egui::Vec2, footer: Option<impl FnMut(&mut egui::Ui)>, mut body: impl FnMut(&mut egui::Ui) -> R) -> Option<R> {
+    use craft_ui::contract::{Bind, ShowContainer as _};
+    if !*open {
+        return None;
+    }
+    let mut out = None;
+    // a parent for the window's own layer: an empty area that takes no input
+    egui::Area::new(egui::Id::unique(("audiocraft_tool_window", key)))
+        .interactable(false)
+        .fixed_pos(egui::Pos2::ZERO)
+        .show(ctx, |ui| {
+            let mut dialog = craft_ui_panels::dialog::Dialog::new(title.to_owned())
+                .modeless()
+                .resizable(true)
+                .overlay(|o| o.size(size).min_size(egui::vec2(280.0, 160.0)))
+                .remember(craft_ui::runtime::memory::SaveKey::named(format!("audiocraft.{key}")))
+                .opened(Bind::bound(&mut *open));
+            if let Some(mut f) = footer {
+                dialog = dialog.footer(move |ui, _| f(ui));
+            }
+            let shown = dialog.show(ui, |ui, _| {
+                // craft's measuring runs (two in some passes) each get ids of their own, so the
+                // real run's scroll areas and grids never clash with them (egui's "Double use"
+                // marks); the real run keeps the same ids pass after pass
+                let salt = if craft_ui::runtime::measure::active(ui.ctx()) {
+                    let nr = ui.ctx().cumulative_pass_nr();
+                    let counter = egui::Id::unique(("audiocraft_tool_window_runs", key));
+                    ui.ctx().data_mut(|d| {
+                        let e = d.get_temp_mut_or_default::<(u64, u32)>(counter);
+                        if e.0 != nr {
+                            *e = (nr, 0);
+                        }
+                        e.1 += 1;
+                        e.1
+                    })
+                } else {
+                    0
+                };
+                ui.push_id(("audiocraft_tool_window_pass", salt), |ui| body(ui)).inner
+            });
+            out = shown.inner;
+        });
+    out
+}
+
+/// Whether a list, menu or dropdown (craft's or egui's) or a modal window is open: they take
+/// Escape, Space and Enter for themselves. A tool window (`tool_window`) is not one of them: a
+/// key pressed while one merely stands open is the app's, as it was in an egui window.
+pub fn popup_or_modal_open(ctx: &egui::Context) -> bool {
+    use craft_ui::runtime::overlay;
+    egui::Popup::is_any_open(ctx) || !overlay::open_popups(ctx).is_empty() || overlay::any_open(ctx, overlay::OpenFilter::Modal)
+}
+
+/// A running job's progress window on craft-ui's own (`craft_ui_panels::dialog::JobProgress`):
+/// modal, `title`, the current `step`, the bar (`None`: one with no measure), a muted `counts`
+/// line, and Cancel (Escape and the close action give it too). True the pass Cancel is chosen.
+pub fn job_progress(ctx: &egui::Context, key: &str, title: &str, step: &str, fraction: Option<f32>, counts: &str) -> bool {
+    let mut cancel = false;
+    egui::Area::new(egui::Id::unique(("audiocraft_job_progress", key)))
+        .interactable(false)
+        .fixed_pos(egui::Pos2::ZERO)
+        .show(ctx, |ui| {
+            let out = craft_ui_panels::dialog::JobProgress::new(title.to_owned(), step.to_owned())
+                .fraction(fraction)
+                .counts(counts.to_owned())
+                .show(ui);
+            cancel = matches!(out.answer, Some(craft_ui_panels::dialog::JobAnswer::Cancel));
+        });
+    cancel
+}
+
 /// The frame of AudioCraft's own windows (Preferences, Help, Relink Media, an effect's window):
 /// the panel surface with a thin edge, round corners and the popup shadow, in the theme's colours.
 pub fn window_frame(ctx: &egui::Context) -> egui::Frame {

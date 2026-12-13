@@ -1279,13 +1279,7 @@ impl App {
         let mut changed = false;
         let eq_title = format!("Track EQ: {}", t.name);
         let mut __shut = false;
-        egui::Window::new(eq_title.clone())
-            .id(egui::Id::unique(("track_eq", id)))
-            .open(&mut open)
-            .resizable(false)
-            .default_width(760.0)
-            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, &eq_title, true) { __shut = true; }
+        crate::cw::tool_window(ctx, &eq_title, "track_eq", &mut open, egui::vec2(760.0, 520.0), |ui| {
                 if t.eq.is_empty() {
                     t.eq = crate::equi::standard_bands();
                 }
@@ -1559,43 +1553,49 @@ impl App {
                         self.snapping = !self.snapping;
                     }
                     self.multi_drag.tool_spots.push((7, targets.rect));
-                    // the snap targets are a real drop-down menu, the same kind (look, place,
-                    // open/close behaviour) as every other drop-down in the app: it opens under
-                    // the arrow, stays open while boxes are ticked, and closes on a click
-                    // anywhere else or on the arrow again
-                    // a click-through popup, not a menu: the corner's tool buttons keep working
-                    // while it is open (a menu would take the click that closes it)
-                    let popup_id = egui::Id::unique("snap_targets_popup");
+                    // the snap targets hang from the arrow in a craft popover (ISSUES #333): it
+                    // stays open while boxes are ticked and closes on the arrow again or a press
+                    // anywhere else, and that press still reaches what is under it, so the corner's
+                    // tool buttons keep working while it is open (a craft menu would take it)
+                    if targets.clicked() {
+                        self.snap_menu_open = !self.snap_menu_open;
+                    }
+                    let mut snap_open = self.snap_menu_open;
                     let mut snap_changed = false;
-                    egui::Popup::menu(&targets)
-                        .id(popup_id)
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .align(egui::RectAlign::BOTTOM_START)
-                        .show(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            crate::cw::text_as(ui, "Snap to", crate::cw::Look::new().caption().muted());
-                            let p = &mut self.prefs;
-                            for (v, label) in [
-                                (&mut p.snap_time_display, "Time display (ruler marks)"),
-                                (&mut p.snap_clip_starts, "Clip starts"),
-                                (&mut p.snap_clip_ends, "Clip ends"),
-                                (&mut p.marker_snap, "Markers"),
-                                (&mut p.snap_playhead, "Playhead"),
-                                (&mut p.snap_session_start, "Session start"),
-                            ] {
-                                snap_changed |= crate::cw::checkbox(ui, v, label).changed();
-                            }
-                            ui.add_space(4.0);
-                            if crate::cw::button(ui, "Snapping Preferences...").clicked() {
-                                open_prefs_multi = true;
-                                ui.close();
-                            }
-                        });
+                    let mut to_prefs = false;
+                    {
+                        use craft_ui::contract::{Bind, ShowContainer as _};
+                        let p = &mut self.prefs;
+                        craft_ui::popover::Popover::new("Snap to", Bind::bound(&mut snap_open))
+                            .opened_by(&targets)
+                            .show(ui, |ui, _| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                crate::cw::text_as(ui, "Snap to", crate::cw::Look::new().caption().muted());
+                                for (v, label) in [
+                                    (&mut p.snap_time_display, "Time display (ruler marks)"),
+                                    (&mut p.snap_clip_starts, "Clip starts"),
+                                    (&mut p.snap_clip_ends, "Clip ends"),
+                                    (&mut p.marker_snap, "Markers"),
+                                    (&mut p.snap_playhead, "Playhead"),
+                                    (&mut p.snap_session_start, "Session start"),
+                                ] {
+                                    snap_changed |= crate::cw::checkbox(ui, v, label).changed();
+                                }
+                                ui.add_space(4.0);
+                                if crate::cw::button(ui, "Snapping Preferences...").clicked() {
+                                    to_prefs = true;
+                                }
+                            });
+                    }
+                    if to_prefs {
+                        snap_open = false;
+                        open_prefs_multi = true;
+                    }
                     // kept for the next start, as Preferences keeps them (ISSUES #555)
                     if snap_changed {
                         crate::prefs::save(&self.prefs);
                     }
-                    self.snap_menu_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+                    self.snap_menu_open = snap_open;
                     let auto = head_tool_sized(
                         &mut r2,
                         HeadGlyph::AutoScroll,

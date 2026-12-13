@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-13: 191 open issues** (0 High, 23 Medium, 168 Low; 70 open, 24 fixed in part, 97 fixed and not verified yet).
+**On 2026-12-13: 191 open issues** (0 High, 23 Medium, 168 Low; 68 open, 24 fixed in part, 99 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -183,8 +183,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 584 | CI | Low | A clippy run stopped by an error in vendor/ is reported as run with 0 errors | Fixed | 2026-12-09 | 2026-12-13 |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
-| 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Open | 2026-11-26 |  |
-| 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Open | 2026-11-26 |  |
+| 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Fixed | 2026-11-26 | 2026-12-13 |
+| 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Fixed | 2026-11-26 | 2026-12-13 |
 | 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Fixed | 2026-12-08 | 2026-12-13 |
 | 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Fixed | 2026-12-08 | 2026-12-13 |
 | 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Fixed | 2026-12-08 | 2026-12-13 |
@@ -1927,16 +1927,18 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 ## Code quality (11: 11 Low)
 
-### - [ ] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
+### - [x] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): The snap targets are a craft `Popover` hung from their arrow; a press outside closes it and still reaches the tool buttons. Test: `tests_app` snap-panel test (it opens, ticks and closes it with the tool buttons answering)
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
 
 Kept on purpose, could go later: the tool buttons beside it must answer while it is open, and a craft menu takes the click that closes it.
 
-### - [ ] 334. egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) (Low)
+### - [x] 334. egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): Preferences, Help, Relink Media, the Rack effect windows and the Track EQ are craft-ui's own window (`craft_ui_panels::dialog::Dialog` through `cw::tool_window`). Test: their app tests (Preferences' Escape rules #451 and #616, Relink, Help, the Rack windows) pass on it
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
 
 Kept on purpose, could go later: their chrome is AudioCraft's craft header and frame (`cw::window_header`, `cw::window_frame`); the window itself is still egui's.

@@ -337,8 +337,27 @@ and why); the look may become craft-libs'.
     `src/ffmpeg.rs` keeps only what that window needs (trust check, version probe, checked
     install). HEVC is read by the same code as the other `TrackDecoder` codecs but has no fixture
     (no HEVC encoder ran here); it is not tested on a real file yet.
-- [ ] **2. Preferences, Help, Relink Media and the effect windows** onto craft-ui (#334), and the
+- [x] **2. Preferences, Help, Relink Media and the effect windows** onto craft-ui (#334), and the
   snap-target popup (#333).
+  - **2026-12-13, done (0.34.0).** These windows are craft-ui's own window now,
+    `craft_ui_panels::dialog::Dialog` (modeless, moved by its title band, resized by its edges,
+    its place and size kept across runs), through `cw::tool_window`: Preferences (its buttons in
+    craft's footer, `cw::tool_window_footed`), Help, Relink Media, the Rack effect windows, the
+    Track EQ and Convert Unsupported Files. Export Video with Mix's progress is craft's
+    `JobProgress` (`cw::job_progress`). The snap targets hang from their arrow in a craft
+    `Popover`: a press outside closes it and still reaches the tool buttons (the reason it had
+    stayed an egui popup: a craft menu takes that press). Two things craft's window changes,
+    handled: its body runs up to three times a frame (measuring runs), so each measuring run
+    gets ids of its own (egui's "Double use" marks); and it takes Escape (a modeless window
+    with a footer closes on it, the search field swallows it), so Preferences reads Escape from
+    the raw input and keeps its own rules (#451, #616). A tool window no longer counts as an
+    open list for Space, Enter and Escape (`cw::popup_or_modal_open`).
+  - **Still egui windows (beyond this task; next candidates):** the Command Palette, the
+    Console, the session compatibility popup's carrier, the dialogs' bare carrier window
+    (`dialogs.rs`), the Amplitude Statistics and Frequency Analysis windows, the separate panel
+    windows (`dock.rs`), Save Changes, the export/mixdown progress (it shows Cancel only where
+    cancelling works, which `JobProgress` doesn't allow) and the AI assistant's Allow window.
+    craft-ui's `PreferencesWindow` pattern could replace Preferences' own layout later.
 - [ ] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once
   (a cache-version bump), and the drawn waveform is checked by screenshot.
 - [ ] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and

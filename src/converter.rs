@@ -692,17 +692,8 @@ impl App {
         let mut sound_only = self.prefs.converter_sound_only;
         let mut skip_taken = self.prefs.converter_skip_taken;
         let mut folder = self.prefs.converter_folder.clone();
-        egui::Window::new("Convert Unsupported Files")
-            .id(egui::Id::unique("converter_window"))
-            .collapsible(false)
-            .resizable(true)
-            .default_width(620.0)
-            .title_bar(false)
-            .frame(crate::cw::window_frame(ctx))
-            .show(ctx, |ui| {
-                if crate::cw::window_header(ui, "Convert Unsupported Files", true) {
-                    open = false;
-                }
+        let mut shut = false;
+        crate::cw::tool_window(ctx, "Convert Unsupported Files", "converter", &mut open, egui::vec2(640.0, 520.0), |ui| {
                 ui.set_min_width(560.0);
                 let look = crate::cw::Look::new();
                 if let Some((p, what)) = &c.asked_for {
@@ -853,10 +844,13 @@ impl App {
                         act.push(Act::OpenConverted);
                     }
                     if crate::cw::button(ui, "Close").clicked() {
-                        open = false;
+                        shut = true;
                     }
                 });
             });
+        if shut {
+            open = false;
+        }
         // the settings are kept for the next time
         if (wav, sound_only, skip_taken, &folder) != (self.prefs.converter_wav, self.prefs.converter_sound_only, self.prefs.converter_skip_taken, &self.prefs.converter_folder) {
             self.prefs.converter_wav = wav;

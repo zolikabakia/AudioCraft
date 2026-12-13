@@ -223,6 +223,18 @@ egui buttons, check boxes, text edits and windows.
 - [x] Per-track automation pickers scoped by track; the Keyboard Shortcuts dialog lists the keymap
 - [x] What is still missing: `docs/MISSING.md` (since 2026-12-07 in the open issues list, `ISSUES(N).md`)
 
+## 9. Windows on craft-ui (CraftLibs task 2, 2026-12-13)
+
+- [x] Preferences, Help, Relink Media, the Rack effect windows, the Track EQ and Convert
+  Unsupported Files: craft-ui's own window (`craft_ui_panels::dialog::Dialog`, modeless) through
+  `cw::tool_window` / `cw::tool_window_footed`, replacing the egui window with a craft header and
+  frame; Export Video with Mix's progress is craft's `JobProgress` (`cw::job_progress`)
+- [x] The snap-target panel: a craft `Popover` hung from its arrow (a press outside closes it and
+  reaches the tool buttons)
+- [ ] Still egui windows: Command Palette, Console, the compatibility popup's carrier, the dialog
+  carrier in `dialogs.rs`, Amplitude Statistics, Frequency Analysis, separate panel windows,
+  Save Changes, the export/mixdown progress, the AI assistant's Allow window
+
 ## Notes
 
 - Number fields in craft dialogs write decimals the way Windows' regional setting does (a comma

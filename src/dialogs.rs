@@ -1114,8 +1114,7 @@ impl App {
         // fields and the footer buttons.
         let craft_shell = is_craft_dialog(&dlg);
         // an Escape pressed while a list or menu is open closes that list, not the dialog
-        let popup_open = egui::Popup::is_any_open(ctx)
-            || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+        let popup_open = crate::cw::popup_or_modal_open(ctx);
 
         let win = egui::Window::new(if craft_shell { "" } else { title.as_str() })
             .id(egui::Id::unique(("dialog", title.as_str())))

@@ -9,6 +9,18 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.34.0 (2026-12-13)
+
+### Changed: windows on craft-ui (CraftLibs task 2)
+- **Preferences, Help, Relink Media, the Rack effect windows, the Track EQ and Convert
+  Unsupported Files** open in craft-ui's own window: moved by the title, resized by the edges,
+  where you left them next time. Preferences' buttons stand in the window's footer.
+- **Export Video with Mix** shows its progress in craft-ui's progress window.
+- **The snap targets** (the arrow beside the magnet in the Multitrack editor) open a craft
+  popover; the tool buttons beside it still answer while it is open.
+- Escape in Preferences behaves as before: it clears the search first, a field keeps it, and
+  then it closes the window (ISSUES #333, #334).
+
 ## 0.33.0 (2026-12-13)
 
 ### Changed: no more FFmpeg inside AudioCraft (CraftLibs task 1)

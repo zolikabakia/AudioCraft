@@ -236,6 +236,8 @@ pub struct Extras {
     pub help_topic: Option<&'static str>,
     /// The Convert Unsupported Files window, while it is open.
     pub converter: Option<crate::converter::Converter>,
+    /// Escape was pressed this frame (read from the raw input, before craft-ui takes it).
+    pub escape_pressed: bool,
     /// A colour-space warning already shown for this video.
     pub color_asked: Option<PathBuf>,
     /// Space and Enter presses `claim_button_keys` took: only their releases are taken too.
@@ -336,6 +338,7 @@ impl Default for Extras {
             splitters: Vec::new(),
             help_topic: None,
             converter: None,
+            escape_pressed: false,
             color_asked: None,
             claimed_keys: Vec::new(),
             speech_previewing: false,
@@ -829,9 +832,7 @@ impl App {
         let mut open = true;
         let mut run: Option<&'static str> = None;
         let mut pick: Option<&'static str> = None;
-        let mut __shut = false;
-        egui::Window::new("AudioCraft Help").id(egui::Id::unique("help_window")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 460.0]).resizable(true).collapsible(false).title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, "AudioCraft Help", true) { __shut = true; }
+        crate::cw::tool_window(ctx, "AudioCraft Help", "help", &mut open, egui::vec2(640.0, 460.0), |ui| {
             ui.horizontal(|ui| {
                 crate::cw::label(ui, "Search:");
                 crate::cw::text_field(ui, &mut self.extra.help_query, "e.g. fade, noise, record", 300.0);
@@ -868,7 +869,6 @@ impl App {
                 }
             });
         });
-        if __shut { open = false; }
         if let Some(p) = pick {
             self.extra.help_topic = Some(p);
         }
@@ -1248,35 +1248,7 @@ impl App {
         let fraction = job.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10_000.0;
         let name = job.path.display().to_string();
         let secs = job.started.elapsed().as_secs_f64();
-        let mut cancel = false;
-        egui::Window::new("Exporting Video")
-            .id(egui::Id::unique("video_export_progress"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .title_bar(false)
-            .frame(crate::cw::window_frame(ctx))
-            .show(ctx, |ui| {
-                let _ = crate::cw::window_header(ui, "Exporting Video", false);
-                ui.set_min_width(360.0);
-                crate::cw::text_as(ui, &name, crate::cw::Look::new().strong());
-                ui.add_space(6.0);
-                {
-                    use craft_ui::contract::Show as _;
-                    ui.allocate_ui_with_layout(egui::vec2(360.0, 14.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.set_min_width(360.0);
-                        craft_ui::display::Progress::new(fraction).show(ui);
-                    });
-                }
-                ui.add_space(4.0);
-                crate::cw::text_as(ui, format!("{:.0} %  ·  {secs:.0} s", fraction * 100.0), crate::cw::Look::new().caption().muted());
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if crate::cw::button(ui, "Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        let cancel = crate::cw::job_progress(ctx, "video_export", "Exporting Video", &name, Some(fraction), &format!("{secs:.0} s"));
         if cancel {
             job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }

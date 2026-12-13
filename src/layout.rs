@@ -232,6 +232,9 @@ impl eframe::App for App {
     /// `:h` only moves the pointer to) those points at those frames, so a shot can show an open
     /// menu or a hovered item.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // an Escape pressed this frame, seen before craft-ui's fields and windows take it: the
+        // Preferences window decides with it what Escape does there (ISSUES.md #451, #616)
+        self.extra.escape_pressed = raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Escape, pressed: true, .. }));
         self.claim_button_keys(ctx, raw);
         clipboard_events_as_keys(ctx, raw, self.editor_canvas);
         // craft-ui's root values before every pass: the guidelines' look pinned to AudioCraft's
@@ -544,8 +547,7 @@ impl App {
             || self.palette.is_some()
             || self.close_queue.is_some()
             || self.extra.key_recording.is_some()
-            || egui::Popup::is_any_open(ctx)
-            || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+            || crate::cw::popup_or_modal_open(ctx);
         if typing || busy {
             return;
         }

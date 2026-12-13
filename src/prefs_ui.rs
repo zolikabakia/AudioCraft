@@ -313,7 +313,7 @@ impl App {
         // (the search field has the keys from the start: with nothing typed in it, Esc still
         // closes the window)
         let typing = ctx.text_edit_focused() || ctx.egui_wants_keyboard_input();
-        let list_open = egui::Popup::is_any_open(ctx) || craft_ui::runtime::overlay::any_open(ctx, craft_ui::runtime::overlay::OpenFilter::Keys);
+        let list_open = crate::cw::popup_or_modal_open(ctx);
         // which field has the keys: the search, or another one (a folder, the port). Esc in
         // another field never cancels the window (it reverted every change), and only Esc in
         // the search clears the search (ISSUES.md #616)
@@ -323,15 +323,38 @@ impl App {
         let esc_held = list_open || other_field || !query.is_empty();
         let mut search_rect: Option<egui::Rect> = None;
         let query_before = query.clone();
-        let win = egui::Window::new("Preferences")
-            .id(egui::Id::unique("preferences_window"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, "Preferences", true) { __shut = true; }
+        // the window's buttons stand in its footer: Escape closes it there, as Cancel does
+        let (f_ok, f_cancel, f_reset, f_step) = (std::cell::Cell::new(false), std::cell::Cell::new(false), std::cell::Cell::new(false), std::cell::Cell::new(0i32));
+        let cat_now = cat;
+        let footer = |ui: &mut egui::Ui| {
+            ui.horizontal(|ui| {
+                if craft_ui::buttons::Button::new("Reset Preferences")
+                    .tooltip("Every preference back to its default (Cancel undoes it)")
+                    .show(ui)
+                    .clicked()
+                {
+                    f_reset.set(true);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if craft_ui::buttons::Button::new("OK").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
+                        f_ok.set(true);
+                    }
+                    if craft_ui::buttons::Button::new("Cancel").show(ui).clicked() {
+                        f_cancel.set(true);
+                    }
+                    ui.add_space(12.0);
+                    let can_next = cat_now + 1 < CATEGORIES.len();
+                    if craft_ui::buttons::Button::new("Next").enabled(can_next).show(ui).clicked() && can_next {
+                        f_step.set(1);
+                    }
+                    let can_prev = cat_now > 0;
+                    if craft_ui::buttons::Button::new("Previous").enabled(can_prev).show(ui).clicked() && can_prev {
+                        f_step.set(-1);
+                    }
+                });
+            });
+        };
+        let win = crate::cw::tool_window_footed(ctx, "Preferences", "preferences", &mut open, egui::vec2(760.0, 640.0), footer, |ui| {
                 ui.set_width(740.0);
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -394,36 +417,19 @@ impl App {
                             });
                     });
                 });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if craft_ui::buttons::Button::new("Reset Preferences")
-                        .tooltip("Every preference back to its default (Cancel undoes it)")
-                        .show(ui)
-                        .clicked()
-                    {
-                        reset = true;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if craft_ui::buttons::Button::new("OK").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
-                            ok = true;
-                        }
-                        if craft_ui::buttons::Button::new("Cancel").show(ui).clicked() {
-                            cancel = true;
-                        }
-                        ui.add_space(12.0);
-                        let can_next = cat + 1 < CATEGORIES.len();
-                        if craft_ui::buttons::Button::new("Next").enabled(can_next).show(ui).clicked() && can_next {
-                            cat += 1;
-                        }
-                        let can_prev = cat > 0;
-                        if craft_ui::buttons::Button::new("Previous").enabled(can_prev).show(ui).clicked() && can_prev {
-                            cat -= 1;
-                        }
-                    });
-                });
+                // where the window is: Escape in a field inside it is that field's (ISSUES.md #616)
+                ui.min_rect()
             });
-        self.extra.prefs_window_rect = win.map(|w| w.response.rect);
+        self.extra.prefs_window_rect = win;
         if __shut { open = false; }
+        ok |= f_ok.get();
+        cancel |= f_cancel.get();
+        reset |= f_reset.get();
+        match f_step.get() {
+            1 if cat + 1 < CATEGORIES.len() => cat += 1,
+            -1 if cat > 0 => cat -= 1,
+            _ => {}
+        }
         if reset {
             p = Prefs::default();
         }
@@ -433,7 +439,13 @@ impl App {
             return;
         }
         self.extra.prefs_search_rect = search_rect;
-        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        // taken once: a frame's second pass must not count the same Escape again
+        let esc = std::mem::take(&mut self.extra.escape_pressed) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        // the craft window closes on an Escape with its footer; one that belonged to a field or a
+        // list (the search's text, another field, an open list) keeps it open (ISSUES.md #451, #616)
+        if !open && esc && esc_held {
+            open = true;
+        }
         // Esc in the search field clears the search (if the field left it), and keeps the window
         // (an Esc that closed a list, or left another field, leaves the search as it is)
         if esc && !other_field && !list_open && query == query_before && !query.is_empty() {

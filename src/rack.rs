@@ -900,15 +900,7 @@ impl App {
         let mut want_editor = false;
         let title = format!("Rack Effect - {}", slots[i].effect.name());
         let mut __shut = false;
-        egui::Window::new(title.clone())
-            .id(egui::Id::unique(("rack_effect", format!("{t:?}"), i)))
-            .open(&mut open)
-            // fitted to its contents, like the effect dialogs: resizing it left the effect's
-            // controls at their size in a bigger or clipped frame
-            .resizable(false)
-            .default_width(560.0)
-            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, &title, true) { __shut = true; }
+        crate::cw::tool_window(ctx, &title, &format!("rack_effect_{i}"), &mut open, egui::vec2(560.0, 520.0), |ui| {
                 let s = &mut slots[i];
                 // presets of this effect: its defaults, the person's saved ones, or (Custom)
                 let ename = s.effect.name().to_string();

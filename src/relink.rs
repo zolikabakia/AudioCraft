@@ -485,14 +485,7 @@ impl App {
         // every file that was missing is linked again: say so plainly
         let all_found = started > 0 && offline_n == 0;
         let mut __shut = false;
-        egui::Window::new("Relink Media")
-            .id(egui::Id::unique("relink_media"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_width(680.0)
-            .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, "Relink Media", true) { __shut = true; }
+        crate::cw::tool_window(ctx, "Relink Media", "relink_media", &mut open, egui::vec2(680.0, 520.0), |ui| {
                 let Some(st) = self.relink.as_mut() else {
                     return;
                 };
