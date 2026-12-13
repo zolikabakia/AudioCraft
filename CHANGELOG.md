@@ -9,6 +9,17 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.1 (2026-12-13)
+
+### Fixed: faster with tool windows open
+- **Windows on craft-ui** (Preferences, Help, the converter, the Console and the others) laid
+  out their contents up to three times a frame; now once.
+- **Help** draws only the commands in view in its list, not all of them: with Help open, a
+  frame took about 9 ms more than without it, now well under 1 ms.
+- **Convert Unsupported Files** no longer looks for FFmpeg on disk twice every frame (once a
+  second, and at once after a download, a removal or a choice).
+- The test suite's slowest tests are about 30 % faster (ISSUES #645, fixed in part).
+
 ## 0.36.0 (2026-12-13)
 
 ### Changed: three more windows on craft-ui

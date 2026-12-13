@@ -503,6 +503,10 @@ pub struct Converter {
     pub run: Option<Run>,
     pub note: String,
     pub version: Option<String>,
+    /// When the window last looked on disk: the FFmpeg in use and whether a downloaded copy is
+    /// there. Looked again after a second, or at once after anything that changes them (the
+    /// window looked twice every frame; ISSUES #645).
+    pub found: Option<(std::time::Instant, Option<PathBuf>, bool)>,
 }
 
 /// A background job: its answer, progress (0..10,000) and cancel switch.
@@ -533,7 +537,7 @@ impl App {
                 }
             }
             None => {
-                self.extra.converter = Some(Converter { items, asked_for: None, confirm: None, download: None, run: None, note: String::new(), version });
+                self.extra.converter = Some(Converter { items, asked_for: None, confirm: None, download: None, run: None, note: String::new(), version, found: None });
             }
         }
     }
@@ -644,6 +648,7 @@ impl App {
                     c.download = None;
                     c.version = check_ffmpeg(&exe).ok();
                     c.note = format!("FFmpeg is ready: {}", exe.display());
+                    c.found = None;
                     chosen = Some(exe);
                 }
                 Ok(Err(e)) => {
@@ -701,9 +706,14 @@ impl App {
     /// The converter window, drawn each frame while it is open.
     pub fn converter_window(&mut self, ctx: &egui::Context) {
         self.converter_poll();
+        if let Some(c) = &mut self.extra.converter
+            && c.found.as_ref().is_none_or(|f| f.0.elapsed() >= std::time::Duration::from_secs(1))
+        {
+            c.found = Some((std::time::Instant::now(), current_ffmpeg(&self.prefs), builds().iter().any(|b| downloaded(b).is_some())));
+        }
         let Some(c) = &self.extra.converter else { return };
         let busy = c.run.is_some();
-        let ffmpeg = current_ffmpeg(&self.prefs);
+        let (ffmpeg, has_downloaded) = c.found.as_ref().map(|f| (f.1.clone(), f.2)).unwrap_or_default();
         let mut act: Vec<Act> = Vec::new();
         let mut open = true;
         let downloads = builds();
@@ -791,7 +801,7 @@ impl App {
                         if crate::cw::button(ui, "Use My Own...").on_hover_text("Choose an ffmpeg program already on this computer").clicked() {
                             act.push(Act::ChooseOwn);
                         }
-                        if downloads.iter().any(|b| downloaded(b).is_some()) && crate::cw::button(ui, "Remove Downloaded Copy").clicked() {
+                        if has_downloaded && crate::cw::button(ui, "Remove Downloaded Copy").clicked() {
                             act.push(Act::RemoveDownloaded);
                         }
                     });
@@ -903,6 +913,10 @@ impl App {
 
     /// What a click in the converter window asked for.
     pub fn converter_act(&mut self, a: Act) {
+        // what it does may change the FFmpeg in use: the window looks on disk again
+        if let Some(c) = &mut self.extra.converter {
+            c.found = None;
+        }
         let note = |app: &mut App, s: String| {
             if let Some(c) = &mut app.extra.converter {
                 c.note = s;

@@ -488,11 +488,21 @@ fn tool_window_with<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut b
             if let Some(mut f) = footer {
                 dialog = dialog.footer(move |ui, _| f(ui));
             }
+            let size_key = egui::Id::unique(("audiocraft_tool_window_size", key));
             let shown = dialog.show(ui, |ui, _| {
+                let measuring = craft_ui::runtime::measure::active(ui.ctx());
+                // a measuring run only asks how much room the contents take: the last real run's
+                // size answers it, so a window's contents are laid out once a frame, not up to
+                // three times (Help laid out its whole page three times, 9 ms a frame; ISSUES
+                // #645). Only a window's first frame measures them for real.
+                if measuring && let Some(size) = ui.ctx().data(|d| d.get_temp::<egui::Vec2>(size_key)) {
+                    ui.allocate_space(size);
+                    return None;
+                }
                 // craft's measuring runs (two in some passes) each get ids of their own, so the
                 // real run's scroll areas and grids never clash with them (egui's "Double use"
                 // marks); the real run keeps the same ids pass after pass
-                let salt = if craft_ui::runtime::measure::active(ui.ctx()) {
+                let salt = if measuring {
                     let nr = ui.ctx().cumulative_pass_nr();
                     let counter = egui::Id::unique(("audiocraft_tool_window_runs", key));
                     ui.ctx().data_mut(|d| {
@@ -506,9 +516,14 @@ fn tool_window_with<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut b
                 } else {
                     0
                 };
-                ui.push_id(("audiocraft_tool_window_pass", salt), |ui| body(ui)).inner
+                let run = ui.push_id(("audiocraft_tool_window_pass", salt), |ui| body(ui));
+                if !measuring {
+                    let size = run.response.rect.size();
+                    ui.ctx().data_mut(|d| d.insert_temp(size_key, size));
+                }
+                Some(run.inner)
             });
-            out = shown.inner;
+            out = shown.inner.flatten();
         });
     out
 }

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-13: 183 open issues** (0 High, 21 Medium, 162 Low; 66 open, 23 fixed in part, 94 fixed and not verified yet).
+**On 2026-12-13: 183 open issues** (0 High, 21 Medium, 162 Low; 65 open, 24 fixed in part, 94 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -166,7 +166,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed | 2026-12-12 | 2026-12-13 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
-| 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Open | 2026-12-13 |  |
+| 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed | 2026-12-08 | 2026-12-13 |
 | 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Fixed | 2026-12-09 | 2026-12-13 |
 | 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Fixed | 2026-12-09 | 2026-12-13 |
@@ -1747,9 +1747,10 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** handle the open-files event (e.g. through winit's macOS hooks) and pass the paths to `open_path`; then declare the document types again. **Test:** needs a Mac: a file opened from Finder opens in AudioCraft.
 
-### - [ ] 645. The full test run is near the 120 s limit and sometimes past it (Low)
+### - [x] 645. The full test run is near the 120 s limit and sometimes past it (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-13, 0.36.1: a profile of the test frames (timers around `App::ui`'s parts) found the cost in open tool windows, not in the editors: craft's window ran a window's whole contents up to three times a frame (two measuring runs), the Help list laid out all of its ~400 rows, and the converter looked for FFmpeg on disk twice a frame. Now a measuring run answers with the last real run's size (`cw::tool_window_with`), the Help list draws only the rows in view (`show_rows`), and the converter looks on disk once a second or after a change. An idle frame with Help, the Console and the converter open went from 17 to 6 ms; back to back on one machine, `every_command_on_odd_audio` went from 34-37 s to 24-29 s and `every_command_with_a_file_open` from 7-10 s to 5-6 s. The suite took 107 s afterwards: still near the limit when the machine is busy. Test: none (timings, measured)
 - **Found:** 2026-12-13, 0.36.0 (timing the suite with `--report-time`)
 
 Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads=1` (AGENTS.md: kill a run past 120 s). The "every command" tests take about 42 s of it: `every_command_on_odd_audio` 23 s (5 odd files x about 400 commands x 3 drawn frames of about 4 ms at 1600 x 1000), `every_command_with_a_file_open`, `..._in_a_multitrack_session` and `..._with_nothing_open` about 4.8 s each, `clicking_everywhere_never_panics` 5.4 s. Cutting their frames or files would weaken them.

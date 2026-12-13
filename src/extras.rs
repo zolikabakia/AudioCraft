@@ -826,6 +826,10 @@ impl App {
 
     /// The Help window: search every command and read what it does, where it is and its shortcut.
     pub fn help_window(&mut self, ctx: &egui::Context) {
+        /// The height the last drawn list row had (24 pt before one is drawn).
+        fn ui_row_height(ctx: &egui::Context, key: egui::Id) -> f32 {
+            ctx.data(|d| d.get_temp::<f32>(key)).filter(|h| h.is_finite() && *h > 0.0).unwrap_or(24.0)
+        }
         let Some(topic) = self.extra.help_topic else {
             return;
         };
@@ -840,9 +844,19 @@ impl App {
             ui.separator();
             ui.columns(2, |cols| {
                 let hits = if self.extra.help_query.trim().is_empty() { crate::commands::all().collect::<Vec<_>>() } else { App::help_matches(&self.extra.help_query) };
-                egui::ScrollArea::vertical().id_salt("help_list").max_height(380.0).show(&mut cols[0], |ui| {
-                    for c in hits {
-                        if crate::cw::list_row(ui, c.id == topic, c.title).clicked() {
+                // only the rows in view are laid out (all of them, about 400 craft buttons, took
+                // most of a frame while Help was open; ISSUES #645); their height is the one the
+                // last row drawn had
+                let row_key = egui::Id::unique("audiocraft_help_row_height");
+                let row_h = ui_row_height(cols[0].ctx(), row_key);
+                egui::ScrollArea::vertical().id_salt("help_list").max_height(380.0).show_rows(&mut cols[0], row_h, hits.len(), |ui, rows| {
+                    for c in hits.get(rows).unwrap_or_default() {
+                        let row = crate::cw::list_row(ui, c.id == topic, c.title);
+                        let h = row.rect.height();
+                        if h > 0.0 {
+                            ui.ctx().data_mut(|d| d.insert_temp(row_key, h));
+                        }
+                        if row.clicked() {
                             pick = Some(c.id);
                         }
                     }
