@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.34.0"
+version = "0.35.0"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -27,7 +27,7 @@ getrandom = "0.3"
 # d3625865919f5d5737c812bca7faf667d1168bc5 (main, 2026-12-13) (see docs/CRAFT-LIBS.md)
 # audio files, and since task 1 of docs/CRAFT-LIBS.md also the sound of videos and the MP3 / AAC /
 # Opus encoders behind MP3 and AAC export and Export Video with Mix
-craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "flac-decode", "encode"] }
+craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "flac-decode", "encode", "peaks"] }
 # videos (task 1, replacing the bundled FFmpeg): the MP4/MOV, Matroska/WebM, AVI, MPEG-TS/PS and Ogg
 # demuxers and the MP4, Matroska and AVI muxers, and the picture decoders
 craft-media = { path = "vendor/craft-libs/crates/media", features = ["isobmff", "matroska", "avi", "mpegts", "ogg"] }

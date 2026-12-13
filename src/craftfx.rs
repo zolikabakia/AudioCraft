@@ -15,6 +15,15 @@ use std::sync::OnceLock;
 pub const PREFIX: &str = "craft:";
 
 /// The craft-libs effect that replaces a SoundCraft built-in in a saved session.
+/// The SoundCraft built-in effects that open as craft-libs effects. Their own code left
+/// `vendor/soundcraft-dsp` in 0.35 (CraftLibs task 4); a saved session naming one opens on the
+/// craft effect `migrate` gives (the test checks that against this list).
+#[cfg(test)]
+pub const OLD_IDS: [&str; 19] = [
+    "eq_1band", "eq_7band", "compressor", "expander_gate", "de_esser", "maximizer", "room_reverb", "plate_reverb", "mod_delay",
+    "chorus", "flanger", "phaser", "pitch_shifter", "gain", "trim", "invert", "dither", "saturator", "signal_generator",
+];
+
 pub fn migrate(old: &str) -> Option<&'static str> {
     Some(match old {
         "eq_1band" => "craft:parametric_eq",
@@ -288,10 +297,13 @@ mod tests {
     /// id points at a craft effect that exists, and an effect at its defaults passes sound.
     #[test]
     fn old_builtin_ids_open_on_craft_effects() {
-        for old in soundcraft_dsp::plugins().iter().map(|i| i.id) {
-            if let Some(new) = migrate(old) {
-                assert!(info(new).is_some(), "{old} -> {new}");
-            }
+        for old in OLD_IDS {
+            let new = migrate(old).unwrap_or_else(|| panic!("{old} has a craft effect"));
+            assert!(info(new).is_some(), "{old} -> {new}");
+            assert!(soundcraft_dsp::create(old).is_none(), "{old}'s own code is gone");
+        }
+        for kept in soundcraft_dsp::plugins() {
+            assert!(migrate(kept.id).is_none(), "{} has no craft effect, so it stays", kept.id);
         }
         let mut p = create(migrate("compressor").unwrap_or_default()).expect("compressor");
         let mut io = tone(1024);

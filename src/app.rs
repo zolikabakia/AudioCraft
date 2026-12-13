@@ -577,7 +577,7 @@ impl AudioFile {
             return;
         }
         // keep the outgoing pyramid for Undo/Redo (only states still in the history)
-        if self.peaks_ptr != 0 && !self.peaks.levels.is_empty() {
+        if self.peaks_ptr != 0 && !self.peaks.is_empty() {
             let old = std::mem::take(&mut self.peaks);
             self.peaks_cache.retain(|(q, _)| *q != self.peaks_ptr);
             self.peaks_cache.push((self.peaks_ptr, old));

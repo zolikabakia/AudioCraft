@@ -457,61 +457,95 @@ pub fn save_wav(path: &Path, d: &AudioData, bits: u16, float: bool) -> Result<()
     write_atomic(path, &wav_bytes(d, bits, float)?)
 }
 
-/// Multi-resolution min/max peaks for fast waveform drawing.
-#[derive(Default)]
+/// Multi-resolution min/max peaks for fast waveform drawing: craft-audio's overview
+/// (`peak_file::PeakLevels`, built by its `PeakBuilder`). A long file's overview after an edit is
+/// built in parts of [`PEAK_PART`] frames on a few threads (craft's builder is one pass on one
+/// thread; one part for a 20-minute take paused the window after every edit); an opened file gets
+/// one overview of the whole file, built off the window's thread, which the media cache saves as
+/// a craft peak file (`peakcache.rs`). No parts (no channels, more than craft's 256, or no room):
+/// the waveform is drawn from the samples themselves.
+#[derive(Default, Clone)]
 pub struct Peaks {
-    /// levels[l][ch] = Vec<(min,max)> with block size BLOCKS[l]
-    pub levels: Vec<Vec<Vec<(f32, f32)>>>,
+    /// (first frame, overview of the frames from there), in order and back to back.
+    parts: Vec<(usize, craft_audio::peak_file::PeakLevels)>,
 }
 
-pub const BLOCKS: [usize; 3] = [64, 1024, 16384];
+/// Frames per finest bucket, and finer buckets merged into one of the next level: 64, 1024,
+/// 16384 ... frames per bucket, the steps AudioCraft's own overview had.
+pub const PEAK_BUCKET: u32 = 64;
+pub const PEAK_FANOUT: u16 = 16;
+/// Frames per part of an overview built on several threads (about 87 s at 48 kHz).
+pub const PEAK_PART: usize = 1 << 22;
 
 impl Peaks {
-    pub fn build(d: &AudioData) -> Peaks {
-        let mut levels = Vec::new();
-        // level 0 from raw samples; long files split the work over a few threads so a 20-minute
-        // take is ready in a blink after an edit
-        let block0 = |c: &[f32]| -> Vec<(f32, f32)> {
-            c.chunks(BLOCKS[0])
-                .map(|b| {
-                    b.iter()
-                        .fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)))
-                })
-                .collect()
-        };
-        let parallel = |c: &Vec<f32>| -> Vec<(f32, f32)> {
-            const PART: usize = BLOCKS[0] * 16384;
-            if c.len() < PART * 2 {
-                return block0(c);
-            }
-            // the parts over at most `par::threads()` threads, in order: one thread per part
-            // started hundreds for a long file, and a refused one panicked (ISSUES.md #369)
-            let parts: Vec<&[f32]> = c.chunks(PART).collect();
-            crate::par::map(parts.len(), || (), |_, i| block0(parts[i])).into_iter().flatten().collect()
-        };
-        let l0: Vec<Vec<(f32, f32)>> = d.ch.iter().map(parallel).collect();
-        levels.push(l0);
-        for l in 1..BLOCKS.len() {
-            let f = BLOCKS[l] / BLOCKS[l - 1];
-            let prev = &levels[l - 1];
-            let next: Vec<Vec<(f32, f32)>> = prev
-                .iter()
-                .map(|c| {
-                    c.chunks(f)
-                        .map(|b| {
-                            b.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &(a, z)| {
-                                (lo.min(a), hi.max(z))
-                            })
-                        })
-                        .collect()
-                })
-                .collect();
-            levels.push(next);
-        }
-        Peaks { levels }
+    fn options() -> craft_audio::peak_file::PeakOptions {
+        craft_audio::peak_file::PeakOptions::default().with_frames_per_bucket(PEAK_BUCKET).with_fanout(PEAK_FANOUT)
     }
 
-    /// Min/max over frame range [a,b) for channel c.
+    /// craft's overview of frames [a, b) of `d`.
+    fn build_part(d: &AudioData, a: usize, b: usize) -> Option<craft_audio::peak_file::PeakLevels> {
+        let chans = u16::try_from(d.channels()).ok()?;
+        let mut builder = craft_audio::peak_file::PeakBuilder::new(chans, Self::options()).ok()?;
+        let mut at = a;
+        while at < b {
+            let end = (at + (1 << 16)).min(b);
+            let parts: Vec<&[f32]> = d.ch.iter().map(|c| c.get(at..end).unwrap_or_default()).collect();
+            builder.push_planar(&parts).ok()?;
+            at = end;
+        }
+        builder.finish().ok()
+    }
+
+    /// The overview of `d`; a long one in parts on at most `par::threads()` threads (ISSUES #369:
+    /// one thread per part started hundreds and a refused one panicked).
+    pub fn build(d: &AudioData) -> Peaks {
+        let n = d.frames();
+        if n < PEAK_PART * 2 {
+            return Self::build_whole(d);
+        }
+        let starts: Vec<usize> = (0..n).step_by(PEAK_PART).collect();
+        let built = crate::par::map(starts.len(), || (), |_, i| Self::build_part(d, starts[i], (starts[i] + PEAK_PART).min(n)));
+        let parts: Option<Vec<_>> = starts.iter().zip(built).map(|(&s, l)| Some((s, l?))).collect();
+        Peaks { parts: parts.unwrap_or_default() }
+    }
+
+    /// The overview of `d` in one part, the one the media cache saves.
+    pub fn build_whole(d: &AudioData) -> Peaks {
+        Peaks::from_whole(Self::build_part(d, 0, d.frames()))
+    }
+
+    pub fn from_whole(levels: Option<craft_audio::peak_file::PeakLevels>) -> Peaks {
+        Peaks { parts: levels.map(|l| vec![(0, l)]).unwrap_or_default() }
+    }
+
+    /// The overview when it is one part (built by `build_whole`).
+    pub fn whole(&self) -> Option<&craft_audio::peak_file::PeakLevels> {
+        match self.parts.as_slice() {
+            [(0, l)] => Some(l),
+            _ => None,
+        }
+    }
+
+    /// No overview to draw from.
+    pub fn is_empty(&self) -> bool {
+        self.parts.iter().all(|(_, l)| l.levels().is_empty())
+    }
+
+    /// Whether the parts cover `d` exactly.
+    fn fits(&self, d: &AudioData) -> bool {
+        let mut next = 0usize;
+        for (start, l) in &self.parts {
+            if *start != next || usize::from(l.channels()) != d.channels() {
+                return false;
+            }
+            next = start.saturating_add(l.frames() as usize);
+        }
+        !self.parts.is_empty() && next == d.frames()
+    }
+
+    /// Min/max over frame range [a,b) for channel c: in each part it touches, from the coarsest
+    /// level whose buckets fit twice in the range there, or from the samples for short ranges
+    /// (and when the overview doesn't match the audio).
     pub fn range(&self, d: &AudioData, c: usize, a: usize, b: usize) -> Option<(f32, f32)> {
         let n = d.frames();
         let a = a.min(n);
@@ -519,38 +553,37 @@ impl Peaks {
         if b <= a || c >= d.channels() {
             return None;
         }
-        let span = b - a;
-        let mut lvl: Option<usize> = None;
-        for (l, &bs) in BLOCKS.iter().enumerate() {
-            if span >= bs * 2 {
-                lvl = Some(l);
-            }
+        let merge = |(lo, hi): (f32, f32), (x, y): (f32, f32)| (lo.min(x), hi.max(y));
+        let raw = |a: usize, b: usize| d.ch[c].get(a..b).map(|s| s.iter().fold((f32::MAX, f32::MIN), |m, &v| merge(m, (v, v))));
+        if !self.fits(d) {
+            return raw(a, b);
         }
-        match lvl {
-            None => {
-                let s = &d.ch[c][a..b];
-                Some(
-                    s.iter()
-                        .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v))),
-                )
+        let ch = d.channels();
+        let mut acc: Option<(f32, f32)> = None;
+        for (start, lv) in &self.parts {
+            let end = start + lv.frames() as usize;
+            let (pa, pb) = (a.max(*start), b.min(end));
+            if pb <= pa {
+                continue;
             }
-            Some(l) => {
-                let bs = BLOCKS[l];
-                let lv = self.levels.get(l)?.get(c)?;
-                let ia = a / bs;
-                let ib = b.div_ceil(bs).min(lv.len());
-                if ib <= ia {
-                    return None;
+            let (la, lb) = (pa - start, pb - start);
+            let span = (lb - la) as u64;
+            let pick = lv.levels().iter().enumerate().rev().find(|(_, info)| span >= info.frames_per_bucket.saturating_mul(2));
+            let got = match pick {
+                Some((l, info)) => {
+                    let fb = usize::try_from(info.frames_per_bucket).ok()?.max(1);
+                    let ia = la / fb;
+                    let ib = lb.div_ceil(fb).min(usize::try_from(info.buckets).ok()?);
+                    let buckets = lv.level(l)?.get(ia * ch..ib * ch)?;
+                    buckets.iter().skip(c).step_by(ch).map(|k| (k.min, k.max)).reduce(merge)
                 }
-                Some(
-                    lv[ia..ib]
-                        .iter()
-                        .fold((f32::MAX, f32::MIN), |(lo, hi), &(x, y)| {
-                            (lo.min(x), hi.max(y))
-                        }),
-                )
+                None => raw(pa, pb),
+            };
+            if let Some(g) = got {
+                acc = Some(acc.map_or(g, |m| merge(m, g)));
             }
         }
+        acc
     }
 }
 
@@ -738,12 +771,19 @@ fn wav_bytes(d: &AudioData, bits: u16, float: bool) -> Result<Vec<u8>, String> {
     if data_len > (u32::MAX - 64) as usize {
         return Err("the audio is too long for a WAV file (4 GB); save it as 32-bit float or split it".into());
     }
+    Ok(craft_audio::pcm_wav_file(&pcm_le(d, bits), chs, d.rate, bits))
+}
+
+/// `d` quantized (and dithered, Preferences > Data) to WAV-style integer PCM of `bits` (8, 16, 24
+/// or 32): interleaved, little-endian, 8-bit unsigned. The WAV and AIFF writers both store this.
+fn pcm_le(d: &AudioData, bits: u16) -> Vec<u8> {
+    let bytes_per = usize::from(bits / 8);
     let maxv = ((1i64 << (bits - 1)) - 1) as f32;
     let mut dz = Dither::new(crate::prefs::dither_lsb());
-    let mut pcm = Vec::with_capacity(data_len);
-    for i in 0..n {
+    let mut pcm = Vec::with_capacity(d.frames().saturating_mul(d.channels()).saturating_mul(bytes_per));
+    for i in 0..d.frames() {
         for c in &d.ch {
-            let q = quantize(c[i], maxv, &mut dz);
+            let q = quantize(c.get(i).copied().unwrap_or(0.0), maxv, &mut dz);
             if bits == 8 {
                 // 8-bit WAV samples are unsigned
                 pcm.push((q + 128).clamp(0, 255) as u8);
@@ -752,7 +792,7 @@ fn wav_bytes(d: &AudioData, bits: u16, float: bool) -> Result<Vec<u8>, String> {
             }
         }
     }
-    Ok(craft_audio::pcm_wav_file(&pcm, chs, d.rate, bits))
+    pcm
 }
 
 /// Civil date and time (UTC) for BWF metadata, without extra dependencies.
@@ -922,22 +962,10 @@ pub fn wav_has_chunk(head: &[u8], id: &[u8; 4]) -> bool {
     false
 }
 
-fn ext80(rate: f64) -> [u8; 10] {
-    // IEEE 754 80-bit extended, big-endian, for the AIFF COMM chunk.
-    let mut out = [0u8; 10];
-    if rate <= 0.0 {
-        return out;
-    }
-    let exp = rate.log2().floor() as i32;
-    let mant = (rate / 2f64.powi(exp) * (1u64 << 63) as f64) as u64;
-    let e = (exp + 16383) as u16;
-    out[0..2].copy_from_slice(&e.to_be_bytes());
-    out[2..10].copy_from_slice(&mant.to_be_bytes());
-    out
-}
-
+/// An AIFF file of `d` at 8, 16 or 24 bits: the samples quantized (and dithered) as for WAV, then
+/// laid out by craft-audio's AIFF writer (`pcm_aiff_file`: big-endian, 8-bit signed, the sample
+/// rate as an exact 80-bit float, the odd byte padded).
 fn aiff_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
-    let mut dz = Dither::new(crate::prefs::dither_lsb());
     // 24 or more (32-bit integer and float files too) as 24: they fell to 16 bits without a
     // word (ISSUES.md #370)
     let bits = if bits >= 24 {
@@ -947,36 +975,11 @@ fn aiff_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     } else {
         16
     };
-    let bps = (bits / 8) as usize;
-    let n = d.frames();
-    let chs = d.channels();
-    let data_len = n * chs * bps;
+    let chs = u16::try_from(d.channels()).map_err(|_| "too many channels for an AIFF file")?;
     // AIFF's sizes are 32-bit: past 4 GB they wrapped and the file was broken without a word
-    // (REVIEW item 16)
-    aiff_fits(n, chs, bps)?;
-    let mut v = Vec::with_capacity(54 + data_len);
-    v.extend_from_slice(b"FORM");
-    v.extend_from_slice(&((4 + 26 + 16 + data_len) as u32).to_be_bytes());
-    v.extend_from_slice(b"AIFF");
-    v.extend_from_slice(b"COMM");
-    v.extend_from_slice(&18u32.to_be_bytes());
-    v.extend_from_slice(&(chs as u16).to_be_bytes());
-    v.extend_from_slice(&(n as u32).to_be_bytes());
-    v.extend_from_slice(&bits.to_be_bytes());
-    v.extend_from_slice(&ext80(d.rate as f64));
-    v.extend_from_slice(b"SSND");
-    v.extend_from_slice(&((8 + data_len) as u32).to_be_bytes());
-    v.extend_from_slice(&0u32.to_be_bytes());
-    v.extend_from_slice(&0u32.to_be_bytes());
-    let maxv = ((1i64 << (bits - 1)) - 1) as f32;
-    for i in 0..n {
-        for c in &d.ch {
-            let s = quantize(c[i], maxv, &mut dz);
-            let be = s.to_be_bytes();
-            v.extend_from_slice(&be[4 - bps..]);
-        }
-    }
-    Ok(v)
+    // (REVIEW item 16); craft's writer would cap them instead, so this check stays
+    aiff_fits(d.frames(), d.channels(), usize::from(bits / 8))?;
+    Ok(craft_audio::pcm_aiff_file(&pcm_le(d, bits), chs, d.rate, bits))
 }
 
 /// Whether an AIFF of `frames` x `channels` x `bytes` per sample fits its 32-bit sizes.
@@ -1464,6 +1467,24 @@ mod codec_tests {
         let d = std::env::temp_dir().join(format!("audiocraft-codec-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&d);
         d.join(name)
+    }
+
+    /// CraftLibs task 6: AIFF is written by craft-audio; an 8-bit mono file of an odd length gets
+    /// the pad byte AIFF's chunks need (AudioCraft's own writer left it out), and its FORM size
+    /// counts it, so the file reads back whole.
+    #[test]
+    fn an_odd_length_aiff_is_padded_and_reads_back() {
+        let d = signal(1, 601);
+        let bytes = with_dither(0.0, || aiff_bytes(&d, 8)).unwrap();
+        assert_eq!(bytes.len() % 2, 0, "padded to an even length");
+        let form = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+        assert_eq!(form + 8, bytes.len(), "FORM counts the pad byte");
+        let p = tmp("odd.aif");
+        std::fs::write(&p, &bytes).unwrap();
+        let back = load(&p).unwrap();
+        assert_eq!(back.data.frames(), 601);
+        assert_eq!(back.data.ch[0], expected(&d, 8, 0.0)[0]);
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]

@@ -251,7 +251,7 @@ mod tests {
             if let Some(event) = events.into_iter().next() {
                 let prepared = event.result.unwrap_or_else(|e| panic!("{e}"));
                 assert_eq!(prepared.data.frames(), 48000);
-                assert!(!prepared.peaks.levels.is_empty());
+                assert!(!prepared.peaks.is_empty());
                 break;
             }
             assert!(

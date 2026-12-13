@@ -2470,18 +2470,31 @@ fn item62_bext_is_a_chunk_not_bytes() {
     assert!(crate::audio::wav_has_chunk(&with, b"bext"));
 }
 
-/// REVIEW item 56: a damaged peak cache claiming a huge level is refused before any allocation.
+/// REVIEW item 56: a damaged peak cache is refused, whether it claims a huge level, is cut short,
+/// has a changed byte or belongs to another file (the cache is a craft peak file since 0.35).
 #[test]
 fn item56_a_damaged_peak_cache_is_refused() {
-    let d = crate::audio::AudioData::new(48000, 1, 48000 * 60);
-    let peaks = crate::audio::Peaks::build(&d);
-    let mut bytes = crate::peakcache::encode_for_test(&d, &peaks);
-    // the first level-1 length: after the header and level 0
-    let l0 = peaks.levels[0][0].len();
-    let at = crate::peakcache::HEADER_FOR_TEST + 8 + l0 * 8;
-    bytes[at..at + 8].copy_from_slice(&(d.frames() as u64).to_le_bytes());
-    bytes.truncate(at + 8);
-    assert!(crate::peakcache::decode_for_test(&bytes, &d).is_none());
+    use craft_audio::peak_file::SourceIdentity;
+    let mut d = crate::audio::AudioData::new(48000, 1, 48000 * 60);
+    d.ch[0].iter_mut().enumerate().for_each(|(i, s)| *s = ((i % 480) as f32 / 480.0) - 0.5);
+    let peaks = crate::audio::Peaks::build_whole(&d);
+    let id = SourceIdentity::new(1234, None, 7, 48000, 1, d.frames() as u64);
+    let bytes = crate::peakcache::encode_for_test(&id, &peaks).expect("encoded");
+    let back = crate::peakcache::decode_for_test(&bytes, &id).expect("whole bytes read back");
+    assert!(back.whole().is_some() && back.whole() == peaks.whole(), "the same peaks come back");
+    // the level count (offset 68) claiming far more levels
+    let mut huge = bytes.clone();
+    huge[68..72].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(crate::peakcache::decode_for_test(&huge, &id).is_none());
+    let mut cut = bytes.clone();
+    cut.truncate(bytes.len() / 2);
+    assert!(crate::peakcache::decode_for_test(&cut, &id).is_none());
+    let mut flipped = bytes.clone();
+    let last = flipped.len() - 3;
+    flipped[last] ^= 0x40;
+    assert!(crate::peakcache::decode_for_test(&flipped, &id).is_none());
+    let other = SourceIdentity::new(1235, None, 7, 48000, 1, d.frames() as u64);
+    assert!(crate::peakcache::decode_for_test(&bytes, &other).is_none());
 }
 
 /// REVIEW item 233: one entry of another kind never empties Open Recent.
@@ -2691,19 +2704,27 @@ fn item223_an_unknown_tab_leaves_the_rest_of_the_layout() {
     assert_eq!(serde_json::to_value(&back.layout).unwrap(), serde_json::to_value(preset("Default")).unwrap());
 }
 
-/// REVIEW item 194: a decoder in a folder others can write to is not listed (Unix).
+/// REVIEW item 194: an FFmpeg in a folder others can write to is never used (Unix): the
+/// converter's downloaded copy is `exe_below` filtered by `trusted` (`converter::downloaded`).
+/// The folder is a private one (#642: under the world-writable /tmp nothing is trusted, and the
+/// test passed for that reason alone), and the same program with the folder closed is used.
 #[cfg(unix)]
 #[test]
 fn item194_a_world_writable_decoders_folder_lists_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
-    let d = temp("item194");
+    let d = crate::ffmpeg::private_test_dir("item194");
     let bin = d.join("x").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let exe = bin.join("ffmpeg");
     std::fs::write(&exe, b"#!/bin/sh").unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // made under the umask (002 leaves them group-writable, which `trusted` refuses too)
+    std::fs::set_permissions(d.join("x"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let found = || crate::ffmpeg::exe_below(&d, 3).filter(|p| crate::ffmpeg::trusted(p));
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(found(), Some(exe.clone()), "a closed folder's program is used");
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o777)).unwrap();
-    assert!(crate::ffmpeg::builds_in(&d).is_empty());
+    assert_eq!(found(), None, "an open folder's program is not");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -4098,24 +4119,36 @@ fn issue537_new_audio_file_keeps_the_other_files() {
     assert!(h.app.file(id).is_some_and(|f| f.dirty()), "a.wav and its edit are still there");
 }
 
-/// ISSUES.md #369: waveform peaks of a long file are the same as of its parts in one run, built on
-/// at most `par::threads()` threads.
+/// ISSUES.md #369 (and CraftLibs task 3): the waveform peaks of a long file, now craft-audio's
+/// overview, give each drawn range the extremes of the samples in it (at the coarse levels, of the
+/// whole buckets it touches).
 #[test]
 fn issue369_long_peaks_are_built_in_order() {
     let n = 48_000 * 60 * 3;
-    let d = crate::audio::AudioData { rate: 48_000, ch: vec![(0..n).map(|i| ((i % 977) as f32 / 977.0) * 2.0 - 1.0).collect()] };
+    let d = crate::audio::AudioData { rate: 48_000, ch: vec![(0..n).map(|i| ((i % 977) as f32 / 977.0) * 2.0 - 1.0 + if i == n / 3 { 0.5 } else { 0.0 }).collect()] };
     let p = crate::audio::Peaks::build(&d);
-    let l0 = &p.levels[0][0];
-    let block = n / l0.len().max(1);
-    assert!(block > 0);
-    // every block's extremes, checked against a plain pass at a few places
-    for k in [0usize, 1, l0.len() / 2, l0.len() - 2] {
-        let b = crate::audio::BLOCKS[0];
-        let part = &d.ch[0][k * b..((k + 1) * b).min(n)];
-        let lo = part.iter().copied().fold(f32::MAX, f32::min);
-        let hi = part.iter().copied().fold(f32::MIN, f32::max);
-        assert_eq!(l0[k], (lo, hi), "block {k}");
+    assert!(!p.is_empty());
+    let brute = |a: usize, b: usize| {
+        let part = &d.ch[0][a..b];
+        (part.iter().copied().fold(f32::MAX, f32::min), part.iter().copied().fold(f32::MIN, f32::max))
+    };
+    // short ranges come from the samples themselves
+    for (a, b) in [(0usize, 100usize), (n / 3 - 10, n / 3 + 10), (n - 50, n)] {
+        assert_eq!(p.range(&d, 0, a, b), Some(brute(a, b)), "{a}..{b}");
     }
+    // bucket-aligned ranges at every level are exact; the spike a third of the way in shows
+    // built in parts on a few threads (a 3-minute take is three); ranges across a part's edge
+    // combine both parts
+    let fb = crate::audio::PEAK_BUCKET as usize;
+    let edge = crate::audio::PEAK_PART;
+    assert!(n > 2 * edge && p.whole().is_none(), "the parts path is the one tested");
+    for (a, b) in [(0usize, fb * 2), (fb * 16 * 40, fb * 16 * 80), (0, n), (edge - fb * 64, edge + fb * 64), (edge - fb * 64, edge * 2 + fb * 16)] {
+        assert_eq!(p.range(&d, 0, a, b), Some(brute(a, b)), "{a}..{b}");
+    }
+    let (_, hi) = p.range(&d, 0, n / 3 - fb * 300, n / 3 + fb * 300).unwrap();
+    assert!(hi > 1.0, "the spike is in the coarse range ({hi})");
+    assert_eq!(p.range(&d, 1, 0, n), None, "no such channel");
+    assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
 }
 
 /// ISSUES.md #390: set_automation on a plug-in setting with no usable range is an error, not a panic.

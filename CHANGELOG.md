@@ -9,6 +9,38 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.35.0 (2026-12-13)
+
+### Changed: more of AudioCraft on CraftLibs (tasks 3, 4 and 6)
+- **Waveform peaks** come from CraftLibs (`craft-audio` peaks). The media cache now holds
+  CraftLibs peak files, which are used only while the file they came from is unchanged and whole;
+  the old cache files are deleted and rebuilt once. The waveform looks as before. A long take's
+  peaks are rebuilt after an edit on several threads (about 80 ms for 20 minutes of stereo).
+  `--bench` has a row for it.
+- **AIFF files are written by CraftLibs.** The samples, dither included, are the same as before;
+  an odd-length 8-bit mono file now gets the pad byte AIFF needs.
+- **The 19 old SoundCraft effects** that already opened as CraftLibs effects (EQ 1-Band and
+  7-Band, Compressor, Expander/Gate, De-Esser, Maximizer, Room and Plate Reverb, Mod Delay,
+  Chorus, Flanger, Phaser, Pitch Shifter, Gain, Trim, Invert, Dither, Saturator, Signal
+  Generator) are removed from the program. Nothing sounds different: a session naming one
+  already opened on its CraftLibs replacement.
+- Task 5 (CraftLibs' effects library itself instead of AudioCraft's copy) waits for CraftLibs to
+  make its FFT public.
+
+### Fixed
+- The Linux test build failed to compile: a Unix-only test still called the decoders list
+  removed in 0.33.0. It now checks the converter's trust filter, in a private folder (REVIEW 194).
+
+### Issues list
+- 9 issues about code that left with the bundled FFmpeg are closed and listed in `FIXED.md`
+  (#347, #348, #361, #362, #406, #436, #442, #503, #643); #383 now points at the converter's
+  download; #475 is fixed by the resizable CraftLibs window (0.34.0). `ISSUES(182).md`.
+
+### Tests removed with their code
+- `soundcraft_and_craft_effects_compared` (compared the removed effects with their CraftLibs
+  replacements; its last table is in `docs/COMPARISON.md`), and the 19 removed effects' entries
+  in `tests/golden/builtin-effects.json`.
+
 ## 0.34.0 (2026-12-13)
 
 ### Changed: windows on craft-ui (CraftLibs task 2)

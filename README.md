@@ -128,8 +128,8 @@ they warn you:
   start-up plug-in scan; Memory: the session history limit; General: how the view follows
   playback (page, centred, off) and opening the last session on start-up; Multitrack: new
   tracks' lane height and Pre-render; Multitrack Clips: automatic crossfades on or off. Media & Disk
-  Cache keeps opened files' waveform peaks in a media cache in the temporary folder (oldest go
-  past the cache limit), and the temporary folder also holds exports in progress and speech
+  Cache keeps opened files' waveform peaks in a media cache in the temporary folder, as craft-libs
+  peak files that are used only while the file is unchanged (oldest go past the cache limit), and the temporary folder also holds exports in progress and speech
   takes; Multitrack Clips: the default crossfade curve (equal power, linear, logarithmic),
   smooth (never overshooting) curves through fade points, and "play overlapped portions" (off: a
   clip under a later one is silent there, unless the two are crossfaded); Playback and
@@ -457,8 +457,11 @@ Tests never touch the plug-ins installed on your machine. Environment switches:
 and `vendor/SOUNDCRAFT-ATTRIBUTION.md`): `soundcraft-dsp` (built-in effects),
 `soundcraft-clap-host` and `soundcraft-vst3-host` (third-party plug-in hosting). AudioCraft
 changed them to add `set_search_paths` (injectable plug-in folders), and in `soundcraft-dsp`
-removed the modules it never used (pan, offline, meter, spectrum, pitch detection) and takes the
-biquad filter designs from craft-audio-dsp (see `docs/CRAFT-LIBS.md`). No FFmpeg is bundled.
+removed the modules it never used (pan, offline, meter, spectrum, pitch detection), takes the
+biquad filter designs from craft-audio-dsp, and removed the 19 effects that open as craft-libs
+effects (0.35.0; what stays: the Channel Strip with its EQ and dynamics, Auto Pan, Ring
+Modulator, Bit Crusher, Rectifier, Subharmonic, Time Shift, DC Offset Removal and the three
+instruments; see `docs/CRAFT-LIBS.md`). No FFmpeg is bundled.
 
 The Vocal Tract speech model (`src/tract.rs`) is AudioCraft's own implementation of the published
 physical model popularised by **Pink Trombone** by Neil Thapen (MIT licence): an LF glottal source
@@ -532,7 +535,8 @@ licences (MIT and/or Apache-2.0; symphonia is MPL-2.0). The test videos in
 AudioCraft reads and writes audio files with crates from **craft-libs** (storytold/craft-libs):
 `craft-audio` (with `craft-media` through it), and videos with `craft-media` (containers),
 `craft-video` (pictures) and `craft-audio` (sound, and the MP3 and AAC encoders); no FFmpeg is
-bundled. Sessions are read with `craft-xml`, every save goes
+bundled. AIFF files are written by `craft-audio`, and the waveform overview and its media cache
+are `craft-audio`'s peaks (`peak_file`). Sessions are read with `craft-xml`, every save goes
 through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
 copy in `vendor/craft-libs` at commit `d3625865919f5d5737c812bca7faf667d1168bc5` (main,
 2026-12-13; see `docs/CRAFT-LIBS.md`),
@@ -554,6 +558,7 @@ License 1.1); egui's Ubuntu-Light, Hack, Noto Emoji and emoji-icon-font follow t
 
 `vendor/craft-audio-dsp` is a modified copy of craft-audio-dsp (its FFT made public, see
 `vendor/craft-audio-dsp/VENDORED.md`); the built-in effects listed as craft-libs come from it.
+It stays a copy until craft-libs makes its FFT public (craft-libs task 5).
 `craft-audio-dsp` carries its own NOTICE:
 
 > craft-audio-dsp

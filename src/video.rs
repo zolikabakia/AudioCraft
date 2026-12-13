@@ -1094,7 +1094,7 @@ mod tests {
     fn timeline_audio_is_padded_and_prepared_before_it_reaches_the_ui() {
         let prepared = prepare_timeline_audio(AudioData::new(1000, 1, 100), 16, false, 0.25);
         assert_eq!(prepared.data.frames(), 250);
-        assert!(!prepared.peaks.levels.is_empty());
+        assert!(!prepared.peaks.is_empty());
     }
 
     #[test]

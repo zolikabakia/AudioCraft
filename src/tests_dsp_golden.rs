@@ -1,6 +1,9 @@
 //! Golden outputs of every built-in effect and instrument, recorded from the code AudioCraft
 //! shipped before the craft-libs refactor, so that moving a DSP module to `craft-audio-dsp`
-//! can only keep a module whose effects still sound the same (within a float tolerance).
+//! can only keep a module whose effects still sound the same (within a float tolerance). The 19
+//! SoundCraft effects that open as craft-libs effects (`craftfx::migrate`) left the file with
+//! their code in 0.35 (CraftLibs task 4); what the move changed in their sound is in
+//! docs/CRAFT-LIBS.md.
 //!
 //! `AUDIOCRAFT_WRITE_GOLDEN=dsp cargo test ... builtin_effects_match_their_golden_output`
 //! rewrites `tests/golden/builtin-effects.json`; do that only from code whose sound is the
@@ -167,56 +170,4 @@ fn builtin_effects_match_their_golden_output() {
         }
     }
     assert!(bad.is_empty(), "effects that sound different:\n{}", bad.join("\n"));
-}
-
-/// The SoundCraft built-ins against the craft-libs effects that replace them in old sessions,
-/// on the same signal at default settings: how much each one's sound changed. Every
-/// replacement makes finite sound from the test signal. With `AUDIOCRAFT_EFFECT_REPORT=<file>`
-/// the comparison is written there as a Markdown table.
-#[test]
-fn soundcraft_and_craft_effects_compared() {
-    let mut rows = vec![];
-    for info in soundcraft_dsp::plugins() {
-        let Some(new_id) = crate::craftfx::migrate(info.id) else {
-            continue;
-        };
-        let Some(old) = render(info.id, false) else { continue };
-        let Some(fx) = crate::craftfx::create(new_id) else {
-            panic!("{new_id} exists");
-        };
-        let new = run(fx, false);
-        assert!(new.iter().flatten().all(|v| v.is_finite()), "{new_id}");
-        let rms = |b: &[Vec<f32>]| {
-            (b.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / (b.len() * TOTAL) as f64).sqrt()
-        };
-        let peak = |b: &[Vec<f32>]| b.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
-        let (mut xy, mut xx, mut yy) = (0.0f64, 0.0f64, 0.0f64);
-        for (a, b) in old.iter().flatten().zip(new.iter().flatten()) {
-            xy += *a as f64 * *b as f64;
-            xx += (*a as f64).powi(2);
-            yy += (*b as f64).powi(2);
-        }
-        let corr = if xx > 0.0 && yy > 0.0 { xy / (xx.sqrt() * yy.sqrt()) } else { 0.0 };
-        let db = |v: f64| if v > 1e-9 { 20.0 * v.log10() } else { -180.0 };
-        let (ro, rn) = (rms(&old), rms(&new));
-        rows.push(format!(
-            "| `{}` | `{}` | {:.1} | {:.1} | {:+.1} | {:.2} | {:.2} | {:.3} |",
-            info.id,
-            new_id,
-            db(ro),
-            db(rn),
-            db(rn) - db(ro),
-            peak(&old),
-            peak(&new),
-            corr
-        ));
-    }
-    assert!(rows.len() >= 15, "the migrated effects were compared");
-    if let Some(p) = std::env::var_os("AUDIOCRAFT_EFFECT_REPORT") {
-        let text = format!(
-            "| SoundCraft (legacy) | craft-libs (new) | legacy RMS dB | new RMS dB | change dB | legacy peak | new peak | similarity |\n|---|---|---|---|---|---|---|---|\n{}\n",
-            rows.join("\n")
-        );
-        std::fs::write(p, text).expect("write report");
-    }
 }

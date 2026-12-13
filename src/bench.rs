@@ -63,7 +63,7 @@ pub fn effects() -> Vec<Row> {
 }
 
 /// The offline work on 15 s of stereo (best of three): stretch, pitch shift and resampling
-/// (these use every core).
+/// (these use every core), and the waveform peaks drawn after every edit.
 pub fn offline() -> Vec<Row> {
     let rate = 48000u32;
     let n = rate as usize * 15;
@@ -77,12 +77,15 @@ pub fn offline() -> Vec<Row> {
             })
             .fold(f64::MAX, f64::min)
     };
+    // the overview built after each edit, on a take long enough to be built in parts
+    let long = crate::audio::AudioData { rate, ch: d.ch.iter().map(|c| c.iter().copied().cycle().take(n * 20).collect()).collect() };
     let row = |name: &str, ms: f64| Row { name: name.into(), from: "AudioCraft".into(), ran_ms: ms, built_ms: 0.0 };
     vec![
         row("Stretch 15 s to 200 %", best(&|| drop(crate::dsp::pv_stretch(&d, 2.0)))),
         row("Stretch 15 s to 50 %", best(&|| drop(crate::dsp::pv_stretch(&d, 0.5)))),
         row("Pitch shift 15 s by +7 semitones", best(&|| drop(crate::dsp::pitch_range(&d, 0, n, 7.0)))),
         row("Resample 15 s from 48 to 44.1 kHz", best(&|| drop(d.conform(44100, 2)))),
+        row("Waveform peaks of 5 min", best(&|| drop(crate::audio::Peaks::build(&long)))),
     ]
 }
 

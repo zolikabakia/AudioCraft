@@ -241,10 +241,10 @@ Not compensated yet:
 
 ## Redundant code that remains
 
-- `vendor/soundcraft-dsp` still holds the 19 effects that now open as craft effects. They are
-  only used by the golden and comparison tests (as the reference for what changed), but they are
-  compiled into the app because its registry lists them. Taking them out means also reworking the
-  channel strip, which shares their EQ and dynamics code.
+- `vendor/soundcraft-dsp` holds only what has no craft effect: the Channel Strip (with the EQ
+  7-Band and Compressor/Expander code inside it), Auto Pan, Ring Modulator, Bit Crusher,
+  Rectifier, Subharmonic, Time Shift, DC Offset Removal and the three instruments. The 19 effects
+  that open as craft effects left it in 0.35.0 (task 4).
 - AudioCraft's own effect engine (`dsp.rs`, `fx2.rs`, `fx3.rs`: the effects in the Effects menu)
   overlaps the craft-audio-dsp effects in the plug-in lists: two compressors, reverbs, delays,
   phasers and so on. Replacing the menu effects with the craft ones would change how every
@@ -299,11 +299,10 @@ egui fork (`b9770908` to `dab3e05b`) and the winit fork (`a517b384` to `60d49bec
   modified copy in `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels
   (`craft-ui`, `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
   `craft-window`).
-- **Left:** the waveform peaks (AudioCraft's own, see "Not used, and why"); Preferences, Help,
-  Relink Media and the effect windows still in egui windows (ISSUES #334) and the snap-target
-  popup (#333); the 19 old effects in `vendor/soundcraft-dsp` and the overlap between the
-  Effects menu and the craft effects ("Redundant code that remains"); `vendor/craft-audio-dsp`
-  is a modified copy rather than the crate in `vendor/craft-libs`.
+- **Left (2026-12-13, 0.35.0):** the overlap between the Effects menu and the craft effects
+  ("Redundant code that remains"); `vendor/craft-audio-dsp` is a modified copy rather than the
+  crate in `vendor/craft-libs` (its FFT is not public there); the egui windows listed under
+  task 2. The peaks, the AIFF writer, the windows of task 2 and the 19 old effects are done.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 
@@ -358,13 +357,46 @@ and why); the look may become craft-libs'.
     windows (`dock.rs`), Save Changes, the export/mixdown progress (it shows Cancel only where
     cancelling works, which `JobProgress` doesn't allow) and the AI assistant's Allow window.
     craft-ui's `PreferencesWindow` pattern could replace Preferences' own layout later.
-- [ ] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once
+- [x] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once
   (a cache-version bump), and the drawn waveform is checked by screenshot.
-- [ ] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
+  - **2026-12-13, done (0.35.0).** `audio::Peaks` is craft-audio's overview
+    (`peak_file::PeakLevels` from its `PeakBuilder`, feature `peaks`) at AudioCraft's old steps
+    (64 frames per bucket, 16 buckets per level). The media cache saves it as a craft peak file
+    (`.crftpeak`: the source's size, time, fingerprint, rate, channels and frames, and checksums
+    checked before use); the old `.acpk` files are deleted at the next prune, so the cache is
+    rebuilt once. craft's builder is one pass on one thread, so the overview built after an edit
+    comes in parts of 2^22 frames on a few threads (`--bench`: 20 ms for 5 min of stereo, about
+    80 ms for 20 min, against about 185 ms in one part); an opened file gets one whole overview,
+    off the window's thread, which is the one the cache saves. craft's in-memory `peaks::Peaks`
+    (exact min/max, f64 squares) is not used: it can't be saved, and holds 5 times the memory.
+    Checked by screenshot (Waveform and Multitrack with `--demo`); the tests check exact ranges,
+    ranges across parts, a damaged or foreign cache file refused, and the old files pruned.
+- [~] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
   `craft-audio-dsp`; remove the overlap in the Effects menu.
+  - **2026-12-13, first half done (0.35.0).** The 19 SoundCraft effects that open as craft
+    effects (`craftfx::migrate`, list `craftfx::OLD_IDS`) are gone from `vendor/soundcraft-dsp`:
+    EQ 1-Band, EQ 7-Band, Compressor, Expander/Gate, De-Esser, Maximizer, Room and Plate Reverb,
+    Mod Delay, Chorus, Flanger, Phaser, Pitch Shifter, Gain, Trim, Invert, Dither, Saturator and
+    Signal Generator (the Channel Strip keeps the EQ 7-Band and Compressor/Expander code it is
+    built from). No sound changed: a session naming one already opened on the craft effect.
+    `tests/golden/builtin-effects.json` keeps the 11 effects and instruments that stay; the test
+    comparing the old effects with the craft ones (`soundcraft_and_craft_effects_compared`) went
+    with them; its last table is in `docs/COMPARISON.md`.
+  - **Not done, for the person to decide:** the Effects menu's own effects (`dsp.rs`, `fx2.rs`,
+    `fx3.rs`) overlap the craft effects in the plug-in lists. Replacing them with the craft ones
+    changes how every saved Effects-menu setting sounds, which this list says must not happen
+    without a reason; it waits for the person's choice.
 - [ ] **5. Use `vendor/craft-libs/crates/audio-dsp` itself**, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
-- [ ] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a
+  - **2026-12-13: blocked.** At the pinned commit `d3625865` craft-audio-dsp's `fft` is still
+    `pub(crate)`, and the only public FFT in craft-libs is the Opus decoder's own; the copy stays.
+- [x] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a
   minimal wrapper, listed here.
+  - **2026-12-13, done (0.35.0).** `audio::aiff_bytes` quantizes and dithers as the WAV writer
+    does (`pcm_le`, shared) and hands the PCM to craft-audio's `pcm_aiff_file`, which writes 8-bit
+    too (signed, from WAV-style unsigned bytes), so no wrapper is needed. AudioCraft keeps only its
+    4 GB check (craft's header caps the sizes instead of refusing). The sound is the same (the
+    codec tests compare every stored sample at 8, 16 and 24 bits, with and without dither); new is
+    the pad byte an odd-length file needs, which AudioCraft's writer left out.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).

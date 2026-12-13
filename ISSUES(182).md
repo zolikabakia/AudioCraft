@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-13: 191 open issues** (0 High, 23 Medium, 168 Low; 68 open, 24 fixed in part, 99 fixed and not verified yet).
+**On 2026-12-13: 182 open issues** (0 High, 21 Medium, 161 Low; 65 open, 23 fixed in part, 94 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -24,7 +24,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 384 | Security and network | Low | A decoder download has no size or total-time limit | Fixed | 2026-12-08 | 2026-12-13 |
 | 385 | Security and network | Low | A hash-only line in a checksum list is taken for any file | Fixed | 2026-12-08 | 2026-12-13 |
-| 503 | Security and network | Medium | A half-unpacked decoder in the staging folder is listed as installed and can be run | Fixed in part | 2026-12-09 | 2026-12-11 |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
@@ -48,11 +47,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
 | 597 | MCP | Low | A lane on a setting with a non-finite range gets "the effect is no longer there" | Fixed | 2026-12-09 | 2026-12-12 |
 | 353 | Files: open, import, export | Medium | Relinking to a file that is already open makes no undo step | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 362 | Files: open, import, export | Low | A BtbN rebuild during a download looks like a tampered download | Open | 2026-12-08 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-12 |
 | 374 | Files: open, import, export | Low | A failed MP3/AAC export leaves its temporary WAV, and long exports get the wrong advice | Fixed | 2026-12-08 | 2026-12-12 |
-| 406 | Files: open, import, export | Low | A video whose sound runs far past its claimed length fills memory | Fixed | 2026-12-08 | 2026-12-12 |
 | 408 | Files: open, import, export | Low | A .sesx save lowers envelope volumes above +6 dB without a word | Fixed | 2026-12-08 | 2026-12-12 |
 | 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-12 |
 | 410 | Files: open, import, export | Low | An import can stay "loading" for ever when reading its metadata panics | Fixed | 2026-12-08 | 2026-12-12 |
@@ -95,7 +92,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Fixed | 2026-12-09 | 2026-12-13 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
-| 347 | Interface | Low | Preferences > Video shows "Other:" after a Cancel while the decoder is automatic | Fixed | 2026-12-08 | 2026-12-12 |
 | 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Fixed | 2026-12-08 | 2026-12-12 |
 | 355 | Interface | Low | Diagnostics' Mark Audio adds markers Undo can't take away | Fixed | 2026-12-08 | 2026-12-12 |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed | 2026-12-08 | 2026-12-12 |
@@ -117,7 +113,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 459 | Interface | Low | Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved | Fixed | 2026-12-08 | 2026-12-12 |
 | 460 | Interface | Low | Some panel layout changes aren't kept across a restart | Fixed | 2026-12-08 | 2026-12-12 |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
-| 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Open | 2026-12-08 |  |
+| 475 | Interface | Low | A Rack Effect window taller than the screen can no longer be shrunk | Fixed | 2026-12-08 | 2026-12-13 |
 | 478 | Interface | Low | A clip name with leading spaces can be shortened to a bare "…" | Fixed | 2026-12-08 | 2026-12-13 |
 | 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 542 | Interface | Medium | A zero-length Waveform selection counts as the whole file | Fixed in part | 2026-12-09 | 2026-12-09 |
@@ -149,12 +145,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 639 | Interface | Low | The Effects menu shows fixed shortcut text | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
-| 361 | Tests and startup | Low | Two FFmpeg tests fail on a fresh Windows clone | Open | 2026-12-08 |  |
 | 434 | Tests and startup | Low | On Windows `audiocraft --bench` prints nothing | Fixed | 2026-12-08 | 2026-12-13 |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 441 | Tests and startup | Low | `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
-| 442 | Tests and startup | Low | `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic | Fixed | 2026-12-08 | 2026-12-13 |
 | 463 | Tests and startup | Low | The reverb settings check can't fail if its JSON stops parsing | Fixed | 2026-12-08 | 2026-12-13 |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
 | 465 | Tests and startup | Low | The "request while Preferences is open" check passes when the Allow button never appears | Open | 2026-12-08 |  |
@@ -172,12 +166,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed | 2026-12-12 | 2026-12-13 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
-| 436 | Build and release | Low | A cross build puts the build machine's FFmpeg beside the program | Fixed | 2026-12-08 | 2026-12-13 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed | 2026-12-08 | 2026-12-13 |
 | 577 | Build and release | Low | check-case.py can't find a case mismatch on Windows | Fixed | 2026-12-09 | 2026-12-13 |
 | 582 | Build and release | Low | check-build-files.py checks only the first part of each path the code reads | Fixed | 2026-12-09 | 2026-12-13 |
 | 588 | Build and release | Low | compare-bench.py crashes on `--names` with fewer than two names | Fixed | 2026-12-09 | 2026-12-13 |
-| 643 | CI | Medium | The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` | Fixed | 2026-12-12 | 2026-12-13 |
 | 445 | CI | Low | The fix-list issue can link to an ISSUES file that main doesn't have | Fixed | 2026-12-08 | 2026-12-13 |
 | 579 | CI | Low | Every branch deletion shows a failed Review run | Fixed | 2026-12-09 | 2026-12-13 |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
@@ -185,7 +177,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 333 | Code quality | Low | The snap-target panel is an egui popup (kept on purpose) | Fixed | 2026-11-26 | 2026-12-13 |
 | 334 | Code quality | Low | egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) | Fixed | 2026-11-26 | 2026-12-13 |
-| 348 | Code quality | Low | `text_field`'s doc comment now sits on `decoder_choice` | Fixed | 2026-12-08 | 2026-12-13 |
 | 357 | Code quality | Low | Doc comments sit on the wrong items in audio.rs and mcp.rs | Fixed | 2026-12-08 | 2026-12-13 |
 | 366 | Code quality | Low | Test helpers' doc comments still say 5 s | Fixed | 2026-12-08 | 2026-12-13 |
 | 443 | Code quality | Low | build-macos.sh names a workflow that doesn't exist | Fixed | 2026-12-08 | 2026-12-13 |
@@ -253,18 +244,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** after a few blocks with no answer, clear `asked` and allow one more request; or tie the answer queue to one cache. **Test:** a request whose answer is dropped is asked again.
 
-## Security and network (16: 1 Medium, 15 Low)
-
-### - [x] 503. A half-unpacked decoder in the staging folder is listed as installed and can be run (Medium)
-
-- **Status:** Fixed in part, see #642
-- **Fixed:** 2026-12-11, commit `614d5152`: `builds_in` skips folders whose names start with '.' (`.staging`). Test: `issue503_the_staging_folder_holds_no_installed_build`
-- **Note:** 2026-12-12 12:54 UTC: verified on Windows (mutation: `builds_in` lists `.staging` again → `issue503_the_staging_folder_holds_no_installed_build` fails); on Linux CI the test fails with the fix in place, because the temporary folder it uses is not trusted: see #642
-- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
-
-`src/ffmpeg.rs:495`-`:503` (`builds_in`) lists every sub-folder of the decoders folder that is not a catalogue id, `.staging` included, and `exe_below(.., 3)` reaches `.staging/<id>/<build>/bin/ffmpeg`. During an unpack, after AudioCraft is killed mid-unpack, or after a failed rename (item 358), Preferences shows ".staging — installed" and `find()` can return it without `usable()`; an MP3 export then runs a truncated program.
-
-**Fix:** skip names starting with '.' in `builds_in`. **Test:** an ffmpeg under `.staging/<id>/x/bin` is not listed.
+## Security and network (15: 15 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -325,7 +305,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Status:** Open
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 
-`src/ffmpeg.rs:536`-`:537` (`download_with`) uses fixed names (`.<id>.zip`, `.<id>.sha256`, `.staging/<id>`) and `install_checked` starts with `remove_dir_all(&stage)`. Two windows (possible: the hand-over covers only files opened from outside) clicking Download together share them: a checksum fails, or one deletes the other's staging folder while tar unpacks into it.
+`src/converter.rs` (`download`, since 0.33 the converter's FFmpeg download) uses the fixed name `.<id>.download`, and `src/ffmpeg.rs` (`install_checked`) the fixed `.staging/<id>` and starts with `remove_dir_all(&stage)`. Two windows (possible: the hand-over covers only files opened from outside) clicking Download together share them: a checksum fails, or one deletes the other's staging folder while tar unpacks into it.
 
 **Fix:** add the process id or a random suffix to the temporary names. **Test:** two downloads with stand-in fetches use different names.
 
@@ -564,7 +544,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** test the lane's range before the effect lookup, or word the None case to cover an unusable range. **Test:** set_curve on such a lane says its range isn't usable.
 
-## Files: open, import, export (23: 5 Medium, 18 Low)
+## Files: open, import, export (21: 5 Medium, 16 Low)
 
 ### - [x] 353. Relinking to a file that is already open makes no undo step (Medium)
 
@@ -619,15 +599,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** thin the envelope (e.g. `curves::simplify`) instead of cutting its end, apply the limit when keyframes are made, and tell the user when a load cuts anything. **Test:** a session with 45,000 recorded keyframes keeps its shape to the end.
 
-### - [ ] 362. A BtbN rebuild during a download looks like a tampered download (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
-
-`src/ffmpeg.rs:538`-`:539` fetches the archive (about 100 MB) before the checksum list. BtbN's `latest` release is rebuilt often; if it changes between the two fetches the hashes differ and the person reads "does not match its published checksum".
-
-**Fix:** fetch the checksum list first, and on a mismatch for a `latest` URL retry once or say the release changed. **Test:** none (network).
-
 ### - [x] 373. Cached peaks ignore the "clip float files on open" setting (Low)
 
 - **Status:** Fixed
@@ -647,16 +618,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:1222`: `std::fs::write(&tmp, ...)?` returns on an error without removing `tmp` (up to several GB in the temp folder, e.g. a nearly full disk). The 24-bit intermediate also refuses anything over 4 GB (about 6.5 hours of 48 kHz stereo) with "save it as 32-bit float or split it", which makes no sense for an MP3.
 
 **Fix:** remove `tmp` on every path (a guard that deletes it when dropped); use a float or RF64 intermediate, or an MP3-specific message. **Test:** a write that fails leaves no temporary file.
-
-### - [x] 406. A video whose sound runs far past its claimed length fills memory (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The open-ended sound parts of a video import (the single part and the last one) are read with `-t` up to `audio_cap` (the claimed length and a margin of 10 s or a tenth more, within the longest video kept), and frames past it are not kept.. Test: `issue406_video_sound_is_read_to_its_claimed_length` (the cap; the stream itself needs a real decoder)
-- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
-
-`src/video.rs:842` (`stream_audio_part`, single part and the open-ended last part): `ensure_room` is checked against the claimed duration only, no `-t` is passed and `push` grows without limit; an .mp4 claiming 10 s but holding 12 h of audio streams about 16 GB until the allocation fails and AudioCraft aborts.
-
-**Fix:** stop at the claimed frames plus a margin, or pass `-t` for the claimed duration. **Test:** a stand-in stream longer than claimed is cut at the margin.
 
 ### - [x] 408. A .sesx save lowers envelope volumes above +6 dB without a word (Low)
 
@@ -1029,7 +990,7 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** also require that the effect at `k` is new (`!old.contains(&new[k])`), and compare plug-in ids, not names. **Test:** the example leaves C with A's lane and B with its own.
 
-## Interface (54: 7 Medium, 47 Low)
+## Interface (53: 7 Medium, 46 Low)
 
 ### - [x] 426. Undo after Convert Sample Type keeps the new bit depth (Medium)
 
@@ -1124,16 +1085,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/extras.rs:1342` (`open_midi`, #324): drops `MidiOut` and opens the same port again at once (`src/midi.rs:166`). The old output thread keeps its connection until every sender is gone (a `send_later` clone lives up to 400 ms), then sends the closing All Notes Off messages; on Windows an output port opens for one program at a time, so the new `connect` can fail. Example: MIDI Out "USB MIDI" chosen, MIDI In changed from None to Every input: the status says "USB MIDI could not be opened (another program may have it)".
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
-
-### - [x] 347. Preferences > Video shows "Other:" after a Cancel while the decoder is automatic (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Opening Preferences clears `extra.video_other`, so the Video page shows the decoder setting in effect.. Test: `issue347_a_cancelled_other_decoder_choice_is_forgotten`
-- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
-
-`src/prefs_ui.rs:1230`-`:1262` (#336's fix): `extra.video_other` is set when Other is picked and cleared only by another pick or Browse, never when Preferences is cancelled or closed; `decoder_choice` returns "other" whenever it is set, even with an empty path. Example: pick Other:, Cancel, open Preferences > Video again: the path is empty (automatic is in effect) but Other: is shown.
-
-**Fix:** clear `video_other` when Preferences opens or closes, or keep it with the draft preferences. **Test:** after Other and Cancel, the page shows Automatic.
 
 ### - [x] 349. Importing a shortcut set can take a command's shortcut away (Low)
 
@@ -1310,9 +1261,10 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
 
-### - [ ] 475. A Rack Effect window taller than the screen can no longer be shrunk (Low)
+### - [x] 475. A Rack Effect window taller than the screen can no longer be shrunk (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): Rack effect windows are craft-ui's `Dialog` through `cw::tool_window`, resizable by their edges down to 280 x 160 pt (`.resizable(true)`), so a window taller than the screen can be made smaller. Test: none (a read of `cw::tool_window_with`; resizing is craft-ui's)
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 
 `src/rack.rs:841` (0.29.1) makes the window `.resizable(false)`, but its effect area is a ScrollArea capped at 520 pt (`:918`) with the presets row, readings, Mix slider and footer below it. On a short screen (1366x768 at 125%, about 560 pt free) a tall effect such as the Parametric EQ or Multiband Compressor pushes the Mix slider and footer off-screen, and the user can no longer resize the window to reach them.
@@ -1559,7 +1511,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (25: 3 Medium, 22 Low)
+## Tests and startup (23: 3 Medium, 20 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1617,15 +1569,6 @@ state.
 test hold the file the way the save looks at it, or make the save fail the same way every time.
 **Test:** the test passes 20 parallel runs in a row.
 
-### - [ ] 361. Two FFmpeg tests fail on a fresh Windows clone (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
-
-`src/tests.rs:1993` and `src/tests_app.rs:2031` now `expect` the bundled FFmpeg on Windows (chosen in #173's fix so the tests can't pass without running), but `vendor/ffmpeg/bin` is in .gitignore and only the Windows CI build downloads it, so `cargo test` fails on a developer's fresh clone with nothing wrong in the code.
-
-**Fix:** skip with a message when FFmpeg is missing outside CI (e.g. expect it only when `CI` is set), or fetch it in the test setup. **Test:** a run without vendor/ffmpeg/bin passes locally and still fails in CI.
-
 ### - [x] 434. On Windows `audiocraft --bench` prints nothing (Low)
 
 - **Status:** Fixed
@@ -1664,16 +1607,6 @@ test hold the file the way the save looks at it, or make the save fail the same 
 `src/tests_review.rs:242`: both checks sit inside `if let Ok(e) = serde_json::from_value::<Effect>(...)`, so a renamed field or variant skips them silently and items 34 and 122 are no longer tested.
 
 **Fix:** `.expect` the parse and keep the assertions unconditional. **Test:** renaming the field makes the test fail.
-
-### - [x] 442. `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-13, 0.32.13: A drop guard (`CwdGuard`) restores the working folder. Test: by reading (test hygiene)
-- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
-
-`src/tests_review.rs:2382`: the test changes the process's current folder and restores it only at the end; a panic in between leaves later tests in the same run resolving relative paths against the temporary folder.
-
-**Fix:** restore the folder in a drop guard, as `EnvGuard` does for variables. **Test:** none (test hygiene).
 
 ### - [x] 463. The reverb settings check can't fail if its JSON stops parsing (Low)
 
@@ -1813,17 +1746,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** handle the open-files event (e.g. through winit's macOS hooks) and pass the paths to `open_path`; then declare the document types again. **Test:** needs a Mac: a file opened from Finder opens in AudioCraft.
 
-## Build and release (5: 5 Low)
-
-### - [x] 436. A cross build puts the build machine's FFmpeg beside the program (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): build.rs picks `ffmpeg.exe` or `ffmpeg` from `CARGO_CFG_TARGET_OS`. Test: by reading (build script)
-- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
-
-`build.rs:91` chooses `ffmpeg.exe` or `ffmpeg` with `cfg!(windows)`, which in a build script describes the machine doing the build: `scripts/build-linux-cross.py` on Windows copies `ffmpeg.exe` into the Linux release folder.
-
-**Fix:** choose the name from `CARGO_CFG_TARGET_OS`, as `icons()` does (`:41`). **Test:** none (build script); a cross build's folder holds `ffmpeg`.
+## Build and release (4: 4 Low)
 
 ### - [x] 444. The packaging check doesn't look at the Python build scripts (Low)
 
@@ -1865,17 +1788,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** check for two names and print the usage otherwise. **Test:** none (a developer script).
 
-## CI (6: 1 Medium, 5 Low)
-
-### - [x] 643. The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Windows job unpacks the FFmpeg zip with Windows' own `tar.exe` (bsdtar reads zip), both checksum checks kept. Test: a zip unpacked with that exact line in Git Bash here; the windows job itself runs on the next push
-- **Found:** 2026-12-12, commit `614d5152` (GitHub Build run on main, windows job; checked while verifying fixes)
-
-`.github/workflows/build.yml:156`-`:165` unpacks the FFmpeg zip with `unzip`, which the Windows runner's Git Bash does not have ("unzip: command not found", exit 127). `614d5152` did not change the step, so the runner image changed. The installer is neither tested nor built, and the release job, which needs the windows job, does not run.
-
-**Fix:** unpack with a tool the runner has (`7z x`, PowerShell's `Expand-Archive`, or Windows' own `tar -xf`), keeping both checksum checks. **Test:** the windows job passes.
+## CI (5: 5 Low)
 
 ### - [x] 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
 
@@ -1925,7 +1838,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** add a windows-latest `cargo test --offline --locked -- --test-threads=1` that the release needs. **Test:** none (CI).
 
-## Code quality (11: 11 Low)
+## Code quality (10: 10 Low)
 
 ### - [x] 333. The snap-target panel is an egui popup (kept on purpose) (Low)
 
@@ -1942,16 +1855,6 @@ Kept on purpose, could go later: the tool buttons beside it must answer while it
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
 
 Kept on purpose, could go later: their chrome is AudioCraft's craft header and frame (`cw::window_header`, `cw::window_frame`); the window itself is still egui's.
-
-### - [x] 348. `text_field`'s doc comment now sits on `decoder_choice` (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-13, 0.32.12: `text_field`'s doc comment is back above `text_field`. Test: by reading (a comment)
-- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
-
-`src/prefs_ui.rs:231`-`:235` (#336's fix): `decoder_choice` and `decoder_pick` were put between `text_field`'s doc comment and `text_field`, so `decoder_choice` starts "A craft text field over a preference..." and `text_field` has no doc.
-
-**Fix:** move the two new functions above `text_field`'s doc comment. **Test:** none (a comment).
 
 ### - [x] 357. Doc comments sit on the wrong items in audio.rs and mcp.rs (Low)
 

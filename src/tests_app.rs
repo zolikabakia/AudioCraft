@@ -290,7 +290,7 @@ fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
     assert!(h.app.status.starts_with("Opened"), "{}", h.app.status);
     let f = h.app.cur().expect("finished file");
     assert_eq!(f.data.frames(), 8000);
-    assert!(!f.peaks.levels.is_empty(), "peaks were built on the worker");
+    assert!(!f.peaks.is_empty(), "peaks were built on the worker");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -5910,16 +5910,25 @@ fn peak_files_are_cached_and_pruned() {
     crate::prefs::set_live(&p);
     let built = crate::peakcache::peaks_for(&wav, &data);
     let cached = crate::peakcache::load(&wav, &data).expect("saved in the cache");
-    assert_eq!(cached.levels, built.levels, "the same peaks come back");
+    assert!(cached.whole().is_some() && cached.whole() == built.whole(), "the same peaks come back");
     // a changed file is not mistaken for the old one
     let d2 = crate::dsp::gen_tone(48000, 2, 0.4, 440.0, crate::dsp::Wave::Sine, -6.0);
     std::thread::sleep(std::time::Duration::from_millis(20));
     crate::audio::save_wav(&wav, &d2, 16, false).unwrap();
     let data2 = crate::audio::load(&wav).unwrap().data;
     assert!(crate::peakcache::load(&wav, &data2).is_none(), "the changed file has no cache yet");
+    let _ = crate::peakcache::peaks_for(&wav, &data2);
+    assert!(crate::peakcache::load(&wav, &data2).is_some(), "the changed file's peaks are saved");
+    // a cache file of the format before craft's (0.34 and earlier) goes at the next prune, so
+    // the cache is rebuilt once; the current one stays under the limit
+    let old = crate::peakcache::cache_dir().join("0123456789abcdef.acpk");
+    std::fs::write(&old, b"ACPK01").unwrap();
+    crate::peakcache::prune(u64::MAX);
+    assert!(!old.exists(), "the old-format file is gone");
+    assert!(crate::peakcache::load(&wav, &data2).is_some(), "the current one stays");
     // the limit
     crate::peakcache::prune(0);
-    assert!(crate::peakcache::load(&wav, &data).is_none());
+    assert!(crate::peakcache::load(&wav, &data2).is_none());
     crate::prefs::set_live(&crate::prefs::Prefs::default());
     let _ = std::fs::remove_dir_all(&dir);
 }

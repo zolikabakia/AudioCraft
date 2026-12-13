@@ -1,12 +1,18 @@
 //! The media cache (Preferences > Media & Disk Cache): waveform peaks of opened files are saved
-//! in the temporary folder, so opening the same file again skips working them out. A cache
-//! file belongs to one file as it was (path, size and modification time); the oldest cache
-//! files go first when the cache passes its size limit.
+//! in the temporary folder, so opening the same file again skips working them out. A cache file
+//! is a craft-audio peak file (`craft_audio::peak_file`): it holds the identity of the file it
+//! came from (size, modification time, a fingerprint of its ends, and the rate, channels and
+//! frames it decodes to) and checksums, and is used only while they all still match. The oldest
+//! cache files go first when the cache passes its size limit.
 
-use crate::audio::{AudioData, BLOCKS, Peaks};
+use crate::audio::{AudioData, Peaks};
+use craft_audio::peak_file::{PeakFile, SourceIdentity};
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 6] = b"ACPK01";
+/// The cache files' extension. AudioCraft's own format before craft's (`.acpk`, up to 0.34) is
+/// never read: `prune` deletes those files, so the cache is rebuilt once.
+const EXT: &str = "crftpeak";
+const OLD_EXT: &str = "acpk";
 
 /// Where the peak files live.
 pub fn cache_dir() -> PathBuf {
@@ -36,92 +42,53 @@ fn cache_file_with(path: &Path, clipped: bool) -> Option<PathBuf> {
     meta.len().hash(&mut h);
     mtime.hash(&mut h);
     clipped.hash(&mut h);
-    Some(cache_dir().join(format!("{:016x}.acpk", h.finish())))
+    Some(cache_dir().join(format!("{:016x}.{EXT}", h.finish())))
+}
+
+/// The identity of `path` as it is now, decoded to `data`.
+fn identity(path: &Path, data: &AudioData) -> Option<SourceIdentity> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let modified = f.metadata().ok()?.modified().ok();
+    let chans = u16::try_from(data.channels()).ok()?;
+    SourceIdentity::of_file(&mut f, modified, data.rate, chans, data.frames() as u64).ok()
 }
 
 /// The saved peaks of `path`, if they exist and still fit its audio.
 pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
-    let bytes = std::fs::read(cache_file(path)?).ok()?;
-    let peaks = decode(&bytes, data)?;
+    let file = cache_file(path)?;
+    let bytes = std::fs::read(&file).ok()?;
+    let peaks = decode(&bytes, &identity(path, data)?)?;
     // touched: the least recently used files go first when the cache is full
-    if let Some(f) = cache_file(path) {
-        let _ = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&f)
-            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
-    }
+    let _ = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
     Some(peaks)
 }
 
-/// The peaks a cache file's bytes hold, if they fit `data`.
-fn decode(bytes: &[u8], data: &AudioData) -> Option<Peaks> {
-    let mut r = Reader { b: bytes, at: 0 };
-    if r.take(MAGIC.len())? != MAGIC {
-        return None;
-    }
-    let frames = r.u64()? as usize;
-    let chans = r.u32()? as usize;
-    let nlev = r.u32()? as usize;
-    if frames != data.frames() || chans != data.channels() || nlev != BLOCKS.len() {
-        return None;
-    }
-    let mut levels = Vec::with_capacity(nlev);
-    for (l, block) in BLOCKS.iter().enumerate() {
-        let mut chs = Vec::with_capacity(chans);
-        for ci in 0..chans {
-            let n = r.u64()? as usize;
-            // the size a level of this file must have, from the level before it (a damaged file
-            // asked for gigabytes before a byte was read; REVIEW item 56), and the bytes for it
-            // must be there
-            let want = if l == 0 {
-                frames.div_ceil(*block)
-            } else {
-                let prev: &Vec<Vec<(f32, f32)>> = levels.get(l - 1)?;
-                prev.get(ci)?.len().div_ceil(*block / BLOCKS[l - 1])
-            };
-            if n != want || n > frames + 1 || n.checked_mul(8)? > r.b.len().saturating_sub(r.at) {
-                return None;
-            }
-            let mut v = Vec::with_capacity(n);
-            for _ in 0..n {
-                v.push((r.f32()?, r.f32()?));
-            }
-            chs.push(v);
-        }
-        levels.push(chs);
-    }
-    Some(Peaks { levels })
+/// The peaks a cache file's bytes hold, if they belong to `source` and are whole (craft's reader
+/// checks the identity, the layout the header implies, the sizes and every checksum before
+/// anything is kept; REVIEW item 56).
+fn decode(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
+    let levels = PeakFile::open(std::io::Cursor::new(bytes), source).ok()?.read_all().ok()?;
+    Some(Peaks::from_whole(Some(levels)))
 }
 
-/// A cache file's bytes for `peaks` of `data`.
-fn encode(data: &AudioData, peaks: &Peaks) -> Vec<u8> {
+/// A cache file's bytes for `peaks` of `source`.
+fn encode(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>> {
     let mut b = Vec::new();
-    b.extend_from_slice(MAGIC);
-    b.extend_from_slice(&(data.frames() as u64).to_le_bytes());
-    b.extend_from_slice(&(data.channels() as u32).to_le_bytes());
-    b.extend_from_slice(&(peaks.levels.len() as u32).to_le_bytes());
-    for level in &peaks.levels {
-        for ch in level {
-            b.extend_from_slice(&(ch.len() as u64).to_le_bytes());
-            for (lo, hi) in ch {
-                b.extend_from_slice(&lo.to_le_bytes());
-                b.extend_from_slice(&hi.to_le_bytes());
-            }
-        }
-    }
-    b
+    peaks.whole()?.write_to(source, &mut b).ok()?;
+    Some(b)
 }
 
-/// For tests: the bytes of a cache file, the header's length, and reading them back.
+/// For tests: the bytes of a cache file, and reading them back.
 #[cfg(test)]
-pub fn encode_for_test(data: &AudioData, peaks: &Peaks) -> Vec<u8> {
-    encode(data, peaks)
+pub fn encode_for_test(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>> {
+    encode(source, peaks)
 }
 #[cfg(test)]
-pub const HEADER_FOR_TEST: usize = 6 + 8 + 4 + 4;
-#[cfg(test)]
-pub fn decode_for_test(bytes: &[u8], data: &AudioData) -> Option<Peaks> {
-    decode(bytes, data)
+pub fn decode_for_test(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
+    decode(bytes, source)
 }
 
 /// ISSUES #373: the same file under both "clip float files on open" settings has two cache
@@ -144,10 +111,9 @@ pub fn store(path: &Path, data: &AudioData, peaks: &Peaks) {
     let Some(file) = cache_file(path) else {
         return;
     };
-    if peaks.levels.len() != BLOCKS.len() {
+    let Some(b) = identity(path, data).and_then(|id| encode(&id, peaks)) else {
         return;
-    }
-    let b = encode(data, peaks);
+    };
     if std::fs::create_dir_all(cache_dir()).is_err() {
         return;
     }
@@ -156,15 +122,19 @@ pub fn store(path: &Path, data: &AudioData, peaks: &Peaks) {
     }
 }
 
-/// Delete the least recently used cache files until the cache fits `limit` bytes.
+/// Delete the cache files of the old format, then the least recently used ones until the cache
+/// fits `limit` bytes.
 pub fn prune(limit: u64) {
     let Ok(rd) = std::fs::read_dir(cache_dir()) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().map(|e| e == "acpk").unwrap_or(false))
+    let paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    for p in paths.iter().filter(|p| p.extension().is_some_and(|e| e == OLD_EXT)) {
+        let _ = std::fs::remove_file(p);
+    }
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = paths
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == EXT))
         .filter_map(|p| {
             let m = std::fs::metadata(&p).ok()?;
             Some((m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), p))
@@ -191,29 +161,7 @@ pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
     if let Some(p) = load(path, data) {
         return p;
     }
-    let p = Peaks::build(data);
+    let p = Peaks::build_whole(data);
     store(path, data, &p);
     p
-}
-
-struct Reader<'a> {
-    b: &'a [u8],
-    at: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, n: usize) -> Option<&[u8]> {
-        let s = self.b.get(self.at..self.at.checked_add(n)?)?;
-        self.at += n;
-        Some(s)
-    }
-    fn u64(&mut self) -> Option<u64> {
-        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn f32(&mut self) -> Option<f32> {
-        Some(f32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
 }

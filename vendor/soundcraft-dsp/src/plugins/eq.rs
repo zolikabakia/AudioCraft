@@ -1,4 +1,4 @@
-//! Parametric equalizers: EQ 1-Band and EQ 7-Band (HPF, low shelf, three peaks, high shelf, LPF).
+//! Parametric equalizer: EQ 7-Band (HPF, low shelf, three peaks, high shelf, LPF), kept for the Channel Strip.
 
 use crate::biquad::{Biquad, Coeffs, FilterType, butterworth_qs};
 use crate::params::{Params, choice, lin, log, toggle};
@@ -39,26 +39,6 @@ pub static EQ7_INFO: PluginInfo = PluginInfo {
     short_name: "EQ7",
     category: Category::Eq,
     params: &EQ7_PARAMS,
-    is_instrument: false,
-    audiosuite: true,
-};
-
-const EQ1_TYPES: &[&str] = &["Peak", "Low Shelf", "High Shelf", "High Pass", "Low Pass", "Notch", "Band Pass"];
-
-static EQ1_PARAMS: [ParamInfo; 5] = [
-    choice("type", "Type", EQ1_TYPES, 0),
-    log("freq", "Freq", 20.0, 20000.0, 1000.0, Unit::Hz),
-    lin("gain", "Gain", -24.0, 24.0, 0.0, Unit::Db),
-    log("q", "Q", 0.1, 10.0, 1.0, Unit::None),
-    lin("output_gain", "Output", -24.0, 24.0, 0.0, Unit::Db),
-];
-
-pub static EQ1_INFO: PluginInfo = PluginInfo {
-    id: "eq_1band",
-    name: "EQ 1-Band",
-    short_name: "EQ1",
-    category: Category::Eq,
-    params: &EQ1_PARAMS,
     is_instrument: false,
     audiosuite: true,
 };
@@ -108,23 +88,6 @@ fn design_eq7(v: &[f32], sr: f32) -> [Coeffs; 9] {
     c
 }
 
-fn design_eq1(v: &[f32], sr: f32) -> [Coeffs; 1] {
-    let kind = match val(v, 0).round() as usize {
-        1 => FilterType::LowShelf,
-        2 => FilterType::HighShelf,
-        3 => FilterType::HighPass,
-        4 => FilterType::LowPass,
-        5 => FilterType::Notch,
-        6 => FilterType::BandPass,
-        _ => FilterType::Peak,
-    };
-    let g = val(v, 2);
-    if kind == FilterType::Peak && g.abs() < 1e-4 {
-        return [Coeffs::IDENTITY];
-    }
-    [Coeffs::design(kind, val(v, 1), val(v, 3), g, sr)]
-}
-
 /// Generic smoothed EQ: `S` cascaded sections designed from the parameter values.
 pub struct Eq<const S: usize> {
     info: &'static PluginInfo,
@@ -141,9 +104,6 @@ pub struct Eq<const S: usize> {
 
 /// EQ 7-Band.
 pub type Eq7 = Eq<9>;
-/// EQ 1-Band.
-pub type Eq1 = Eq<1>;
-
 impl Eq7 {
     pub fn new() -> Self {
         Eq::build(&EQ7_INFO, design_eq7, &[0, 22])
@@ -151,18 +111,6 @@ impl Eq7 {
 }
 
 impl Default for Eq7 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Eq1 {
-    pub fn new() -> Self {
-        Eq::build(&EQ1_INFO, design_eq1, &[4])
-    }
-}
-
-impl Default for Eq1 {
     fn default() -> Self {
         Self::new()
     }
@@ -311,9 +259,4 @@ fn response_from(
 /// defaults by id; unknown ids are ignored.
 pub fn eq7_response(params: &[(&str, f32)], freqs: &[f32], sr: f32) -> Vec<f32> {
     response_from(&EQ7_INFO, &|v, sr| design_eq7(v, sr).to_vec(), &[0, 22], params, freqs, sr)
-}
-
-/// EQ 1-Band magnitude response in dB at `freqs`.
-pub fn eq1_response(params: &[(&str, f32)], freqs: &[f32], sr: f32) -> Vec<f32> {
-    response_from(&EQ1_INFO, &|v, sr| design_eq1(v, sr).to_vec(), &[4], params, freqs, sr)
 }

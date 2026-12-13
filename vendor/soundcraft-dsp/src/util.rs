@@ -144,17 +144,6 @@ impl DelayLine {
         self.buf.get(idx).copied().unwrap_or(0.0)
     }
 
-    /// Linear-interpolated read `d` samples back (clamped to 1..=max_delay).
-    #[inline]
-    pub(crate) fn read(&self, d: f32) -> f32 {
-        let d = if d.is_finite() { d.clamp(1.0, self.max_delay().max(1.0)) } else { 1.0 };
-        let i = d as usize;
-        let f = d - i as f32;
-        let a = self.tap(i);
-        let b = self.tap(i + 1);
-        a + (b - a) * f
-    }
-
     /// Cubic (Hermite) interpolated read, for modulated delays.
     #[inline]
     pub(crate) fn read_cubic(&self, d: f32) -> f32 {

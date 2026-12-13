@@ -1,8 +1,8 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(191).md](ISSUES(191).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(182).md](ISSUES(182).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-13: 480 fixed**: 452 numbered issues (25 High, 234 Medium, 193 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware.
+**On 2026-12-13: 480 fixed**: 452 numbered issues (25 High, 234 Medium, 193 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 9 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-9)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
@@ -2814,6 +2814,20 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(191).md](ISSU
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): `--shot-dialog palette` (the Command Palette) and `--shot-dialog manual` (the AudioCraft Help window) join `help` (Help's search) and are listed in `--help`; the palette's first picture showed its first result alone in the middle of the list (`cw::command_row` took all the height left), fixed: each row is one row high. Test: screenshots `--shot-dialog palette`, `manual` and `help` checked by eye
 - **Verified:** 2026-12-08: screenshots `--shot-dialog palette` (one command per row) and `--shot-dialog manual`
+
+## Closed because the code is gone (9)
+
+Issues whose code left AudioCraft with the bundled FFmpeg (0.33.0, CraftLibs task 1): nothing is left to fix or to verify. Their numbers stay taken; the write-ups are in git history (`git log -p -S "### - [x] N." -- "ISSUES(191).md"`).
+
+- **347.** Preferences > Video shows "Other:" after a Cancel while the decoder is automatic (Interface, Low; found 2026-12-08). Gone with the decoder page of Preferences > Video.
+- **348.** `text_field`'s doc comment now sits on `decoder_choice` (Code quality, Low; found 2026-12-08). Gone with `decoder_choice` in prefs_ui.rs.
+- **361.** Two FFmpeg tests fail on a fresh Windows clone (Tests and startup, Low; found 2026-12-08). Gone with the bundled FFmpeg tests (`vendor/ffmpeg`).
+- **362.** A BtbN rebuild during a download looks like a tampered download (Files: open, import, export, Low; found 2026-12-08). Gone with the BtbN `latest` decoder download with a checksum list.
+- **406.** A video whose sound runs far past its claimed length fills memory (Files: open, import, export, Low; found 2026-12-08). Gone with the FFmpeg sound pipe of video imports (`stream_audio_part`).
+- **436.** A cross build puts the build machine's FFmpeg beside the program (Build and release, Low; found 2026-12-08). Gone with the FFmpeg build copy in `build.rs`.
+- **442.** `item197_a_relative_decoder_path_is_refused` leaves the working folder changed on a panic (Tests and startup, Low; found 2026-12-08). Gone with the test `item197_a_relative_decoder_path_is_refused` (the decoder path setting).
+- **503.** A half-unpacked decoder in the staging folder is listed as installed and can be run (Security and network, Medium; found 2026-12-09). Gone with the decoders list (`builds_in`).
+- **643.** The Windows build stops at "Unpack the bundled FFmpeg": the runner has no `unzip` (CI, Medium; found 2026-12-12). Gone with the CI step that unpacked the bundled FFmpeg.
 
 ## Before the numbered list (25)
 
