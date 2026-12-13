@@ -17,6 +17,19 @@ The project rules are in AGENTS.md: @AGENTS.md
 - Commit only when the build and tests pass. Never commit secrets, `craft.json.bak`, `attachments/`
   or `questions.json`.
 
+## CraftLibs progress
+
+- End each job's summary with one CraftLibs line: the pinned commit, what moved onto it this job,
+  and what is left (from `docs/CRAFT-LIBS.md`). Keep that file and the README's craft-libs
+  section current. Why: the person follows the move onto CraftLibs.
+
+## Screenshots on GitHub
+
+- `README.md` shows the main views (Waveform editor, Multitrack editor, Mixer) in `docs/images/`,
+  each both empty (no file or session loaded) and with one loaded (`--demo`). Take them from
+  AudioCraft itself (`audiocraft --screenshot out.png [--demo] [--multitrack|--mixer]`) and retake
+  them when what they show changes. Why: GitHub visitors judge the project by them.
+
 ## Keep the project folder small (clear up what is no longer needed)
 
 Why: Craft Anything reads the project folder before every job. With ~50 GB of extra build output
