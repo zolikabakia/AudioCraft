@@ -1,15 +1,15 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(182).md](ISSUES(182).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(183).md](ISSUES(183).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-13: 480 fixed**: 452 numbered issues (25 High, 234 Medium, 193 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 9 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-9)).
+**On 2026-12-13: 481 fixed**: 453 numbered issues (25 High, 234 Medium, 194 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 9 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-9)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 32 | 27 | 66 |
 | Security and network | 2 | 22 | 15 | 39 |
 | MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 8 | 56 | 40 | 104 |
+| Files: open, import, export | 8 | 56 | 41 | 105 |
 | Effects and plug-ins | 5 | 32 | 27 | 64 |
 | Interface | 1 | 40 | 27 | 68 |
 | Tests and startup | 0 | 5 | 18 | 23 |
@@ -18,7 +18,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(182).md](ISSU
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **234** | **193** | **452** |
+| **All numbered** | **25** | **234** | **194** | **453** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -960,7 +960,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(182).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (104: 8 High, 56 Medium, 40 Low)
+## Files: open, import, export (105: 8 High, 56 Medium, 41 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1607,6 +1607,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(182).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, commit `7a59a1c6`: `ExportOpts::name_note` says in the dialog when the saved name differs from the one typed (shortened to 120 characters, or characters a file name can't hold); a name of only dots or spaces is saved as "Untitled". Test: `issue603_a_changed_export_name_is_said`
 - **Verified:** 2026-12-12: mutation: `name_note` says nothing → `issue603_a_changed_export_name_is_said` fails
+
+### 644. Cancel in Convert Unsupported Files waits for FFmpeg's next progress line (Low)
+
+- **Found:** 2026-12-13, 0.35.1 (looking into the slowest tests: the converter's cancel test took 5 s for a cancel at 0.7 s)
+- **Fixed:** 2026-12-13, 0.36.0: `run_ffmpeg` read FFmpeg's progress lines on its own thread and looked at Cancel only when a line came, so an FFmpeg that stalls (a slow source, a long probe) could not be stopped until it printed again or ended. The lines are now read on a side thread and Cancel is looked at every 50 ms; a cancelled run no longer waits for the error reader (a program FFmpeg started can hold the pipe). Test: `converting_writes_a_copy_and_never_touches_the_original` (the cancel ends in under 4 s while the stand-in waits 5 s)
+- **Verified:** 2026-12-13: mutation: the old `run_ffmpeg` with the new check → "cancel took 5.10 s", the test fails
 
 ## Effects and plug-ins (64: 5 High, 32 Medium, 27 Low)
 

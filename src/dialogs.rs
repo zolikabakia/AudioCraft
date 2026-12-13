@@ -2847,24 +2847,15 @@ impl App {
     }
 
     pub fn analysis_windows(&mut self, ctx: &egui::Context) {
+        // craft-ui's own windows (moved by the title, resized by the edges, kept where left)
         if self.panels.stats {
             let mut open = true;
-            let mut __shut = false;
-            egui::Window::new("Amplitude Statistics")
-                .open(&mut open)
-                .default_width(380.0)
-                .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| { if crate::cw::window_header(ui, "Amplitude Statistics", true) { __shut = true; } self.amp_stats_ui(ui) });
-            if __shut { open = false; }
+            crate::cw::tool_window(ctx, "Amplitude Statistics", "amplitude_statistics", &mut open, egui::vec2(380.0, 420.0), |ui| self.amp_stats_ui(ui));
             self.panels.stats = open;
         }
         if self.panels.freq {
             let mut open = true;
-            let mut __shut = false;
-            egui::Window::new("Frequency Analysis")
-                .open(&mut open)
-                .default_size([520.0, 300.0])
-                .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| { if crate::cw::window_header(ui, "Frequency Analysis", true) { __shut = true; } self.freq_analysis_ui(ui) });
-            if __shut { open = false; }
+            crate::cw::tool_window(ctx, "Frequency Analysis", "frequency_analysis", &mut open, egui::vec2(520.0, 300.0), |ui| self.freq_analysis_ui(ui));
             self.panels.freq = open;
         }
     }
@@ -2954,7 +2945,7 @@ impl App {
                         .show(ui);
                 });
                 let (resp, p) = ui.allocate_painter(
-                    vec2(ui.available_width(), ui.available_height().max(180.0)),
+                    vec2(ui.available_width(), crate::cw::fill_height(ui).max(180.0)),
                     Sense::hover(),
                 );
                 let r = resp.rect;

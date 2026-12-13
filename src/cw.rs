@@ -513,6 +513,21 @@ fn tool_window_with<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut b
     out
 }
 
+/// The height a widget that fills the rest of its place may take: `ui.available_height()`, or,
+/// in a tool window's body (which scrolls, so the room below is far taller than the screen), what is still visible
+/// of it (never more than the screen). A graph sized by the unlimited room was drawn far below
+/// the window's edge.
+pub fn fill_height(ui: &egui::Ui) -> f32 {
+    let room = ui.available_height();
+    let screen = ui.ctx().content_rect().height().max(0.0);
+    // a scrolling body offers a huge but finite room (32740 pt in egui)
+    if room <= screen {
+        return room;
+    }
+    let visible = ui.clip_rect().bottom() - ui.cursor().top();
+    if visible.is_finite() { visible.clamp(0.0, screen) } else { screen }
+}
+
 /// Whether a list, menu or dropdown (craft's or egui's) or a modal window is open: they take
 /// Escape, Space and Enter for themselves. A tool window (`tool_window`) is not one of them: a
 /// key pressed while one merely stands open is the app's, as it was in an egui window.

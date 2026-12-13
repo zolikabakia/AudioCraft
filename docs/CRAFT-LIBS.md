@@ -351,11 +351,16 @@ and why); the look may become craft-libs'.
     with a footer closes on it, the search field swallows it), so Preferences reads Escape from
     the raw input and keeps its own rules (#451, #616). A tool window no longer counts as an
     open list for Space, Enter and Escape (`cw::popup_or_modal_open`).
+  - **2026-12-13 (0.36.0):** the Console, Amplitude Statistics and Frequency Analysis moved onto
+    `cw::tool_window` too. A craft window's body scrolls, so it offers a huge room below (32740
+    pt): what fills the rest of its place sizes itself with `cw::fill_height` (the part still
+    visible), or the Frequency Analysis graph was drawn below the window's edge. `--shot-dialog
+    console|stats|freq` shows them.
   - **Still egui windows (beyond this task; next candidates):** the Command Palette, the
-    Console, the session compatibility popup's carrier, the dialogs' bare carrier window
-    (`dialogs.rs`), the Amplitude Statistics and Frequency Analysis windows, the separate panel
-    windows (`dock.rs`), Save Changes, the export/mixdown progress (it shows Cancel only where
-    cancelling works, which `JobProgress` doesn't allow) and the AI assistant's Allow window.
+    session compatibility popup's carrier, the dialogs' bare carrier window (`dialogs.rs`), the
+    separate panel windows (`dock.rs`), Save Changes, the export/mixdown progress (it shows
+    Cancel only where cancelling works, which `JobProgress` doesn't allow) and the AI assistant's
+    Allow window.
     craft-ui's `PreferencesWindow` pattern could replace Preferences' own layout later.
 - [x] **3. The waveform peaks** onto `craft-audio`'s `peaks`: the media cache is rebuilt once
   (a cache-version bump), and the drawn waveform is checked by screenshot.

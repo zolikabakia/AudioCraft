@@ -263,29 +263,48 @@ pub fn run_ffmpeg(ffmpeg: &Path, args: &[String], out: &Path, seconds: Option<f6
         })
         .ok()
     });
-    let mut cancelled = false;
+    // its progress lines are read on the side too, and Cancel is looked at every 50 ms: read
+    // here, Cancel waited for FFmpeg's next line, so a stalled FFmpeg could not be stopped
+    // (ISSUES #644)
+    let (tx, lines) = std::sync::mpsc::channel::<String>();
     if let Some(out_pipe) = child.stdout.take() {
-        for line in std::io::BufReader::new(out_pipe).lines() {
-            let Ok(line) = line else { break };
-            if cancel.load(Ordering::Relaxed) {
-                cancelled = true;
-                let _ = child.kill();
-                break;
+        let _ = crate::par::spawn("converter-progress", move || {
+            for line in std::io::BufReader::new(out_pipe).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
             }
-            if let (Some(v), Some(total)) = (line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms=")), seconds)
-                && let Ok(us) = v.trim().parse::<f64>()
-                && total > 0.0
-            {
-                progress(((us / 1e6 / total) as f32).clamp(0.0, 0.99));
-            }
+        });
+    }
+    let mut cancelled = false;
+    let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            let _ = child.kill();
+            break child.wait();
         }
-    }
-    if cancel.load(Ordering::Relaxed) && !cancelled {
-        cancelled = true;
-        let _ = child.kill();
-    }
-    let status = child.wait();
-    let err = errs.and_then(|h| h.join().ok()).unwrap_or_default();
+        match lines.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(line) => {
+                if let (Some(v), Some(total)) = (line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms=")), seconds)
+                    && let Ok(us) = v.trim().parse::<f64>()
+                    && total > 0.0
+                {
+                    progress(((us / 1e6 / total) as f32).clamp(0.0, 0.99));
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if let Ok(Some(st)) = child.try_wait() {
+                    break Ok(st);
+                }
+            }
+            // its output closed: it has ended, or is about to
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break child.wait(),
+        }
+    };
+    // a cancelled run's error reader is left to finish on its own: a program FFmpeg started can
+    // hold the pipe open after FFmpeg is stopped
+    let err = if cancelled { String::new() } else { errs.and_then(|h| h.join().ok()).unwrap_or_default() };
     if cancelled {
         let _ = std::fs::remove_file(&partial);
         return Err(CANCELLED.into());
@@ -1190,7 +1209,11 @@ mod tests {
             c2.store(true, Ordering::Relaxed);
         });
         let states = std::sync::Mutex::new(Vec::new());
+        let started = std::time::Instant::now();
         convert_all(&fake_ffmpeg(&d, "slow"), &[(0, item.clone())], &plan(), &cancel, &|k, s| states.lock().unwrap().push((k, s)));
+        // ISSUES #644: the stand-in prints one line and then waits 5 s; Cancel stops it then,
+        // not when it prints again or ends
+        assert!(started.elapsed() < std::time::Duration::from_secs(4), "cancel took {:?}", started.elapsed());
         let _ = stopper.join();
         assert_eq!(states.lock().unwrap().last().cloned(), Some((0, ItemState::Skipped("cancelled".into()))));
         assert!(!d.join("tone (2).flac").exists() && !partial_path(&d.join("tone (2).flac")).exists());

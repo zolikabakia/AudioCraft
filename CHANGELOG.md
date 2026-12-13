@@ -9,6 +9,23 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.0 (2026-12-13)
+
+### Changed: three more windows on craft-ui
+- **The Console, Amplitude Statistics and Frequency Analysis** open in craft-ui's own window,
+  like Preferences and Help: moved by the title, resized by the edges, where you left them next
+  time. The Frequency Analysis graph and the Console's lines fill the window as before.
+- `--shot-dialog console`, `stats` and `freq` take screenshots of them.
+
+### Fixed
+- **Cancel in Convert Unsupported Files** waited for FFmpeg's next progress line, so an FFmpeg
+  that stalled could not be stopped until it went on. Cancel now acts within a moment (ISSUES
+  #644). The converter's test is 4 seconds faster with it.
+
+### Issues list
+- #644 found, fixed and verified (in `FIXED.md`); #645 opened: the full test run takes 104 to
+  123 s, near the 120 s limit. `ISSUES(183).md`.
+
 ## 0.35.1 (2026-12-13)
 
 ### Fixed

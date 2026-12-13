@@ -1592,6 +1592,18 @@ impl App {
                     app.dialog = Some(Dialog::DeleteSilence { thr_db: -50.0, min_s: 0.5, keep_s: 0.2 })
                 }
                 Some("interpret") => app.dialog = Some(Dialog::InterpretSampleRate { rate: 44100 }),
+                // the tool windows on craft-ui's window (docs/CRAFT-LIBS.md task 2's list)
+                Some("console") => app.panels.console = true,
+                Some("stats") | Some("freq") => {
+                    if app.files.is_empty() {
+                        app.load_demo();
+                    }
+                    if args.get(i + 1).map(String::as_str) == Some("stats") {
+                        app.panels.stats = true;
+                    } else {
+                        app.panels.freq = true;
+                    }
+                }
                 Some("rename") => {
                     app.dialog = Some(Dialog::RenameTrack { index: 0, name: "Track 1".into(), id: None })
                 }

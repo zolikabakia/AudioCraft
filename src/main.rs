@@ -114,7 +114,7 @@ Usage:
   audiocraft --batch IN --do STEP [--do STEP...] [--out OUT.wav]
                                              process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
-                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual|converter] [--autoshot]
+                                             [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual|converter|console|stats|freq] [--autoshot]
                                              [--pitch] [--selshot] [--workspace NAME]
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot,

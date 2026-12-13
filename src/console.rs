@@ -248,19 +248,9 @@ impl crate::app::App {
             return;
         }
         let mut open = true;
-        let mut shut = false;
         let mut to_file = self.prefs.log_to_file;
-        egui::Window::new("Console")
-            .id(egui::Id::unique("console_window"))
-            .open(&mut open)
-            .default_size([720.0, 320.0])
-            .resizable(true)
-            .title_bar(false)
-            .frame(crate::cw::window_frame(ctx))
-            .show(ctx, |ui| {
-                if crate::cw::window_header(ui, "Console", true) {
-                    shut = true;
-                }
+        // craft-ui's own window (moved by its title, resized by its edges, kept where it was left)
+        crate::cw::tool_window(ctx, "Console", "console", &mut open, egui::vec2(720.0, 320.0), |ui| {
                 let lines = lines();
                 ui.horizontal(|ui| {
                     ui.add_sized(
@@ -296,6 +286,7 @@ impl crate::app::App {
                 let shown: Vec<&Line> = lines.iter().filter(|l| self.console_shows(l)).collect();
                 egui::ScrollArea::vertical()
                     .id_salt("console_lines")
+                    .max_height(crate::cw::fill_height(ui).max(80.0))
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
                     .show_rows(ui, 16.0, shown.len(), |ui, rows| {
@@ -309,9 +300,6 @@ impl crate::app::App {
                         }
                     });
             });
-        if shut {
-            open = false;
-        }
         self.panels.console = open;
         if to_file != self.prefs.log_to_file {
             self.prefs.log_to_file = to_file;
