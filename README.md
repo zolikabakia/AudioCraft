@@ -1,8 +1,59 @@
 # AudioCraft
 
-A native Rust audio editor and multitrack mixer (eframe/egui, no web views). It follows the
-ArtCraft guidelines: familiar professional layout and shortcuts, local files only, every feature is a
-documented command, MIT licensed. It was built clean-room from public knowledge only.
+**An audio editor and multitrack mixer for Windows, macOS and Linux, written in pure Rust.**
+
+Record, cut and clean up audio in the Waveform editor, build a mix of many tracks in the
+Multitrack editor, and finish it with effects, automation and loudness matching. AudioCraft is a
+native program (eframe/egui, no web views, no account, no internet needed): it works on your
+local files only. It follows the ArtCraft guidelines (a familiar professional layout and
+shortcuts, every feature a documented command), is MIT licensed, and was built clean-room from
+public knowledge only.
+
+## Highlights
+
+- **Waveform editor:** opens WAV, MP3, FLAC, OGG, M4A and AIFF; cut, copy, paste, crop, fades,
+  markers, a spectral view and unlimited undo with a History panel.
+- **Multitrack editor:** tracks with volume, pan, mute, solo and record arm; clips you move, trim,
+  split, fade and give envelopes; automation lanes, snapping and a mixer.
+- **Effects:** EQ, compressor, limiter, noise gate, DeHummer, delay, reverb, chorus, flanger,
+  distortion and more, live in the Effects Rack or applied for good; noise reduction,
+  time-stretch, pitch shift and loudness matching.
+- **Plug-ins:** hosts CLAP and VST3 effects.
+- **Video:** opens a video's sound for editing, with FFmpeg included.
+- **Scriptable:** every feature is a command ([docs/COMMANDS.md](docs/COMMANDS.md)), runnable
+  from menus, shortcuts, batch runs (`--batch`) and an MCP server for AI assistants.
+- **Tested:** over 900 automated tests, including undo and redo of every edit.
+
+The full list is under [Features](#features) below.
+
+## Download
+
+Get the latest build from [Releases](https://github.com/zolikabakia/AudioCraft/releases/latest):
+
+| System | File | How to install |
+|---|---|---|
+| Windows 10/11 (64-bit) | `AudioCraft-…-setup.exe` | Run it. It installs for your user (no administrator rights), or updates an earlier install in place. |
+| macOS (Apple silicon / Intel) | `…-macos-arm64.dmg` / `…-macos-x86_64.dmg` | Open it and drag AudioCraft onto Applications. |
+| Linux (x86-64) | `AudioCraft-…-x86_64.AppImage` | Make it executable (`chmod +x`) and run it. |
+
+### ⚠️ Windows and macOS will warn you the first time
+
+The downloads are **not code-signed**. Signing needs a paid certificate (a Windows code-signing
+certificate, and Apple's $99-a-year Developer Program for macOS), which this project does not
+have yet. The program is the same either way: every release is built by GitHub Actions from the
+code in this repository. But without a signature, Windows and macOS can't tell who made it, so
+they warn you:
+
+- **Windows** shows a blue box: *"Windows protected your PC. Microsoft Defender SmartScreen
+  prevented an unrecognized app from starting"*, with *Publisher: Unknown publisher*.
+  Click **More info**, then **Run anyway**.
+- **macOS** says *"AudioCraft" Not Opened: Apple could not verify "AudioCraft" is free of malware*
+  (older macOS: *can't be opened because Apple cannot check it for malicious software*).
+  Click **Done**, open **System Settings > Privacy & Security**, scroll down and click
+  **Open Anyway** next to AudioCraft, then confirm. You only do this once.
+  If macOS says the app *"is damaged and can't be opened"*, run this in Terminal, then open it again:
+  `xattr -dr com.apple.quarantine /Applications/AudioCraft.app`
+- **Linux** shows no warning.
 
 ## Features
 
