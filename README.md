@@ -516,7 +516,8 @@ are in `vendor/ffmpeg/NOTICE.md`. It is started as a separate process, not linke
 AudioCraft reads and writes audio files with crates from **craft-libs** (storytold/craft-libs):
 `craft-audio` (with `craft-media` through it). Sessions are read with `craft-xml`, every save goes
 through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
-local copy at commit `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (see `docs/CRAFT-LIBS.md`),
+copy in `vendor/craft-libs` at commit `d3625865919f5d5737c812bca7faf667d1168bc5` (main,
+2026-12-13; see `docs/CRAFT-LIBS.md`),
 licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs

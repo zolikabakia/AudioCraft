@@ -6,9 +6,9 @@ these crates yet, so the exact source is recorded here.
 
 | | |
 |---|---|
-| Source | `vendor/craft-libs`: the craft-libs workspace (its `Cargo.toml`, licences, `crates/` and `vendor/`), copied from `../reference/craft-libs-main/craft-libs-main` (unpacked from `reference/craft-libs-main.zip`) |
-| Commit | `1f5cb949424dbf482ab38015f4a4bcabe888db9f` (the commit GitHub stored in the zip) |
-| Files dated | 2026-11-25 |
+| Source | `vendor/craft-libs`: the whole craft-libs repository at that commit (its workspace `Cargo.toml`, licences, `crates/`, `vendor/`, docs and design files), without its `.git` folder, fetched from github.com/storytold/craft-libs |
+| Commit | `d3625865919f5d5737c812bca7faf667d1168bc5` (main, 2026-12-13; before it `1f5cb949`, 2026-11-25) |
+| Forks it pins | `storytold/egui` at `dab3e05b3ee4636814834c5d846e12ebcf133dc6` and `storytold/winit` at `60d49bec0ab21a0f085dd0f89587771d42fdeda4`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
 | How it is linked | Cargo `path` dependencies. The crates inherit `version`, `edition`, `license`, `rust-version`, `lints` and some dependency versions from the craft-libs workspace `Cargo.toml`. Cargo resolves those from the craft-libs folder, so the folder must stay whole. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
 
@@ -17,7 +17,10 @@ these crates yet, so the exact source is recorded here.
 points Cargo for an offline build. A copy of `app/` (the Linux machine, another clone, the
 packaged folder) builds on its own with `cargo build --offline`. To move to a newer craft-libs,
 copy the new workspace over `vendor/craft-libs` (keep it whole: the crates inherit from its
-`Cargo.toml`) and record the commit above. `scripts/check-build-files.py` lists any path the
+`Cargo.toml`), record the commit above, set the egui and winit revisions in AudioCraft's
+`[patch.crates-io]` and `.cargo/config.toml` to the ones its workspace `[patch.crates-io]` pins,
+and run `cargo vendor vendor/crates` once (it needs the internet) so that
+`cargo build --offline --locked` works. `scripts/check-build-files.py` lists any path the
 build reads outside the folder.
 
 ## Crates used
@@ -260,3 +263,39 @@ Not compensated yet:
   Effects) rebuilt on craft-ui in these colours: compare/effects-rack-old-vs-craftui.png
   (`tools/craftui-compare/target/release/craftui-compare compare rack`, then
   `python tools/_rackcmp.py`). The rack in the app itself is still the classic one.
+
+## Update to d3625865 (2026-12-13)
+
+craft-libs moved from `1f5cb949` (2026-11-25) to `d3625865` (main, 2026-12-13), and with it the
+egui fork (`b9770908` to `dab3e05b`) and the winit fork (`a517b384` to `60d49bec`).
+
+- **What broke:** one call. A craft `ToggleButton`'s output now holds its response in `edit`
+  (`.show(ui).edit.response`); the Waveform/Multitrack switch (`layout::seg_button`) uses it.
+- **Dependencies:** `vendor/crates` was vendored again (606 to 625 crates). New ones the craft
+  crates now use include `notify`, `sysinfo`, `sha2` and `brotli`. No longer needed: the
+  VectorCraft geometry crates (their source entry is out of `.cargo/config.toml`), `block`,
+  `core-graphics2` and `wayland-protocols-plasma`.
+- **Look:** the six main screenshots (Waveform, Multitrack and Mixer, each empty and with
+  `--demo`) were taken with the old and the new build and compared pixel by pixel. Nothing moved
+  or changed size. Up to 0.4 % of pixels differ: icon edges (sub-pixel anti-aliasing) and the
+  status bar's live RAM and disk-free numbers.
+- **Sound:** every audio, codec and golden test passes unchanged.
+- **One test corrected, not weakened:** `sliding_across_the_menu_bar_draws_no_error_marks`
+  flagged any text containing "ID" (meant for egui's "Double use of ... ID" note). With the new
+  menus the Edit menu's "MIDI" row is drawn while the pointer slides, and "MIDI" matched. It now
+  matches "ID" only as a whole word; the red-text and red-box checks are unchanged.
+- `tools/craftui-compare` (a separate tool, never part of the offline build) got the same fork
+  revisions; its lockfile refreshes the next time it is built online.
+
+## Where the move onto craft-libs stands
+
+- **On craft-libs:** audio files (`craft-audio`, `craft-media`), sessions (`craft-xml`), saving
+  (`craft-atomic`), filter designs and the FFT (`craft-audio-dsp`, as a modified copy in
+  `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels (`craft-ui`,
+  `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
+  `craft-window`).
+- **Left:** the waveform peaks (AudioCraft's own, see "Not used, and why"); Preferences, Help,
+  Relink Media and the effect windows still in egui windows (ISSUES #334) and the snap-target
+  popup (#333); the 19 old effects in `vendor/soundcraft-dsp` and the overlap between the
+  Effects menu and the craft effects ("Redundant code that remains"); `vendor/craft-audio-dsp`
+  is a modified copy rather than the crate in `vendor/craft-libs`.

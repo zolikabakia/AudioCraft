@@ -81,6 +81,10 @@ unity = []
 name = "epaint"
 path = "src/lib.rs"
 
+[[test]]
+name = "paint_chunk"
+path = "tests/paint_chunk.rs"
+
 [[bench]]
 name = "benchmark"
 path = "benches/benchmark.rs"

@@ -100,6 +100,7 @@ fn seg_button(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui::Res
     craft_ui::buttons::ToggleButton::new(label.to_owned(), Bind::bound(&mut v))
         .icon(craft_ui::primitives::IconSpec::glyph(&glyph))
         .show(ui)
+        .edit
         .response
 }
 

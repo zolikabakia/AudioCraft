@@ -9,6 +9,16 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.32.11 (2026-12-13)
+
+### Changed
+- **craft-libs** updated to main at `d3625865` (13 Dec 2026, from `1f5cb949` of 25 Nov), with the
+  egui and winit forks it pins (`dab3e05b`, `60d49bec`). `vendor/craft-libs` holds the whole new
+  workspace and `vendor/crates` was vendored again (625 crates), so `cargo build --offline
+  --locked` still works. One call needed changing (the Waveform/Multitrack switch). The look is
+  unchanged (the main views compared pixel by pixel; only icon anti-aliasing differs) and so is
+  the sound (every audio test passes). Details in `docs/CRAFT-LIBS.md`.
+
 ## 0.32.10 (2026-12-13)
 
 ### Fixed (ISSUES.md)

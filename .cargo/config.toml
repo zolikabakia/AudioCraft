@@ -1,20 +1,15 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
-# the forks of egui, winit and VectorCraft that craft-libs pins come from git: vendored too
-[source."git+https://github.com/storytold/egui.git?rev=b9770908e0f304896f9658d239a7b29cf8af1564"]
+# the forks of egui and winit that craft-libs pins come from git: vendored too
+[source."git+https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6"]
 git = "https://github.com/storytold/egui.git"
-rev = "b9770908e0f304896f9658d239a7b29cf8af1564"
+rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/storytold/vectorcraft.git?rev=6b3a6b8788ebcb420d69449199cbdf323888d27e"]
-git = "https://github.com/storytold/vectorcraft.git"
-rev = "6b3a6b8788ebcb420d69449199cbdf323888d27e"
-replace-with = "vendored-sources"
-
-[source."git+https://github.com/storytold/winit.git?rev=a517b3846ee8457d84ee4975110bfda6797c44dc"]
+[source."git+https://github.com/storytold/winit.git?rev=60d49bec0ab21a0f085dd0f89587771d42fdeda4"]
 git = "https://github.com/storytold/winit.git"
-rev = "a517b3846ee8457d84ee4975110bfda6797c44dc"
+rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]

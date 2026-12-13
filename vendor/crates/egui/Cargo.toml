@@ -153,6 +153,10 @@ name = "pass_records"
 path = "tests/pass_records.rs"
 
 [[test]]
+name = "retained_paint"
+path = "tests/retained_paint.rs"
+
+[[test]]
 name = "scroll_bar_label"
 path = "tests/scroll_bar_label.rs"
 

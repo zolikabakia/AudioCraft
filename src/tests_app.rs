@@ -8484,7 +8484,10 @@ fn sliding_across_the_menu_bar_draws_no_error_marks() {
                             let c = sec.format.color;
                             c.r() > 180 && c.g() < 90 && c.b() < 90
                         }) || { let c = tx.fallback_color; c.r() > 180 && c.g() < 90 && c.b() < 90 };
-                        if red || layer == "Debug" || s.contains("ID") || s.contains("Double use") {
+                        // egui's id-clash note says "ID" as a word ("Double use of ... ID"); a menu row
+                        // named "MIDI" is no error mark
+                        let id_word = s.split(|c: char| !c.is_alphanumeric()).any(|w| w == "ID");
+                        if red || layer == "Debug" || id_word || s.contains("Double use") {
                             reds.push(format!("[{layer}] text {s:?}"));
                         }
                     }
