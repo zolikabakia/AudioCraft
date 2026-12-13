@@ -26,6 +26,19 @@ public knowledge only.
 
 The full list is under [Features](#features) below.
 
+## Screenshots
+
+Each main view on its own (left) and with the demo project loaded (right).
+
+| | Empty | With a project |
+|---|---|---|
+| **Waveform editor** | ![The Waveform editor with no file open](docs/images/waveform-empty.png) | ![The Waveform editor with the demo melody open](docs/images/waveform-loaded.png) |
+| **Multitrack editor** | ![The Multitrack editor with no session](docs/images/multitrack-empty.png) | ![The Multitrack editor with the demo session: a melody and two beat clips](docs/images/multitrack-loaded.png) |
+| **Mixer** | ![The Mixer with no session](docs/images/mixer-empty.png) | ![The Mixer with the demo session's tracks](docs/images/mixer-loaded.png) |
+
+They are AudioCraft's own screens, taken with `audiocraft --screenshot out.png [--demo]
+[--multitrack | --mixer]` (version 0.32.11), and are covered by the project's MIT licence.
+
 ## Download
 
 Get the latest build from [Releases](https://github.com/zolikabakia/AudioCraft/releases/latest):
