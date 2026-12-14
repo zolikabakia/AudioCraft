@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(183).md](ISSUES(183).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(262).md](ISSUES(262).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -132,6 +132,8 @@ same day: items 625-639; #487's test fails run alone (640). Second verify round 
 tests in `src/tests_verify.rs`, 401, 402 by their test, 489 and 526 by code review, 429 as Gone, moved to
 FIXED.md; the fixed part of 352, 353, 416, 426, 449, 451, 521, 522, 527, 528, 538, 542, 559 verified
 (Fixed in part, see the item named); 447, 448, 481, 550 then verified too (448 and 550 with new tests, 447 and 481 by code review).
+
+The CraftLibs move (`78cddadd..de21ae5e`, 0.32.10-0.36.1: FFmpeg replaced by craft-media/craft-audio, the converter, movie.rs, craft-ui windows), max `/code-review` by parts as a diff, 2026-12-14: part 1 items 646-667, parts 2-3 668-682, part 4 683-702, part 5 703-708, part 7 709-726 (duplicates across parts merged); #354 and #374 closed as Gone; #435, #444, #642 found partial. Part 6 (interface) was stopped unfinished to save tokens: its findings are not in the list.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
