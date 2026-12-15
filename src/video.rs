@@ -607,8 +607,8 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
         return Err("The video's picture track is empty.".into());
     }
     let ts = vt.timescale.max(1) as f64;
-    let shift = vt.edits.iter().find(|e| e.media_time >= 0).map(|e| e.media_time).unwrap_or(0);
-    let at = |s: &isobmff::Sample| (s.pts - shift) as f64 / ts;
+    let shift = crate::movie::edit_shift(vt.edits.iter().map(|e| e.media_time), vt.samples.iter().map(|s| s.pts));
+    let at = |s: &isobmff::Sample| s.pts.saturating_sub(shift) as f64 / ts;
     let start = if start.is_finite() { start.max(0.0) } else { 0.0 };
     let total = vt.samples.iter().map(at).fold(0.0f64, f64::max) + vt.samples.first().map(|s| s.duration as f64 / ts).unwrap_or(0.0);
     let len = if len.is_finite() && len > 0.0 { len.min((total - start).max(0.0)) } else { (total - start).max(0.0) };
@@ -645,7 +645,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
         opts_w.movie_timescale = 1000;
         let mut w = isobmff::Mp4Writer::new(f, opts_w).map_err(|e| e.to_string())?;
         // the picture shown from `start` exactly, for `len`
-        let media_start = (start * ts).round() as i64 + shift;
+        let media_start = ((start * ts).round() as i64).saturating_add(shift);
         let mut vcfg = isobmff::TrackConfig::new(entry, vt.timescale);
         vcfg.edits = vec![isobmff::Edit { segment_duration: (len * 1000.0).round() as u64, media_time: media_start, media_rate: 0x0001_0000 }];
         let vtrack = w.add_track(vcfg).map_err(|e| e.to_string())?;
@@ -665,7 +665,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
                 return Ok(false);
             }
             let s = &vt.samples[i];
-            let t_pic = (s.dts - vt.samples[first].dts) as f64 / ts;
+            let t_pic = s.dts.saturating_sub(vt.samples[first].dts) as f64 / ts;
             // sound up to this picture's time
             while !finished && (done_frames as f64 / rate as f64) <= t_pic + 0.5 {
                 let n = block.min(frames - done_frames);
@@ -690,7 +690,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
                 w.write_sample(atrack, isobmff::WriteSample { data: &p.data, duration: p.duration, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
             }
             let data = file.read_sample(&src, vi, i).map_err(|e| format!("Could not read the picture: {e}"))?;
-            let cto = i32::try_from(s.pts - s.dts).unwrap_or(0);
+            let cto = i32::try_from(s.pts.saturating_sub(s.dts)).unwrap_or(0);
             w.write_sample(vtrack, isobmff::WriteSample { data: &data, duration: s.duration, composition_offset: cto, is_sync: s.is_sync }).map_err(|e| e.to_string())?;
             if k % 16 == 0 {
                 progress((0.02 + 0.9 * k as f64 / n_pic.max(1) as f64).min(0.92));

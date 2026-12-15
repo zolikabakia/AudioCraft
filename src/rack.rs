@@ -100,6 +100,19 @@ pub fn picks_after_move(picked: &mut [usize], from: usize, dest: usize) {
     }
 }
 
+/// A Rack Effect window (target, slot) after the effect at `from` of `t` moved to `dest`: it
+/// follows its effect. It kept its slot number and edited whatever moved into it (ISSUES #707).
+pub fn window_after_move<T: PartialEq + Copy>(w: Option<(T, usize)>, t: T, from: usize, dest: usize) -> Option<(T, usize)> {
+    w.map(|(wt, i)| {
+        if wt != t {
+            return (wt, i);
+        }
+        let mut at = [i];
+        picks_after_move(&mut at, from, dest);
+        (wt, at[0])
+    })
+}
+
 /// The picked slots after the effect at `gone` was removed: it leaves the pick and the ones
 /// after it move up one (ISSUES #532).
 pub fn picks_after_remove(picked: &mut Vec<usize>, gone: usize) {
@@ -1486,6 +1499,9 @@ impl App {
                         if self.extra.rack_picked.0 == Some(t) {
                             picks_after_move(&mut self.extra.rack_picked.1, from, dest);
                         }
+                        // an open Rack Effect window goes with its effect (ISSUES #707)
+                        self.rack_window = window_after_move(self.rack_window, t, from, dest);
+                        self.rack_generic = window_after_move(self.rack_generic, t, from, dest);
                         reordered = true;
                     }
             }

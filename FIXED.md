@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSUES(262).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSUES(253).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-13: 481 fixed**: 453 numbered issues (25 High, 234 Medium, 194 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-15: 491 fixed**: 463 numbered issues (26 High, 243 Medium, 194 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 32 | 27 | 66 |
+| Audio engine | 7 | 34 | 27 | 68 |
 | Security and network | 2 | 22 | 15 | 39 |
 | MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 8 | 56 | 41 | 105 |
-| Effects and plug-ins | 5 | 32 | 27 | 64 |
+| Files: open, import, export | 9 | 60 | 41 | 110 |
+| Effects and plug-ins | 5 | 33 | 27 | 65 |
 | Interface | 1 | 40 | 27 | 68 |
-| Tests and startup | 0 | 5 | 18 | 23 |
+| Tests and startup | 0 | 7 | 18 | 25 |
 | Build and release | 0 | 12 | 12 | 24 |
 | CI | 1 | 3 | 1 | 5 |
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **25** | **234** | **194** | **453** |
+| **All numbered** | **26** | **243** | **194** | **463** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (66: 7 High, 32 Medium, 27 Low)
+## Audio engine (68: 7 High, 34 Medium, 27 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -432,6 +432,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: `par::map_min` starts its parts with `par::spawn_scoped` and works on any refused part on the calling thread; tests can refuse a thread's starts (`par::refuse_threads`). Test: `par::tests::issue594_map_works_when_no_thread_starts` (the #369 test still does not count threads)
 - **Verified:** 2026-12-12: mutation: a refused part dropped in `par::map_min` → `par::tests::issue594_map_works_when_no_thread_starts` fails (empty result)
 
+
+### 647. Long or multichannel files never read their peak cache back, so every open rebuilds and rewrites it (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `peakcache::cacheable` keeps out of the cache an overview whose finest level craft's reader can't read back in one go (over `MAX_READ_BYTES`) or with more than 256 channels; such audio gets the parallel `Peaks::build` and nothing is written. The cache file is read through a `BufReader`, not `fs::read`. Test: `issue647_only_readable_overviews_are_cached`
+- **Verified:** 2026-12-15: mutation: `cacheable` without the size and channel limits → the test fails
+
+### 651. A file with more than 256 channels gets no overview, and every repaint reads every sample (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
+- **Verified:** 2026-12-15: mutation: no overview past 256 channels → the test fails
 ## Security and network (39: 2 High, 22 Medium, 15 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
@@ -960,7 +972,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (105: 8 High, 56 Medium, 41 Low)
+## Files: open, import, export (110: 9 High, 60 Medium, 41 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1614,7 +1626,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-13, 0.36.0: `run_ffmpeg` read FFmpeg's progress lines on its own thread and looked at Cancel only when a line came, so an FFmpeg that stalls (a slow source, a long probe) could not be stopped until it printed again or ended. The lines are now read on a side thread and Cancel is looked at every 50 ms; a cancelled run no longer waits for the error reader (a program FFmpeg started can hold the pipe). Test: `converting_writes_a_copy_and_never_touches_the_original` (the cancel ends in under 4 s while the stand-in waits 5 s)
 - **Verified:** 2026-12-13: mutation: the old `run_ffmpeg` with the new check → "cancel took 5.10 s", the test fails
 
-## Effects and plug-ins (64: 5 High, 32 Medium, 27 Low)
+
+### 646. Saving a file with more than two channels as MP3 or M4A keeps only channels 1-2 and marks it saved (High)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `lossy_buffer` gives the encoder every channel: AAC takes 1-6 or 8 (its standard layouts), MP3 1-2; another count is refused with a message before anything is written, so the file isn't marked saved. Test: `issue646_lossy_saves_keep_every_channel_or_refuse`
+- **Verified:** 2026-12-15: mutation: `lossy_buffer` back to channels 1-2 and no channel check → the test fails
+
+### 650. MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `lossy_buffer` resamples to the nearest rate the encoder takes (`nearest_rate` over craft's MP3 and AAC rate tables) instead of refusing after the render. Test: `issue650_lossy_saves_at_any_rate` (8 kHz and 96 kHz MP3, 192 kHz and 11.025 kHz M4A)
+- **Verified:** 2026-12-15: mutation: no resampling → the test fails
+
+### 652. Saving to a .aac path writes an MP4 container under the .aac name (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: a `.aac` path is written as ADTS (`adts_bytes`: each AAC packet behind its 7-byte header); `.m4a` and `.mp4` stay MP4. Test: `issue652_a_dot_aac_file_is_adts`
+- **Verified:** 2026-12-15: mutation: `.aac` written as MP4 again → the test fails
+
+### 685. A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.2: `movie::edit_shift` ignores a media edit past the media, and the edit-list arithmetic in `movie.rs` and `video.rs` saturates (`saturating_sub`/`saturating_add`). Test: `issue685_a_media_edit_past_the_media_moves_nothing`
+- **Verified:** 2026-12-15: mutation: an edit past the media used again → the test fails
+
+### 727. Mixing 5.1 or 7.1 down to stereo keeps only channels 1 and 2 (Medium)
+
+- **Found:** 2026-12-15, 0.36.1 (while fixing #646, whose message points at Convert Sample Type)
+- **Fixed:** 2026-12-15, 0.36.2: `remap_channels` mixes 5.1 and 7.1 (WAV order) down to stereo with the centre and each surround at -3 dB into their side, the LFE left out, scaled so the mix can't pass full scale; it took channels 1 and 2 and dropped the dialogue and the surrounds. Test: `issue727_surround_to_stereo_mixes_every_speaker_down`
+- **Verified:** 2026-12-15: read: the old copy of channels 1 and 2 gives silence for a centre-only input, which the test's first check refuses
+## Effects and plug-ins (65: 5 High, 33 Medium, 27 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2007,6 +2049,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: `change_speed` limits the ratio to `1/STRETCH_MAX..=1/STRETCH_MIN` and takes 1 for a value that is not finite.. Test: `issue422_change_speed_is_bounded`
 - **Verified:** 2026-12-12: mutation: the ratio limited to 0.01-100 instead of 0.1-10 → `issue422_change_speed_is_bounded` fails (4,800,000 frames)
 
+
+### 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
+- **Verified:** 2026-12-15: mutation: the window keeps its slot number → the test fails
 ## Interface (68: 1 High, 40 Medium, 27 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
@@ -2419,7 +2467,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
 - **Verified:** 2026-12-12: mutation: typing no longer holds the catch-ups → `issue638_typing_a_marker_name_is_one_undo_step` fails (4 steps instead of 1)
 
-## Tests and startup (23: 5 Medium, 18 Low)
+## Tests and startup (25: 7 Medium, 18 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -2560,6 +2608,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(262).md](ISSU
 - **Fixed:** 2026-12-10, commit `f51ebda9`: In 0.29.9 the test was changed to compare each pre-roll block with the same pre-roll without a direct output (the pitch effect's own warm-up allocations are the same in both), so it no longer depends on what earlier tests warmed up. Test: `issue487_preroll_with_direct_outputs_allocates_nothing` run on its own passes
 - **Verified:** 2026-12-12: the test passes run on its own (`cargo test -- --exact tests_review::issue487_preroll_with_direct_outputs_allocates_nothing`)
 
+
+### 710. `looks_runnable`, the guard against Windows' 16-bit box, lost its only test (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-15, 0.36.2: `looks_runnable` has its test back: a text file, a cut-off header and a missing PE signature named .exe are refused on Windows; `stand_in_program()`, the running program and a .cmd are accepted. Nothing is run. Test: `issue710_only_real_windows_programs_look_runnable`
+- **Verified:** 2026-12-15: mutation: `looks_runnable` always true → the test fails (Windows)
+
+### 716. A non-UTF-8 command-line argument crashes startup (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
+- **Fixed:** 2026-12-15, 0.36.2: `main` takes its arguments with `args_os` (`arg_pairs`: each with its text for the options), and file arguments keep their bytes; `app.rs` reads its own option names the same way. Test: `issue716_a_non_unicode_argument_is_kept`
+- **Verified:** 2026-12-15: code review: no `std::env::args()` is left in src/; the test checks that a non-Unicode argument keeps its path (the parse loop itself is not under test)
 ## Build and release (24: 12 Medium, 12 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)

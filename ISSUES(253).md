@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-14: 262 open issues** (1 High, 45 Medium, 216 Low; 145 open, 27 fixed in part, 90 fixed and not verified yet).
+**On 2026-12-15: 253 open issues** (0 High, 37 Medium, 216 Low; 136 open, 27 fixed in part, 90 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,8 +15,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-09 |  |
 | 487 | Audio engine | Medium | With a track on a hardware output pair, every pre-roll block allocates on the audio thread | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
-| 647 | Audio engine | Medium | Long or multichannel files never read their peak cache back, so every open rebuilds and rewrites it | Open | 2026-12-14 |  |
-| 651 | Audio engine | Medium | A file with more than 256 channels gets no overview, and every repaint reads every sample | Open | 2026-12-14 |  |
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 661 | Audio engine | Low | Drawing a long multi-part overview walks every part twice per pixel column | Open | 2026-12-14 |  |
@@ -81,11 +79,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed | 2026-12-09 | 2026-12-12 |
 | 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Fixed | 2026-12-09 | 2026-12-12 |
 | 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Fixed | 2026-12-09 | 2026-12-12 |
-| 646 | Files: open, import, export | High | Saving a file with more than two channels as MP3 or M4A keeps only channels 1-2 and marks it saved | Open | 2026-12-14 |  |
 | 648 | Files: open, import, export | Medium | Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft | Open | 2026-12-14 |  |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
-| 650 | Files: open, import, export | Medium | MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render | Open | 2026-12-14 |  |
-| 652 | Files: open, import, export | Medium | Saving to a .aac path writes an MP4 container under the .aac name | Open | 2026-12-14 |  |
 | 654 | Files: open, import, export | Low | Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) | Open | 2026-12-14 |  |
 | 656 | Files: open, import, export | Low | AAC exports are rounded to whole milliseconds | Open | 2026-12-14 |  |
 | 657 | Files: open, import, export | Low | MP3 exports write the full date into ID3v2.3 TYER, which takes only a year | Open | 2026-12-14 |  |
@@ -99,7 +94,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Open | 2026-12-14 |  |
 | 683 | Files: open, import, export | Medium | Export Video with Mix shows the wrong part of the picture, or none, when the cut starts after the first key-frame interval | Open | 2026-12-14 |  |
 | 684 | Files: open, import, export | Medium | A portrait phone video exported with the mix comes out sideways or upside down | Open | 2026-12-14 |  |
-| 685 | Files: open, import, export | Medium | A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build | Open | 2026-12-14 |  |
 | 686 | Files: open, import, export | Medium | A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) | Open | 2026-12-14 |  |
 | 687 | Files: open, import, export | Medium | Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes | Open | 2026-12-14 |  |
 | 688 | Files: open, import, export | Medium | Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads | Open | 2026-12-14 |  |
@@ -145,7 +139,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Open | 2026-12-14 |  |
 | 705 | Effects and plug-ins | Low | An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops | Open | 2026-12-14 |  |
 | 706 | Effects and plug-ins | Low | A filter band with an absurd Q from a session rings for ever (unconfirmed) | Open | 2026-12-14 |  |
-| 707 | Effects and plug-ins | Medium | After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot | Open | 2026-12-14 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 349 | Interface | Low | Importing a shortcut set can take a command's shortcut away | Fixed | 2026-12-08 | 2026-12-12 |
@@ -228,11 +221,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Open | 2026-12-14 |  |
 | 682 | Tests and startup | Low | Moving the program-search tests dropped two checks | Open | 2026-12-14 |  |
 | 702 | Tests and startup | Low | Whether the tests start a real FFmpeg depends on the developer's machine (unconfirmed) | Open | 2026-12-14 |  |
-| 710 | Tests and startup | Medium | `looks_runnable`, the guard against Windows' 16-bit box, lost its only test | Open | 2026-12-14 |  |
 | 712 | Tests and startup | Low | item36's rewrite can't fail: its source fails before the partial file is made | Open | 2026-12-14 |  |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Open | 2026-12-14 |  |
 | 714 | Tests and startup | Low | issue369's rewrite can't fail for the errors it names | Open | 2026-12-14 |  |
-| 716 | Tests and startup | Medium | A non-UTF-8 command-line argument crashes startup | Open | 2026-12-14 |  |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Open | 2026-12-14 |  |
 | 721 | Tests and startup | Low | item56's huge-level-count case passes on the header checksum, not on the count | Open | 2026-12-14 |  |
 | 722 | Tests and startup | Low | issue546's "the file counts as changed" assert can never fail | Open | 2026-12-14 |  |
@@ -273,7 +264,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (13: 5 Medium, 8 Low)
+## Audio engine (11: 3 Medium, 8 Low)
 
 ### - [x] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
 
@@ -325,24 +316,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/dsp.rs:4860` (`request_rebuild`) now returns false while `asked` is set and there is no spare, with no time-out; only a matching `take_built` or `fill_spares` clears it. A scrub during `flush_outside` runs `render_mix` on the temporary `ChainCache::live()`, which can drain the global answer queue; the real cache's `asked` then stays set and the lane no longer moves the sound until an edit.
 
 **Fix:** after a few blocks with no answer, clear `asked` and allow one more request; or tie the answer queue to one cache. **Test:** a request whose answer is dropped is asked again.
-
-### - [ ] 647. Long or multichannel files never read their peak cache back, so every open rebuilds and rewrites it (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/peakcache.rs:73` (`decode`), `:114` (`store`): craft's `PeakFile::read_all` refuses any level over `MAX_READ_BYTES` (64 MiB), i.e. level 0 of more than about 358 M samples: stereo 48 kHz past about 62 min, 5.1 past 21 min, 8 channels past 15.5 min. `load` reads the whole cache file (`fs::read`), fails, `peaks_for` rebuilds on one thread (`build_whole`) and `store` rewrites the file (about 138 MB for 2 h stereo), on every open. The cache is on by default.
-
-**Fix:** Skip `store` (and build with the parallel `Peaks::build`) when level 0 would pass `MAX_READ_BYTES`, or add a chunked `read_all` to craft-libs; open with `PeakFile::open(File)` instead of `fs::read`. **Test:** `PeakBuilder` over about 360 M zero frames, `Peaks::from_whole`, `encode_for_test` then `decode_for_test` gives `Some` (today `None`).
-
-### - [ ] 651. A file with more than 256 channels gets no overview, and every repaint reads every sample (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:488`: craft's `PeakBuilder::new` refuses more than 256 channels, so `build_part` returns None, `fits()` is false and `range` falls back to `raw(a, b)` for every pixel column of the navigator and every lane. Example: a 10-minute 300-channel 48 kHz WAV (Ambisonics, mic array): about 17 G sample reads per repaint; the window stops responding. The old pyramid had no channel limit.
-
-**Fix:** Build overviews per group of up to 256 channels (or per channel). **Test:** A 300-channel file of a few seconds gets `fits()` true and `range` never takes the raw path.
 
 ### - [ ] 653. The peak cache can pair an old waveform with a file rewritten while it was opening (Low)
 
@@ -774,7 +747,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** test the lane's range before the effect lookup, or word the None case to cover an unusable range. **Test:** set_curve on such a lane says its range isn't usable.
 
-## Files: open, import, export (58: 1 High, 21 Medium, 36 Low)
+## Files: open, import, export (54: 18 Medium, 36 Low)
 
 ### - [x] 353. Relinking to a file that is already open makes no undo step (Medium)
 
@@ -983,15 +956,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** drop lanes whose slot index is `MAX_SLOTS` or more in `sanitize_loaded`. **Test:** a session with 70 effects and a lane on effect 67 loads without that lane.
 
-### - [ ] 646. Saving a file with more than two channels as MP3 or M4A keeps only channels 1-2 and marks it saved (High)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1299` (`lossy_buffer`: `d.ch.iter().take(2)`): Save and Save As reach `mp3_bytes`/`m4a_bytes` with every channel (`app.rs:2947`, background Save `export.rs:697`), which never remix. `mark_saved` then clears the changed mark, so closing does not prompt. craft's AAC encoder takes up to 8 channels; the FFmpeg path kept every channel for AAC and refused MP3. Example: open a 5.1 .m4a, edit, Ctrl+S, Replace: C, LFE, Ls and Rs are gone for good. `remap_channels` (`audio.rs:204`) also keeps channels 1-2 instead of downmixing.
-
-**Fix:** Give the AAC encoder every channel (1-6, 8); for MP3 (or other counts) refuse with a message or downmix properly. **Test:** `save_with_meta` of a 6-channel tone to x.m4a loads back with 6 channels; to x.mp3 it returns Err.
-
 ### - [ ] 648. Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft (Medium)
 
 - **Status:** Open
@@ -1009,24 +973,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/audio.rs:1381`, `:1254`, relying on craft-media `mux/boxes.rs:370-381` (`write_udta`): only keys starting with `©` are kept, so `trkn` vanishes, and the rest go into QuickTime `moov/udta/©nam` text atoms, not the iTunes `meta/ilst` items FFmpeg wrote. The Metadata panel promises the ID3 tab is "Written into MP3 and AAC (M4A) exports" (`dock.rs:1912`). `mp3_and_aac_exports_are_written_through_craftlibs` only greps the bytes for the title.
 
 **Fix:** Write `udta/meta(hdlr mdir)/ilst` with `data` atoms and a binary `trkn` (in craft-media or here). **Test:** Export with Title and Track 3, parse the boxes: `moov/udta/meta/ilst/©nam` and `ilst/trkn` exist.
-
-### - [ ] 650. MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1296`-`:1297`, `:1306`, `:1371`; `export.rs:28`-`:30` (RATES): the MP3 check admits 8-48 kHz but craft's encoder takes only 16-48 kHz, so 8 and 11.025 kHz fail with the encoder's error and 88.2-192 kHz fail AudioCraft's check; AAC refuses 176.4/192 kHz and non-standard rates. FFmpeg resampled. The check runs on the worker after a mixdown has rendered, and its advice (Edit > Convert Sample Type) doesn't apply to a session. Example: a 96 kHz session, Export Mixdown as MP3 at the default rate: the render completes, then an error.
-
-**Fix:** Resample to the nearest supported rate (`mp3::nearest_sample_rate`, the nearest AAC rate) in `lossy_buffer`, or limit and check the dialog's rates before rendering; make the message match the real rates. **Test:** Export 8 kHz and 96 kHz tones to .mp3 and .m4a: `Ok`, and the file reads back at a supported rate.
-
-### - [ ] 652. Saving to a .aac path writes an MP4 container under the .aac name (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:687`: `SaveFormat::from_path` maps `aac` to `SaveFormat::Aac` and `m4a_bytes` always writes MP4; FFmpeg chose ADTS from the name. Example: open an ADTS song.aac, edit, Ctrl+S: Save As suggests song.aac and Replace overwrites it with an MP4 still named .aac, which extension-based players (car stereos) refuse.
-
-**Fix:** Write ADTS for .aac (a 7-byte header per packet), or make Save As turn .aac into .m4a and stop accepting `aac` for writing. **Test:** Saving to x.aac writes a file starting with the ADTS sync word 0xFFF.
 
 ### - [ ] 654. Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) (Low)
 
@@ -1144,15 +1090,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/video.rs:649`: the copied track is built with `TrackConfig::new(entry, vt.timescale)`, which has no matrix, and craft-media always writes the identity matrix into `tkhd` (`mux/boxes.rs:5`, `:101`-`:103`); `vt.matrix` is dropped where `ffmpeg -c:v copy` kept it.
 
 **Fix:** Add a matrix to craft-media's `TrackConfig` and pass `vt.matrix`; until then warn or refuse when it is not the identity. **Test:** A fixture with a 90-degree matrix exports with the same matrix (`isobmff::open(..).tracks[v].matrix`).
-
-### - [ ] 685. A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/movie.rs:255` (`secs(s.pts - shift, scale)`), `src/video.rs:611` (`s.pts - shift`), `:648` (`... as i64 + shift`): the elst media_time is used raw as `shift` (any i64); with signed composition offsets pts can be negative. Example: media_time = i64::MAX and a ctts of 0xFFFFFFFE: -2 - i64::MAX panics with overflow checks (on in `[profile.dev]`). Add Folder in the converter runs `Movie::open` on the UI thread, so AudioCraft ends; on the export worker the `.partial-<pid>` file stays. Release builds wrap: wrong times.
-
-**Fix:** `saturating_sub` / `checked_add`, or ignore an edit whose media_time lies past the media. **Test:** A hand-built MP4 with that elst and ctts opens and exports without panicking.
 
 ### - [ ] 686. A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) (Medium)
 
@@ -1325,7 +1262,7 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** Rename `video_decoder_exe` to `converter_ffmpeg` before `fits`. **Test:** `parse_lenient(r#"{"video_decoder_exe":"C:/t/ffmpeg.exe","undo_steps":"x"}"#).0.converter_ffmpeg == "C:/t/ffmpeg.exe"`.
 
-## Effects and plug-ins (27: 5 Medium, 22 Low)
+## Effects and plug-ins (26: 4 Medium, 22 Low)
 
 ### - [x] 416. Automating a delay time resizes delay lines on the audio thread (Medium)
 
@@ -1584,15 +1521,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/dsp.rs:62` (`Biquad::new`) bounds Q only from below (`q.max(0.05)`) and `safe_value` has no rule for `q`. At Q about 1e7, `alpha` is below f32's step next to 1, so `a0` and `a2` round to 1.0 and a low-pass, high-pass, band-pass or notch band sits on the unit circle: #421's failure through Q.
 
 **Fix:** Bound Q from above too (`fit(q, 0.05, <editor maximum>)` or a `q` rule in `safe_value`). **Test:** An impulse through `Biquad::new(LowPass, 48000, 1000, 1e7, 0)` decays below 1e-6 within a few seconds.
-
-### - [ ] 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-
-`src/rack.rs:1483`: the drag release renumbers the picks and `rack_selected` (#532) but not `rack_window` or `rack_generic`, and `rack_windows` reads `slots[i]` by index every frame (`:886`-`:901`). Example: rack [Delay, Reverb, EQ], Delay's window open, drag Delay below EQ: the window now reads Rack Effect - Reverb and its sliders edit the Reverb.
-
-**Fix:** Move `rack_window` and `rack_generic` with the effect (as `picks_after_move`), or close the window as Remove does. **Test:** With slot 0's window open, moving slot 0 below slot 2 leaves `rack_window == Some((t, 2))` (or None).
 
 ## Interface (53: 7 Medium, 46 Low)
 
@@ -2117,7 +2045,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (38: 5 Medium, 33 Low)
+## Tests and startup (36: 3 Medium, 33 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -2425,15 +2353,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** Under `cfg(test)`, point `install_root` at an empty temporary folder and ignore saved paths. **Test:** Under `cfg(test)`, `install_root()` is inside the test temp folder.
 
-### - [ ] 710. `looks_runnable`, the guard against Windows' 16-bit box, lost its only test (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/ffmpeg.rs:26`: issue377 was deleted; `looks_runnable` still guards `probe_version` and `check_ffmpeg`, but no test calls it (on Linux `a_chosen_file_that_is_not_ffmpeg_is_refused` stops at `trusted` first). Making it always true keeps the suite green. The deleted item197 and item300 guarded the old selection checks (#668).
-
-**Fix:** Restore the asserts. **Test:** A text ffmpeg.exe is refused; `stand_in_program()` and `current_exe()` are accepted.
-
 ### - [ ] 712. item36's rewrite can't fail: its source fails before the partial file is made (Low)
 
 - **Status:** Open
@@ -2460,15 +2379,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/tests_review.rs:4126`: `Peaks::range` returns raw samples when `!fits(d)` (`audio.rs:558`), equal to the brute force, so a wrong parts build passes; the 977-frame sawtooth puts the extremes in every bucket; it is mono (stride unchecked); the thread bound #369 fixed is not checked. #622's #369 part remains.
 
 **Fix:** A stereo ramp with spikes in every part; containment for unaligned ranges, exactness for aligned ones; assert the overview is used. **Test:** Misaligned part starts make it fail.
-
-### - [ ] 716. A non-UTF-8 command-line argument crashes startup (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
-
-`src/main.rs:149` (`attach_console_for_output`), `:265`, `:271`: `std::env::args()` panics on an argument that isn't valid Unicode, which also makes FIXED #68 unreachable from the command line. Example: on Linux, double-clicking `caf\xe9.wav` (Exec=audiocraft %F) exits with a panic before any window.
-
-**Fix:** Use `args_os()` and keep file arguments as `OsString`/`PathBuf`. **Test:** A pure `parse_args` over `OsString` returns that path.
 
 ### - [ ] 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
 

@@ -1460,7 +1460,7 @@ impl App {
         if demo {
             app.load_demo();
         }
-        let args: Vec<String> = std::env::args().collect();
+        let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
         if let Some(i) = args.iter().position(|a| a == "--workspace") {
             if let Some(n) = args.get(i + 1) {
                 app.ws.current = n.clone();
@@ -1474,7 +1474,7 @@ impl App {
         if args.iter().any(|a| a == "--pitch") {
             app.pitch_display = true;
         }
-        if std::env::args().any(|a| a == "--spectral") {
+        if std::env::args_os().any(|a| a == "--spectral") {
             // show the spectral display with a marquee selection (for screenshots)
             app.spectral = true;
             app.tool = Tool::Marquee;
@@ -1677,7 +1677,7 @@ impl App {
         }
         if start_multi {
             app.switch_mode(Mode::Multitrack);
-            if std::env::args().any(|a| a == "--mixer") {
+            if std::env::args_os().any(|a| a == "--mixer") {
                 app.center_tab = CenterTab::Mixer;
             }
         }

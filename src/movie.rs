@@ -250,9 +250,9 @@ impl Movie {
             .filter(|(_, t)| matches!(t.kind, TrackKind::Video | TrackKind::Audio))
             .map(|(i, t)| {
                 // a leading media edit (the encoder's delay) moves the pictures back to 0
-                let shift = t.edits.iter().find(|e| e.media_time >= 0).map(|e| e.media_time).unwrap_or(0);
+                let shift = edit_shift(t.edits.iter().map(|e| e.media_time), t.samples.iter().map(|s| s.pts));
                 let scale = t.timescale as f64;
-                let samples = t.samples.iter().map(|s| Sample { pts: secs(s.pts - shift, scale), key: s.is_sync }).collect();
+                let samples = t.samples.iter().map(|s| Sample { pts: secs(s.pts.saturating_sub(shift), scale), key: s.is_sync }).collect();
                 let mut params = t.codec_params();
                 if t.kind == TrackKind::Video && params.width.is_none() {
                     params = params.with_size(t.width, t.height);
@@ -876,8 +876,30 @@ pub fn color_info(pic: &craft_video::frame::VideoFrame, codec: CodecId) -> crate
     crate::video::ColorInfo { pix_fmt, space: format!("{range}, {matrix}/{prim}/{transfer}"), codec: codec.into() }
 }
 
+/// How far a track's first media edit moves its times back: the edit's media time, or 0 when
+/// there is none or it lies outside the media (a crafted `elst` with a media time near `i64::MAX`
+/// overflowed the time arithmetic and panicked; ISSUES #685). `pts` are the samples' times.
+pub fn edit_shift(mut media_times: impl Iterator<Item = i64>, pts: impl Iterator<Item = i64>) -> i64 {
+    let last = pts.max().unwrap_or(0).max(0);
+    media_times.find(|t| *t >= 0).filter(|t| *t <= last).unwrap_or(0)
+}
 #[cfg(test)]
 mod tests {
+    use super::edit_shift;
+
+    /// ISSUES #685: a media edit past the media (a crafted `elst` with a media time near
+    /// `i64::MAX`) moves nothing, and the times it would have moved never overflow.
+    #[test]
+    fn issue685_a_media_edit_past_the_media_moves_nothing() {
+        let pts = [-2i64, 0, 512, 1024];
+        assert_eq!(edit_shift([i64::MAX].into_iter(), pts.into_iter()), 0);
+        assert_eq!(edit_shift([-1, 512].into_iter(), pts.into_iter()), 512, "an empty edit first");
+        assert_eq!(edit_shift([1024].into_iter(), pts.into_iter()), 1024);
+        assert_eq!(edit_shift(std::iter::empty(), pts.into_iter()), 0);
+        let shift = edit_shift([i64::MAX].into_iter(), pts.into_iter());
+        assert!(pts.iter().all(|p| p.saturating_sub(shift) <= 1024));
+    }
+
     use super::*;
 
     fn fixture(name: &str) -> std::path::PathBuf {

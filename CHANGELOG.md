@@ -9,6 +9,33 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.2 (2026-12-15)
+
+### Fixed
+- **Saving more than two channels as MP3 or M4A** kept only channels 1 and 2 and counted as
+  saved. M4A now keeps every channel (1 to 6, or 8); MP3, which holds two, and other counts
+  are refused with a message before anything is written (ISSUES #646).
+- **MP3 and AAC exports at rates their encoders don't take** (8 or 96 kHz MP3, 192 kHz AAC)
+  failed after the whole render. They are resampled to the nearest rate the encoder takes,
+  as before the move to CraftLibs (#650).
+- **Saving to a .aac file** wrote an MP4 under that name; it writes raw AAC (ADTS) again (#652).
+- **Mixing 5.1 or 7.1 down to stereo** (Convert Sample Type) kept only the front left and
+  right; the centre and the surrounds are now mixed in, the LFE left out (#727).
+- **The waveform cache** no longer rewrites files it can never read back (stereo past about an
+  hour, 5.1 past 21 minutes) on every open (#647); **files with more than 256 channels** get
+  a waveform overview again instead of reading every sample on every repaint (#651).
+- **A damaged MP4 edit list** can no longer overflow the video time arithmetic (#685).
+- **Dragging an effect to another slot** with its Rack Effect window open: the window now
+  goes with the effect instead of editing what moved into the old slot (#707).
+- **A file name that isn't valid Unicode** on the command line (double-clicking such a file on
+  Linux) no longer crashes AudioCraft at start (#716).
+- `looks_runnable`, which keeps Windows from stopping on its 16-bit program box, has its test
+  back (#710).
+
+### Issues list
+- 10 issues fixed and verified, in `FIXED.md` (#646, #647, #650, #651, #652, #685, #707, #710,
+  #716, and #727 found and fixed here). `ISSUES(253).md`: no High issue left.
+
 ## 0.36.1 (2026-12-13)
 
 ### Fixed: faster with tool windows open

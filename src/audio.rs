@@ -200,6 +200,24 @@ pub fn remap_channels(d: &AudioData, channels: usize) -> AudioData {
         for c in out.ch.iter_mut() {
             c.copy_from_slice(&d.ch[0]);
         }
+    } else if channels == 2 && matches!(d.channels(), 6 | 8) {
+        // 5.1 or 7.1 (WAV order: L R C LFE, then the surrounds in left/right pairs) to stereo:
+        // the centre and every surround at -3 dB into their side, the LFE left out, scaled so
+        // the mix can't pass full scale (the matrix FFmpeg uses by default). Taking channels 1
+        // and 2 dropped the dialogue and the surrounds (ISSUES #727).
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let pairs = (d.channels() - 4) / 2;
+        let norm = 1.0 / (1.0 + h + h * pairs as f32);
+        for i in 0..n {
+            let at = |c: usize| d.ch.get(c).and_then(|v| v.get(i)).copied().unwrap_or(0.0);
+            let (mut l, mut r) = (at(0) + h * at(2), at(1) + h * at(2));
+            for k in 0..pairs {
+                l += h * at(4 + 2 * k);
+                r += h * at(5 + 2 * k);
+            }
+            out.ch[0][i] = l * norm;
+            out.ch[1][i] = r * norm;
+        }
     } else {
         for (ci, c) in out.ch.iter_mut().enumerate() {
             c.copy_from_slice(&d.ch[ci % d.channels()]);
@@ -462,12 +480,21 @@ pub fn save_wav(path: &Path, d: &AudioData, bits: u16, float: bool) -> Result<()
 /// built in parts of [`PEAK_PART`] frames on a few threads (craft's builder is one pass on one
 /// thread; one part for a 20-minute take paused the window after every edit); an opened file gets
 /// one overview of the whole file, built off the window's thread, which the media cache saves as
-/// a craft peak file (`peakcache.rs`). No parts (no channels, more than craft's 256, or no room):
-/// the waveform is drawn from the samples themselves.
+/// a craft peak file (`peakcache.rs`). craft's overview holds at most 256 channels, so a file with
+/// more gets one part per group of 256 (ISSUES #651: it got none, and every repaint read every
+/// sample). No parts (no channels, or no room): the waveform is drawn from the samples themselves.
 #[derive(Default, Clone)]
 pub struct Peaks {
-    /// (first frame, overview of the frames from there), in order and back to back.
-    parts: Vec<(usize, craft_audio::peak_file::PeakLevels)>,
+    /// The parts: each covers frames from `start` and channels from `ch0`. Group by group (in
+    /// channel order), and within a group in time order and back to back.
+    parts: Vec<PeakPart>,
+}
+
+#[derive(Clone)]
+struct PeakPart {
+    start: usize,
+    ch0: usize,
+    levels: craft_audio::peak_file::PeakLevels,
 }
 
 /// Frames per finest bucket, and finer buckets merged into one of the next level: 64, 1024,
@@ -476,71 +503,109 @@ pub const PEAK_BUCKET: u32 = 64;
 pub const PEAK_FANOUT: u16 = 16;
 /// Frames per part of an overview built on several threads (about 87 s at 48 kHz).
 pub const PEAK_PART: usize = 1 << 22;
+/// Channels per part: craft's overview holds no more.
+pub const PEAK_CHANNELS: usize = craft_audio::peak_file::MAX_CHANNELS as usize;
 
 impl Peaks {
     fn options() -> craft_audio::peak_file::PeakOptions {
         craft_audio::peak_file::PeakOptions::default().with_frames_per_bucket(PEAK_BUCKET).with_fanout(PEAK_FANOUT)
     }
 
-    /// craft's overview of frames [a, b) of `d`.
-    fn build_part(d: &AudioData, a: usize, b: usize) -> Option<craft_audio::peak_file::PeakLevels> {
-        let chans = u16::try_from(d.channels()).ok()?;
-        let mut builder = craft_audio::peak_file::PeakBuilder::new(chans, Self::options()).ok()?;
+    /// craft's overview of frames [a, b) of channels `chs` of `d`.
+    fn build_part(d: &AudioData, chs: std::ops::Range<usize>, a: usize, b: usize) -> Option<craft_audio::peak_file::PeakLevels> {
+        let channels = d.ch.get(chs)?;
+        let mut builder = craft_audio::peak_file::PeakBuilder::new(u16::try_from(channels.len()).ok()?, Self::options()).ok()?;
         let mut at = a;
         while at < b {
             let end = (at + (1 << 16)).min(b);
-            let parts: Vec<&[f32]> = d.ch.iter().map(|c| c.get(at..end).unwrap_or_default()).collect();
+            let parts: Vec<&[f32]> = channels.iter().map(|c| c.get(at..end).unwrap_or_default()).collect();
             builder.push_planar(&parts).ok()?;
             at = end;
         }
         builder.finish().ok()
     }
 
-    /// The overview of `d`; a long one in parts on at most `par::threads()` threads (ISSUES #369:
-    /// one thread per part started hundreds and a refused one panicked).
+    /// The overview of `d` in the parts `starts` (first frames) x channel groups, on at most
+    /// `par::threads()` threads (ISSUES #369: one thread per part started hundreds and a
+    /// refused one panicked). No parts when one can't be built.
+    fn build_parts(d: &AudioData, starts: &[usize]) -> Peaks {
+        let (n, chans) = (d.frames(), d.channels());
+        let jobs: Vec<(usize, usize, usize)> = (0..chans)
+            .step_by(PEAK_CHANNELS)
+            .flat_map(|ch0| starts.iter().enumerate().map(move |(i, &s)| (ch0, s, starts.get(i + 1).copied().unwrap_or(n))))
+            .collect();
+        let built = if jobs.len() == 1 {
+            vec![Self::build_part(d, 0..chans, 0, n)]
+        } else {
+            crate::par::map(jobs.len(), || (), |_, i| {
+                let (ch0, a, b) = jobs[i];
+                Self::build_part(d, ch0..(ch0 + PEAK_CHANNELS).min(chans), a, b)
+            })
+        };
+        let parts: Option<Vec<PeakPart>> = jobs.iter().zip(built).map(|(&(ch0, start, _), l)| Some(PeakPart { start, ch0, levels: l? })).collect();
+        Peaks { parts: parts.unwrap_or_default() }
+    }
+
+    /// The overview of `d`; a long one in parts of `PEAK_PART` frames.
     pub fn build(d: &AudioData) -> Peaks {
         let n = d.frames();
         if n < PEAK_PART * 2 {
             return Self::build_whole(d);
         }
-        let starts: Vec<usize> = (0..n).step_by(PEAK_PART).collect();
-        let built = crate::par::map(starts.len(), || (), |_, i| Self::build_part(d, starts[i], (starts[i] + PEAK_PART).min(n)));
-        let parts: Option<Vec<_>> = starts.iter().zip(built).map(|(&s, l)| Some((s, l?))).collect();
-        Peaks { parts: parts.unwrap_or_default() }
+        Self::build_parts(d, &(0..n).step_by(PEAK_PART).collect::<Vec<_>>())
     }
 
-    /// The overview of `d` in one part, the one the media cache saves.
+    /// The overview of `d` in one part per channel group, the one the media cache saves (when
+    /// there is one group).
     pub fn build_whole(d: &AudioData) -> Peaks {
-        Peaks::from_whole(Self::build_part(d, 0, d.frames()))
+        Self::build_parts(d, &[0])
     }
 
     pub fn from_whole(levels: Option<craft_audio::peak_file::PeakLevels>) -> Peaks {
-        Peaks { parts: levels.map(|l| vec![(0, l)]).unwrap_or_default() }
+        Peaks { parts: levels.map(|levels| vec![PeakPart { start: 0, ch0: 0, levels }]).unwrap_or_default() }
     }
 
-    /// The overview when it is one part (built by `build_whole`).
+    /// The overview when it is one part (built by `build_whole`, 256 channels or fewer).
     pub fn whole(&self) -> Option<&craft_audio::peak_file::PeakLevels> {
         match self.parts.as_slice() {
-            [(0, l)] => Some(l),
+            [p] if p.start == 0 && p.ch0 == 0 => Some(&p.levels),
             _ => None,
         }
     }
 
     /// No overview to draw from.
     pub fn is_empty(&self) -> bool {
-        self.parts.iter().all(|(_, l)| l.levels().is_empty())
+        self.parts.iter().all(|p| p.levels.levels().is_empty())
     }
 
-    /// Whether the parts cover `d` exactly.
+    /// Whether the parts cover `d` exactly: channel groups side by side over every channel,
+    /// each covering every frame back to back.
     fn fits(&self, d: &AudioData) -> bool {
-        let mut next = 0usize;
-        for (start, l) in &self.parts {
-            if *start != next || usize::from(l.channels()) != d.channels() {
+        let (n, chans) = (d.frames(), d.channels());
+        let (mut ch_next, mut next, mut group) = (0usize, 0usize, None::<(usize, usize)>);
+        for p in &self.parts {
+            let width = usize::from(p.levels.channels());
+            match group {
+                Some((ch0, w)) if ch0 == p.ch0 && w == width => {}
+                _ => {
+                    // a new group: the last one ended at the end, and this one starts where it ended
+                    if group.is_some() && next != n {
+                        return false;
+                    }
+                    if p.ch0 != ch_next {
+                        return false;
+                    }
+                    group = Some((p.ch0, width));
+                    ch_next = p.ch0 + width;
+                    next = 0;
+                }
+            }
+            if p.start != next {
                 return false;
             }
-            next = start.saturating_add(l.frames() as usize);
+            next = p.start.saturating_add(p.levels.frames() as usize);
         }
-        !self.parts.is_empty() && next == d.frames()
+        !self.parts.is_empty() && next == n && ch_next == chans
     }
 
     /// Min/max over frame range [a,b) for channel c: in each part it touches, from the coarsest
@@ -558,11 +623,16 @@ impl Peaks {
         if !self.fits(d) {
             return raw(a, b);
         }
-        let ch = d.channels();
         let mut acc: Option<(f32, f32)> = None;
-        for (start, lv) in &self.parts {
+        for p in &self.parts {
+            let (lv, start) = (&p.levels, p.start);
+            let ch = usize::from(lv.channels());
+            if c < p.ch0 || c >= p.ch0 + ch {
+                continue;
+            }
+            let lc = c - p.ch0;
             let end = start + lv.frames() as usize;
-            let (pa, pb) = (a.max(*start), b.min(end));
+            let (pa, pb) = (a.max(start), b.min(end));
             if pb <= pa {
                 continue;
             }
@@ -575,7 +645,7 @@ impl Peaks {
                     let ia = la / fb;
                     let ib = lb.div_ceil(fb).min(usize::try_from(info.buckets).ok()?);
                     let buckets = lv.level(l)?.get(ia * ch..ib * ch)?;
-                    buckets.iter().skip(c).step_by(ch).map(|k| (k.min, k.max)).reduce(merge)
+                    buckets.iter().skip(lc).step_by(ch).map(|k| (k.min, k.max)).reduce(merge)
                 }
                 None => raw(pa, pb),
             };
@@ -584,6 +654,12 @@ impl Peaks {
             }
         }
         acc
+    }
+
+    /// For tests: whether the overview covers `d` (and so `range` reads it, not the samples).
+    #[cfg(test)]
+    pub fn covers(&self, d: &AudioData) -> bool {
+        self.fits(d)
     }
 }
 
@@ -1239,6 +1315,7 @@ fn save_encoded(
         SaveFormat::Aiff => write_atomic(path, &aiff_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Flac => write_atomic(path, &flac_bytes(d, if float { 24 } else { bits })?),
         SaveFormat::Mp3 => write_atomic(path, &mp3_bytes(d, kbps, meta)?),
+        SaveFormat::Aac if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("aac")) => write_atomic(path, &adts_bytes(d, kbps)?),
         SaveFormat::Aac => write_atomic(path, &m4a_bytes(d, kbps, meta)?),
     }
 }
@@ -1287,29 +1364,57 @@ pub fn id3_tag(meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
     out
 }
 
-/// The channels of `d` for a lossy encoder (at most two: MP3 has no more, and AAC exports keep
-/// the stereo mix the file holds), sample rate checked against `rates`.
-fn lossy_buffer(d: &AudioData, what: &str, rates: std::ops::RangeInclusive<u32>) -> Result<craft_audio::AudioBuffer, String> {
+/// Of `rates`, the one nearest `rate` (by ratio: 96 kHz goes to 48, not to 88.2 when 88.2 is
+/// missing and 48 is nearer in octaves).
+fn nearest_rate(rate: u32, rates: &[u32]) -> u32 {
+    let dist = |r: u32| (f64::from(r.max(1)) / f64::from(rate.max(1))).ln().abs();
+    rates.iter().copied().min_by(|a, b| dist(*a).total_cmp(&dist(*b))).unwrap_or(rate)
+}
+
+/// Every channel of `d` for a lossy encoder whose format holds `holds` channels (said as
+/// `holds_text`), at the one of `rates` nearest `d`'s rate (resampled when it isn't one of
+/// them, as FFmpeg did). A channel count the format can't hold is refused before anything is
+/// written: MP3 and AAC exports kept channels 1 and 2 of a 5.1 file and the file counted as
+/// saved (ISSUES #646); a rate the encoder refused failed only after the whole render (#650).
+fn lossy_buffer(d: &AudioData, what: &str, rates: &[u32], holds: fn(usize) -> bool, holds_text: &str) -> Result<craft_audio::AudioBuffer, String> {
     if d.frames() == 0 {
         return Err("There is no audio to export.".into());
     }
-    if !rates.contains(&d.rate) {
-        return Err(format!("{what} takes sample rates from {} to {} kHz; this audio is at {} Hz. Convert the sample rate first (Edit > Convert Sample Type).", rates.start() / 1000, rates.end() / 1000, d.rate));
+    if !holds(d.channels()) {
+        return Err(format!("{what} holds {holds_text}; this audio has {} channels. Save it as WAV or FLAC, which keep every channel, or mix it down first (Edit > Convert Sample Type).", d.channels()));
     }
-    Ok(craft_audio::AudioBuffer { sample_rate: d.rate, channels: d.ch.iter().take(2).cloned().collect() })
+    let rate = nearest_rate(d.rate, rates);
+    let channels = if rate == d.rate { d.ch.clone() } else { resample(d, rate).ch };
+    Ok(craft_audio::AudioBuffer { sample_rate: rate, channels })
+}
+
+/// The rates craft-audio's MP3 encoder takes.
+fn mp3_rates() -> Vec<u32> {
+    craft_audio::mp3::SAMPLE_RATES.to_vec()
+}
+
+/// The rates AAC exports use (AAC's own table from 8 kHz up).
+fn aac_rates() -> Vec<u32> {
+    craft_audio::aac::SAMPLE_RATES.iter().copied().filter(|r| *r >= 8000).collect()
+}
+
+/// The channel counts AAC has a standard layout for: 1 to 6 (5.1), and 8 (7.1).
+fn aac_holds(n: usize) -> bool {
+    matches!(n, 1..=6 | 8)
 }
 
 /// An MP3 file of `d` at `kbps`, through craft-audio's MP3 encoder, with an ID3v2 tag of the
 /// metadata.
 fn mp3_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
     use craft_audio::{EncodeFormat, EncodeOptions};
-    let buf = lossy_buffer(d, "MP3", 8000..=48000)?;
+    let buf = lossy_buffer(d, "MP3", &mp3_rates(), |n| matches!(n, 1 | 2), "one or two channels")?;
+    let frames = buf.channels.first().map_or(0, Vec::len) as u64;
     let opts = EncodeOptions::new(EncodeFormat::Mp3).with_bitrate(kbps.clamp(32, 320) * 1000);
     let body = craft_audio::encode(&buf, &opts).map_err(|e| format!("MP3 encoding failed: {e}"))?;
     let mut out = id3_tag(meta);
     // the encoder's delay and padding in an Info frame, so the file plays exactly its length (a
     // raw stream starts with 1057 frames of delay and ends padded to a whole frame)
-    out.extend(mp3_info_frame(&body, d.frames() as u64).unwrap_or_default());
+    out.extend(mp3_info_frame(&body, frames).unwrap_or_default());
     out.extend(body);
     Ok(out)
 }
@@ -1368,12 +1473,8 @@ pub fn mp3_info_frame(body: &[u8], frames: u64) -> Option<Vec<u8>> {
 /// and the metadata as the file's text tags.
 fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
     use craft_media::isobmff;
-    let buf = lossy_buffer(d, "AAC", 8000..=96000)?;
-    let chans = buf.channels.len() as u16;
-    let opts = craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Aac).with_bitrate(kbps.clamp(32, 512) * 1000);
-    let mut enc = craft_audio::PacketEncoder::new(craft_audio::CodecId::Aac, &opts, d.rate, chans).map_err(|e| format!("AAC encoding failed: {e}"))?;
-    let mut packets = enc.encode(&buf.channels, d.frames()).map_err(|e| format!("AAC encoding failed: {e}"))?;
-    packets.extend(enc.finish().map_err(|e| format!("AAC encoding failed: {e}"))?);
+    let a = aac_encode(d, kbps)?;
+    let (enc, packets, chans, rate, frames) = (&a.enc, &a.packets, a.chans, a.rate, a.frames);
     let mut wopts = isobmff::WriterOptions::new(isobmff::Brand::Mp4);
     wopts.compatible_brands.push(*b"M4A ");
     for (key, _, mp4) in LOSSY_TAGS {
@@ -1382,15 +1483,67 @@ fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String,
         }
     }
     let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), wopts).map_err(|e| e.to_string())?;
-    let mut cfg = isobmff::TrackConfig::new(isobmff::SampleEntry::aac(enc.extradata(), u32::from(chans), d.rate), d.rate);
-    let length_ms = (d.frames() as f64 * 1000.0 / d.rate as f64).round() as u64;
+    let mut cfg = isobmff::TrackConfig::new(isobmff::SampleEntry::aac(enc.extradata(), u32::from(chans), rate), rate);
+    let length_ms = (frames as f64 * 1000.0 / f64::from(rate)).round() as u64;
     cfg.edits = vec![isobmff::Edit { segment_duration: length_ms, media_time: i64::from(enc.priming()), media_rate: 0x0001_0000 }];
     cfg.roll_distance = Some(-1);
     let track = w.add_track(cfg).map_err(|e| e.to_string())?;
-    for p in &packets {
+    for p in packets {
         w.write_sample(track, isobmff::WriteSample { data: &p.data, duration: p.duration, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
     }
     Ok(w.finish_faststart().map_err(|e| e.to_string())?.into_inner())
+}
+
+/// `d` through craft-audio's AAC encoder: the encoder (for its set-up bytes and delay), the
+/// packets, and the channels, rate and frames encoded.
+struct AacEncoded {
+    enc: craft_audio::PacketEncoder,
+    packets: Vec<craft_audio::EncodedPacket>,
+    chans: u16,
+    rate: u32,
+    frames: usize,
+}
+
+fn aac_encode(d: &AudioData, kbps: u32) -> Result<AacEncoded, String> {
+    let buf = lossy_buffer(d, "AAC", &aac_rates(), aac_holds, "1 to 6 or 8 channels")?;
+    let chans = u16::try_from(buf.channels.len()).map_err(|_| "too many channels")?;
+    let frames = buf.channels.first().map_or(0, Vec::len);
+    let opts = craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Aac).with_bitrate(kbps.clamp(32, 512) * 1000);
+    let mut enc = craft_audio::PacketEncoder::new(craft_audio::CodecId::Aac, &opts, buf.sample_rate, chans).map_err(|e| format!("AAC encoding failed: {e}"))?;
+    let mut packets = enc.encode(&buf.channels, frames).map_err(|e| format!("AAC encoding failed: {e}"))?;
+    packets.extend(enc.finish().map_err(|e| format!("AAC encoding failed: {e}"))?);
+    Ok(AacEncoded { enc, packets, chans, rate: buf.sample_rate, frames })
+}
+
+/// A raw AAC (ADTS) file of `d`, for a `.aac` path: each packet behind its 7-byte ADTS header.
+/// An MP4 under the `.aac` name was refused by players that go by the name (ISSUES #652). ADTS
+/// holds no tags and no encoder delay, so the file starts with the encoder's delay of silence,
+/// as FFmpeg's did.
+fn adts_bytes(d: &AudioData, kbps: u32) -> Result<Vec<u8>, String> {
+    let a = aac_encode(d, kbps)?;
+    let index = craft_audio::aac::sample_rate_index(a.rate).ok_or_else(|| format!("AAC has no table entry for {} Hz", a.rate))?;
+    // the object type from the encoder's AudioSpecificConfig (2 = AAC LC), as profile = type - 1
+    let object = a.enc.extradata().first().map_or(2, |b| b >> 3);
+    let profile = object.saturating_sub(1).min(3);
+    let config: u8 = if a.chans == 8 { 7 } else { a.chans as u8 };
+    let mut out = Vec::with_capacity(a.packets.iter().map(|p| p.data.len() + 7).sum());
+    for p in &a.packets {
+        let len = p.data.len() + 7;
+        if len >= 1 << 13 {
+            return Err("an AAC packet is too large for an ADTS frame".into());
+        }
+        out.extend_from_slice(&[
+            0xFF,
+            0xF1, // MPEG-4, layer 0, no CRC
+            (profile << 6) | (index << 2) | (config >> 2),
+            ((config & 3) << 6) | ((len >> 11) as u8 & 3),
+            (len >> 3) as u8,
+            (((len & 7) as u8) << 5) | 0x1F, // buffer fullness 0x7FF: variable
+            0xFC,                            // ...and one raw data block
+        ]);
+        out.extend_from_slice(&p.data);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1485,6 +1638,90 @@ mod codec_tests {
         assert_eq!(back.data.frames(), 601);
         assert_eq!(back.data.ch[0], expected(&d, 8, 0.0)[0]);
         let _ = std::fs::remove_file(&p);
+    }
+
+    fn tone(rate: u32, chs: usize, secs: f32) -> AudioData {
+        let n = (rate as f32 * secs) as usize;
+        let ch = (0..chs).map(|c| (0..n).map(|i| (i as f32 * 0.03 * (c + 1) as f32).sin() * 0.4).collect()).collect();
+        AudioData { rate, ch }
+    }
+
+    /// ISSUES #646: a 5.1 file saved as M4A keeps its six channels; as MP3, which holds two, it
+    /// is refused and nothing is written (the save no longer counts as done).
+    #[test]
+    fn issue646_lossy_saves_keep_every_channel_or_refuse() {
+        let meta = std::collections::BTreeMap::new();
+        let d = tone(48000, 6, 0.5);
+        let m4a = tmp("six.m4a");
+        save_with_meta(&m4a, &d, 16, false, false, &meta).expect("AAC takes six channels");
+        assert_eq!(load(&m4a).unwrap().data.channels(), 6, "every channel kept");
+        let mp3 = tmp("six.mp3");
+        let _ = std::fs::remove_file(&mp3);
+        let e = save_with_meta(&mp3, &d, 16, false, false, &meta).expect_err("MP3 holds two channels");
+        assert!(e.contains("6 channels"), "{e}");
+        assert!(!mp3.exists(), "nothing written");
+        let seven = tone(48000, 7, 0.2);
+        assert!(save_with_meta(&tmp("seven.m4a"), &seven, 16, false, false, &meta).is_err(), "AAC has no 7-channel layout");
+        let _ = std::fs::remove_file(&m4a);
+    }
+
+    /// ISSUES #650: MP3 and AAC exports at rates their encoders don't take are resampled to the
+    /// nearest rate they do take, keeping the length.
+    #[test]
+    fn issue650_lossy_saves_at_any_rate() {
+        let meta = std::collections::BTreeMap::new();
+        for (rate, ext, want) in [(8000u32, "mp3", 16000u32), (96000, "mp3", 48000), (192000, "m4a", 96000), (11025, "m4a", 11025)] {
+            let d = tone(rate, 2, 0.5);
+            let p = tmp(&format!("r{rate}.{ext}"));
+            save_with_meta(&p, &d, 16, false, false, &meta).unwrap_or_else(|e| panic!("{rate} Hz as {ext}: {e}"));
+            let back = load(&p).unwrap().data;
+            assert_eq!(back.rate, want, "{rate} Hz as {ext}");
+            assert!((back.duration() - 0.5).abs() < 0.03, "{rate} Hz as {ext}: {} s", back.duration());
+            let _ = std::fs::remove_file(&p);
+        }
+        assert_eq!(nearest_rate(88200, &aac_rates()), 88200);
+        assert_eq!(nearest_rate(50000, &mp3_rates()), 48000);
+    }
+
+    /// ISSUES #652: a .aac path gets a raw ADTS stream (sync word 0xFFF), which reads back.
+    #[test]
+    fn issue652_a_dot_aac_file_is_adts() {
+        let meta = std::collections::BTreeMap::new();
+        let d = tone(44100, 2, 0.5);
+        let p = tmp("raw.aac");
+        save_with_meta(&p, &d, 16, false, false, &meta).unwrap();
+        let bytes = std::fs::read(&p).unwrap();
+        assert!(bytes[0] == 0xFF && bytes[1] & 0xF0 == 0xF0, "ADTS sync word");
+        let back = load(&p).unwrap().data;
+        assert_eq!((back.rate, back.channels()), (44100, 2));
+        assert!(back.duration() >= 0.49, "{} s", back.duration());
+        let m4a = tmp("not-raw.m4a");
+        save_with_meta(&m4a, &d, 16, false, false, &meta).unwrap();
+        assert_eq!(&std::fs::read(&m4a).unwrap()[4..8], b"ftyp", "an .m4a stays MP4");
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(&m4a);
+    }
+
+    /// ISSUES #727: 5.1 and 7.1 mixed down to stereo keep the centre and the surrounds (at -3 dB,
+    /// LFE left out) instead of only channels 1 and 2, and never pass full scale.
+    #[test]
+    fn issue727_surround_to_stereo_mixes_every_speaker_down() {
+        for chs in [6usize, 8] {
+            let mut d = AudioData::new(48000, chs, 4);
+            d.ch[2] = vec![1.0; 4]; // centre only
+            let st = remap_channels(&d, 2);
+            assert!(st.ch[0][0] > 0.1 && (st.ch[0][0] - st.ch[1][0]).abs() < 1e-6, "{chs}: centre in both sides");
+            let mut lfe = AudioData::new(48000, chs, 4);
+            lfe.ch[3] = vec![1.0; 4];
+            assert_eq!(remap_channels(&lfe, 2).ch[0][0], 0.0, "{chs}: LFE left out");
+            let mut sur = AudioData::new(48000, chs, 4);
+            sur.ch[chs - 2] = vec![1.0; 4]; // the last left surround
+            let s2 = remap_channels(&sur, 2);
+            assert!(s2.ch[0][0] > 0.1 && s2.ch[1][0] == 0.0, "{chs}: a left surround goes left");
+            let full = AudioData { rate: 48000, ch: vec![vec![1.0; 4]; chs] };
+            let f2 = remap_channels(&full, 2);
+            assert!(f2.ch[0][0] <= 1.0 + 1e-6, "{chs}: never past full scale ({})", f2.ch[0][0]);
+        }
     }
 
     #[test]

@@ -146,7 +146,7 @@ const CONSOLE_OPTIONS: [&str; 10] = [
 /// an option that prints, it writes to the console it was started from, so `audiocraft --version`
 /// in cmd or PowerShell shows its answer (REVIEW item 163).
 fn attach_console_for_output() {
-    if std::env::args().skip(1).any(|a| CONSOLE_OPTIONS.contains(&a.as_str())) {
+    if arg_pairs(std::env::args_os().skip(1).collect()).iter().any(|(a, _)| CONSOLE_OPTIONS.contains(&a.as_str())) {
         attach_parent_console();
     }
 }
@@ -241,6 +241,12 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
 /// The value of an option whose value is optional (`--bench [OUT]`): the next word, unless there
 /// is none or it is another option. `check_args` and `main` both decide with this, so
 /// `--bench --demo` no longer writes `--demo.md` (REVIEW item 435).
+/// Each argument as given, with its text (any part that isn't valid Unicode shown as U+FFFD) for
+/// matching the options; file names are taken from the argument as given.
+pub fn arg_pairs(args: Vec<std::ffi::OsString>) -> Vec<(String, std::ffi::OsString)> {
+    args.into_iter().map(|a| (a.to_string_lossy().into_owned(), a)).collect()
+}
+
 fn optional_value(next: Option<&str>) -> Option<&str> {
     next.filter(|v| !v.starts_with("--"))
 }
@@ -262,13 +268,16 @@ pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLoc
 fn main() -> eframe::Result<()> {
     STARTED.get_or_init(std::time::Instant::now);
     attach_console_for_output();
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+    // the arguments as given (a file name need not be valid Unicode: `std::env::args` panicked
+    // on one before any window; ISSUES #716), each with its text for matching the options
+    let pairs = arg_pairs(std::env::args_os().skip(1).collect());
+    let argv: Vec<String> = pairs.iter().map(|(a, _)| a.clone()).collect();
     if let Err(e) = check_args(&argv) {
         attach_parent_console();
         eprintln!("error: {e}");
         std::process::exit(2);
     }
-    let mut args = std::env::args().skip(1).peekable();
+    let mut args = pairs.into_iter().peekable();
     let mut screenshot: Option<PathBuf> = None;
     let mut demo = false;
     let mut multi = false;
@@ -276,9 +285,9 @@ fn main() -> eframe::Result<()> {
     let mut batch: Option<PathBuf> = None;
     let mut steps: Vec<String> = vec![];
     let mut out: Option<PathBuf> = None;
-    while let Some(a) = args.next() {
+    while let Some((a, a_os)) = args.next() {
         match a.as_str() {
-            "--screenshot" => screenshot = args.next().map(PathBuf::from),
+            "--screenshot" => screenshot = args.next().map(|(_, o)| PathBuf::from(o)),
             // app.rs reads these names again from the process arguments
             "--fxshot" | "--shot-dialog" => {
                 let _ = args.next();
@@ -292,7 +301,7 @@ fn main() -> eframe::Result<()> {
                 let _ = args.next();
             }
             "--probe-plugin" => {
-                let name = args.next().unwrap_or_default();
+                let name = args.next().map(|(s, _)| s).unwrap_or_default();
                 let code = probe::probe(&name);
                 use std::io::Write;
                 let _ = std::io::stdout().flush();
@@ -328,7 +337,7 @@ fn main() -> eframe::Result<()> {
             // a closed pipe (`| head`) ends these quietly too (println! panicked on it)
             "--bench" => {
                 // the same measurements on every system (Windows and Linux compared side by side)
-                let to = args.next_if(|v| optional_value(Some(v)).is_some()).map(PathBuf::from);
+                let to = args.next_if(|(v, _)| optional_value(Some(v)).is_some()).map(|(_, o)| PathBuf::from(o));
                 match bench::run(to.as_deref()) {
                     Ok(md) => out!("{md}"),
                     Err(e) => {
@@ -348,7 +357,7 @@ fn main() -> eframe::Result<()> {
                 return Ok(());
             }
             "--inspect-session" => {
-                let Some(p) = args.next() else {
+                let Some((_, p)) = args.next() else {
                     eprintln!("error: --inspect-session needs a .sesx file");
                     std::process::exit(2);
                 };
@@ -428,14 +437,14 @@ fn main() -> eframe::Result<()> {
                     }
                 }
             }
-            "--batch" => batch = args.next().map(PathBuf::from),
+            "--batch" => batch = args.next().map(|(_, o)| PathBuf::from(o)),
             "--do" => {
-                if let Some(s) = args.next() {
+                if let Some((s, _)) = args.next() {
                     steps.push(s);
                 }
             }
-            "--out" => out = args.next().map(PathBuf::from),
-            other => files.push(PathBuf::from(other)),
+            "--out" => out = args.next().map(|(_, o)| PathBuf::from(o)),
+            _ => files.push(PathBuf::from(a_os)),
         }
     }
 

@@ -4151,6 +4151,106 @@ fn issue369_long_peaks_are_built_in_order() {
     assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
 }
 
+/// ISSUES #707: an open Rack Effect window follows its effect when the effect is dragged to
+/// another slot; a window on another rack, or on a slot the move skips, is not touched.
+#[test]
+fn issue707_the_effect_window_follows_its_effect() {
+    use crate::rack::window_after_move;
+    // rack [Delay, Reverb, EQ], Delay's window open, Delay dragged below EQ
+    assert_eq!(window_after_move(Some(("track 1", 0)), "track 1", 0, 2), Some(("track 1", 2)));
+    assert_eq!(window_after_move(Some(("track 1", 2)), "track 1", 0, 2), Some(("track 1", 1)), "EQ moved up one");
+    assert_eq!(window_after_move(Some(("track 1", 1)), "track 1", 2, 0), Some(("track 1", 2)), "Reverb moved down one");
+    assert_eq!(window_after_move(Some(("track 1", 3)), "track 1", 0, 2), Some(("track 1", 3)), "a slot the move skips");
+    assert_eq!(window_after_move(Some(("track 2", 0)), "track 1", 0, 2), Some(("track 2", 0)), "another rack");
+    assert_eq!(window_after_move(None::<(&str, usize)>, "track 1", 0, 2), None);
+}
+
+/// ISSUES #710: on Windows only a real Windows program (an "MZ" file with a "PE" header) looks
+/// runnable, so a text file or a cut-off download named ffmpeg.exe is never started (Windows
+/// would stop on its "Unsupported 16-Bit Application" box). Nothing here is run.
+#[test]
+fn issue710_only_real_windows_programs_look_runnable() {
+    use crate::ffmpeg::looks_runnable;
+    let d = crate::ffmpeg::private_test_dir("issue710");
+    let file = |name: &str, bytes: &[u8]| {
+        let p = d.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    };
+    let stand_in = file("stand-in.exe", &crate::ffmpeg::stand_in_program());
+    let text = file("ffmpeg.exe", b"echo this is not a program");
+    let cut = file("cut.exe", b"MZ\0\0");
+    let no_pe = file("no-pe.exe", &{
+        let mut v = crate::ffmpeg::stand_in_program();
+        v[64..68].copy_from_slice(b"XX\0\0");
+        v
+    });
+    let wrapper = file("ffmpeg.cmd", b"@echo off");
+    assert!(looks_runnable(&stand_in), "a program's header");
+    assert!(looks_runnable(&std::env::current_exe().unwrap()), "a real program");
+    assert!(looks_runnable(&wrapper), "other names are not checked");
+    if cfg!(windows) {
+        for p in [&text, &cut, &no_pe, &d.join("missing.exe")] {
+            assert!(!looks_runnable(p), "{} is refused", p.display());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #716: an argument that isn't valid Unicode (a file name) no longer panics; its path is
+/// kept exactly, and its text has U+FFFD where the bytes were.
+#[test]
+fn issue716_a_non_unicode_argument_is_kept() {
+    #[cfg(unix)]
+    let raw = {
+        use std::os::unix::ffi::OsStringExt as _;
+        std::ffi::OsString::from_vec(b"caf\xe9.wav".to_vec())
+    };
+    #[cfg(windows)]
+    let raw = {
+        use std::os::windows::ffi::OsStringExt as _;
+        std::ffi::OsString::from_wide(&[0x63, 0xD800, 0x2E, 0x77, 0x61, 0x76])
+    };
+    assert!(raw.to_str().is_none(), "the argument is not valid Unicode");
+    let pairs = crate::arg_pairs(vec!["--demo".into(), raw.clone()]);
+    assert_eq!(pairs[0].0, "--demo");
+    assert_eq!(PathBuf::from(pairs[1].1.clone()), PathBuf::from(&raw), "the path as given");
+    assert!(pairs[1].0.contains('\u{FFFD}'));
+}
+
+/// ISSUES #651: a file with more than 256 channels (craft's overview holds no more) gets an
+/// overview in channel groups, and a channel of the second group reads from it.
+#[test]
+fn issue651_more_than_256_channels_get_an_overview() {
+    let n = 48_000;
+    let d = crate::audio::AudioData { rate: 48_000, ch: (0..300).map(|c| (0..n).map(|i| ((i * (c + 1)) % 97) as f32 / 97.0 - 0.5).collect()).collect() };
+    for p in [crate::audio::Peaks::build(&d), crate::audio::Peaks::build_whole(&d)] {
+        assert!(!p.is_empty() && p.covers(&d), "the overview covers all 300 channels");
+        assert!(p.whole().is_none(), "two groups are not one saved file");
+        for c in [0usize, 255, 256, 299] {
+            let part = &d.ch[c][..];
+            let want = (part.iter().copied().fold(f32::MAX, f32::min), part.iter().copied().fold(f32::MIN, f32::max));
+            assert_eq!(p.range(&d, c, 0, n), Some(want), "channel {c}");
+        }
+    }
+}
+
+/// ISSUES #647: an overview craft's reader can't read back in one go (a level past 64 MiB: stereo
+/// past about an hour, 5.1 past 21 minutes, any file past 256 channels) is not cached; one it
+/// can read is.
+#[test]
+fn issue647_only_readable_overviews_are_cached() {
+    use crate::peakcache::cacheable;
+    let bucket = crate::audio::PEAK_BUCKET as usize;
+    let limit = (craft_audio::peak_file::MAX_READ_BYTES / 12) as usize; // buckets x channels
+    assert!(cacheable(48_000 * 60 * 60, 2), "an hour of stereo");
+    assert!(cacheable(limit / 2 * bucket, 2), "right at the limit");
+    assert!(!cacheable((limit / 2 + 1) * bucket, 2), "one bucket past it");
+    assert!(!cacheable(48_000 * 60 * 22, 6), "22 minutes of 5.1");
+    assert!(!cacheable(1000, 300), "more than 256 channels");
+    assert!(!cacheable(1000, 0));
+}
+
 /// ISSUES.md #390: set_automation on a plug-in setting with no usable range is an error, not a panic.
 #[test]
 fn issue390_automation_with_a_nan_range_is_refused() {

@@ -56,8 +56,9 @@ fn identity(path: &Path, data: &AudioData) -> Option<SourceIdentity> {
 /// The saved peaks of `path`, if they exist and still fit its audio.
 pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
     let file = cache_file(path)?;
-    let bytes = std::fs::read(&file).ok()?;
-    let peaks = decode(&bytes, &identity(path, data)?)?;
+    // read through the file: craft's reader takes only what the header and its checks need
+    let reader = std::io::BufReader::new(std::fs::File::open(&file).ok()?);
+    let peaks = decode(reader, &identity(path, data)?)?;
     // touched: the least recently used files go first when the cache is full
     let _ = std::fs::OpenOptions::new()
         .append(true)
@@ -69,8 +70,8 @@ pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
 /// The peaks a cache file's bytes hold, if they belong to `source` and are whole (craft's reader
 /// checks the identity, the layout the header implies, the sizes and every checksum before
 /// anything is kept; REVIEW item 56).
-fn decode(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
-    let levels = PeakFile::open(std::io::Cursor::new(bytes), source).ok()?.read_all().ok()?;
+fn decode<R: std::io::Read + std::io::Seek>(reader: R, source: &SourceIdentity) -> Option<Peaks> {
+    let levels = PeakFile::open(reader, source).ok()?.read_all().ok()?;
     Some(Peaks::from_whole(Some(levels)))
 }
 
@@ -88,7 +89,7 @@ pub fn encode_for_test(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>
 }
 #[cfg(test)]
 pub fn decode_for_test(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
-    decode(bytes, source)
+    decode(std::io::Cursor::new(bytes), source)
 }
 
 /// ISSUES #373: the same file under both "clip float files on open" settings has two cache
@@ -104,6 +105,17 @@ fn issue373_the_clip_setting_is_part_of_the_cache_key() {
     assert_ne!(a, b, "two entries, one per setting");
     assert_eq!(cache_file_with(&f, true), b, "and the same one again for the same setting");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whether craft's reader can read back the overview of `frames` x `channels`: it reads a
+/// level in one go only up to `MAX_READ_BYTES` (64 MiB: stereo past about an hour, 5.1 past 21
+/// minutes), and a file holds at most 256 channels. Longer or wider audio is not cached (it was
+/// saved on every open and never read back; ISSUES #647).
+pub fn cacheable(frames: usize, channels: usize) -> bool {
+    use craft_audio::peak_file::{MAX_CHANNELS, MAX_READ_BYTES};
+    let buckets = (frames as u64).div_ceil(u64::from(crate::audio::PEAK_BUCKET));
+    let level0 = buckets.saturating_mul(channels as u64).saturating_mul(12);
+    channels > 0 && channels <= usize::from(MAX_CHANNELS) && level0 <= MAX_READ_BYTES
 }
 
 /// Save the peaks of `path`, then keep the cache under its size limit.
@@ -155,7 +167,7 @@ pub fn prune(limit: u64) {
 /// Peaks for a freshly read file: from the cache when they are there and wanted, otherwise
 /// worked out (and saved when wanted).
 pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
-    if !crate::prefs::save_peak_files() {
+    if !crate::prefs::save_peak_files() || !cacheable(data.frames(), data.channels()) {
         return Peaks::build(data);
     }
     if let Some(p) = load(path, data) {
