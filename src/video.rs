@@ -433,11 +433,17 @@ pub fn prepare_timeline_audio(
     // to the picture's length, but never more than a few seconds past the sound that was
     // decoded: the header's length is only a claim (REVIEW item 96)
     let decoded = data.frames();
-    let claimed = (duration.clamp(0.0, MAX_VIDEO_SECONDS) * data.rate as f64).round() as usize;
-    let target = claimed.min(decoded + 5 * data.rate as usize);
-    for c in &mut data.ch {
-        if c.len() < target {
-            c.resize(target, 0.0);
+    // the rate bounded as the decoders bound it (ISSUES #709): the padding is sized by it
+    let rate = data.rate.clamp(*crate::movie::SOUND_RATES.start(), *crate::movie::SOUND_RATES.end()) as usize;
+    let claimed = (duration.clamp(0.0, MAX_VIDEO_SECONDS) * rate as f64).round() as usize;
+    let target = claimed.min(decoded.saturating_add(5 * rate));
+    // asked for, never assumed: no room leaves the sound as decoded
+    let room = target.saturating_sub(decoded).saturating_mul(data.ch.len()).saturating_mul(4) as u64;
+    if crate::audio::ensure_room(room).is_ok() {
+        for c in &mut data.ch {
+            if c.len() < target && c.try_reserve_exact(target - c.len()).is_ok() {
+                c.resize(target, 0.0);
+            }
         }
     }
     // never more than the claimed length and the margin (ISSUES #406)

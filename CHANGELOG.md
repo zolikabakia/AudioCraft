@@ -9,6 +9,33 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.3 (2026-12-15)
+
+### Fixed: Convert Unsupported Files
+- **A saved FFmpeg is checked before it runs**, as one you choose is: a file others can change,
+  or a cut-off download named ffmpeg.exe, is refused and the window says why (ISSUES #668).
+- **No more freezes while it looks for FFmpeg:** it is looked up and checked in the background,
+  once when the window opens and after a download, a removal or a choice, not for every file
+  offered nor every second (#669, #671).
+- **Add Files and Add Folder** look through the files in the background, with a count and a
+  Stop button; a folder of large videos no longer freezes AudioCraft (#687).
+- **Cancel Converting** also stops FFmpeg's first question (which encoders it has), which had no
+  time limit (#670).
+- **Downloading FFmpeg on a slow line** is no longer cut off after an hour: the limit grows with
+  the download's size (#672).
+- The tests never look in your own data folder for a downloaded FFmpeg (#702).
+
+### Fixed: video import
+- **A video whose sound runs far past its claimed length** is decoded only up to that length
+  and a margin, not to the end (#689).
+- **Cancelling a video import** stops its sound decode at once for MP4, MOV, MKV, WebM and Ogg
+  (#690).
+- **A video claiming an absurd sound rate** is refused instead of asking for gigabytes of
+  memory (#709).
+
+### Issues list
+- 10 issues fixed and verified, in `FIXED.md`. `ISSUES(243).md`.
+
 ## 0.36.2 (2026-12-15)
 
 ### Fixed

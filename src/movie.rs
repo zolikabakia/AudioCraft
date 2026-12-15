@@ -459,22 +459,29 @@ impl Movie {
     /// `None` when the video has no sound CraftLibs reads.
     pub fn decode_sound(&self, path: &Path, cancel: &AtomicBool) -> Result<Option<crate::audio::LoadedFile>, String> {
         let Some(t) = &self.audio else { return Ok(None) };
-        if matches!(self.store, Store::Mp4(_) | Store::Mkv(_) | Store::Ogg(_))
-            && let Ok(l) = crate::audio::load(path)
-        {
-            return Ok(Some(l));
+        // one of the few decodes that run at once (REVIEW 103), like a file being opened
+        let _slot = crate::imports::DecodeSlot::take();
+        // never more than the claimed length and a margin, nor past the longest video (#689)
+        let most_secs = crate::video::audio_cap(self.duration, 0.0);
+        if matches!(self.store, Store::Mp4(_) | Store::Mkv(_) | Store::Ogg(_)) {
+            let rate = t.params.sample_rate.unwrap_or(48_000).max(1) as f64;
+            match crate::audio::load_limited(path, Some((most_secs * rate) as usize), Some(cancel)) {
+                Ok(l) => return sound_rate_checked(l).map(Some),
+                Err(e) if e == "cancelled" => return Err(e),
+                Err(_) => {}
+            }
         }
         let packets = self.sound_packets(t)?;
         let first: Vec<Vec<u8>> = packets.iter().take(8).filter_map(|p| p().ok()).collect();
         let look: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
         let mut dec = craft_audio::TrackDecoder::new(&t.params, &look).map_err(|e| e.to_string())?;
         let rate = dec.sample_rate();
-        if rate == 0 {
-            return Err("The sound states a sample rate of 0 Hz.".into());
+        if !SOUND_RATES.contains(&rate) {
+            return Err(format!("The sound states a sample rate of {rate} Hz, which AudioCraft can't use."));
         }
         let chs = usize::from(dec.channels()).max(1);
         let mut ch: Vec<Vec<f32>> = vec![Vec::new(); chs];
-        let cap = (self.duration.max(1.0) + 10.0).min(MAX_SECONDS) * rate as f64;
+        let cap = most_secs.min(MAX_SECONDS) * rate as f64;
         crate::audio::ensure_room((cap * chs as f64 * 4.0) as u64)?;
         let mut failed = 0usize;
         for read in &packets {
@@ -515,6 +522,23 @@ impl Movie {
         let partial = (failed > 0).then(|| format!("{failed} parts of the sound could not be read and were skipped"));
         Ok(Some(crate::audio::LoadedFile { data: AudioData { rate, ch }, bits: 32, float: true, partial }))
     }
+}
+
+/// The sample rates a video's sound may have (as the parser before CraftLibs bounded them,
+/// FIXED #230): a rate of 2,000,000,000 Hz sized its padding at 16 GB and AudioCraft aborted
+/// (ISSUES #709).
+pub const SOUND_RATES: std::ops::RangeInclusive<u32> = 1000..=768_000;
+
+/// `l`, if its rate is one of `SOUND_RATES`.
+fn sound_rate_checked(l: crate::audio::LoadedFile) -> Result<crate::audio::LoadedFile, String> {
+    if SOUND_RATES.contains(&l.data.rate) {
+        Ok(l)
+    } else {
+        Err(format!("The sound states a sample rate of {} Hz, which AudioCraft can't use.", l.data.rate))
+    }
+}
+
+impl Movie {
 
     /// Readers for every sound packet of `t`: AVI MPEG audio and AC-3 framed across its chunks
     /// (a chunk need not hold whole frames), everything else sample by sample.
@@ -886,6 +910,43 @@ pub fn edit_shift(mut media_times: impl Iterator<Item = i64>, pts: impl Iterator
 #[cfg(test)]
 mod tests {
     use super::edit_shift;
+
+    /// ISSUES #690: a video's sound decode stops at Cancel (set here before it starts), for the
+    /// containers read through `audio::load_limited` (MP4).
+    #[test]
+    fn issue690_cancel_stops_the_sound_decode() {
+        let m = super::Movie::open(&fixture("h264-aac.mp4")).expect("opens");
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        let r = m.decode_sound(&fixture("h264-aac.mp4"), &stop);
+        assert_eq!(r.err().as_deref(), Some("cancelled"));
+        let go = std::sync::atomic::AtomicBool::new(false);
+        assert!(m.decode_sound(&fixture("h264-aac.mp4"), &go).is_ok_and(|l| l.is_some()), "and decodes without it");
+    }
+
+    /// ISSUES #689: `load_limited` keeps at most the frames asked for (a soundtrack running far
+    /// past the video's claimed length is cut there while it decodes, not after).
+    #[test]
+    fn issue689_a_sound_decode_stops_at_its_cap() {
+        let d = std::env::temp_dir().join(format!("ac-issue689-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("long.wav");
+        let data = crate::audio::AudioData { rate: 8000, ch: vec![vec![0.25; 8000 * 3]] };
+        crate::audio::save_wav(&p, &data, 16, false).unwrap();
+        let l = crate::audio::load_limited(&p, Some(8000), None).expect("reads");
+        assert_eq!(l.data.frames(), 8000, "one second of three");
+        assert_eq!(crate::audio::load(&p).unwrap().data.frames(), 8000 * 3, "without a cap, all of it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #709: a video's sound rate is bounded (1 kHz to 768 kHz), so a rate of
+    /// 2,000,000,000 Hz can't size the padding to the picture's length at 16 GB.
+    #[test]
+    fn issue709_a_huge_sound_rate_never_sizes_the_padding() {
+        let data = crate::audio::AudioData { rate: 2_000_000_000, ch: vec![vec![0.0; 100]] };
+        let p = crate::video::prepare_timeline_audio(data, 32, true, 2.0);
+        assert!(p.data.frames() <= 100 + 5 * 768_000, "{} frames", p.data.frames());
+        assert!(super::SOUND_RATES.contains(&48_000) && !super::SOUND_RATES.contains(&2_000_000_000) && !super::SOUND_RATES.contains(&0));
+    }
 
     /// ISSUES #685: a media edit past the media (a crafted `elst` with a media time near
     /// `i64::MAX`) moves nothing, and the times it would have moved never overflow.

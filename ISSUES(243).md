@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-15: 253 open issues** (0 High, 37 Medium, 216 Low; 136 open, 27 fixed in part, 90 fixed and not verified yet).
+**On 2026-12-15: 243 open issues** (0 High, 28 Medium, 215 Low; 126 open, 27 fixed in part, 90 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -35,8 +35,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-13 |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
-| 668 | Security and network | Medium | Convert runs the saved FFmpeg without the checks it makes when one is chosen | Open | 2026-12-14 |  |
-| 672 | Security and network | Medium | The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line | Open | 2026-12-14 |  |
 | 673 | Security and network | Low | The FFmpeg download loop never ends if curl's status can't be read | Open | 2026-12-14 |  |
 | 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Open | 2026-12-14 |  |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
@@ -87,18 +85,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 658 | Files: open, import, export | Low | An M4A tag value over 65,535 bytes gets a wrapped length | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 664 | Files: open, import, export | Low | `mp3_info_frame` panics on a free-format first frame (hardening) | Open | 2026-12-14 |  |
-| 669 | Files: open, import, export | Medium | Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open | Open | 2026-12-14 |  |
-| 670 | Files: open, import, export | Medium | The `-encoders` call that starts a conversion has no time limit, output cap or Cancel | Open | 2026-12-14 |  |
-| 671 | Files: open, import, export | Medium | The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow | Open | 2026-12-14 |  |
 | 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Open | 2026-12-14 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Open | 2026-12-14 |  |
 | 683 | Files: open, import, export | Medium | Export Video with Mix shows the wrong part of the picture, or none, when the cut starts after the first key-frame interval | Open | 2026-12-14 |  |
 | 684 | Files: open, import, export | Medium | A portrait phone video exported with the mix comes out sideways or upside down | Open | 2026-12-14 |  |
 | 686 | Files: open, import, export | Medium | A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) | Open | 2026-12-14 |  |
-| 687 | Files: open, import, export | Medium | Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes | Open | 2026-12-14 |  |
 | 688 | Files: open, import, export | Medium | Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads | Open | 2026-12-14 |  |
-| 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Open | 2026-12-14 |  |
-| 690 | Files: open, import, export | Medium | Cancelling a video import doesn't stop its sound decode for MP4, MOV, MKV, WebM and Ogg | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
@@ -110,7 +102,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
-| 709 | Files: open, import, export | Medium | A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) | Open | 2026-12-14 |  |
 | 711 | Files: open, import, export | Low | The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule | Open | 2026-12-14 |  |
 | 724 | Files: open, import, export | Low | An old preferences file loaded the lenient way loses its FFmpeg path | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -220,7 +211,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 665 | Tests and startup | Low | #530's playback half has no test | Open | 2026-12-14 |  |
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Open | 2026-12-14 |  |
 | 682 | Tests and startup | Low | Moving the program-search tests dropped two checks | Open | 2026-12-14 |  |
-| 702 | Tests and startup | Low | Whether the tests start a real FFmpeg depends on the developer's machine (unconfirmed) | Open | 2026-12-14 |  |
 | 712 | Tests and startup | Low | item36's rewrite can't fail: its source fails before the partial file is made | Open | 2026-12-14 |  |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Open | 2026-12-14 |  |
 | 714 | Tests and startup | Low | issue369's rewrite can't fail for the errors it names | Open | 2026-12-14 |  |
@@ -371,7 +361,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (22: 2 Medium, 20 Low)
+## Security and network (20: 20 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -512,24 +502,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/relink.rs:632`: `row.expected.parent().filter(|d| d.is_dir())` runs on a foreign `\\host\share` path from the session, which item 35 never touches; Windows connects to the host (sending credentials) just to choose the dialog's starting folder.
 
 **Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
-
-### - [ ] 668. Convert runs the saved FFmpeg without the checks it makes when one is chosen (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
-
-`src/converter.rs:487` (`current_ffmpeg`, `:485`-`:491`) accepts `prefs.converter_ffmpeg` when it is absolute and a file, skipping `trusted()` (REVIEW 191) and `looks_runnable()`, which `check_ffmpeg` applies; `converter_start` (`:560`) runs it. The path can be 0.32's `video_decoder_exe` (serde alias, `prefs.rs:201`), a hand-edited prefs file, or a download `converter_poll` saved (`:688`) though its check failed; the window then says "(not checked yet)" because `.ok()` drops the refusal (`:530`, `:649`, `:757`). Example: on Windows a cut-off 0.32 download starts and raises the 16-bit-application box (the hang of the hang a fake ffmpeg.exe once caused in rebuild_check); on Linux a decoder in a group-writable folder runs.
-
-**Fix:** Let `current_ffmpeg` return only a path that passes `trusted && looks_runnable`; `converter_start` refuses with that error, and the window shows it. **Test:** `converter_ffmpeg` naming a text file called ffmpeg.exe (or a stand-in in a 0777 folder): `current_ffmpeg` is None and `converter_start` errs (test the selection; start nothing).
-
-### - [ ] 672. The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/ffmpeg.rs:301` (`fetch_args`, #384's fix) passes `--max-time 3600`. The pinned Windows archive is 119,467,219 bytes, so any line under about 33 KB/s (11 KB/s for the 41 MB Linux build) is cut off every time, after an hour and up to 110 MB of data, though `--speed-limit 1024 --speed-time 60` already ends a stalled transfer.
-
-**Fix:** Derive the limit from the pinned size (size / 4 KB/s plus a margin), or drop `--max-time` and cap the size at the pinned size. **Test:** For each pinned build, the `--max-time` passed is at least `size / 4096` seconds.
 
 ### - [ ] 673. The FFmpeg download loop never ends if curl's status can't be read (Low)
 
@@ -747,7 +719,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** test the lane's range before the effect lookup, or word the None case to cover an unusable range. **Test:** set_curve on such a lane says its range isn't usable.
 
-## Files: open, import, export (54: 18 Medium, 36 Low)
+## Files: open, import, export (47: 11 Medium, 36 Low)
 
 ### - [x] 353. Relinking to a file that is already open makes no undo step (Medium)
 
@@ -1028,33 +1000,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** Return None when `h.frame_bytes < 4 + side + 36` (or use `get_mut`). **Test:** `mp3_info_frame(&[0xFF, 0xFB, 0x00, 0x00], 0)` returns None.
 
-### - [ ] 669. Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also parts 4 and 6)
-
-`src/converter.rs:530` (`open_converter`) runs `check_ffmpeg` (a `-version` probe, up to 5 s) on every call, before checking whether the window is open, and throws the answer away if it is. `offer_conversion` (from `open_path_impl`, `app.rs:2310`) calls it once per WMA/WMV/FLV file; `converter_poll` (`:649`) and Remove Downloaded (`:969`) also probe on this thread. FIXED #70 (probes hang the window) is back. Example: with FFmpeg set up, drop a folder of 200 .wmv files: 200 probes in a row, the window frozen for 20-60 s.
-
-**Fix:** Probe only when the converter is created, on a worker (a `Job` like the download), and reuse `c.version`. **Test:** With the converter open, `offer_conversion` for three files makes no probe (count calls through a test hook; start nothing).
-
-### - [ ] 670. The `-encoders` call that starts a conversion has no time limit, output cap or Cancel (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
-
-`src/converter.rs:1053` (`convert_all`) runs `ffmpeg -hide_banner -encoders` with `.output()`: no limit (FIXED #70), no cap (#510), it waits for every holder of the pipes (#378), and Cancel is not looked at until it returns (against #644). Example: Defender scanning a fresh 120 MB ffmpeg.exe, or a wrapper that waits: Cancel Converting does nothing and Convert answers "A conversion is already running."; closing the window leaves the thread and FFmpeg behind.
-
-**Fix:** Run it like `probe_version` (`read_capped`, `try_wait` with a limit and the cancel flag), or find the encoder once in `check_ffmpeg`. **Test:** A fake runner (no real program) that blocks on `-encoders`; Cancel at 0.5 s returns within about a second.
-
-### - [ ] 671. The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/converter.rs:712` (`converter_window`): `found` is refreshed with `current_ffmpeg` (`is_file()` on the saved path) and `downloaded()`, but `Instant::now()` is taken before them, so a lookup slower than a second runs again next frame. Example: FFmpeg chosen on a sleeping NAS: each `is_file()` waits for the SMB timeout (about 20 s) and the window stays frozen while the converter is open.
-
-**Fix:** Look up on a worker (or only on open and after an action), and take the time after the lookup. **Test:** A lookup stub that takes 1.5 s runs once over two frames.
-
 ### - [ ] 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
 
 - **Status:** Open
@@ -1100,15 +1045,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** Wrap `Movie::open` and decoding in `catch_unwind` there (the import sends Done(Err), the seeker skips the job). **Test:** A test hook that panics in the decoder: the import ends with an error and the seeker keeps answering. Also a damaged-fixture sweep: every video fixture cut to 10/50/90 % and with flipped bytes gives Ok or Err, no panic, and exactly one Done.
 
-### - [ ] 687. Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:86` (`scan`, from `converter_add`, `:1010`) runs on the UI thread and opens every video and every .ogg/.oga/.opus/.m4a/.mka with `Movie::open`, up to 20,000 files; that open reads the whole file for MPEG-TS/PS, Matroska and Ogg. Example: a camera card with 60 AVCHD .mts clips of 2-4 GB: each read in full, no progress, no Cancel.
-
-**Fix:** List by extension or magic bytes at once, then open each on a worker with progress and Cancel. **Test:** `converter_add` with a folder returns at once (the scan runs on a worker).
-
 ### - [ ] 688. Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads (Medium)
 
 - **Status:** Open
@@ -1117,24 +1053,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/video.rs:896` (`PlayStream::launch`) opens and indexes the movie each time (`Movie::open` reads the whole file for those containers); `serves()` (`:964`) gives up on a stream with no picture after 4 s, so `dock.rs:1270`-`:1296` relaunches while the old thread is still inside `Movie::open`, which can't be cancelled. Example: a 4 GB DVB .ts that takes 40 s to index: a new full read every 4-6 s, never a picture while playing. The seeker caches its movie; playback doesn't.
 
 **Fix:** Keep one opened `Arc<Movie>` per video (from the import) for the stream and the seeker; don't replace a stream still waiting for its first picture. **Test:** With a slow-opening stand-in movie, Play starts one open, not one every 4 s.
-
-### - [ ] 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/movie.rs:463` (`decode_sound`): for MP4, MOV, MKV, WebM and Ogg the whole soundtrack goes through `audio::load`, which has no length cap; `prepare_timeline_audio` (`video.rs:444`) trims only afterwards, and the packet path's cap (`:477`) is never reached. Example: an MP4 claiming 10 s whose AAC track holds 12 hours: about 8 GB decoded over minutes, then 20 s kept. FIXED.md closed #406 as Gone with the FFmpeg pipe.
-
-**Fix:** Decode every container through a loop capped at `audio_cap(duration)`. **Test:** A fixture whose sound track outlasts its claimed length decodes no more than the cap.
-
-### - [ ] 690. Cancelling a video import doesn't stop its sound decode for MP4, MOV, MKV, WebM and Ogg (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/movie.rs:462`: the `audio::load` branch of `decode_sound` ignores `cancel` (the old stream checked it each read and killed the decoder), and takes no `DecodeSlot` (`imports.rs:143`, REVIEW 103). Example: import a 2-hour HDR .mov and click Convert Preview to Rec.709 at once: the first job decodes 1.4 GB of AAC to the end for a result `drain` drops, while the import thread waits for it.
-
-**Fix:** A cancellable decode loop (the packet path, or craft-audio's decoder read block by block with `cancel` checked), inside a `DecodeSlot`. **Test:** With `cancel` set before the start, `decode_sound` of an MP4 returns at once.
 
 ### - [ ] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
 
@@ -1234,15 +1152,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/video.rs:605`: the export takes the first `TrackKind::Video` track, the preview the first one CraftLibs decodes (`Movie::video`); neither checks whether the track is enabled. Example: a disabled chapter-image track before the main H.264 track.
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
-
-### - [ ] 709. A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/video.rs:436`-`:438` (`prepare_timeline_audio`): the old parser clamped the rate to 1000..768000 and that bound and its item96 asserts were deleted; `decode_sound` and `audio::load` refuse only 0, and `c.resize(min(duration*rate, decoded + 5*rate))` is infallible. Example: an MKV whose PCM track claims 2e9 Hz for 2 s asks for 4e9 frames per channel (16 GB) and the process aborts.
-
-**Fix:** Refuse or clamp the rate to 1000..=768000 in `decode_sound`, and use `try_reserve` for the padding. **Test:** `prepare_timeline_audio` with rate 2,000,000,000 and 100 frames keeps at most 100 + 5 x 768,000 frames.
 
 ### - [ ] 711. The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule (Low)
 
@@ -2045,7 +1954,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (36: 3 Medium, 33 Low)
+## Tests and startup (35: 3 Medium, 32 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -2343,15 +2252,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/programs.rs:95`: the Homebrew test no longer checks `/opt/homebrew/bin` and `/usr/local/bin` when a PATH is given; the removed per-OS URL check (`each_system_is_offered_only_builds_that_run_on_it`) has no counterpart in `every_build_is_pinned_over_https` (`converter.rs:1252`). Dropping `/usr/local/bin` or swapping `builds_for`'s entries passes every test.
 
 **Fix:** Restore both checks, the second against `builds_for`. **Test:** The restored assertions.
-
-### - [ ] 702. Whether the tests start a real FFmpeg depends on the developer's machine (unconfirmed) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:490`: `every_command_*` runs `file.convert_unsupported` (`tests_app.rs:211`-`:221`); `open_converter` calls `current_ffmpeg`, which looks in the real per-user data folder (`ffmpeg::install_root` has no `cfg(test)` redirect). After one Download FFmpeg, every run starts `ffmpeg.exe -version` (up to 5 s) and reads that folder each second (see the hang a fake ffmpeg.exe once caused in rebuild_check).
-
-**Fix:** Under `cfg(test)`, point `install_root` at an empty temporary folder and ignore saved paths. **Test:** Under `cfg(test)`, `install_root()` is inside the test temp folder.
 
 ### - [ ] 712. item36's rewrite can't fail: its source fails before the partial file is made (Low)
 

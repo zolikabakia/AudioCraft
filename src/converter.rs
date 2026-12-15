@@ -83,7 +83,16 @@ pub fn needs_converting(path: &Path) -> Option<(String, bool)> {
 
 /// Every file under `paths` (folders with their sub-folders, at most 20,000 files) that needs
 /// converting, with why.
+#[cfg(test)]
 pub fn scan(paths: &[PathBuf]) -> Vec<Item> {
+    scan_with(paths, &AtomicBool::new(false), &|_, _| {})
+}
+
+/// `scan`, stopped when `cancel` is set (with what was found so far), telling `tell` (files
+/// looked at, files found) as it goes. Opening a video can read all of it (MPEG-TS, Matroska,
+/// Ogg), so this runs on a worker (ISSUES #687: on the window thread a camera card froze
+/// AudioCraft for minutes).
+pub fn scan_with(paths: &[PathBuf], cancel: &AtomicBool, tell: &dyn Fn(usize, usize)) -> Vec<Item> {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut stack: Vec<PathBuf> = paths.to_vec();
     while let Some(p) = stack.pop() {
@@ -100,10 +109,18 @@ pub fn scan(paths: &[PathBuf]) -> Vec<Item> {
             files.push(p);
         }
     }
-    files
-        .into_iter()
-        .filter_map(|p| needs_converting(&p).map(|(what, video)| Item { path: p, what, video, state: ItemState::Waiting }))
-        .collect()
+    let total = files.len();
+    let mut found = Vec::new();
+    for (k, p) in files.into_iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some((what, video)) = needs_converting(&p) {
+            found.push(Item { path: p, what, video, state: ItemState::Waiting });
+        }
+        tell(k + 1, total);
+    }
+    found
 }
 
 /// One file on the converter's list.
@@ -422,7 +439,7 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
     let archive = crate::speech::TempFile(root.join(format!(".{}.download", b.id)));
     let curl = crate::programs::system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
     let mut child = crate::programs::command(&curl)
-        .args(crate::ffmpeg::fetch_args())
+        .args(crate::ffmpeg::fetch_args(b.size))
         .arg("-o")
         .arg(&archive.0)
         .arg(b.url)
@@ -480,14 +497,70 @@ pub fn check_ffmpeg(path: &Path) -> Result<String, String> {
     Ok(first)
 }
 
-/// The FFmpeg the converter uses: the one in the settings when it is still there, else the
-/// downloaded build.
+/// Whether AudioCraft would run the program at `p`: a full path to a file it trusts (REVIEW
+/// 191) that this system runs (`looks_runnable`). Starts nothing.
+fn runnable(p: &Path) -> bool {
+    p.is_absolute() && p.is_file() && crate::ffmpeg::trusted(p) && crate::ffmpeg::looks_runnable(p)
+}
+
+/// The FFmpeg the converter uses: the one in the settings when AudioCraft would run it, else
+/// the downloaded build. A saved path is checked as one chosen is (ISSUES #668: a cut-off 0.32
+/// download, or a file others can change, was run as it was). Starts nothing.
 pub fn current_ffmpeg(prefs: &crate::prefs::Prefs) -> Option<PathBuf> {
     let chosen = PathBuf::from(prefs.converter_ffmpeg.trim());
-    if chosen.is_absolute() && chosen.is_file() {
+    if runnable(&chosen) {
         return Some(chosen);
     }
-    builds().iter().find_map(downloaded)
+    builds().iter().find_map(downloaded).filter(|p| runnable(p))
+}
+
+/// What the converter knows of FFmpeg: the one it uses with its version, why another was
+/// refused, and whether a downloaded copy is there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub ffmpeg: Option<PathBuf>,
+    pub version: Option<String>,
+    /// Why the saved choice, or the `candidate` looked at, can't be used.
+    pub problem: Option<String>,
+    pub has_downloaded: bool,
+    /// The candidate passed (it is the one in use and is saved as the choice).
+    pub candidate_ok: bool,
+}
+
+/// Find and check FFmpeg: `candidate` (just chosen or downloaded) first, then the `saved`
+/// choice, then the downloaded build. It runs `ffmpeg -version` (up to 5 s each), so it runs on
+/// a worker (ISSUES #669, #671: on the window thread it froze the window for each file offered,
+/// and every second while the converter was open).
+pub fn look_up(saved: &str, candidate: Option<&Path>) -> Found {
+    let mut found = Found { has_downloaded: builds().iter().any(|b| downloaded(b).is_some()), ..Found::default() };
+    if let Some(c) = candidate {
+        match check_ffmpeg(c) {
+            Ok(v) => {
+                found.ffmpeg = Some(c.to_path_buf());
+                found.version = Some(v);
+                found.candidate_ok = true;
+                return found;
+            }
+            Err(e) => found.problem = Some(e),
+        }
+    }
+    let saved = PathBuf::from(saved.trim());
+    let downloads: Vec<PathBuf> = builds().iter().filter_map(downloaded).collect();
+    for p in std::iter::once(saved).filter(|p| !p.as_os_str().is_empty()).chain(downloads) {
+        match check_ffmpeg(&p) {
+            Ok(v) => {
+                found.ffmpeg = Some(p);
+                found.version = Some(v);
+                return found;
+            }
+            Err(e) => {
+                if p.exists() && found.problem.is_none() {
+                    found.problem = Some(e);
+                }
+            }
+        }
+    }
+    found
 }
 
 // ------------------------------------------------------------------- the window
@@ -502,11 +575,21 @@ pub struct Converter {
     pub download: Option<Job<PathBuf>>,
     pub run: Option<Run>,
     pub note: String,
-    pub version: Option<String>,
-    /// When the window last looked on disk: the FFmpeg in use and whether a downloaded copy is
-    /// there. Looked again after a second, or at once after anything that changes them (the
-    /// window looked twice every frame; ISSUES #645).
-    pub found: Option<(std::time::Instant, Option<PathBuf>, bool)>,
+    /// What the last look-up found (`look_up`); `None` until it answers.
+    pub found: Option<Found>,
+    /// The look-up running on a worker, started when the window opens and after a download, a
+    /// removal or a choice (never on a timer: ISSUES #671).
+    pub looking: Option<mpsc::Receiver<Found>>,
+    /// Folders and files being looked through on a worker (`scan_with`): the answer, (files
+    /// looked at, files in all), Cancel.
+    pub scanning: Option<Scanning>,
+}
+
+/// A scan of added files and folders on a worker.
+pub struct Scanning {
+    pub done: mpsc::Receiver<Vec<Item>>,
+    pub progress: Arc<(AtomicU32, AtomicU32)>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 /// A background job: its answer, progress (0..10,000) and cancel switch.
@@ -526,26 +609,40 @@ impl App {
     /// Open the converter, with `files` (and the files needing conversion in folders among
     /// them) on its list.
     pub fn open_converter(&mut self, files: Vec<PathBuf>) {
-        let items = scan(&files);
-        let version = current_ffmpeg(&self.prefs).and_then(|p| check_ffmpeg(&p).ok());
-        match &mut self.extra.converter {
-            Some(c) => {
-                for i in items {
-                    if !c.items.iter().any(|x| x.path == i.path) {
-                        c.items.push(i);
-                    }
-                }
+        if self.extra.converter.is_none() {
+            self.extra.converter = Some(Converter { items: Vec::new(), asked_for: None, confirm: None, download: None, run: None, note: String::new(), found: None, looking: None, scanning: None });
+            // FFmpeg is looked up once, when the window opens (ISSUES #669)
+            self.converter_look(None);
+        }
+        if !files.is_empty() {
+            self.converter_add(files);
+        }
+    }
+
+    /// Look FFmpeg up on a worker (`look_up`), `candidate` first; the answer arrives in
+    /// `converter_poll`.
+    pub fn converter_look(&mut self, candidate: Option<PathBuf>) {
+        let Some(c) = &mut self.extra.converter else { return };
+        let saved = self.prefs.converter_ffmpeg.clone();
+        let (tx, rx) = mpsc::channel();
+        let ctx = self.engine.ctx.clone();
+        let spawned = crate::par::spawn("ffmpeg-look-up", move || {
+            let _ = tx.send(look_up(&saved, candidate.as_deref()));
+            if let Some(c) = &ctx {
+                c.request_repaint();
             }
-            None => {
-                self.extra.converter = Some(Converter { items, asked_for: None, confirm: None, download: None, run: None, note: String::new(), version, found: None });
-            }
+        });
+        match spawned {
+            Ok(_) => c.looking = Some(rx),
+            Err(e) => c.note = format!("Could not look for FFmpeg: {e}"),
         }
     }
 
     /// A file AudioCraft can't read was opened: the converter opens with it on its list, asking
     /// "AudioCraft can't read WMA sound. Convert it?".
     pub fn offer_conversion(&mut self, path: &Path, what: &str) {
-        self.open_converter(vec![path.to_path_buf()]);
+        // the file is known to be unreadable: it goes on the list as it is, unopened
+        self.open_converter(Vec::new());
         if let Some(c) = &mut self.extra.converter {
             if !c.items.iter().any(|i| i.path == path) {
                 c.items.push(Item { path: path.to_path_buf(), what: what.to_string(), video: false, state: ItemState::Waiting });
@@ -626,30 +723,63 @@ impl App {
         }
     }
 
-    /// Use the FFmpeg at `path` (checked first) and remember it.
-    pub fn converter_use_own(&mut self, path: &Path) -> Result<String, String> {
-        let v = check_ffmpeg(path)?;
-        self.prefs.converter_ffmpeg = path.to_string_lossy().to_string();
-        crate::prefs::save(&self.prefs);
+    /// Use the FFmpeg at `path` once its check passes (on a worker), and remember it.
+    pub fn converter_use_own(&mut self, path: &Path) {
         if let Some(c) = &mut self.extra.converter {
-            c.version = Some(v.clone());
-            c.note = format!("Using {}", path.display());
+            c.note = format!("Checking {}...", path.display());
         }
-        Ok(v)
+        self.converter_look(Some(path.to_path_buf()));
     }
 
     /// Take the background jobs' news (download, conversions).
     pub fn converter_poll(&mut self) {
         let mut chosen: Option<PathBuf> = None;
+        let mut look_at: Option<PathBuf> = None;
         let Some(c) = &mut self.extra.converter else { return };
+        if let Some(rx) = &c.looking {
+            match rx.try_recv() {
+                Ok(f) => {
+                    c.looking = None;
+                    if f.candidate_ok {
+                        chosen = f.ffmpeg.clone();
+                        c.note = format!("Using {}", f.ffmpeg.as_deref().unwrap_or(Path::new("")).display());
+                    } else if let Some(p) = &f.problem {
+                        c.note = p.clone();
+                    }
+                    c.found = Some(f);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => c.looking = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(sc) = &c.scanning {
+            match sc.done.try_recv() {
+                Ok(items) => {
+                    let n = items.len();
+                    let cancelled = sc.cancel.load(Ordering::Relaxed);
+                    c.scanning = None;
+                    for i in items {
+                        if !c.items.iter().any(|x| x.path == i.path) {
+                            c.items.push(i);
+                        }
+                    }
+                    c.note = match (n, cancelled) {
+                        (_, true) => format!("Stopped looking: {n} files added."),
+                        (0, _) => "Nothing there needs converting: AudioCraft reads those files already.".into(),
+                        _ => format!("{n} files added."),
+                    };
+                }
+                Err(mpsc::TryRecvError::Disconnected) => c.scanning = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(job) = &c.download {
             match job.done.try_recv() {
                 Ok(Ok(exe)) => {
                     c.download = None;
-                    c.version = check_ffmpeg(&exe).ok();
                     c.note = format!("FFmpeg is ready: {}", exe.display());
-                    c.found = None;
-                    chosen = Some(exe);
+                    // checked on a worker, and saved as the choice when it passes
+                    look_at = Some(exe);
                 }
                 Ok(Err(e)) => {
                     c.download = None;
@@ -688,6 +818,9 @@ impl App {
             self.prefs.converter_ffmpeg = exe.to_string_lossy().to_string();
             crate::prefs::save(&self.prefs);
         }
+        if let Some(exe) = look_at {
+            self.converter_look(Some(exe));
+        }
     }
 
     /// Open every converted copy in AudioCraft.
@@ -706,14 +839,9 @@ impl App {
     /// The converter window, drawn each frame while it is open.
     pub fn converter_window(&mut self, ctx: &egui::Context) {
         self.converter_poll();
-        if let Some(c) = &mut self.extra.converter
-            && c.found.as_ref().is_none_or(|f| f.0.elapsed() >= std::time::Duration::from_secs(1))
-        {
-            c.found = Some((std::time::Instant::now(), current_ffmpeg(&self.prefs), builds().iter().any(|b| downloaded(b).is_some())));
-        }
         let Some(c) = &self.extra.converter else { return };
-        let busy = c.run.is_some();
-        let (ffmpeg, has_downloaded) = c.found.as_ref().map(|f| (f.1.clone(), f.2)).unwrap_or_default();
+        let busy = c.run.is_some() || c.scanning.is_some();
+        let has_downloaded = c.found.as_ref().is_some_and(|f| f.has_downloaded);
         let mut act: Vec<Act> = Vec::new();
         let mut open = true;
         let downloads = builds();
@@ -752,9 +880,10 @@ impl App {
                 }
                 // FFmpeg
                 crate::cw::text_as(ui, "FFmpeg", look.strong());
-                let _ = match (&ffmpeg, &c.version) {
-                    (Some(p), Some(v)) => crate::cw::text_as(ui, format!("{v}\n{}", p.display()), look.caption()),
-                    (Some(p), None) => crate::cw::text_as(ui, format!("{} (not checked yet)", p.display()), look.caption()),
+                let _ = match (&c.found, &c.looking) {
+                    (_, Some(_)) => crate::cw::text_as(ui, "Checking FFmpeg...", look.caption().muted()),
+                    (Some(Found { ffmpeg: Some(p), version: Some(v), .. }), _) => crate::cw::text_as(ui, format!("{v}\n{}", p.display()), look.caption()),
+                    (Some(Found { problem: Some(why), .. }), _) => crate::cw::text_as(ui, format!("Not usable: {why}"), look.caption()),
                     _ => crate::cw::text_as(ui, "Not set up. AudioCraft reads video and sound itself; FFmpeg is only needed here, to convert the formats it can't read.", look.caption().muted()),
                 };
                 if let Some(job) = &c.download {
@@ -825,6 +954,15 @@ impl App {
                         }
                     });
                 });
+                if let Some(sc) = &c.scanning {
+                    let (seen, total) = (sc.progress.0.load(Ordering::Relaxed), sc.progress.1.load(Ordering::Relaxed));
+                    ui.horizontal(|ui| {
+                        crate::cw::text_as(ui, if total > 0 { format!("Looking through the files: {seen} of {total}...") } else { "Looking for files...".to_string() }, look.caption());
+                        if crate::cw::button(ui, "Stop").clicked() {
+                            act.push(Act::CancelScan);
+                        }
+                    });
+                }
                 egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                     if c.items.is_empty() {
                         crate::cw::text_as(ui, "No files yet. Files AudioCraft reads already are left off the list.", look.caption().muted());
@@ -906,6 +1044,9 @@ impl App {
                 if let Some(d) = &c.download {
                     d.cancel.store(true, Ordering::Relaxed);
                 }
+                if let Some(sc) = &c.scanning {
+                    sc.cancel.store(true, Ordering::Relaxed);
+                }
             }
             self.extra.converter = None;
         }
@@ -913,10 +1054,6 @@ impl App {
 
     /// What a click in the converter window asked for.
     pub fn converter_act(&mut self, a: Act) {
-        // what it does may change the FFmpeg in use: the window looks on disk again
-        if let Some(c) = &mut self.extra.converter {
-            c.found = None;
-        }
         let note = |app: &mut App, s: String| {
             if let Some(c) = &mut app.extra.converter {
                 c.note = s;
@@ -945,10 +1082,7 @@ impl App {
                     None => rfd::FileDialog::new().set_title("Choose FFmpeg").ask_file(),
                 };
                 if let Some(p) = picked {
-                    let r = self.converter_use_own(&p);
-                    if let Err(e) = r {
-                        note(self, e);
-                    }
+                    self.converter_use_own(&p);
                 }
             }
             Act::RemoveDownloaded => {
@@ -965,9 +1099,7 @@ impl App {
                         Err(e) => note(self, e),
                     }
                 }
-                if let Some(c) = &mut self.extra.converter {
-                    c.version = current_ffmpeg(&self.prefs).and_then(|p| check_ffmpeg(&p).ok());
-                }
+                self.converter_look(None);
             }
             Act::AddFiles => {
                 if let Some(files) = rfd::FileDialog::new().ask_files() {
@@ -1002,21 +1134,45 @@ impl App {
                 }
             }
             Act::OpenConverted => self.converter_open_converted(),
+            Act::CancelScan => {
+                if let Some(sc) = self.extra.converter.as_ref().and_then(|c| c.scanning.as_ref()) {
+                    sc.cancel.store(true, Ordering::Relaxed);
+                }
+            }
         }
     }
 
     /// Add `paths` (files, folders) to the list; files AudioCraft already reads are left off,
     /// and the note says how many.
+    /// The files are looked through on a worker (`scan_with`); they join the list in
+    /// `converter_poll`.
     pub fn converter_add(&mut self, paths: Vec<PathBuf>) {
-        let items = scan(&paths);
-        let n = items.len();
-        if let Some(c) = &mut self.extra.converter {
-            for i in items {
-                if !c.items.iter().any(|x| x.path == i.path) {
-                    c.items.push(i);
+        let Some(c) = &mut self.extra.converter else { return };
+        if c.scanning.is_some() {
+            c.note = "Still looking through the files added before.".into();
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let progress = Arc::new((AtomicU32::new(0), AtomicU32::new(0)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (p, stop) = (progress.clone(), cancel.clone());
+        let ctx = self.engine.ctx.clone();
+        let spawned = crate::par::spawn("converter-scan", move || {
+            let found = scan_with(&paths, &stop, &|seen, total| {
+                p.0.store(seen as u32, Ordering::Relaxed);
+                p.1.store(total as u32, Ordering::Relaxed);
+                if let Some(c) = &ctx {
+                    c.request_repaint();
                 }
+            });
+            let _ = tx.send(found);
+            if let Some(c) = &ctx {
+                c.request_repaint();
             }
-            c.note = if n == 0 { "Nothing there needs converting: AudioCraft reads those files already.".into() } else { format!("{n} files added.") };
+        });
+        match spawned {
+            Ok(_) => c.scanning = Some(Scanning { done: rx, progress, cancel }),
+            Err(e) => c.note = format!("Could not look through the files: {e}"),
         }
     }
 }
@@ -1037,6 +1193,7 @@ pub enum Act {
     Convert,
     CancelRun,
     OpenConverted,
+    CancelScan,
 }
 
 /// How a run ended: (converted, skipped, failed).
@@ -1050,12 +1207,9 @@ pub fn summary(items: &[Item]) -> (usize, usize, usize) {
 pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &AtomicBool, tell: &dyn Fn(usize, ItemState)) {
     // the H.264 encoder this FFmpeg has, asked once
     let h264 = if jobs.iter().any(|(_, i)| i.video) && plan.video == VideoTo::Mp4 {
-        crate::programs::command(ffmpeg)
-            .args(["-hide_banner", "-encoders"])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .ok()
-            .and_then(|o| pick_h264(&String::from_utf8_lossy(&o.stdout)))
+        // bounded like the version probe: 30 s at most, 1 MB of output, and Cancel stops it
+        // (ISSUES #670)
+        crate::ffmpeg::run_bounded(ffmpeg, &["-hide_banner", "-encoders"], std::time::Duration::from_secs(30), 1 << 20, Some(cancel)).and_then(|o| pick_h264(&o))
     } else {
         None
     };
@@ -1116,6 +1270,7 @@ mod tests {
         {
             let p = dir.join(format!("fake-{mode}.cmd"));
             let body = match mode {
+                "wait" => "@ping -n 6 127.0.0.1 >nul\r\n@exit /b 0\r\n".to_string(),
                 "fail" => "@echo Invalid data found when processing input 1>&2\r\n@exit /b 1\r\n".to_string(),
                 "slow" => "@for %%a in (%*) do @set last=%%a\r\n@echo out_time_us=500000\r\n@ping -n 6 127.0.0.1 >nul\r\n@echo converted> %last%\r\n@exit /b 0\r\n".to_string(),
                 _ => "@for %%a in (%*) do @set last=%%a\r\n@echo out_time_us=500000\r\n@echo converted> %last%\r\n@exit /b 0\r\n".to_string(),
@@ -1128,6 +1283,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let p = dir.join(format!("fake-{mode}"));
             let body = match mode {
+                "wait" => "#!/bin/sh\nsleep 5\n".to_string(),
                 "fail" => "#!/bin/sh\necho 'Invalid data found when processing input' >&2\nexit 1\n".to_string(),
                 "slow" => "#!/bin/sh\nfor last; do :; done\necho out_time_us=500000\nsleep 5\necho converted > \"$last\"\n".to_string(),
                 _ => "#!/bin/sh\nfor last; do :; done\necho out_time_us=500000\necho converted > \"$last\"\n".to_string(),
@@ -1232,6 +1388,96 @@ mod tests {
         assert_eq!(states.lock().unwrap().last().cloned(), Some((0, ItemState::Skipped("cancelled".into()))));
         assert!(!d.join("tone (2).flac").exists() && !partial_path(&d.join("tone (2).flac")).exists());
         assert_eq!(std::fs::read(&src).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #670: the `-encoders` question that starts a video conversion stops at Cancel (the
+    /// stand-in waits 5 s and writes nothing); the run then skips its files.
+    #[test]
+    fn issue670_cancel_stops_the_encoders_question() {
+        let d = temp("encoders");
+        let src = d.join("clip.wmv");
+        std::fs::write(&src, b"not read").unwrap();
+        let item = Item { path: src, what: "WMV video".into(), video: true, state: ItemState::Waiting };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            c2.store(true, Ordering::Relaxed);
+        });
+        let states = std::sync::Mutex::new(Vec::new());
+        let started = std::time::Instant::now();
+        convert_all(&fake_ffmpeg(&d, "wait"), &[(0, item)], &plan(), &cancel, &|k, s| states.lock().unwrap().push((k, s)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(3), "took {:?}", started.elapsed());
+        let _ = stopper.join();
+        assert_eq!(states.lock().unwrap().last().cloned(), Some((0, ItemState::Skipped("cancelled".into()))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #668: a saved FFmpeg is checked before it is used (on Windows a text file named
+    /// ffmpeg.exe, on Unix a program in a folder others can write to). Nothing is run.
+    #[test]
+    fn issue668_a_saved_ffmpeg_is_checked_before_it_runs() {
+        let d = crate::ffmpeg::private_test_dir("issue668");
+        #[cfg(windows)]
+        let bad = {
+            let p = d.join("ffmpeg.exe");
+            std::fs::write(&p, b"not a program").unwrap();
+            p
+        };
+        #[cfg(unix)]
+        let bad = {
+            use std::os::unix::fs::PermissionsExt as _;
+            let open = d.join("open");
+            std::fs::create_dir_all(&open).unwrap();
+            std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+            let p = open.join("ffmpeg");
+            std::fs::write(&p, b"#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let prefs = crate::prefs::Prefs { converter_ffmpeg: bad.to_string_lossy().to_string(), ..Default::default() };
+        assert_eq!(current_ffmpeg(&prefs), None, "the saved file is not used");
+        let found = look_up(&prefs.converter_ffmpeg, None);
+        assert_eq!(found.ffmpeg, None);
+        assert!(found.problem.is_some(), "and the window says why");
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.app.prefs = prefs;
+        h.app.open_converter(Vec::new());
+        assert!(h.app.converter_start().is_err(), "Convert refuses it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #669, #671, #687: FFmpeg is looked up once, on a worker, when the window opens, not
+    /// again for each file offered nor on a timer; added folders are looked through on a worker.
+    #[test]
+    fn issue669_the_converter_looks_things_up_off_the_window_thread() {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.app.open_converter(Vec::new());
+        assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.looking.is_some()), "the look-up runs on a worker");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while h.app.extra.converter.as_ref().is_some_and(|c| c.looking.is_some() || c.found.is_none()) && std::time::Instant::now() < deadline {
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.found.is_some()), "it answered");
+        for name in ["a.wma", "b.wma", "c.wmv"] {
+            h.app.offer_conversion(Path::new(name), "WMA sound");
+            assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.looking.is_none()), "no new look-up for {name}");
+        }
+        h.frames(3);
+        assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.looking.is_none() && c.items.len() == 3), "nor on a timer");
+        // a folder is looked through on a worker
+        let d = temp("scan-worker");
+        std::fs::copy(fixture("tone.wma"), d.join("x.wma")).unwrap();
+        h.app.converter_add(vec![d.clone()]);
+        assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.scanning.is_some()), "the scan runs on a worker");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while h.app.extra.converter.as_ref().is_some_and(|c| c.scanning.is_some()) && std::time::Instant::now() < deadline {
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(h.app.extra.converter.as_ref().is_some_and(|c| c.items.iter().any(|i| i.path == d.join("x.wma"))), "and its files join the list");
         let _ = std::fs::remove_dir_all(&d);
     }
 

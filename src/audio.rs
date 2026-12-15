@@ -385,6 +385,14 @@ pub(crate) fn take_blocks(
 /// decoders, its symphonia fallback for FLAC and Vorbis). Decoding streams block by block, so
 /// the memory check happens before the audio grows, never after.
 pub fn load(path: &Path) -> Result<LoadedFile, String> {
+    load_limited(path, None, None)
+}
+
+/// `load`, keeping at most `max_frames` frames (the decode stops there) and returning
+/// "cancelled" as soon as `cancel` is set. A video's soundtrack is read this way: its claimed
+/// length caps it (ISSUES #689: an MP4 claiming 10 s with 12 hours of AAC decoded all of it),
+/// and Cancel stops it (#690).
+pub fn load_limited(path: &Path, max_frames: Option<usize>, cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<LoadedFile, String> {
     use craft_audio::{AudioError, Container, DecodeOptions, Decoder, ReadSeekSource, SampleFormat};
     let ext = path
         .extension()
@@ -431,14 +439,37 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
             _ => 0,
         };
         let can_hold = file_len.checked_div(per_frame).unwrap_or_else(|| file_len.saturating_mul(64));
-        let frames = usize::try_from(info.frames.min(can_hold)).unwrap_or(usize::MAX);
+        let frames = usize::try_from(info.frames.min(can_hold)).unwrap_or(usize::MAX).min(max_frames.unwrap_or(usize::MAX));
         ensure_room((frames as u64).saturating_mul(chs as u64).saturating_mul(4))?;
         for p in planar.iter_mut() {
             // asked for, never assumed: no room is a message, not an end of the program
             p.try_reserve_exact(frames).map_err(|_| "Not enough memory to open this file.".to_string())?;
         }
     }
-    let partial = take_blocks(|| dec.next_block().map(|b| b.map(|b| b.channels)), &mut planar)?;
+    let (mut taken, mut cancelled) = (0usize, false);
+    let partial = take_blocks(
+        || {
+            if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+                cancelled = true;
+                return Ok(None);
+            }
+            if max_frames.is_some_and(|m| taken >= m) {
+                return Ok(None);
+            }
+            let b = dec.next_block().map(|b| b.map(|b| b.channels))?;
+            taken += b.as_ref().and_then(|c| c.first()).map_or(0, Vec::len);
+            Ok(b)
+        },
+        &mut planar,
+    )?;
+    if cancelled {
+        return Err("cancelled".into());
+    }
+    if let Some(m) = max_frames {
+        for p in planar.iter_mut() {
+            p.truncate(m);
+        }
+    }
     if planar[0].is_empty() && info.frames > 0 {
         return Err("No audio decoded".into());
     }

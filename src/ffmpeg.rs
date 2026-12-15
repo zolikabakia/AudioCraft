@@ -147,19 +147,27 @@ pub const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// What `exe -version` prints when it succeeds within `limit`; a program that hangs (a GUI
 /// tool, a wrapper waiting for input) is stopped, never waited for (REVIEW item 70).
 pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
+    run_bounded(exe, &["-version"], limit, VERSION_OUTPUT_CAP, None)
+}
+
+/// What `exe args` prints when it succeeds within `limit`: at most `cap` bytes are kept, and the
+/// program is stopped when the limit passes or `cancel` is set (looked at every 20 ms). The
+/// converter's `-encoders` call ran with `.output()`: no limit, no cap, and Cancel waited for
+/// it (ISSUES #670).
+pub fn run_bounded(exe: &Path, args: &[&str], limit: std::time::Duration, cap: usize, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
     // never started when Windows would stop to ask about it (see `looks_runnable`)
     if !looks_runnable(exe) {
         return None;
     }
-    let mut child = command(exe).arg("-version").stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = command(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     // read on a helper so a full pipe never blocks the program before it exits; what it reads
     // comes over a channel, so the wait for it ends with the limit even when a program the
     // probed one started keeps the pipe open (joining the reader waited for that program;
     // ISSUES.md #378)
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let reader = crate::par::spawn("decoder-version", move || {
-        read_capped(&mut out, VERSION_OUTPUT_CAP, |chunk| tx.send(chunk).is_ok());
+    let reader = crate::par::spawn("ffmpeg-output", move || {
+        read_capped(&mut out, cap, |chunk| tx.send(chunk).is_ok());
     });
     // no thread for the reader (ISSUES #525): no answer, and the program is stopped
     if reader.is_err() {
@@ -168,10 +176,11 @@ pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
         return None;
     }
     let start = std::time::Instant::now();
+    let cancelled = || cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Some(st),
-            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Ok(None) if start.elapsed() < limit && !cancelled() => std::thread::sleep(std::time::Duration::from_millis(20)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -206,6 +215,11 @@ pub fn probe_version(exe: &Path, limit: std::time::Duration) -> Option<String> {
 /// the working folder) is ignored, and there is no fallback to the shared temporary folder,
 /// where another account could plant a decoder (REVIEW item 76).
 pub fn install_root() -> Option<PathBuf> {
+    // the tests never look in (or start a program from) the person's real data folder: a
+    // download there made every test run start `ffmpeg -version` (ISSUES #702)
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("ac-test-data-{}", std::process::id())).join("AudioCraft").join("decoders"));
+    }
     install_root_from(&|k| std::env::var_os(k))
 }
 
@@ -290,16 +304,20 @@ pub fn read_capped(r: &mut impl std::io::Read, cap: usize, mut each: impl FnMut(
     }
 }
 
-/// curl's arguments for a decoder download: https only (redirects too), a minute to connect,
-/// stopped below 1 KB/s for a minute, and at most 1 GB and an hour in all, so a redirect or a
-/// misbehaving proxy can never stream into the decoders folder until the disk is full
-/// (REVIEW item 69, ISSUES #384). The output file and the URL follow.
-pub fn fetch_args() -> [&'static str; 18] {
-    [
+/// curl's arguments for downloading `size` bytes: https only (redirects too), a minute to
+/// connect, stopped below 1 KB/s for a minute, at most 1 GB, and in all at most the time `size`
+/// takes at 4 KB/s plus ten minutes (an hour at least), so a redirect or a misbehaving proxy can
+/// never stream into the data folder until the disk is full (REVIEW item 69, ISSUES #384). A
+/// fixed hour cut the 119 MB Windows build off on every line under about 33 KB/s (#672). The
+/// output file and the URL follow.
+pub fn fetch_args(size: u64) -> Vec<String> {
+    let max_time = (size / 4096 + 600).max(3600);
+    let fixed = [
         "-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https",
         "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60",
-        "--max-filesize", "1073741824", "--max-time", "3600",
-    ]
+        "--max-filesize", "1073741824", "--max-time",
+    ];
+    fixed.iter().map(|a| a.to_string()).chain([max_time.to_string()]).collect()
 }
 
 /// The SHA-256 a checksum list gives for `name`: a `<hash>  <name>` line (BtbN's list), or a

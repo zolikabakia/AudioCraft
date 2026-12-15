@@ -8024,11 +8024,36 @@ fn issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind() {
 /// ISSUES #384: a decoder download is limited in size and in total time.
 #[test]
 fn issue384_downloads_have_size_and_time_limits() {
-    let a = crate::ffmpeg::fetch_args();
-    let after = |flag: &str| a.iter().position(|x| *x == flag).and_then(|i| a.get(i + 1)).map(|v| v.parse::<u64>().unwrap_or(0));
+    let a = crate::ffmpeg::fetch_args(41_164_188);
+    let after = |flag: &str| a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).map(|v| v.parse::<u64>().unwrap_or(0));
     assert!(after("--max-filesize").is_some_and(|v| v > 0 && v <= 2 << 30), "{a:?}");
     assert!(after("--max-time").is_some_and(|v| v > 0), "{a:?}");
-    assert!(a.contains(&"=https"), "still https only");
+    assert!(a.iter().any(|x| x == "=https"), "still https only");
+}
+
+/// ISSUES #702: under test, the downloaded-FFmpeg folder is a temporary one of this run, never
+/// the person's real data folder (a download there made every test run start FFmpeg).
+#[test]
+fn issue702_tests_never_look_in_the_real_data_folder() {
+    let root = crate::ffmpeg::install_root().expect("a folder");
+    assert!(root.starts_with(std::env::temp_dir()), "{}", root.display());
+    assert!(root.to_string_lossy().contains(&std::process::id().to_string()), "this run's own");
+}
+
+/// ISSUES #672: the time limit lets every pinned build arrive at 4 KB/s (an hour cut the 119 MB
+/// Windows build off under about 33 KB/s), and is never under an hour.
+#[test]
+fn issue672_the_download_time_limit_fits_a_slow_line() {
+    let max_time = |size: u64| {
+        let a = crate::ffmpeg::fetch_args(size);
+        a.iter().position(|x| x == "--max-time").and_then(|i| a.get(i + 1)).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
+    };
+    for os in ["windows", "linux", "macos"] {
+        for b in crate::converter::builds_for(os) {
+            assert!(max_time(b.size) >= b.size / 4096, "{}: {} s for {} bytes", b.name, max_time(b.size), b.size);
+        }
+    }
+    assert!(max_time(1) >= 3600, "never under an hour");
 }
 
 /// ISSUES #510: reading a decoder's version output stops at the cap, even from a program that

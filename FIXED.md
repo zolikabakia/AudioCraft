@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSUES(253).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSUES(243).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-15: 491 fixed**: 463 numbered issues (26 High, 243 Medium, 194 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-15: 501 fixed**: 473 numbered issues (26 High, 252 Medium, 195 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 34 | 27 | 68 |
-| Security and network | 2 | 22 | 15 | 39 |
+| Security and network | 2 | 24 | 15 | 41 |
 | MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 9 | 60 | 41 | 110 |
+| Files: open, import, export | 9 | 67 | 41 | 117 |
 | Effects and plug-ins | 5 | 33 | 27 | 65 |
 | Interface | 1 | 40 | 27 | 68 |
-| Tests and startup | 0 | 7 | 18 | 25 |
+| Tests and startup | 0 | 7 | 19 | 26 |
 | Build and release | 0 | 12 | 12 | 24 |
 | CI | 1 | 3 | 1 | 5 |
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **243** | **194** | **463** |
+| **All numbered** | **26** | **252** | **195** | **473** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -444,7 +444,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 - **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
 - **Verified:** 2026-12-15: mutation: no overview past 256 channels → the test fails
-## Security and network (39: 2 High, 22 Medium, 15 Low)
+## Security and network (41: 2 High, 24 Medium, 15 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -686,6 +686,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Fixed:** 2026-12-07, in 0.25.10 (see CHANGELOG): the start listens and writes `instance.json` right after its own hand-over check, before the window is made (`instance::listen_early` in `main`); files handed over before the window exists wait in its channel, and `listen` (once the window is there) takes that listener and wakes the window for them. Test: `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` (files taken with no window, delivered after it arrives; a second start leaves the record to it)
 - **Verified:** 2026-12-08: code review: `main` calls `instance::listen_early` right after the hand-over check and before the window is built, and `listen` takes its listener once the window exists; the start itself can't run under `cfg(test)`, and `instance::tests::listening_before_the_window_takes_files_and_wakes_it_later` passes (files taken with no window, delivered later)
 
+
+### 668. Convert runs the saved FFmpeg without the checks it makes when one is chosen (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
+- **Fixed:** 2026-12-15, 0.36.3: `current_ffmpeg` uses a saved or downloaded FFmpeg only when AudioCraft would run it (`runnable`: a full path, `trusted`, `looks_runnable`), and the window's look-up (`look_up`) checks it as a chosen one is and says why it was refused. Test: `issue668_a_saved_ffmpeg_is_checked_before_it_runs`
+- **Verified:** 2026-12-15: mutation: `current_ffmpeg` without the check → the test fails
+
+### 672. The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-15, 0.36.3: `fetch_args(size)` gives curl a total time of the size at 4 KB/s plus ten minutes, at least an hour. Test: `issue672_the_download_time_limit_fits_a_slow_line`
+- **Verified:** 2026-12-15: mutation: a fixed hour again → the test fails
 ## MCP (47: 1 High, 31 Medium, 15 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -972,7 +984,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (110: 9 High, 60 Medium, 41 Low)
+## Files: open, import, export (117: 9 High, 67 Medium, 41 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1656,6 +1668,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Found:** 2026-12-15, 0.36.1 (while fixing #646, whose message points at Convert Sample Type)
 - **Fixed:** 2026-12-15, 0.36.2: `remap_channels` mixes 5.1 and 7.1 (WAV order) down to stereo with the centre and each surround at -3 dB into their side, the LFE left out, scaled so the mix can't pass full scale; it took channels 1 and 2 and dropped the dialogue and the surrounds. Test: `issue727_surround_to_stereo_mixes_every_speaker_down`
 - **Verified:** 2026-12-15: read: the old copy of channels 1 and 2 gives silence for a centre-only input, which the test's first check refuses
+
+### 669. Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also parts 4 and 6)
+- **Fixed:** 2026-12-15, 0.36.3: FFmpeg is looked up and probed on a worker (`converter_look`/`look_up`) once when the window opens and after a download, a removal or a choice; `offer_conversion` adds its file without a probe. Test: `issue669_the_converter_looks_things_up_off_the_window_thread`
+- **Verified:** 2026-12-15: mutation: `offer_conversion` starting a look-up again → the test fails
+
+### 670. The `-encoders` call that starts a conversion has no time limit, output cap or Cancel (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
+- **Fixed:** 2026-12-15, 0.36.3: the `-encoders` call runs through `ffmpeg::run_bounded` (the version probe's runner, generalized): 30 s at most, 1 MB of output, stopped by Cancel. Test: `issue670_cancel_stops_the_encoders_question`
+- **Verified:** 2026-12-15: mutation: the old `.output()` call → the test fails (5 s)
+
+### 671. The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-15, 0.36.3: the converter no longer looks on disk on a timer: the look-up runs on a worker when the window opens and after an action. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (no look-up starts over later frames)
+- **Verified:** 2026-12-15: code review: the per-second refresh in `converter_window` is gone; the test checks no look-up runs over frames
+
+### 687. Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: Add Files and Add Folder look through the files on a worker (`scan_with`), with a count of files looked at and a Stop button; `offer_conversion` adds its known file unopened. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (the scan runs on a worker and its files join the list)
+- **Verified:** 2026-12-15: code review: `converter_add` only starts the worker; the test checks the scan is still running when it returns
+
+### 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
+- **Verified:** 2026-12-15: mutation: `load_limited` without its cap → the test fails
+
+### 690. Cancelling a video import doesn't stop its sound decode for MP4, MOV, MKV, WebM and Ogg (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: `load_limited` returns "cancelled" as soon as the import's cancel flag is set, and `decode_sound` runs inside a `DecodeSlot` (REVIEW 103). Test: `issue690_cancel_stops_the_sound_decode`
+- **Verified:** 2026-12-15: mutation: `load_limited` without the cancel check → the test fails
+
+### 709. A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-15, 0.36.3: a video's sound rate must lie in `movie::SOUND_RATES` (1 kHz to 768 kHz) on both decode paths, and `prepare_timeline_audio` sizes its padding with the bounded rate and asks for the memory first (`ensure_room`, `try_reserve_exact`). Test: `issue709_a_huge_sound_rate_never_sizes_the_padding`
+- **Verified:** 2026-12-15: code review: without the bound the test would ask for 16 GB and abort the run, so no mutation was run; the bound and the checked padding are in `prepare_timeline_audio` and `decode_sound`
 ## Effects and plug-ins (65: 5 High, 33 Medium, 27 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
@@ -2467,7 +2521,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
 - **Verified:** 2026-12-12: mutation: typing no longer holds the catch-ups → `issue638_typing_a_marker_name_is_one_undo_step` fails (4 steps instead of 1)
 
-## Tests and startup (25: 7 Medium, 18 Low)
+## Tests and startup (26: 7 Medium, 19 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -2620,6 +2674,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(253).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
 - **Fixed:** 2026-12-15, 0.36.2: `main` takes its arguments with `args_os` (`arg_pairs`: each with its text for the options), and file arguments keep their bytes; `app.rs` reads its own option names the same way. Test: `issue716_a_non_unicode_argument_is_kept`
 - **Verified:** 2026-12-15: code review: no `std::env::args()` is left in src/; the test checks that a non-Unicode argument keeps its path (the parse loop itself is not under test)
+
+### 702. Whether the tests start a real FFmpeg depends on the developer's machine (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: under `cfg(test)`, `ffmpeg::install_root` is a folder of this run in the temporary folder, so no test looks in, or starts a program from, the person's data folder. Test: `issue702_tests_never_look_in_the_real_data_folder`
+- **Verified:** 2026-12-15: read: the `cfg!(test)` branch; the test checks the folder is this run's
 ## Build and release (24: 12 Medium, 12 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
