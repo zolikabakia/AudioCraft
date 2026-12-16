@@ -196,6 +196,15 @@ impl Harness {
         self.app.palette = None;
         self.app.prefs_edit = None;
         self.app.rack_window = None;
+        // the tool windows too: left open, every later command drew Help, the Console and the
+        // converter again, which made up most of the "every command" tests' time (ISSUES #645)
+        self.app.extra.help_topic = None;
+        self.app.panels.console = false;
+        self.app.panels.stats = false;
+        self.app.panels.freq = false;
+        self.app.extra.converter = None;
+        self.app.relink = None;
+        self.app.track_eq_window = None;
         self.frames(1);
     }
 }

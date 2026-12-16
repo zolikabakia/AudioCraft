@@ -4151,6 +4151,29 @@ fn issue369_long_peaks_are_built_in_order() {
     assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
 }
 
+/// ISSUES #703: a CraftLibs effect's presets are its own: its (Default) is the CraftLibs effect at
+/// its defaults, not the built-in effect of the same name, and a built-in's saved preset is not
+/// offered for it.
+#[test]
+fn issue703_a_craft_effect_has_its_own_default_and_presets() {
+    use crate::dsp::Effect;
+    use crate::rack::{default_of, lane_kind};
+    let native = Effect::all_defaults().into_iter().find(|e| e.name() == "Phaser").expect("the built-in Phaser");
+    let craft = Effect::Plugin { id: "craft:phaser".into(), name: "Phaser".into(), params: vec![], state: None };
+    assert_eq!(craft.name(), native.name(), "the same name");
+    match default_of(&craft) {
+        Some(Effect::Plugin { id, params, .. }) => {
+            assert_eq!(id, "craft:phaser");
+            assert!(!params.is_empty(), "at its defaults");
+        }
+        other => panic!("the CraftLibs Phaser's default: {:?}", other.map(|e| e.name().to_string())),
+    }
+    assert_eq!(default_of(&native), Some(native.clone()), "a built-in effect keeps its own");
+    assert_ne!(lane_kind(&craft), lane_kind(&native), "a built-in Phaser preset is another kind");
+    let hosted = Effect::Plugin { id: "vst3:abc".into(), name: "Phaser".into(), params: vec![], state: None };
+    assert_eq!(default_of(&hosted), None, "a hosted plug-in has no default here");
+}
+
 /// ISSUES #707: an open Rack Effect window follows its effect when the effect is dragged to
 /// another slot; a window on another rack, or on a slot the move skips, is not touched.
 #[test]

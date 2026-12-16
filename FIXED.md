@@ -1,16 +1,16 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSUES(243).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSUES(237).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-15: 501 fixed**: 473 numbered issues (26 High, 252 Medium, 195 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-16: 507 fixed**: 479 numbered issues (26 High, 258 Medium, 195 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 34 | 27 | 68 |
 | Security and network | 2 | 24 | 15 | 41 |
 | MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 9 | 67 | 41 | 117 |
-| Effects and plug-ins | 5 | 33 | 27 | 65 |
+| Files: open, import, export | 9 | 72 | 41 | 122 |
+| Effects and plug-ins | 5 | 34 | 27 | 66 |
 | Interface | 1 | 40 | 27 | 68 |
 | Tests and startup | 0 | 7 | 19 | 26 |
 | Build and release | 0 | 12 | 12 | 24 |
@@ -18,7 +18,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSU
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **252** | **195** | **473** |
+| **All numbered** | **26** | **258** | **195** | **479** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -984,7 +984,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (117: 9 High, 67 Medium, 41 Low)
+## Files: open, import, export (122: 9 High, 72 Medium, 41 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1710,7 +1710,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 - **Fixed:** 2026-12-15, 0.36.3: a video's sound rate must lie in `movie::SOUND_RATES` (1 kHz to 768 kHz) on both decode paths, and `prepare_timeline_audio` sizes its padding with the bounded rate and asks for the memory first (`ensure_room`, `try_reserve_exact`). Test: `issue709_a_huge_sound_rate_never_sizes_the_padding`
 - **Verified:** 2026-12-15: code review: without the bound the test would ask for 16 GB and abort the run, so no mutation was run; the bound and the checked padding are in `prepare_timeline_audio` and `decode_sound`
-## Effects and plug-ins (65: 5 High, 33 Medium, 27 Low)
+
+### 648. Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.4: `aiff_bytes` writes craft's header and the quantized samples big-endian into one buffer reserved once with `try_reserve_exact` (no memory: a message, not an abort). Test: `issue648_an_aiff_is_built_in_one_buffer` (capacity equals length; the bytes equal craft's `pcm_aiff_file` of the WAV PCM)
+- **Verified:** 2026-12-16: mutation: the two-step build through `pcm_le` and `pcm_aiff_file` → the test fails
+
+### 683. Export Video with Mix shows the wrong part of the picture, or none, when the cut starts after the first key-frame interval (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.4: the copied picture track's edit starts at `start` less the first copied picture's time (`vt.samples[first].dts`), the time the muxer numbers from 0. Test: `issue683_a_later_cut_points_into_the_copied_pictures` (1.2 to 1.7 s of a clip with a key frame each second)
+- **Verified:** 2026-12-16: mutation: the source's time again → the test fails
+
+### 684. A portrait phone video exported with the mix comes out sideways or upside down (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.4: craft-media writes no track matrix, so `video::set_video_matrix` writes the source's into the exported video track's `tkhd` (36 bytes, version 0 and 1 headers) when it is not the identity. Test: `issue684_an_export_keeps_the_rotation` (a 90-degree source)
+- **Verified:** 2026-12-16: mutation: the matrix not written → the test fails
+
+### 686. A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.4: `import_stream` runs inside `catch_unwind` and sends exactly one Done (an error after a panic); `shared_movie`'s open, the seeker's `decode_one`, the play stream and `needs_converting`'s open catch a panic too. Test: `issue686_damaged_videos_end_their_import_once` (every video fixture cut to 10, 50 and 90 % and with flipped bytes: one Done each)
+- **Verified:** 2026-12-16: code review: no decoder panicked on any of the 120 damaged variants (the sweep counts them), so the guards are verified by reading; the sweep stays as the hostile-input check
+
+### 688. Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.4: `video::shared_movie` opens a video once (behind a `OnceLock`, keyed by path, size and time; the last two kept) for playback and the stopped-playhead seeker; a restart waits for an open in progress instead of starting another whole-file read. Test: `issue688_a_video_is_opened_once_for_everyone`
+- **Verified:** 2026-12-16: mutation: an open for every caller → the test fails
+## Effects and plug-ins (66: 5 High, 34 Medium, 27 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2109,6 +2139,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(243).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
 - **Verified:** 2026-12-15: mutation: the window keeps its slot number → the test fails
+
+### 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
+- **Verified:** 2026-12-16: mutation: defaults by name again → the test fails
 ## Interface (68: 1 High, 40 Medium, 27 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)

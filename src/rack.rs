@@ -71,6 +71,20 @@ pub fn lane_kind(e: &Effect) -> String {
     }
 }
 
+/// The defaults of the effect `e` is: a built-in effect's, or a built-in or CraftLibs plug-in's
+/// (its parameters at their defaults). None for a hosted plug-in (CLAP, VST3).
+pub fn default_of(e: &Effect) -> Option<Effect> {
+    match e {
+        Effect::Plugin { id, name, .. } => crate::plugins::info(id).map(|i| Effect::Plugin {
+            id: id.clone(),
+            name: name.clone(),
+            params: i.params.iter().map(|p| (p.id.to_string(), p.default)).collect(),
+            state: None,
+        }),
+        _ => Effect::all_defaults().into_iter().find(|d| lane_kind(d) == lane_kind(e)),
+    }
+}
+
 /// Where the lanes of old slot `k` go when a rack's effects change (`old`/`new`: the slots'
 /// instance ids, `*_kinds`: their `lane_kind`): to the same instance wherever it moved; failing
 /// that, by place, only when the rack kept its length, the old effect is gone, the effect now in
@@ -915,15 +929,17 @@ impl App {
         let mut __shut = false;
         crate::cw::tool_window(ctx, &title, &format!("rack_effect_{i}"), &mut open, egui::vec2(560.0, 520.0), |ui| {
                 let s = &mut slots[i];
-                // presets of this effect: its defaults, the person's saved ones, or (Custom)
+                // presets of this effect: its defaults, the person's saved ones, or (Custom),
+                // matched by kind (a plug-in by its id), not by name: a CraftLibs Phaser offered
+                // the built-in Phaser's default and presets, and picking one replaced the effect
+                // (ISSUES #703)
                 let ename = s.effect.name().to_string();
-                let default = Effect::all_defaults()
-                    .into_iter()
-                    .find(|e| e.name() == ename);
+                let kind = lane_kind(&s.effect);
+                let default = default_of(&s.effect);
                 let saved: Vec<(String, Effect)> = self
                     .effect_presets
                     .iter()
-                    .filter(|(e, _, _)| *e == ename)
+                    .filter(|(_, _, fx)| lane_kind(fx) == kind)
                     .map(|(_, n, fx)| (n.clone(), fx.clone()))
                     .collect();
                 let current = if default.as_ref() == Some(&s.effect) {

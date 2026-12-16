@@ -1085,8 +1085,33 @@ fn aiff_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     let chs = u16::try_from(d.channels()).map_err(|_| "too many channels for an AIFF file")?;
     // AIFF's sizes are 32-bit: past 4 GB they wrapped and the file was broken without a word
     // (REVIEW item 16); craft's writer would cap them instead, so this check stays
-    aiff_fits(d.frames(), d.channels(), usize::from(bits / 8))?;
-    Ok(craft_audio::pcm_aiff_file(&pcm_le(d, bits), chs, d.rate, bits))
+    let bps = usize::from(bits / 8);
+    aiff_fits(d.frames(), d.channels(), bps)?;
+    // craft's header, then the samples quantized (and dithered) as for WAV and laid out
+    // big-endian (8-bit signed) straight into one buffer asked for once: building the PCM and
+    // then craft's copy of it needed two to four times the file in memory, and a failed growth
+    // ended AudioCraft (ISSUES #648)
+    let data_len = d.frames() * d.channels() * bps;
+    let head = craft_audio::pcm_aiff_header(d.frames() as u32, chs, d.rate, bits);
+    let mut out: Vec<u8> = Vec::new();
+    out.try_reserve_exact(head.len() + data_len + (data_len & 1)).map_err(|_| "Not enough memory to save this AIFF file.".to_string())?;
+    out.extend_from_slice(&head);
+    let maxv = ((1i64 << (bits - 1)) - 1) as f32;
+    let mut dz = Dither::new(crate::prefs::dither_lsb());
+    for i in 0..d.frames() {
+        for c in &d.ch {
+            let q = quantize(c.get(i).copied().unwrap_or(0.0), maxv, &mut dz);
+            if bits == 8 {
+                out.push(q.clamp(-128, 127) as i8 as u8);
+            } else {
+                out.extend_from_slice(&q.to_be_bytes()[4 - bps..]);
+            }
+        }
+    }
+    if data_len & 1 == 1 {
+        out.push(0);
+    }
+    Ok(out)
 }
 
 /// Whether an AIFF of `frames` x `channels` x `bytes` per sample fits its 32-bit sizes.
@@ -1675,6 +1700,21 @@ mod codec_tests {
         let n = (rate as f32 * secs) as usize;
         let ch = (0..chs).map(|c| (0..n).map(|i| (i as f32 * 0.03 * (c + 1) as f32).sin() * 0.4).collect()).collect();
         AudioData { rate, ch }
+    }
+
+    /// ISSUES #648: an AIFF is built in one buffer asked for once (its capacity is its length),
+    /// and holds exactly what the WAV writer stores, big-endian (the codec test above checks
+    /// every sample reads back).
+    #[test]
+    fn issue648_an_aiff_is_built_in_one_buffer() {
+        for bits in [8u16, 16, 24] {
+            let d = signal(2, 1001);
+            let bytes = with_dither(0.0, || aiff_bytes(&d, bits)).unwrap();
+            assert_eq!(bytes.capacity(), bytes.len(), "{bits}-bit: reserved once");
+            let pcm = with_dither(0.0, || pcm_le(&d, bits));
+            let old = craft_audio::pcm_aiff_file(&pcm, 2, d.rate, bits);
+            assert_eq!(bytes, old, "{bits}-bit: the same file as through craft's writer");
+        }
     }
 
     /// ISSUES #646: a 5.1 file saved as M4A keeps its six channels; as MP3, which holds two, it

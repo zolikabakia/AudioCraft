@@ -469,6 +469,29 @@ pub fn import_stream(
     cancel: &AtomicBool,
     send: &(dyn Fn(VideoMsg) + Sync),
 ) {
+    // CraftLibs decodes inside AudioCraft (FFmpeg ran in its own process): a decoder that
+    // panics on damaged data ends the import with an error, and the panel is told it is done
+    // exactly once (ISSUES #686: it stayed "loading", or AudioCraft ended)
+    let done = AtomicBool::new(false);
+    let tell = |m: VideoMsg| {
+        if matches!(m, VideoMsg::Done(_)) && done.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        send(m)
+    };
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| import_stream_inner(path, opts, cancel, &tell)));
+    if caught.is_err() && !done.load(Ordering::Relaxed) {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        send(VideoMsg::Done(Err(format!("{name}: reading the video stopped with an internal error (the file may be damaged)."))));
+    }
+}
+
+fn import_stream_inner(
+    path: &Path,
+    opts: &ImportOpts,
+    cancel: &AtomicBool,
+    send: &(dyn Fn(VideoMsg) + Sync),
+) {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -651,7 +674,10 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
         opts_w.movie_timescale = 1000;
         let mut w = isobmff::Mp4Writer::new(f, opts_w).map_err(|e| e.to_string())?;
         // the picture shown from `start` exactly, for `len`
-        let media_start = ((start * ts).round() as i64).saturating_add(shift);
+        // in the copied media's own time: the muxer numbers the copied pictures from 0 at
+        // `first`, so the source's time of that picture comes off (ISSUES #683: a cut after the
+        // first key-frame interval pointed past the copied media and showed no picture)
+        let media_start = ((start * ts).round() as i64).saturating_add(shift).saturating_sub(vt.samples[first].dts).max(0);
         let mut vcfg = isobmff::TrackConfig::new(entry, vt.timescale);
         vcfg.edits = vec![isobmff::Edit { segment_duration: (len * 1000.0).round() as u64, media_time: media_start, media_rate: 0x0001_0000 }];
         let vtrack = w.add_track(vcfg).map_err(|e| e.to_string())?;
@@ -722,7 +748,12 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
         }
         progress(0.95);
         // the index first, so the file starts playing before it has fully loaded
-        let f = w.finish_faststart().map_err(|e| e.to_string())?;
+        let mut f = w.finish_faststart().map_err(|e| e.to_string())?;
+        // the picture's rotation (a portrait phone video): craft-media writes no matrix of its
+        // own, so the source's goes into the copied track's header (ISSUES #684)
+        if vt.matrix != IDENTITY_MATRIX {
+            set_video_matrix(&mut f, vt.matrix).map_err(|e| format!("Could not keep the video's rotation: {e}"))?;
+        }
         f.sync_all().map_err(|e| e.to_string())?;
         Ok(true)
     })();
@@ -749,6 +780,66 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
     Ok(())
 }
 
+/// The `tkhd` matrix that leaves a picture as it is.
+pub const IDENTITY_MATRIX: [i32; 9] = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000];
+
+/// Write `matrix` into the track header (`tkhd`) of the first track of the MP4 or MOV in `f`
+/// (the copied picture: Export Video with Mix adds it first). Only the 36 matrix bytes change.
+pub fn set_video_matrix<F: std::io::Read + std::io::Write + std::io::Seek>(f: &mut F, matrix: [i32; 9]) -> std::io::Result<()> {
+    use std::io::{Error, SeekFrom};
+    let bad = |what: &str| Error::new(std::io::ErrorKind::InvalidData, what.to_string());
+    // (start of the box's content, its end, its type) for the box at `at`
+    fn header<F: std::io::Read + std::io::Seek>(f: &mut F, at: u64, end: u64) -> std::io::Result<Option<(u64, u64, [u8; 4])>> {
+        if at + 8 > end {
+            return Ok(None);
+        }
+        f.seek(std::io::SeekFrom::Start(at))?;
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h)?;
+        let size = u64::from(u32::from_be_bytes([h[0], h[1], h[2], h[3]]));
+        let kind = [h[4], h[5], h[6], h[7]];
+        let (body, len) = match size {
+            0 => (at + 8, end - at),
+            1 => {
+                let mut l = [0u8; 8];
+                f.read_exact(&mut l)?;
+                (at + 16, u64::from_be_bytes(l))
+            }
+            n => (at + 8, n),
+        };
+        if len < body - at || at.saturating_add(len) > end {
+            return Ok(None);
+        }
+        Ok(Some((body, at + len, kind)))
+    }
+    // the first child of `kind` inside [from, to)
+    fn find<F: std::io::Read + std::io::Seek>(f: &mut F, mut at: u64, to: u64, kind: &[u8; 4]) -> std::io::Result<Option<(u64, u64)>> {
+        while let Some((body, end, k)) = header(f, at, to)? {
+            if &k == kind {
+                return Ok(Some((body, end)));
+            }
+            at = end;
+        }
+        Ok(None)
+    }
+    let len = f.seek(SeekFrom::End(0))?;
+    let (moov, moov_end) = find(f, 0, len, b"moov")?.ok_or_else(|| bad("no moov box"))?;
+    let (trak, trak_end) = find(f, moov, moov_end, b"trak")?.ok_or_else(|| bad("no track"))?;
+    let (tkhd, tkhd_end) = find(f, trak, trak_end, b"tkhd")?.ok_or_else(|| bad("no track header"))?;
+    f.seek(SeekFrom::Start(tkhd))?;
+    let mut version = [0u8; 1];
+    f.read_exact(&mut version)?;
+    // version and flags, the times, track id, reserved, duration, then 8 reserved bytes and
+    // layer, alternate group, volume and 2 reserved: 52 bytes in version 0, 64 in version 1
+    let at = tkhd + if version[0] == 1 { 4 + 8 + 8 + 4 + 4 + 8 } else { 4 + 4 + 4 + 4 + 4 + 4 } + 8 + 8;
+    if at + 36 > tkhd_end {
+        return Err(bad("a short track header"));
+    }
+    f.seek(SeekFrom::Start(at))?;
+    let bytes: Vec<u8> = matrix.iter().flat_map(|v| v.to_be_bytes()).collect();
+    f.write_all(&bytes)
+}
+
 /// A silent, low-rate track used only when a video has no audio. It gives the transport a
 /// timebase without allocating an hour of 48 kHz samples.
 pub fn silent_track(duration: f64) -> AudioData {
@@ -762,16 +853,46 @@ pub fn silent_track(duration: f64) -> AudioData {
     AudioData { rate: 1000, ch: vec![v] }
 }
 
-/// The open movie a worker keeps between requests, so a new frame never indexes the file again.
-struct OpenMovie(Option<(PathBuf, Movie)>);
+/// A file as it was (path, size, modification time), and its movie, opened once.
+type MovieSlot = Arc<std::sync::OnceLock<Option<Arc<Movie>>>>;
+type MovieKey = (PathBuf, u64, Option<std::time::SystemTime>);
+static OPENED: Mutex<Vec<(MovieKey, MovieSlot)>> = Mutex::new(Vec::new());
+/// How many times `shared_movie` opened a file (for the tests).
+pub static MOVIE_OPENS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-impl OpenMovie {
-    fn get(&mut self, path: &Path) -> Option<&Movie> {
-        if self.0.as_ref().is_none_or(|(p, _)| p != path) {
-            self.0 = Movie::open(path).ok().map(|m| (path.to_path_buf(), m));
+/// The movie at `path`, opened (and indexed) once for playback and the stopped-playhead frame
+/// alike: opening MPEG-TS, Matroska or Ogg reads the whole file, and playback opened it again
+/// at each restart, every 4 s while the first open was still reading (ISSUES #688). A second
+/// caller waits for an open in progress instead of starting another; a file changed on disk
+/// (size or time) is opened anew. The last two files are kept.
+pub fn shared_movie(path: &Path) -> Option<Arc<Movie>> {
+    let meta = std::fs::metadata(path).ok()?;
+    let key: MovieKey = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    let slot = {
+        let mut v = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter().position(|(k, _)| *k == key) {
+            Some(i) => {
+                let e = v.remove(i);
+                let slot = e.1.clone();
+                v.push(e);
+                slot
+            }
+            None => {
+                let slot: MovieSlot = Arc::default();
+                v.push((key, slot.clone()));
+                if v.len() > 2 {
+                    v.remove(0);
+                }
+                slot
+            }
         }
-        self.0.as_ref().map(|(_, m)| m)
-    }
+    };
+    slot.get_or_init(|| {
+        MOVIE_OPENS.fetch_add(1, Ordering::Relaxed);
+        // a panic in the reader on damaged data is a file that can't be opened (ISSUES #686)
+        std::panic::catch_unwind(|| Movie::open(path).ok()).ok().flatten().map(Arc::new)
+    })
+    .clone()
 }
 
 /// Decodes the exact frame under a stopped playhead at a sharper size, newest request first.
@@ -788,14 +909,15 @@ impl FrameSeeker {
         let out = latest.clone();
         // no thread: no seeking previews, never a panic (ISSUES #413)
         let _ = crate::par::spawn("frame-seeker", move || {
-            let mut open = OpenMovie(None);
             while let Ok(mut job) = rx.recv() {
                 while let Ok(newer) = rx.try_recv() {
                     job = newer;
                 }
                 let (path, t, info, convert) = job;
-                let Some(m) = open.get(&path) else { continue };
-                if let Some(f) = decode_one(m, t, &info, convert) {
+                let Some(m) = shared_movie(&path) else { continue };
+                // a decoder panic skips this frame; the seeker keeps answering (ISSUES #686)
+                let frame = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_one(&m, t, &info, convert))).ok().flatten();
+                if let Some(f) = frame {
                     if let Ok(mut l) = out.lock() {
                         *l = Some((path, f));
                     }
@@ -899,7 +1021,12 @@ impl PlayStream {
         let start = t.max(0.0);
         // no thread: the stream ends at once, never a panic (ISSUES #413)
         let _ = crate::par::spawn("video-play", move || {
-            let Ok(m) = Movie::open(&p2) else { return };
+            // a decoder panic ends the stream quietly, never the program (ISSUES #686)
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let Some(m) = shared_movie(&p2) else { return };
+            if c2.load(Ordering::Relaxed) {
+                return;
+            }
             let Ok(mut pics) = Pictures::new(&m) else { return };
             pics.seek(start);
             let period = 1.0 / fps;
@@ -921,6 +1048,7 @@ impl PlayStream {
                     c.request_repaint();
                 }
             }
+            }));
         });
         PlayStream {
             path: path.to_path_buf(),
@@ -1197,6 +1325,128 @@ mod tests {
         // the white square has moved 20 pixels at 0.5 s: the first picture shown is the cut's
         let mut p = Pictures::new(&m).expect("decodes");
         assert!(p.next_frame().is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The video track of an MP4: (its edits' first media time in seconds, its matrix).
+    fn video_track(path: &Path) -> (f64, [i32; 9]) {
+        use craft_media::isobmff::{self, TrackKind};
+        let src = craft_media::FileReader::open(path).expect("opens");
+        let f = isobmff::open(&src).expect("an MP4");
+        let t = f.tracks.iter().find(|t| t.kind == TrackKind::Video).expect("a picture track");
+        let media_time = t.edits.iter().find(|e| e.media_time >= 0).map_or(0, |e| e.media_time);
+        (media_time as f64 / t.timescale.max(1) as f64, t.matrix)
+    }
+
+    /// ISSUES #686: every video fixture cut short (10, 50 and 90 %) or with bytes flipped: its
+    /// import ends with exactly one Done and never takes the program down, whatever the
+    /// decoders do with the damage. (It also counts the reads that panic, for the record.)
+    #[test]
+    fn issue686_damaged_videos_end_their_import_once() {
+        let d = temp("damaged");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e != "md" && e != "sh")).collect();
+        files.sort();
+        let mut panics = 0usize;
+        let mut cases = 0usize;
+        for f in &files {
+            let bytes = std::fs::read(f).unwrap();
+            let mut variants: Vec<(String, Vec<u8>)> = [10usize, 50, 90].iter().map(|pc| (format!("cut{pc}"), bytes[..bytes.len() * pc / 100].to_vec())).collect();
+            let mut flipped = bytes.clone();
+            for i in (512..flipped.len()).step_by(97) {
+                flipped[i] ^= 0x5A;
+            }
+            variants.push(("flipped".into(), flipped));
+            for (what, b) in variants {
+                let p = d.join(format!("{what}-{}", f.file_name().unwrap().to_string_lossy()));
+                std::fs::write(&p, &b).unwrap();
+                cases += 1;
+                let direct = std::panic::catch_unwind(|| {
+                    if let Ok(m) = Movie::open(&p) {
+                        if let Ok(mut pics) = Pictures::new(&m) {
+                            for _ in 0..3 {
+                                let _ = pics.next_frame();
+                            }
+                        }
+                        let _ = m.decode_sound(&p, &AtomicBool::new(false));
+                    }
+                });
+                panics += usize::from(direct.is_err());
+                let dones = std::sync::atomic::AtomicUsize::new(0);
+                import_stream(&p, &ImportOpts::default(), &AtomicBool::new(false), &|m| {
+                    if matches!(m, VideoMsg::Done(_)) {
+                        dones.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+                assert_eq!(dones.load(Ordering::Relaxed), 1, "{}: one Done", p.display());
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+        eprintln!("issue686: {panics} of {cases} damaged reads panicked inside the decoders");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #688: playback and the stopped-playhead frame open (and index) a video once: three
+    /// asking at the same moment start one open; the file changed on disk is opened anew.
+    #[test]
+    fn issue688_a_video_is_opened_once_for_everyone() {
+        let d = temp("shared-movie");
+        let p = d.join("clip.ts");
+        std::fs::copy(fixture("h264-aac.ts"), &p).unwrap();
+        let before = MOVIE_OPENS.load(Ordering::Relaxed);
+        let got: Vec<Option<Arc<Movie>>> = std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..3).map(|_| sc.spawn(|| shared_movie(&p))).collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert!(got.iter().all(|m| m.is_some()), "every caller gets the movie");
+        assert_eq!(MOVIE_OPENS.load(Ordering::Relaxed) - before, 1, "one open for three callers");
+        assert!(got.windows(2).all(|w| Arc::ptr_eq(w[0].as_ref().unwrap(), w[1].as_ref().unwrap())));
+        let _ = shared_movie(&p);
+        assert_eq!(MOVIE_OPENS.load(Ordering::Relaxed) - before, 1, "and none for a later one");
+        // re-rendered in place: a new size, opened anew
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes.extend_from_slice(&[0xFF; 188]);
+        std::fs::write(&p, bytes).unwrap();
+        let _ = shared_movie(&p);
+        assert_eq!(MOVIE_OPENS.load(Ordering::Relaxed) - before, 2, "a changed file is opened again");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #683: a cut that starts after the first key-frame interval (key frames each second:
+    /// 1.2 to 1.7 s copies from the key frame at 1.0 s) points its edit 0.2 s into the copied
+    /// pictures, not 1.2 s (past them).
+    #[test]
+    fn issue683_a_later_cut_points_into_the_copied_pictures() {
+        let d = temp("export-later-cut");
+        let mix = crate::dsp::gen_tone(48000, 1, 0.5, 1000.0, crate::dsp::Wave::Sine, -6.0);
+        let out = d.join("later.mp4");
+        mux_audio(&fixture("h264-aac.mp4"), &mix, &out, 1.2, 0.5).expect("exported");
+        let (media_time, _) = video_track(&out);
+        assert!((0.15..0.25).contains(&media_time), "the edit starts {media_time} s into the copied pictures");
+        let m = Movie::open(&out).expect("opens");
+        assert!(Pictures::new(&m).expect("decodes").next_frame().is_some(), "a picture shows");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #684: a rotated (portrait phone) video keeps its rotation in the export.
+    #[test]
+    fn issue684_an_export_keeps_the_rotation() {
+        let d = temp("export-rotation");
+        let mix = crate::dsp::gen_tone(48000, 1, 0.5, 1000.0, crate::dsp::Wave::Sine, -6.0);
+        let plain = d.join("plain.mp4");
+        mux_audio(&fixture("h264-aac.mp4"), &mix, &plain, 0.0, 0.5).expect("exported");
+        assert_eq!(video_track(&plain).1, IDENTITY_MATRIX, "an unrotated video stays unrotated");
+        // a rotated source: the same video turned 90 degrees
+        let turned = [0, 0x0001_0000, 0, -0x0001_0000, 0, 0, 0, 0, 0x4000_0000];
+        let src = d.join("portrait.mp4");
+        std::fs::copy(&plain, &src).unwrap();
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&src).unwrap();
+        set_video_matrix(&mut f, turned).unwrap();
+        drop(f);
+        assert_eq!(video_track(&src).1, turned, "the source is turned");
+        let out = d.join("turned.mp4");
+        mux_audio(&src, &mix, &out, 0.0, 0.5).expect("exported");
+        assert_eq!(video_track(&out).1, turned, "and so is the export");
         let _ = std::fs::remove_dir_all(&d);
     }
 

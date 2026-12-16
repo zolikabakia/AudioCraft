@@ -70,7 +70,9 @@ pub fn needs_converting(path: &Path) -> Option<(String, bool)> {
     if !crate::video::is_video_path(path) && !matches!(ext.as_str(), "mka" | "m4a" | "ogg" | "oga" | "opus") {
         return None;
     }
-    match crate::movie::Movie::open(path) {
+    // a reader panic on damaged data counts as a file that can't be read (ISSUES #686)
+    let opened = std::panic::catch_unwind(|| crate::movie::Movie::open(path)).unwrap_or_else(|_| Err(crate::movie::MovieError::Failed("the reader stopped".into())));
+    match opened {
         Err(crate::movie::MovieError::Unsupported(what)) => Some((what, true)),
         Err(crate::movie::MovieError::Failed(_)) => None,
         Ok(m) => match (&m.video, &m.unreadable_video, &m.audio, &m.unreadable_audio) {

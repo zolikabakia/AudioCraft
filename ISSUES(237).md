@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-15: 243 open issues** (0 High, 28 Medium, 215 Low; 126 open, 27 fixed in part, 90 fixed and not verified yet).
+**On 2026-12-16: 237 open issues** (0 High, 22 Medium, 215 Low; 120 open, 27 fixed in part, 90 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -77,7 +77,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed | 2026-12-09 | 2026-12-12 |
 | 605 | Files: open, import, export | Low | The .sesx own-file marker resets to false instead of the earlier value | Fixed | 2026-12-09 | 2026-12-12 |
 | 606 | Files: open, import, export | Low | Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) | Fixed | 2026-12-09 | 2026-12-12 |
-| 648 | Files: open, import, export | Medium | Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft | Open | 2026-12-14 |  |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 654 | Files: open, import, export | Low | Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) | Open | 2026-12-14 |  |
 | 656 | Files: open, import, export | Low | AAC exports are rounded to whole milliseconds | Open | 2026-12-14 |  |
@@ -87,10 +86,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 664 | Files: open, import, export | Low | `mp3_info_frame` panics on a free-format first frame (hardening) | Open | 2026-12-14 |  |
 | 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Open | 2026-12-14 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Open | 2026-12-14 |  |
-| 683 | Files: open, import, export | Medium | Export Video with Mix shows the wrong part of the picture, or none, when the cut starts after the first key-frame interval | Open | 2026-12-14 |  |
-| 684 | Files: open, import, export | Medium | A portrait phone video exported with the mix comes out sideways or upside down | Open | 2026-12-14 |  |
-| 686 | Files: open, import, export | Medium | A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) | Open | 2026-12-14 |  |
-| 688 | Files: open, import, export | Medium | Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
@@ -127,7 +122,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-13 |
 | 609 | Effects and plug-ins | Low | Opening the Parametric EQ now cuts 21.6-22 kHz at 44.1 kHz, and still cuts gains beyond ±96 dB (#527 in part) | Open | 2026-12-09 |  |
 | 610 | Effects and plug-ins | Low | rack_set's by-place fallback can put a removed effect's lanes on another effect | Fixed | 2026-12-09 | 2026-12-13 |
-| 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Open | 2026-12-14 |  |
 | 705 | Effects and plug-ins | Low | An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops | Open | 2026-12-14 |  |
 | 706 | Effects and plug-ins | Low | A filter band with an absurd Q from a session rings for ever (unconfirmed) | Open | 2026-12-14 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
@@ -719,7 +713,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** test the lane's range before the effect lookup, or word the None case to cover an unusable range. **Test:** set_curve on such a lane says its range isn't usable.
 
-## Files: open, import, export (47: 11 Medium, 36 Low)
+## Files: open, import, export (42: 6 Medium, 36 Low)
 
 ### - [x] 353. Relinking to a file that is already open makes no undo step (Medium)
 
@@ -928,18 +922,10 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** drop lanes whose slot index is `MAX_SLOTS` or more in `sanitize_loaded`. **Test:** a session with 70 effects and a lane on effect 67 loads without that lane.
 
-### - [ ] 648. Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:982` (`aiff_bytes`): the whole PCM is built in `pcm_le`, then craft's `pcm_aiff_file` copies it into a Vec that grows by doubling from 54 bytes while the first copy lives; Vec growth aborts when memory runs out. Example: 3.5 hours of 24-bit stereo 48 kHz (3.63 GB, passes `aiff_fits`) needs about 14.5 GB at the last reallocation, beside the source and the save's clone; the old writer needed about 3.6 GB.
-
-**Fix:** Write `craft_audio::pcm_aiff_header` and quantize straight to big-endian into one buffer reserved with `try_reserve_exact`, returning an error when memory is short. **Test:** By reading, plus a unit test that `aiff_bytes` reserves once (output capacity equals its length).
-
 ### - [ ] 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
 
 - **Status:** Open
+- **Note:** 2026-12-16 00:32 UTC: needs CraftLibs: its MP4 writer (`Mp4Writer`) writes only QuickTime `udta` text atoms; writing `meta/ilst` here would mean moving the media data and rewriting chunk offsets after the writer has finished. To be raised in storytold/craft-libs (an `ilst` option for `WriterOptions.metadata`).
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 
 `src/audio.rs:1381`, `:1254`, relying on craft-media `mux/boxes.rs:370-381` (`write_udta`): only keys starting with `©` are kept, so `trkn` vanishes, and the rest go into QuickTime `moov/udta/©nam` text atoms, not the iTunes `meta/ilst` items FFmpeg wrote. The Metadata panel promises the ID3 tab is "Written into MP3 and AAC (M4A) exports" (`dock.rs:1912`). `mp3_and_aac_exports_are_written_through_craftlibs` only greps the bytes for the title.
@@ -1017,42 +1003,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/converter.rs:370` (`builds_for`) picks by operating system only. On a Raspberry Pi the person downloads 41 MB, then `swap_in` refuses it ("does not run on this computer").
 
 **Fix:** Also check `std::env::consts::ARCH`; offer nothing (or an arm64 build) when it is not x86_64. **Test:** `builds_for` for Linux on aarch64 is empty.
-
-### - [ ] 683. Export Video with Mix shows the wrong part of the picture, or none, when the cut starts after the first key-frame interval (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/video.rs:648`: `media_start = (start * ts).round() as i64 + shift` is in the source's media time, but `Mp4Writer` numbers the copied samples from 0 at sample `first` (craft-media `mux/progressive.rs:137`-`:150`), so the edit list points `vt.samples[first].dts` too far. Example: tests/fixtures/video/h264-aac.mp4 (key frame each second), From 1.2 s To 1.7 s: the edit points past the copied media and players show no picture; a cut from 61 s of a phone video shows the picture about 60 s late. `a_video_exports_a_cut_with_the_mix` cuts inside the first interval.
-
-**Fix:** Use `(start * ts).round() as i64 + shift - vt.samples[first].dts` (not below 0). **Test:** Cut from 1.2 s and check the first picture shown and the elst media_time.
-
-### - [ ] 684. A portrait phone video exported with the mix comes out sideways or upside down (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/video.rs:649`: the copied track is built with `TrackConfig::new(entry, vt.timescale)`, which has no matrix, and craft-media always writes the identity matrix into `tkhd` (`mux/boxes.rs:5`, `:101`-`:103`); `vt.matrix` is dropped where `ffmpeg -c:v copy` kept it.
-
-**Fix:** Add a matrix to craft-media's `TrackConfig` and pass `vt.matrix`; until then warn or refuse when it is not the identity. **Test:** A fixture with a 90-degree matrix exports with the same matrix (`isobmff::open(..).tracks[v].matrix`).
-
-### - [ ] 686. A CraftLibs decoder panic on a damaged video can end AudioCraft or leave its import stuck (unconfirmed) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:73` (`needs_converting`, on the UI thread), the import thread (`video.rs:490`-`:497`), the frame seeker (`:784`) and the play stream (`:895`) build decoders from the file's data with no `catch_unwind`; decoding moved in-process (FFmpeg had its own process), unlike the audio import (`imports.rs:145`, REVIEW 102). A panic on the UI thread ends AudioCraft; on the import thread no Done is sent and the panel stays loading; the seeker thread dies for the session. Needs a decoder panic on hostile data, which craft's tests don't rule out.
-
-**Fix:** Wrap `Movie::open` and decoding in `catch_unwind` there (the import sends Done(Err), the seeker skips the job). **Test:** A test hook that panics in the decoder: the import ends with an error and the seeker keeps answering. Also a damaged-fixture sweep: every video fixture cut to 10/50/90 % and with flipped bytes gives Ok or Err, no panic, and exactly one Done.
-
-### - [ ] 688. Playing a large MPEG-TS, MKV/WebM or Ogg video shows no picture and keeps starting whole-file reads (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/video.rs:896` (`PlayStream::launch`) opens and indexes the movie each time (`Movie::open` reads the whole file for those containers); `serves()` (`:964`) gives up on a stream with no picture after 4 s, so `dock.rs:1270`-`:1296` relaunches while the old thread is still inside `Movie::open`, which can't be cancelled. Example: a 4 GB DVB .ts that takes 40 s to index: a new full read every 4-6 s, never a picture while playing. The seeker caches its movie; playback doesn't.
-
-**Fix:** Keep one opened `Arc<Movie>` per video (from the import) for the stream and the seeker; don't replace a stream still waiting for its first picture. **Test:** With a slow-opening stand-in movie, Play starts one open, not one every 4 s.
 
 ### - [ ] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
 
@@ -1171,7 +1121,7 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 
 **Fix:** Rename `video_decoder_exe` to `converter_ffmpeg` before `fits`. **Test:** `parse_lenient(r#"{"video_decoder_exe":"C:/t/ffmpeg.exe","undo_steps":"x"}"#).0.converter_ffmpeg == "C:/t/ffmpeg.exe"`.
 
-## Effects and plug-ins (26: 4 Medium, 22 Low)
+## Effects and plug-ins (25: 3 Medium, 22 Low)
 
 ### - [x] 416. Automating a delay time resizes delay lines on the audio thread (Medium)
 
@@ -1403,15 +1353,6 @@ instead of the depth it came with. Wider than written (part 7 review, 2026-12-09
 `src/rack.rs:534`: the fallback checks only that the names match, not that the effect now at that slot is new; plug-ins match by display name, so a VST3 and a CLAP build of one plug-in inherit each other's lanes. Example: [Delay A, Delay B] set to [Delay B, Delay C]: both lanes go to B and C gets none.
 
 **Fix:** also require that the effect at `k` is new (`!old.contains(&new[k])`), and compare plug-in ids, not names. **Test:** the example leaves C with A's lane and B with its own.
-
-### - [ ] 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-
-`src/rack.rs:907` (`rack_windows`, `:906`-`:915`) finds `default` and `saved` by `Effect::name()`; picking one replaces the whole effect. Many craft effects share a name with a native one (Phaser, Delay, Reverb, Amplify, Hard Limiter, Distortion, Parametric Equalizer). Example: add SoundCraft's Phaser, Presets > (Default): the slot becomes the native `Effect::Phaser`, and its `fx.N.p.*` lanes point at parameters it doesn't have.
-
-**Fix:** Key defaults and presets by `rack::lane_kind` (plug-in id, else the name), and take a plug-in's defaults from `plugins::effect_for`. **Test:** For `Plugin { id: craft:phaser, name: Phaser }` the preset list holds no native Phaser default or preset.
 
 ### - [ ] 705. An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops (Low)
 
@@ -2211,6 +2152,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-13, 0.36.1: a profile of the test frames (timers around `App::ui`'s parts) found the cost in open tool windows, not in the editors: craft's window ran a window's whole contents up to three times a frame (two measuring runs), the Help list laid out all of its ~400 rows, and the converter looked for FFmpeg on disk twice a frame. Now a measuring run answers with the last real run's size (`cw::tool_window_with`), the Help list draws only the rows in view (`show_rows`), and the converter looks on disk once a second or after a change. An idle frame with Help, the Console and the converter open went from 17 to 6 ms; back to back on one machine, `every_command_on_odd_audio` went from 34-37 s to 24-29 s and `every_command_with_a_file_open` from 7-10 s to 5-6 s. The suite took 107 s afterwards: still near the limit when the machine is busy. Test: none (timings, measured)
+- **Note:** 2026-12-16 00:41 UTC: the suite reached 127 s with 935 tests. The test harness's `settle()` ("close whatever the last command opened") now also closes Help, the Console, the analysis windows, the converter, Relink Media and the Track EQ, which later commands drew again: 96 s.
 - **Found:** 2026-12-13, 0.36.0 (timing the suite with `--report-time`)
 
 Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads=1` (AGENTS.md: kill a run past 120 s). The "every command" tests take about 42 s of it: `every_command_on_odd_audio` 23 s (5 odd files x about 400 commands x 3 drawn frames of about 4 ms at 1600 x 1000), `every_command_with_a_file_open`, `..._in_a_multitrack_session` and `..._with_nothing_open` about 4.8 s each, `clicking_everywhere_never_panics` 5.4 s. Cutting their frames or files would weaken them.

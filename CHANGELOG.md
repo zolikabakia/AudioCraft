@@ -9,6 +9,32 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.4 (2026-12-16)
+
+### Fixed: video
+- **Export Video with Mix of a part that starts after the first second or so** showed the
+  wrong picture, or none; the cut now starts on the right picture (ISSUES #683).
+- **A portrait phone video exported with the mix** keeps its rotation instead of coming out
+  sideways (#684).
+- **Playing a large MPEG-TS, MKV/WebM or Ogg video** read the whole file again every few
+  seconds and never showed a picture; a video is now opened once for playback and the frame
+  under the stopped playhead (#688).
+- **A damaged video** can no longer end AudioCraft or leave its import loading for ever if a
+  decoder fails on it (#686; no decoder failed on 120 damaged test files).
+
+### Fixed
+- **Saving a large AIFF** needs about its own size in memory, not two to four times, and says
+  so instead of ending AudioCraft when memory is short (#648).
+- **A CraftLibs effect's Presets** offered the built-in effect of the same name (Phaser, Delay,
+  Reverb...) and picking it replaced the effect; each now offers only its own default and
+  presets (#703).
+
+### Issues list
+- The test suite takes about 96 s again (it had reached 127 s): the tests that run every
+  command now close the tool windows each command leaves open (#645).
+- 6 issues fixed and verified, in `FIXED.md`. `ISSUES(237).md`. #649 (iTunes tags in M4A)
+  waits for CraftLibs' MP4 writer to write them.
+
 ## 0.36.3 (2026-12-15)
 
 ### Fixed: Convert Unsupported Files
