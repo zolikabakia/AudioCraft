@@ -4459,6 +4459,30 @@ fn issue527_opening_the_eq_keeps_its_band_values() {
     }
 }
 
+/// ISSUES #609: opening the Parametric EQ on a 44.1 kHz file leaves a 22 kHz band, a gain past
+/// 96 dB and a frequency under 10 Hz as they are. (The fields cut them every frame before they
+/// were craft-ui number fields, which never write back a value they only show; this guards it.)
+#[test]
+fn issue609_opening_the_eq_cuts_nothing() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::audio::AudioData::new(44_100, 2, 44_100);
+    let id = h.app.add_file("t.wav".into(), None, d, 24, false, "test");
+    h.app.current = Some(id);
+    let mut bands = crate::equi::standard_bands();
+    bands[8].on = true;
+    bands[8].freq = 22_000.0;
+    bands[4].gain_db = 120.0;
+    bands[0].on = true;
+    bands[0].freq = 5.0;
+    let effect = crate::dsp::Effect::ParametricEq { bands, master_db: 0.0 };
+    h.app.dialog = Some(crate::app::Dialog::Effect { effect: effect.clone(), preview: false });
+    h.frames(6);
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Effect { effect: now, .. }) => assert!(*now == effect, "nothing was changed by opening it"),
+        _ => panic!("the EQ is open"),
+    }
+}
+
 /// ISSUES.md #426: Undo after Convert Sample Type brings back the old bit depth; Redo the new one.
 #[test]
 fn issue426_undo_brings_back_the_bit_depth() {
@@ -5986,6 +6010,12 @@ fn issue642_test_decoder_folders_are_trusted() {
     let d = crate::ffmpeg::private_test_dir("issue642");
     let exe = d.join(crate::ffmpeg::exe_name());
     std::fs::write(&exe, crate::ffmpeg::stand_in_program()).unwrap();
+    // made under the umask (002 leaves it group-writable, which `trusted` refuses; ISSUES #679)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     assert!(crate::ffmpeg::trusted(&exe), "{} is refused", exe.display());
     let _ = std::fs::remove_dir_all(&d);
 }

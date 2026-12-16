@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSUES(237).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSUES(220).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-16: 507 fixed**: 479 numbered issues (26 High, 258 Medium, 195 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-16: 524 fixed**: 496 numbered issues (26 High, 270 Medium, 200 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 34 | 27 | 68 |
+| Audio engine | 7 | 36 | 27 | 70 |
 | Security and network | 2 | 24 | 15 | 41 |
 | MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 9 | 72 | 41 | 122 |
-| Effects and plug-ins | 5 | 34 | 27 | 66 |
-| Interface | 1 | 40 | 27 | 68 |
+| Files: open, import, export | 9 | 74 | 43 | 126 |
+| Effects and plug-ins | 5 | 36 | 28 | 69 |
+| Interface | 1 | 46 | 29 | 76 |
 | Tests and startup | 0 | 7 | 19 | 26 |
 | Build and release | 0 | 12 | 12 | 24 |
 | CI | 1 | 3 | 1 | 5 |
 | Code quality | 0 | 0 | 5 | 5 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **258** | **195** | **479** |
+| **All numbered** | **26** | **270** | **200** | **496** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (68: 7 High, 34 Medium, 27 Low)
+## Audio engine (70: 7 High, 36 Medium, 27 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -444,6 +444,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 - **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
 - **Verified:** 2026-12-15: mutation: no overview past 256 channels → the test fails
+
+### 368. Extra output devices still wait on the engine lock without a limit (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-09, commit `44676c6f`: The extra output's callback waits `block_wait(frames, rate)` with `lock_within` and writes silence for a block it can't have (with flush-to-zero on), like the main output.. Test: By reading: the callback uses the same bounded wait as the main output, whose behaviour is covered by `item303_a_short_hold_still_renders_the_block`.
+- **Verified:** 2026-12-16: code review: `ExtraPlayer::block` waits with `lock_within(shared, block_wait(..))` like the main output and fades to silence for a block it can't have; its rest, #591, is in FIXED.md
+
+### 487. With a track on a hardware output pair, every pre-roll block allocates on the audio thread (Medium)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
+- **Verified:** 2026-12-16: mutation: the pre-roll without its own direct buffers → `issue487_preroll_with_direct_outputs_allocates_nothing` fails; its rest, #640, is in FIXED.md
 ## Security and network (41: 2 High, 24 Medium, 15 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
@@ -984,7 +996,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (122: 9 High, 72 Medium, 41 Low)
+## Files: open, import, export (126: 9 High, 74 Medium, 43 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1740,7 +1752,31 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-16, 0.36.4: `video::shared_movie` opens a video once (behind a `OnceLock`, keyed by path, size and time; the last two kept) for playback and the stopped-playhead seeker; a restart waits for an open in progress instead of starting another whole-file read. Test: `issue688_a_video_is_opened_once_for_everyone`
 - **Verified:** 2026-12-16: mutation: an open for every caller → the test fails
-## Effects and plug-ins (66: 5 High, 34 Medium, 27 Low)
+
+### 353. Relinking to a file that is already open makes no undo step (Medium)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-09, commit `44676c6f`: relinking a missing file to one already open points the undo history's clips at the open file as well, so no undo step names the closed placeholder (no step of its own: every step already names the open file); the rate check is still not made. Test: `tests_review::issue353_relink_to_an_open_file_keeps_undo_whole`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue353_relink_to_an_open_file_keeps_undo_whole` fails with it undone); its rest, #602, verified 2026-12-16 and in FIXED.md
+
+### 521. Close Unused Media closes files that undo steps still need (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Close Unused Media counts the files the session's undo steps still use as used, so they stay open. Test: `tests_review::issue521_close_unused_keeps_files_undo_needs`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue521_close_unused_keeps_files_undo_needs` fails with it undone); its rest, #601 and #604, is in FIXED.md (#604 verified 2026-12-16)
+
+### 602. A copied clip can paste back silent after a relink or Close Unused Media (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Paste refuses a copied clip whose file is no longer open (and says so); relinking to an open file repoints the copied clip; Close Unused Media keeps the copied clip's file.. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
+- **Verified:** 2026-12-16: mutation, one part at a time: Close Unused Media without the copied clip's file → `issue602_604_a_copied_clips_file_is_kept_and_named` fails (file closed); Paste without the refusal → it fails (silent clip pasted); the relink part by code review (`relink.rs`: the copied clip is repointed to the open file)
+
+### 604. Close Unused Media keeps files that undo steps use without saying so (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
+- **Verified:** 2026-12-16: mutation: the status without `kept_for_undo`'s names → `issue602_604_a_copied_clips_file_is_kept_and_named` fails
+## Effects and plug-ins (69: 5 High, 36 Medium, 28 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2145,7 +2181,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
 - **Verified:** 2026-12-16: mutation: defaults by name again → the test fails
-## Interface (68: 1 High, 40 Medium, 27 Low)
+
+### 416. Automating a delay time resizes delay lines on the audio thread (Medium)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Delay, Analog Delay and Chorus/Flanger lines are made with room for their longest time (`line_with_room`: 5 s, 5.5 s and 0.25 s), so a new time resizes within it, never allocating on the audio thread. Test: `tests_review::issue416_a_new_delay_time_allocates_nothing` (retune and the next block under the counting allocator: 0)
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue416_a_new_delay_time_allocates_nothing` fails with it undone); its rest, #607 and #595, is in FIXED.md
+
+### 527. Opening the Parametric EQ cuts band gains beyond ±15 dB and frequencies above 22 kHz (Medium)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Parametric EQ table's fields take every value a band may hold (gain -96..96 dB, frequency up to rate x 0.49), apart from the graph's range. Test: `tests_review::issue527_opening_the_eq_keeps_its_band_values`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue527_opening_the_eq_keeps_its_band_values` fails with it undone); its rest, #609, no longer happens (2026-12-16, in FIXED.md)
+
+### 609. Opening the Parametric EQ now cuts 21.6-22 kHz at 44.1 kHz, and still cuts gains beyond ±96 dB (#527 in part) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-16: no longer happens: the Parametric EQ's fields are craft-ui number fields since 0.30, which never write back a value they only show, so a 22 kHz band at 44.1 kHz, a gain past 96 dB and a frequency under 10 Hz stay as they are. Test: `issue609_opening_the_eq_cuts_nothing` (added as a guard)
+- **Verified:** 2026-12-16: the test passes with the fields as they are; checked while debugging that the fields are drawn in the test (`find_named`) and the values unchanged after six frames
+## Interface (76: 1 High, 46 Medium, 29 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -2557,6 +2611,54 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(237).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: While a text field has the keyboard, the per-frame catch-ups (`session_hist_catch_up`, `marker_catch_up`) wait as for a held mouse button, so a name typed in the Markers panel or Properties is one step once the field is left. Test: `issue638_typing_a_marker_name_is_one_undo_step` (fails with the fix undone)
 - **Verified:** 2026-12-12: mutation: typing no longer holds the catch-ups → `issue638_typing_a_marker_name_is_one_undo_step` fails (4 steps instead of 1)
 
+
+### 426. Undo after Convert Sample Type keeps the new bit depth (Medium)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-09, commit `44676c6f`: each history step keeps the file's bit depth and float flag (`AudioFile::fmt_hist`), Convert Sample Type records the earlier steps' format first, and Undo/Redo put it back. Test: `tests_review::issue426_undo_brings_back_the_bit_depth`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue426_undo_brings_back_the_bit_depth` fails with it undone); its rest, #611 and #615, is in FIXED.md
+
+### 449. Dragging a splitter can crash on a damaged workspace weight (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-09, commit `44676c6f`: `resize_pair` leaves a pair alone when a size, a weight or their sum is not finite (no clamp with NaN bounds). Test: `tests_review::issue449_a_damaged_weight_never_panics_a_splitter`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue449_a_damaged_weight_never_panics_a_splitter` fails with it undone); its rest, #619, verified 2026-12-16 and in FIXED.md
+
+### 451. Esc anywhere in Preferences cancels the whole window (Medium)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-09, commit `44676c6f`: Esc in Preferences cancels only when no list is open and the search is empty; with text in the search it clears it and keeps the window. Test: `tests_review::issue451_esc_in_the_search_clears_it_first`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue451_esc_in_the_search_clears_it_first` fails with it undone); its rest, #616, is in FIXED.md
+
+### 542. A zero-length Waveform selection counts as the whole file (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: a Shift+click on the cursor selects nothing, `range()` of a zero-length selection is the empty range at its place (never the whole file), and Delete on it deletes nothing. Test: `tests_review::issue542_a_zero_length_selection_is_no_whole_file`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue542_a_zero_length_selection_is_no_whole_file` fails with it undone); its rest, #614, is in FIXED.md
+
+### 556. With the pitch display open, every edit starts another whole-file pitch analysis that is never stopped (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: each pitch analysis stops as soon as its result slot is let go (a newer edit's analysis replaced it): `analyse_pitch_while` checks every 256 frames, and the thread gives up its copy of the audio. Test: `tests_review::issue556_an_unwanted_pitch_analysis_stops`
+- **Verified:** 2026-12-16: mutation: `analyse_pitch_while` ignoring `wanted` → `issue556_an_unwanted_pitch_analysis_stops` fails; its rest, #621, verified 2026-12-16 and in FIXED.md
+
+### 559. Closing the Track EQ without a change renames the last undo step, and Undo then undoes it (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-09, commit `44676c6f`: the Track EQ makes an undo step only when something changed in it (`extra.track_eq_changed`, `close_track_eq`), also when another track's EQ takes its place. Test: `tests_review::issue559_closing_an_unchanged_track_eq_makes_no_step`
+- **Verified:** 2026-12-16: the fixed part verified 2026-12-09 (`issue559_closing_an_unchanged_track_eq_makes_no_step` fails with it undone); its rest, #612, is in FIXED.md
+
+### 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): When workspaces load, every kept layout's group weights that are not finite or past 100,000 become 1, and such column sizes 260 (`Workspaces::repair_weights`); fixed-size (negative) weights stay.. Test: `issue619_damaged_workspace_weights_are_repaired`
+- **Verified:** 2026-12-16: mutation: `Layout::repair_weights` keeping a damaged weight → `issue619_damaged_workspace_weights_are_repaired` fails
+
+### 621. A pitch analysis runs on after the pitch display is closed (#556 in part) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The pitch analysis is let go when the pitch display is not drawn and when the Waveform editor is not shown; its key is the file and its audio version; a refused thread leaves no job, so it is tried again (the spectrogram already starts through `par::spawn`).. Test: `issue621_closing_the_pitch_display_stops_its_analysis`
+- **Verified:** 2026-12-16: mutation: neither the closed display nor another editor lets the analysis go → `issue621_closing_the_pitch_display_stops_its_analysis` fails
 ## Tests and startup (26: 7 Medium, 19 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)

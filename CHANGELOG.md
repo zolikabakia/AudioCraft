@@ -9,6 +9,21 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.5 (2026-12-16)
+
+### Issues list
+- 17 issues verified and moved to `FIXED.md`: the fixes of #602, #604, #619 and #621, proven
+  by tests that fail without them, and so the eleven issues whose last part they were (#353,
+  #368, #416, #426, #449, #451, #487, #521, #527, #542, #556, #559). #609 (the Parametric EQ
+  cutting values on open) no longer happens since its fields became craft-ui number fields; a
+  test now guards it. `ISSUES(220).md`.
+
+### Fixed (tests)
+- The tests' private folders for stand-in programs are made where every folder above them
+  passes AudioCraft's trust rules, so the decoder tests pass on Linux desktops whose default
+  permissions leave folders group-writable, and no test changes the temporary folder's
+  permissions any more (#679, to be checked on Linux).
+
 ## 0.36.4 (2026-12-16)
 
 ### Fixed: video

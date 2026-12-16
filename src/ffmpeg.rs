@@ -58,9 +58,14 @@ pub(crate) fn exe_name() -> &'static str {
 /// one sits in, all pass the same rules (item 271). Elsewhere: any file.
 #[cfg(unix)]
 pub fn trusted(p: &Path) -> bool {
+    trusted_by(p, euid())
+}
+
+/// This process's effective user id.
+#[cfg(unix)]
+pub(crate) fn euid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail
-    let me = unsafe { libc::geteuid() };
-    trusted_by(p, me)
+    unsafe { libc::geteuid() }
 }
 
 /// `trusted` for the user id `me` (the tests give their own).
@@ -117,10 +122,30 @@ pub fn trusted(_: &Path) -> bool {
 #[cfg(test)]
 pub fn private_test_dir(name: &str) -> PathBuf {
     #[cfg(unix)]
-    let base = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|p| p.join("ac-private-tests")))
-        .unwrap_or_else(std::env::temp_dir);
+    let base = {
+        // a folder of our own (`ac-private-tests`) inside the first place whose every folder
+        // up to the root passes `trusted`'s rules: beside the test program, then the session's
+        // runtime folder, then ~/.cache. Under umask 002 cargo's folders are group-writable,
+        // and the folder beside the program failed (ISSUES #679).
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let me = euid();
+        let chain_ok = |p: &Path| {
+            p.ancestors().filter(|d| !d.as_os_str().is_empty()).all(|d| {
+                std::fs::metadata(d).is_ok_and(|m| (m.uid() == 0 || m.uid() == me) && m.permissions().mode() & 0o022 == 0)
+            })
+        };
+        let places: Vec<PathBuf> = [
+            std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
+            std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|p| p.is_absolute())
+        .collect();
+        let pick = places.iter().find(|p| chain_ok(p)).or(places.first()).cloned().unwrap_or_else(std::env::temp_dir);
+        pick.join("ac-private-tests")
+    };
     #[cfg(not(unix))]
     let base = std::env::temp_dir();
     let d = base.join(format!("ac-{name}-{}", std::process::id()));
@@ -128,6 +153,8 @@ pub fn private_test_dir(name: &str) -> PathBuf {
     let _ = std::fs::create_dir_all(&d);
     #[cfg(unix)]
     {
+        // only the two folders made and named here: never the place they are in (the
+        // fallback once made the temporary folder itself 0700)
         use std::os::unix::fs::PermissionsExt as _;
         for f in [&base, &d] {
             let _ = std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o700));
