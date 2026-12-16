@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-16: 121 open issues** (0 High, 10 Medium, 111 Low; 104 open, 16 fixed in part, 1 fixed and not verified yet).
+**On 2026-12-16: 110 open issues** (0 High, 10 Medium, 100 Low; 92 open, 16 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -43,9 +43,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
-| 656 | Files: open, import, export | Low | AAC exports are rounded to whole milliseconds | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
-| 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
@@ -56,7 +54,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
-| 711 | Files: open, import, export | Low | The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
@@ -83,7 +80,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 632 | Interface | Low | With Spline Curves on, a long envelope slows every frame quadratically | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
-| 636 | Interface | Low | Export Video with Mix can replace an existing video without asking | Open | 2026-12-09 |  |
 | 639 | Interface | Low | The Effects menu shows fixed shortcut text | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
@@ -107,13 +103,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 665 | Tests and startup | Low | #530's playback half has no test | Open | 2026-12-14 |  |
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Fixed | 2026-12-14 | 2026-12-16 |
 | 682 | Tests and startup | Low | Moving the program-search tests dropped two checks | Open | 2026-12-14 |  |
-| 712 | Tests and startup | Low | item36's rewrite can't fail: its source fails before the partial file is made | Open | 2026-12-14 |  |
-| 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Open | 2026-12-14 |  |
-| 714 | Tests and startup | Low | issue369's rewrite can't fail for the errors it names | Open | 2026-12-14 |  |
+| 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Fixed | 2026-12-14 | 2026-12-16 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 721 | Tests and startup | Low | item56's huge-level-count case passes on the header checksum, not on the count | Open | 2026-12-14 |  |
-| 722 | Tests and startup | Low | issue546's "the file counts as changed" assert can never fail | Open | 2026-12-14 |  |
-| 723 | Tests and startup | Low | issue478's check sits inside `if let Some(..)`, so a `fit_end` that always returns None passes | Open | 2026-12-14 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -122,8 +113,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
-| 666 | Code quality | Low | New functions took other functions' doc comments (curve_editor, migrate) | Open | 2026-12-14 |  |
-| 676 | Code quality | Low | Doc comments in ffmpeg.rs describe the wrong function or removed code | Open | 2026-12-14 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -399,7 +388,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
 
-## Files: open, import, export (20: 4 Medium, 16 Low)
+## Files: open, import, export (17: 4 Medium, 13 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -462,15 +451,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Write `udta/meta(hdlr mdir)/ilst` with `data` atoms and a binary `trkn` (in craft-media or here). **Test:** Export with Title and Track 3, parse the boxes: `moov/udta/meta/ilst/©nam` and `ilst/trkn` exist.
 
-### - [ ] 656. AAC exports are rounded to whole milliseconds (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1386`-`:1387` (`m4a_bytes`): the movie timescale stays 1000 and the edit list uses `length_ms`, so a file reads back up to ±0.5 ms off (24 samples at 48 kHz); an export under 0.5 ms gets a zero-length edit and plays 1024 padded frames. craft's own M4A writer sets `movie_timescale = sample_rate` and trims the last packet.
-
-**Fix:** `wopts.movie_timescale = d.rate` and `segment_duration = d.frames()`, or write through craft's FileEncoder. **Test:** Export 48,023 frames at 48 kHz: the elst duration and the length read back are exactly 48,023.
-
 ### - [ ] 659. The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) (Low)
 
 - **Status:** Open
@@ -479,15 +459,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:1357`: only the frame-count flag is set, so the LAME block starts at byte 48 instead of LAME's 0x9C, and the tag CRC and music CRC are 0. Decoders that read the delay at LAME's fixed offset or check the CRC keep the priming and padding (about 24 ms at the start), breaking loops. FFmpeg, mpg123 and AudioCraft's reader trim correctly; depends on the player.
 
 **Fix:** Write LAME's full layout (frames, bytes, TOC, tag at 0x9C) with the CRC-16 over bytes 0-189. **Test:** The exported Info frame has the LAME tag at 0x9C and a CRC that checks.
-
-### - [ ] 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/converter.rs:261` (`run_ffmpeg`): stderr goes through `read_to_string` (no cap, #510), the reader is joined until the pipe closes (#378), and one non-UTF-8 byte (a Latin-1 file name on Linux) drops the whole message, so the person sees "FFmpeg could not convert it.".
-
-**Fix:** `read_capped` into bytes, keep the last few KB, decode with `from_utf8_lossy`, stop waiting at a deadline. **Test:** A fake reader of 10 MB stays under the cap and keeps its last line; one with a Latin-1 byte keeps its message.
 
 ### - [ ] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
 
@@ -579,15 +550,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
 
-### - [ ] 711. The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/movie.rs:476`: `ensure_room` checks 1x the sound, then each channel grows with `extend_from_slice` and no reserve, so Vec doubling needs 2-3x the checked memory during a reallocation and a multi-hour .mts or AVI can abort. The issue317 test was deleted.
-
-**Fix:** `try_reserve_exact(cap)` per channel before the loop, refusing with the `ensure_room` message. **Test:** Decoding stand-in blocks into reserved channels keeps each buffer's pointer stable.
-
 ## Effects and plug-ins (9: 1 Medium, 8 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
@@ -678,7 +640,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Bound Q from above too (`fit(q, 0.05, <editor maximum>)` or a `q` rule in `safe_value`). **Test:** An impulse through `Biquad::new(LowPass, 48000, 1000, 1e7, 0)` decays below 1e-6 within a few seconds.
 
-## Interface (19: 1 Medium, 18 Low)
+## Interface (18: 1 Medium, 17 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -837,16 +799,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
 
-### - [ ] 636. Export Video with Mix can replace an existing video without asking (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
-- **Re-checked:** 2026-12-14, still present (extras.rs:1200) (max review of 78cddadd..de21ae5e)
-
-`src/extras.rs:1211`: when the typed name has no video extension, `with_video_ext` adds the source's after the save dialog, whose replace question was about another name; nothing checks the new name.
-
-**Fix:** ask before writing when the adjusted path exists. **Test:** an existing final.mp4 is not replaced without a question.
-
 ### - [ ] 639. The Effects menu shows fixed shortcut text (Low)
 
 - **Status:** Open
@@ -856,7 +808,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (29: 3 Medium, 26 Low)
+## Tests and startup (24: 3 Medium, 21 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1098,32 +1050,15 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** Restore both checks, the second against `builds_for`. **Test:** The restored assertions.
 
-### - [ ] 712. item36's rewrite can't fail: its source fails before the partial file is made (Low)
+### - [x] 713. item194's rewrite tests its own closure, not `converter::downloaded` (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/tests_review.rs:1085`: the "not a video" source fails at `isobmff::open` (`video.rs:601`-`:604`), before the partial file is opened (`:634`), so "old file unchanged, no partial" holds for any write path. The error (`:729`), empty-result (`:734`) and failed-rename (`:738`) clean-ups have no test (undoes #312). Removing `remove_file(&partial)` from the Err arm stays green.
-
-**Fix:** Use the h264-aac.mp4 fixture as source, with `out` an existing non-empty folder so the rename fails, or a copy with its mdat cut. **Test:** As in the fix.
-
-### - [ ] 713. item194's rewrite tests its own closure, not `converter::downloaded` (Low)
-
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-16, 0.36.7: `converter::downloaded` searches through `converter::found_in(folder)` (the trust filter on the found program), which item194 now calls. Test: `item194_a_world_writable_decoders_folder_lists_nothing` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 
 `src/tests_review.rs:2723` tests `exe_below(&d, 3).filter(trusted)`; nothing non-ignored calls `downloaded()` (`converter.rs:390`) or `current_ffmpeg()`. Removing `.filter(trusted)` from `downloaded` stays green.
 
 **Fix:** Give the search a root parameter (`downloaded_in(root, b)`) or use the `cfg(test)` install root of #702, and call the real function. **Test:** Item194 fails with the filter removed.
-
-### - [ ] 714. issue369's rewrite can't fail for the errors it names (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/tests_review.rs:4126`: `Peaks::range` returns raw samples when `!fits(d)` (`audio.rs:558`), equal to the brute force, so a wrong parts build passes; the 977-frame sawtooth puts the extremes in every bucket; it is mono (stride unchecked); the thread bound #369 fixed is not checked. #622's #369 part remains.
-
-**Fix:** A stereo ramp with spikes in every part; containment for unaligned ranges, exactness for aligned ones; assert the overview is used. **Test:** Misaligned part starts make it fail.
 
 ### - [x] 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
 
@@ -1134,33 +1069,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/main.rs:244` (`optional_value`) refuses only words starting with `--`, so `--bench -V` writes -V.md/-V.tsv instead of printing the version. `:672`: the test calls only `optional_value` and `check_args`, but the bug lived in main's loop (`:331`); reverting it to `args.next()` stays green.
 
 **Fix:** Refuse any word starting with `-`; move main's option loop into a pure `parse_args` and test that. **Test:** `optional_value(Some("-V"))` is None; `parse_args(["--bench", "--demo"])` keeps `--demo` a flag.
-
-### - [ ] 721. item56's huge-level-count case passes on the header checksum, not on the count (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/tests_review.rs:2487`: bytes 88-95 hold a checksum of bytes 0-87, so patching 68..72 is refused before the count is compared; removing craft's count check stays green.
-
-**Fix:** Recompute the header checksum after patching. **Test:** The case fails with the count check removed.
-
-### - [ ] 722. issue546's "the file counts as changed" assert can never fail (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/tests_review.rs:7696`: the file is added with path None, and `add_file` sets `saved_pos` to None for it (`app.rs:539`), so `saved_pos != Some(hist_pos)` always holds.
-
-**Fix:** Give the file a path, or assert that `saved_pos` changes across the import. **Test:** An Import Markers that doesn't mark the file changed fails it.
-
-### - [ ] 723. issue478's check sits inside `if let Some(..)`, so a `fit_end` that always returns None passes (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/tests_review.rs:7838`: the #441/#463 pattern.
-
-**Fix:** Expect Some at the wide widths. **Test:** `fit_end` returning None fails it.
 
 ## Build and release (5: 5 Low)
 
@@ -1233,7 +1141,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** add a windows-latest `cargo test --offline --locked -- --test-threads=1` that the release needs. **Test:** none (CI).
 
-## Code quality (3: 3 Low)
+## Code quality (1: 1 Low)
 
 ### - [ ] 479. Every clip header with a long name lays its name out several times each frame (Low)
 
@@ -1243,24 +1151,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/ui_multi.rs:842` (`fit_end`, 0.29.1) searches by halving and builds a String and a galley at each step, for every visible clip whose name doesn't fit, on every repaint (about log2(length)+2 layouts per clip). egui caches galleys, so the cost is hashing and allocation, but a zoomed-out session with hundreds of clips pays it each frame (REVIEW.md part 6: slow work every frame).
 
 **Fix:** remember the shortened name per clip keyed by (name, width rounded) in `ui.data`. **Test:** none (performance).
-
-### - [ ] 666. New functions took other functions' doc comments (curve_editor, migrate) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine; also part 5)
-
-`src/dsp.rs:6693`-`:6706`: `move_curve_point` was inserted between `curve_editor`'s doc comment and its body (#529's commit `1812b8a8`), so the helper carries the editor's doc and `curve_editor` has none. `src/craftfx.rs:17`-`:22`: `migrate`'s comment sits on the test-only `OLD_IDS`. The slip #357 fixed elsewhere.
-
-**Fix:** Move `move_curve_point` and `OLD_IDS`, with their own comments, above the old comments. **Test:** None (a read).
-
-### - [ ] 676. Doc comments in ffmpeg.rs describe the wrong function or removed code (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/ffmpeg.rs:240`: `private_root` carries two doc comments (the first belongs to `private_dir`, `:256`, which has none). `:293`: `fetch_args` says "a minute to connect" but passes `--connect-timeout 20`. `:376`: `swap_in` points at `builds_in`, which is gone. `:53`: `trusted` mentions an "own folder" exemption (`trusted_own`) that is gone.
-
-**Fix:** Move and reword the four comments. **Test:** None (a read).
 
 ## Checks on real hardware and software (7: 7 Low)
 

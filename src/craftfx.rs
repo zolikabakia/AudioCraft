@@ -14,7 +14,6 @@ use std::sync::OnceLock;
 
 pub const PREFIX: &str = "craft:";
 
-/// The craft-libs effect that replaces a SoundCraft built-in in a saved session.
 /// The SoundCraft built-in effects that open as craft-libs effects. Their own code left
 /// `vendor/soundcraft-dsp` in 0.35 (CraftLibs task 4); a saved session naming one opens on the
 /// craft effect `migrate` gives (the test checks that against this list).
@@ -24,6 +23,7 @@ pub const OLD_IDS: [&str; 19] = [
     "chorus", "flanger", "phaser", "pitch_shifter", "gain", "trim", "invert", "dither", "saturator", "signal_generator",
 ];
 
+/// The craft-libs effect that replaces a SoundCraft built-in in a saved session.
 pub fn migrate(old: &str) -> Option<&'static str> {
     Some(match old {
         "eq_1band" => "craft:parametric_eq",

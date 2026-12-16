@@ -258,6 +258,27 @@ pub const CANCELLED: &str = "cancelled";
 /// `progress` how far it got from its progress report (`seconds`: the file's length, if known),
 /// stopping it when `cancel` is set. The original is never written; a failed or cancelled run
 /// leaves no file behind.
+/// The last `ERROR_KEEP` bytes of what `r` gives (read up to `ERROR_READ_CAP`), as text, with
+/// bytes that are no UTF-8 (a Latin-1 file name) shown as U+FFFD: FFmpeg's reason for a failure
+/// is its last line. Read in full, one such byte lost the whole message, and the output had no
+/// cap (ISSUES #678).
+pub fn error_tail(r: &mut impl std::io::Read) -> String {
+    let mut tail: Vec<u8> = Vec::new();
+    crate::ffmpeg::read_capped(r, ERROR_READ_CAP, |c| {
+        tail.extend(c);
+        if tail.len() > 2 * ERROR_KEEP {
+            tail.drain(..tail.len() - ERROR_KEEP);
+        }
+        true
+    });
+    if tail.len() > ERROR_KEEP {
+        tail.drain(..tail.len() - ERROR_KEEP);
+    }
+    String::from_utf8_lossy(&tail).into_owned()
+}
+const ERROR_KEEP: usize = 8 * 1024;
+const ERROR_READ_CAP: usize = 64 << 20;
+
 pub fn run_ffmpeg(ffmpeg: &Path, args: &[String], out: &Path, seconds: Option<f64>, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
     use std::io::BufRead as _;
     let partial = partial_path(out);
@@ -273,14 +294,12 @@ pub fn run_ffmpeg(ffmpeg: &Path, args: &[String], out: &Path, seconds: Option<f6
         .spawn()
         .map_err(|e| format!("FFmpeg could not start: {e}"))?;
     // its errors are read on the side, so a long report never stalls it
-    let errs = child.stderr.take().and_then(|mut e| {
-        crate::par::spawn("converter-errors", move || {
-            let mut s = String::new();
-            let _ = std::io::Read::read_to_string(&mut e, &mut s);
-            s
-        })
-        .ok()
-    });
+    let (etx, erx) = mpsc::channel::<String>();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = crate::par::spawn("converter-errors", move || {
+            let _ = etx.send(error_tail(&mut e));
+        });
+    }
     // its progress lines are read on the side too, and Cancel is looked at every 50 ms: read
     // here, Cancel waited for FFmpeg's next line, so a stalled FFmpeg could not be stopped
     // (ISSUES #644)
@@ -322,7 +341,9 @@ pub fn run_ffmpeg(ffmpeg: &Path, args: &[String], out: &Path, seconds: Option<f6
     };
     // a cancelled run's error reader is left to finish on its own: a program FFmpeg started can
     // hold the pipe open after FFmpeg is stopped
-    let err = if cancelled { String::new() } else { errs.and_then(|h| h.join().ok()).unwrap_or_default() };
+    // its errors, waited for a moment at most: a program FFmpeg started can hold the pipe open
+    // after FFmpeg ended (ISSUES #678, as #378)
+    let err = if cancelled { String::new() } else { erx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_default() };
     if cancelled {
         let _ = std::fs::remove_file(&partial);
         return Err(CANCELLED.into());
@@ -415,8 +436,13 @@ pub fn build_folder(b: &Build) -> Option<PathBuf> {
 
 /// The downloaded copy of `b`, if it is there and AudioCraft trusts it.
 pub fn downloaded(b: &Build) -> Option<PathBuf> {
-    let d = build_folder(b)?;
-    crate::ffmpeg::exe_below(&d, 3).filter(|p| crate::ffmpeg::trusted(p))
+    found_in(&build_folder(b)?)
+}
+
+/// The FFmpeg in a build's folder `d` (up to three folders deep), if AudioCraft trusts it: one in
+/// a folder others can write to is never used (REVIEW item 194).
+pub fn found_in(d: &Path) -> Option<PathBuf> {
+    crate::ffmpeg::exe_below(d, 3).filter(|p| crate::ffmpeg::trusted(p))
 }
 
 /// Remove the downloaded copy of `b`.

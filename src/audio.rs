@@ -1554,6 +1554,9 @@ fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String,
     let (enc, packets, chans, rate, frames) = (&a.enc, &a.packets, a.chans, a.rate, a.frames);
     let mut wopts = isobmff::WriterOptions::new(isobmff::Brand::Mp4);
     wopts.compatible_brands.push(*b"M4A ");
+    // the movie counts in samples, so the edit list holds the exact length (in milliseconds
+    // a file read back up to half a millisecond off; ISSUES #656)
+    wopts.movie_timescale = rate;
     for (key, _, mp4) in LOSSY_TAGS {
         if let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
             // craft-media writes a text atom's length in 16 bits: a longer value (a comment up
@@ -1568,8 +1571,7 @@ fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String,
     }
     let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), wopts).map_err(|e| e.to_string())?;
     let mut cfg = isobmff::TrackConfig::new(isobmff::SampleEntry::aac(enc.extradata(), u32::from(chans), rate), rate);
-    let length_ms = (frames as f64 * 1000.0 / f64::from(rate)).round() as u64;
-    cfg.edits = vec![isobmff::Edit { segment_duration: length_ms, media_time: i64::from(enc.priming()), media_rate: 0x0001_0000 }];
+    cfg.edits = vec![isobmff::Edit { segment_duration: frames as u64, media_time: i64::from(enc.priming()), media_rate: 0x0001_0000 }];
     cfg.roll_distance = Some(-1);
     let track = w.add_track(cfg).map_err(|e| e.to_string())?;
     for p in packets {

@@ -9,6 +9,28 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.7 (2026-12-16)
+
+### Fixed
+- **Export Video with Mix** no longer replaces an existing video unasked when you type a name
+  without its extension and the added extension makes the name of a file that is there; it
+  says so instead (ISSUES #636).
+- **M4A exports** play exactly their length, to the sample (they were rounded to the
+  millisecond; #656).
+- **Convert Unsupported Files** shows FFmpeg's real reason for a failure even when its message
+  holds a file name that isn't UTF-8, and no longer waits on or stores unlimited error output
+  (#678).
+- Reading a long AVI or MPEG video's sound asks for its memory once instead of growing it by
+  doubling (#711).
+
+### Tests
+- Six tests that could not fail for what they guard now can (#712, #713, #714, #721, #722,
+  #723), and misplaced code comments are back on their own functions (#666, #676).
+
+### Issues list
+- 11 issues fixed and verified, in `FIXED.md`; #713 fixed (its test runs on Linux only).
+  `ISSUES(110).md`.
+
 ## 0.36.6 (2026-12-16)
 
 ### Fixed

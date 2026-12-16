@@ -1197,7 +1197,14 @@ impl App {
         let Some(out) = chosen else {
             return Ok(());
         };
+        let typed = out.clone();
         let out = with_video_ext(out, &ext);
+        // the extension added here makes the name of a file that is there already: the save
+        // dialog asked about the name typed, not this one, so nothing is replaced unasked
+        // (ISSUES #636)
+        if out != typed && out.exists() {
+            return Err(format!("{} already exists. Export again and choose it with its extension to replace it, or give another name.", out.display()));
+        }
         // the same file however it is spelled (letter case, a link, an 8.3 name): the disk
         // decides (docs/PATHS-AND-RECENT.md; REVIEW item 36)
         let same_disk = matches!((crate::library::file_id(&out), crate::library::file_id(&src)), (Some(a), Some(b)) if a == b);

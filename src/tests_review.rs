@@ -1095,6 +1095,17 @@ fn item36_a_failed_video_export_keeps_the_old_file() {
     assert!(!e.is_empty());
     assert_eq!(std::fs::read(&out).unwrap(), b"the person's earlier export");
     assert!(!crate::video::partial_path(&out).exists());
+    // a real video written, then not put in place (the target is a folder with a file in it):
+    // the half-written file is cleaned up too (ISSUES #712: the broken source failed before
+    // any partial file was made, so the clean-up had no test)
+    let real = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4");
+    let folder = d.join("taken.mp4");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("keep.txt"), b"kept").unwrap();
+    let e = crate::video::mux_audio_with(&real, &audio, &folder, 0.0, 0.5, &|_| {}, &cancel).expect_err("it can't replace a folder");
+    assert!(!e.is_empty());
+    assert_eq!(std::fs::read(folder.join("keep.txt")).unwrap(), b"kept");
+    assert!(!crate::video::partial_path(&folder).exists(), "no half-written file left");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -2485,6 +2496,10 @@ fn item56_a_damaged_peak_cache_is_refused() {
     // the level count (offset 68) claiming far more levels
     let mut huge = bytes.clone();
     huge[68..72].copy_from_slice(&u32::MAX.to_le_bytes());
+    // with the header's checksum (FNV-1a of bytes 0-87, at 88) made again, so it is the count
+    // itself that is refused, not the checksum (ISSUES #721)
+    let fnv = huge[..88].iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3));
+    huge[88..96].copy_from_slice(&fnv.to_le_bytes());
     assert!(crate::peakcache::decode_for_test(&huge, &id).is_none());
     let mut cut = bytes.clone();
     cut.truncate(bytes.len() / 2);
@@ -2720,7 +2735,8 @@ fn item194_a_world_writable_decoders_folder_lists_nothing() {
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
     // made under the umask (002 leaves them group-writable, which `trusted` refuses too)
     std::fs::set_permissions(d.join("x"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let found = || crate::ffmpeg::exe_below(&d, 3).filter(|p| crate::ffmpeg::trusted(p));
+    // the converter's own search (`converter::downloaded` goes through it; ISSUES #713)
+    let found = || crate::converter::found_in(&d);
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(found(), Some(exe.clone()), "a closed folder's program is used");
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -4119,36 +4135,77 @@ fn issue537_new_audio_file_keeps_the_other_files() {
     assert!(h.app.file(id).is_some_and(|f| f.dirty()), "a.wav and its edit are still there");
 }
 
-/// ISSUES.md #369 (and CraftLibs task 3): the waveform peaks of a long file, now craft-audio's
-/// overview, give each drawn range the extremes of the samples in it (at the coarse levels, of the
-/// whole buckets it touches).
+/// ISSUES.md #369 (and CraftLibs task 3; ISSUES #714): the overview of a long stereo file, built
+/// in parts on a few threads, is the one drawn (`covers`), and every range it gives holds the
+/// samples' extremes and nothing from further than half the range away (the coarsest level a
+/// range uses has buckets of at most half its length). One spike per part and channel, at places
+/// no bucket edge hits, shows up only where it is: a part read at the wrong place, or a channel
+/// read with the wrong stride, fails.
 #[test]
 fn issue369_long_peaks_are_built_in_order() {
     let n = 48_000 * 60 * 3;
-    let d = crate::audio::AudioData { rate: 48_000, ch: vec![(0..n).map(|i| ((i % 977) as f32 / 977.0) * 2.0 - 1.0 + if i == n / 3 { 0.5 } else { 0.0 }).collect()] };
+    let edge = crate::audio::PEAK_PART;
+    let spikes = [(0usize, 1_000_003usize), (1, 1_500_007), (0, edge + 777_771), (1, edge + 900_013), (0, 2 * edge + 100_019), (1, 2 * edge + 150_011)];
+    let saw: Vec<f32> = (0..n).map(|i| (i % 977) as f32 / 977.0 - 0.5).collect();
+    let mut ch = vec![saw.clone(), saw.iter().map(|v| -0.8 * v).collect()];
+    for &(c, at) in &spikes {
+        ch[c][at] = if c == 0 { 0.95 } else { -0.95 };
+    }
+    let d = crate::audio::AudioData { rate: 48_000, ch };
     let p = crate::audio::Peaks::build(&d);
-    assert!(!p.is_empty());
-    let brute = |a: usize, b: usize| {
-        let part = &d.ch[0][a..b];
+    assert!(n > 2 * edge && p.whole().is_none(), "built in parts");
+    assert!(p.covers(&d), "and the overview is what `range` reads");
+    let brute = |c: usize, a: usize, b: usize| {
+        let part = &d.ch[c][a..b];
         (part.iter().copied().fold(f32::MAX, f32::min), part.iter().copied().fold(f32::MIN, f32::max))
     };
-    // short ranges come from the samples themselves
-    for (a, b) in [(0usize, 100usize), (n / 3 - 10, n / 3 + 10), (n - 50, n)] {
-        assert_eq!(p.range(&d, 0, a, b), Some(brute(a, b)), "{a}..{b}");
+    let mut ranges = vec![(0usize, n), (12_345usize, 17_345usize), (edge - 3_333, edge + 7_777), (2 * edge - 1, 2 * edge + 1_000), (999_000, 1_001_000)];
+    for &(_, at) in &spikes {
+        ranges.push((at - 2_000, at + 2_000));
+        ranges.push((at + 60_000, (at + 160_000).min(n)));
+        ranges.push((at.saturating_sub(160_000), at - 60_000));
     }
-    // bucket-aligned ranges at every level are exact; the spike a third of the way in shows
-    // built in parts on a few threads (a 3-minute take is three); ranges across a part's edge
-    // combine both parts
-    let fb = crate::audio::PEAK_BUCKET as usize;
-    let edge = crate::audio::PEAK_PART;
-    assert!(n > 2 * edge && p.whole().is_none(), "the parts path is the one tested");
-    for (a, b) in [(0usize, fb * 2), (fb * 16 * 40, fb * 16 * 80), (0, n), (edge - fb * 64, edge + fb * 64), (edge - fb * 64, edge * 2 + fb * 16)] {
-        assert_eq!(p.range(&d, 0, a, b), Some(brute(a, b)), "{a}..{b}");
+    for c in 0..2 {
+        for &(a, b) in &ranges {
+            let (lo, hi) = p.range(&d, c, a, b).expect("a range");
+            let (blo, bhi) = brute(c, a, b);
+            assert!(lo <= blo && hi >= bhi, "ch {c} {a}..{b}: ({lo}, {hi}) holds ({blo}, {bhi})");
+            let half = (b - a) / 2;
+            let (elo, ehi) = brute(c, a.saturating_sub(half), (b + half).min(n));
+            assert!(lo >= elo && hi <= ehi, "ch {c} {a}..{b}: ({lo}, {hi}) within ({elo}, {ehi})");
+        }
     }
-    let (_, hi) = p.range(&d, 0, n / 3 - fb * 300, n / 3 + fb * 300).unwrap();
-    assert!(hi > 1.0, "the spike is in the coarse range ({hi})");
-    assert_eq!(p.range(&d, 1, 0, n), None, "no such channel");
+    assert_eq!(p.range(&d, 2, 0, n), None, "no such channel");
     assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
+}
+
+/// ISSUES #678: FFmpeg's error output keeps its last line from 10 MB of output, and a
+/// message with a byte that is no UTF-8 is kept (it was lost whole).
+#[test]
+fn issue678_ffmpeg_errors_keep_their_last_line() {
+    let mut big: Vec<u8> = b"noise line\n".repeat(1_000_000);
+    big.extend_from_slice(b"clip.wmv: Invalid data found when processing input\n");
+    let t = crate::converter::error_tail(&mut std::io::Cursor::new(big));
+    assert!(t.len() <= 9 * 1024, "{} bytes kept", t.len());
+    assert_eq!(t.trim().lines().last(), Some("clip.wmv: Invalid data found when processing input"));
+    let t = crate::converter::error_tail(&mut std::io::Cursor::new(b"caf\xe9.wma: No such file\n".to_vec()));
+    assert!(t.contains("No such file") && t.contains('\u{FFFD}'), "{t:?}");
+}
+
+/// ISSUES #656: an AAC export plays exactly its length, to the sample (it was rounded to the
+/// millisecond).
+#[test]
+fn issue656_an_m4a_export_keeps_its_exact_length() {
+    let d = temp("issue656");
+    let p = d.join("exact.m4a");
+    let a = AudioData { rate: 48_000, ch: vec![vec![0.1; 48_023]; 2] };
+    crate::audio::save_with_meta(&p, &a, 16, false, false, &Default::default()).expect("saved");
+    let src = craft_media::FileReader::open(&p).expect("opens");
+    let f = craft_media::isobmff::open(&src).expect("an MP4");
+    let e = f.tracks[0].edits.first().copied().expect("an edit");
+    assert_eq!(e.segment_duration * 48_000 / u64::from(f.timescale.max(1)), 48_023, "the edit's length");
+    assert_eq!(crate::audio::load(&p).unwrap().data.frames(), 48_023, "and the length read back");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// ISSUES #655: the tests' media cache is a folder of this run, never the person's own.
@@ -7900,6 +7957,10 @@ fn issue546_imported_markers_are_one_undo_step() {
     let mine = crate::session::Marker { name: "Mine".into(), time: 0.5, duration: 0.0 };
     h.app.cur_mut().unwrap().markers.push(mine.clone());
     h.app.cur_mut().unwrap().push_marker_step("Add Marker");
+    // saved as it is now, so "changed" means the import changed it (ISSUES #722: a file with no
+    // path counted as changed whatever happened)
+    let f = h.app.cur_mut().unwrap();
+    f.saved_pos = Some(f.hist_pos);
     let csv = crate::workflows::markers_from_csv("Name,Start,Duration\nA,1.0,0\nB,1.5,0\n");
     assert_eq!(csv.len(), 2, "(the CSV reads)");
     h.app.add_imported_markers(csv);
@@ -8048,8 +8109,14 @@ fn issue478_fit_end_never_shows_a_bare_ellipsis() {
     let name = "      X a long clip name that cannot fit";
     let w1 = p.layout_no_wrap("X\u{2026}".into(), font.clone(), egui::Color32::WHITE).size().x;
     for w in [w1 * 0.6, w1 * 0.9, w1 * 1.5, w1 * 3.0, w1 * 8.0] {
-        if let Some(s) = crate::ui_multi::fit_end(&p, name, font.clone(), w) {
+        let got = crate::ui_multi::fit_end(&p, name, font.clone(), w);
+        if let Some(s) = &got {
             assert!(s.trim_start().trim_end_matches('\u{2026}').trim() != "", "{w}: {s:?}");
+        }
+        // where letters fit, some are shown (ISSUES #723: a `fit_end` that always gave None
+        // passed)
+        if w >= w1 * 8.0 {
+            assert!(got.is_some(), "{w}: room for letters");
         }
     }
 }

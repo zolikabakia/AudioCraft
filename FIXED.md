@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSUES(121).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(110).md](ISSUES(110).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-16: 623 fixed**: 595 numbered issues (26 High, 270 Medium, 299 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-16: 634 fixed**: 606 numbered issues (26 High, 270 Medium, 310 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 27 | 70 |
 | Security and network | 2 | 24 | 20 | 46 |
 | MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 74 | 61 | 144 |
+| Files: open, import, export | 9 | 74 | 64 | 147 |
 | Effects and plug-ins | 5 | 36 | 41 | 82 |
-| Interface | 1 | 46 | 55 | 102 |
-| Tests and startup | 0 | 7 | 25 | 32 |
+| Interface | 1 | 46 | 56 | 103 |
+| Tests and startup | 0 | 7 | 30 | 37 |
 | Build and release | 0 | 12 | 15 | 27 |
 | CI | 1 | 3 | 4 | 8 |
-| Code quality | 0 | 0 | 17 | 17 |
+| Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **299** | **595** |
+| **All numbered** | **26** | **270** | **310** | **606** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1104,7 +1104,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
 - **Verified:** 2026-12-16: mutation: `env_target` without the range check before "no longer there" → `issue597_a_lane_without_a_usable_range_says_so` fails
-## Files: open, import, export (144: 9 High, 74 Medium, 61 Low)
+## Files: open, import, export (147: 9 High, 74 Medium, 64 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1992,6 +1992,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup; also part 6)
 - **Fixed:** 2026-12-16, 0.36.6: `parse_lenient` renames `video_decoder_exe` to `converter_ffmpeg` before its per-field check. Test: `issue724_the_old_ffmpeg_path_survives_a_lenient_read`
 - **Verified:** 2026-12-16: mutation: the rename removed → the test fails
+
+### 656. AAC exports are rounded to whole milliseconds (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.7: `m4a_bytes` sets the movie timescale to the sample rate and the edit's length to the frames. Test: `issue656_an_m4a_export_keeps_its_exact_length` (48,023 frames read back exactly)
+- **Verified:** 2026-12-16: mutation: the movie timescale left at 1000 → the test fails
+
+### 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.7: FFmpeg's stderr goes through `converter::error_tail` (`read_capped` up to 64 MB, the last 8 KB kept, decoded with `from_utf8_lossy`), handed over on a channel waited on for 2 s at most. Test: `issue678_ffmpeg_errors_keep_their_last_line`
+- **Verified:** 2026-12-16: mutation: a strict UTF-8 decode again → the test fails
+
+### 711. The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: the packet sound loop reserves each channel at its cap with `try_reserve_exact` after `ensure_room`, refusing with a message. Test: by reading (an allocation's growth can't be watched in a test)
+- **Verified:** 2026-12-16: code review: `decode_sound` in movie.rs reserves before the loop; the loop stops at the cap
 ## Effects and plug-ins (82: 5 High, 36 Medium, 41 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
@@ -2493,7 +2511,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-13, 0.32.13: The by-place fallback (`rack::lane_target`) also needs the effect now in the slot to be new, and compares plug-ins by id (`lane_kind`). In the example A was removed, so its lanes go with it (the rule for a removed effect) rather than to C; B keeps its own. Test: `issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind` (both parts fail when undone)
 - **Verified:** 2026-12-16: mutation (again, on today's code): the by-place fallback without the new-effect check → `issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind` fails
-## Interface (102: 1 High, 46 Medium, 55 Low)
+## Interface (103: 1 High, 46 Medium, 56 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3109,7 +3127,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Match Loudness keys its cache by the file's audio version (`f.version`), which every edit raises.. Test: `issue620_match_loudness_follows_the_version`
 - **Verified:** 2026-12-16: mutation: Match Loudness's cache key not following the version → `issue620_match_loudness_follows_the_version` fails
-## Tests and startup (32: 7 Medium, 25 Low)
+
+### 636. Export Video with Mix can replace an existing video without asking (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-16, 0.36.7: when the extension added after the save dialog makes the name of a file that exists, Export Video with Mix refuses with a message (the dialog asked about the typed name only). Test: `tests_app::a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about`
+- **Verified:** 2026-12-16: mutation: the check removed → the test fails (the video there was replaced)
+## Tests and startup (37: 7 Medium, 30 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3304,6 +3328,36 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 - **Fixed:** 2026-12-16, 0.36.6: under `cfg(test)` `peakcache::cache_dir` is a folder of this run in the temporary folder, so the tests never prune the person's media cache (the prefs restore of `peak_files_are_cached_and_pruned` on a panic is left: it only matters to a failing run). Test: `issue655_the_tests_have_their_own_media_cache`
 - **Verified:** 2026-12-16: mutation: the real cache folder under test again → the test fails
+
+### 712. item36's rewrite can't fail: its source fails before the partial file is made (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: item36 also exports a real video onto a folder holding a file: the rename fails after the partial file is written, and the test checks it is cleaned up and the folder kept. Test: `item36_a_failed_video_export_keeps_the_old_file`
+- **Verified:** 2026-12-16: mutation: the failed rename's `remove_file(&partial)` removed → the test fails
+
+### 714. issue369's rewrite can't fail for the errors it names (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: issue369's test now uses a stereo file with a spike per part and channel, asserts the overview covers the audio (so `range` reads it, not the samples), and checks every range both holds the samples' extremes and stays within half its length of them. Test: `issue369_long_peaks_are_built_in_order`
+- **Verified:** 2026-12-16: mutation, two builds: the channel stride broken → the test fails; the overview read 100,000 frames early → the test fails. (The thread bound #369 fixed is still checked by reading only.)
+
+### 721. item56's huge-level-count case passes on the header checksum, not on the count (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: item56 makes the header checksum again after patching the level count, so the count check itself is what refuses it. Test: `item56_a_damaged_peak_cache_is_refused`
+- **Verified:** 2026-12-16: mutation: craft-audio's level-count comparison removed (in a scratch edit of the vendored copy, restored) → the test fails
+
+### 722. issue546's "the file counts as changed" assert can never fail (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: issue546 marks the file saved before the import, so "changed" can only come from the import. Test: `issue546_imported_markers_are_one_undo_step`
+- **Verified:** 2026-12-16: mutation: Import Markers leaving the file marked saved → the test fails
+
+### 723. issue478's check sits inside `if let Some(..)`, so a `fit_end` that always returns None passes (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: issue478 expects a shortened name where letters fit. Test: `issue478_fit_end_never_shows_a_bare_ellipsis`
+- **Verified:** 2026-12-16: mutation: `fit_end` always None → the test fails
 ## Build and release (27: 12 Medium, 15 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
@@ -3521,7 +3575,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 2026-12-13, 0.32.13: A failed clippy build counts as run only when one of its errors is in the project's own code. Test: the report script fed a vendor-only error says it did not run, an own-code error that it ran
 - **Verified:** 2026-12-16: code review: `.github/review-report.py` counts a failed clippy build as run only when an error is in the project's own code (`own_errors > 0`), vendor paths skipped
-## Code quality (17: 17 Low)
+## Code quality (19: 19 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -3627,6 +3681,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 - **Fixed:** 2026-12-16, 0.36.6: one `#[cfg(test)]` on `mod tests;`. Test: none
 - **Verified:** 2026-12-16: code review: main.rs
+
+### 666. New functions took other functions' doc comments (curve_editor, migrate) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine; also part 5)
+- **Fixed:** 2026-12-16, 0.36.7: `move_curve_point` and `curve_editor`, and `OLD_IDS` and `migrate`, each carry their own doc comment. Test: none (comments)
+- **Verified:** 2026-12-16: code review: dsp.rs and craftfx.rs
+
+### 676. Doc comments in ffmpeg.rs describe the wrong function or removed code (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.7: ffmpeg.rs: `private_dir` has its own comment (no longer on `private_root`), `fetch_args` says 20 s to connect, `swap_in` no longer names the removed `builds_in`, `trusted` no longer mentions an own-folder exemption. Test: none (comments)
+- **Verified:** 2026-12-16: code review: ffmpeg.rs
 ## Dependencies (1: 1 Low)
 
 ### 13. Dependencies: one advisory to fix, some to watch (Low)

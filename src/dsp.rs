@@ -6690,8 +6690,6 @@ pub(crate) fn leveler_curve(x: f32, target: f32, max_gain: f32) -> f32 {
     x + crate::audio::fit(target - x, -g, g).min(0.0)
 }
 
-/// Editable curve of points in data space (frequency or time on x). Drag a point to move it,
-/// double-click empty space to add one, double-click a point to remove it (two always stay).
 /// Point `i` of a sorted curve moved to `to`, its frequency kept between its neighbours': the
 /// points are sorted again every frame while a drag keeps its index, so a point dragged past a
 /// neighbour made the neighbour jump to the pointer and lose its value (ISSUES #529).
@@ -6703,6 +6701,8 @@ pub fn move_curve_point(points: &mut [(f32, f32)], i: usize, to: (f32, f32)) {
     }
 }
 
+/// Editable curve of points in data space (frequency or time on x). Drag a point to move it,
+/// double-click empty space to add one, double-click a point to remove it (two always stay).
 pub fn curve_editor(
     ui: &mut egui::Ui,
     points: &mut Vec<(f32, f32)>,

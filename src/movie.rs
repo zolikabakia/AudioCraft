@@ -483,6 +483,11 @@ impl Movie {
         let mut ch: Vec<Vec<f32>> = vec![Vec::new(); chs];
         let cap = most_secs.min(MAX_SECONDS) * rate as f64;
         crate::audio::ensure_room((cap * chs as f64 * 4.0) as u64)?;
+        // each channel asked for at its most at once: grown by doubling, a long sound needed two
+        // to three times the room checked (FIXED #317's rule; ISSUES #711)
+        for v in ch.iter_mut() {
+            v.try_reserve_exact(cap as usize + 8192).map_err(|_| "Not enough memory to read this video's sound.".to_string())?;
+        }
         let mut failed = 0usize;
         for read in &packets {
             if cancel.load(Ordering::Relaxed) {

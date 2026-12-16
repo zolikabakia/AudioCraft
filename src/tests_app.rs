@@ -796,6 +796,38 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 /// The whole way, as the person goes: Export Video with Mix, the window's Export button, a save
 /// name typed without an extension. A progress window shows while it is written, the video
 /// file is there afterwards (with the extension added), and a window says where it went.
+/// ISSUES #636: a name typed without its extension, where the extension AudioCraft adds makes
+/// the name of a video that is there, replaces nothing: the export says so instead.
+#[test]
+fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
+    use crate::app::Dialog;
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    let dir = std::env::temp_dir().join(format!("audiocraft-video-taken-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let clip = dir.join("clip.mp4");
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
+    let taken = dir.join("final.mp4");
+    std::fs::write(&taken, b"the earlier export").unwrap();
+    let mut h = Harness::new(true, true);
+    h.frames(2);
+    let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 });
+    media.complete = true;
+    h.app.video = VideoState::Ready(Box::new(media));
+    h.app.session.as_mut().unwrap().selection = Some((0.5, 1.5));
+    let ctx = h.ctx.clone();
+    h.app.exec("file.export_video", &ctx).expect("the window opens");
+    h.frames(2);
+    h.app.extra.test_save_path = Some(dir.join("final"));
+    let r = find_all_named(&mut h, "Export...").into_iter().next().expect("the Export button");
+    h.click(r.center());
+    h.frames(3);
+    assert!(h.app.extra.video_export.is_none(), "no export started");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"the earlier export", "the video there is kept");
+    let said = matches!(&h.app.dialog, Some(Dialog::Message(_, b)) if b.contains("already exists")) || h.app.status.contains("already exists");
+    assert!(said, "it says why: {:?} / {}", h.app.dialog.as_ref().map(|_| "a dialog"), h.app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     use crate::app::Dialog;

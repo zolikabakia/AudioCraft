@@ -50,7 +50,7 @@ pub(crate) fn exe_name() -> &'static str {
     }
 }
 
-/// On Unix, a program to run outside AudioCraft's own folder must belong to the person running
+/// On Unix, a program to run must belong to the person running
 /// AudioCraft (its effective user id, never `$HOME`'s owner) or to root and be writable by no
 /// one else, and so must every folder above it: one planted by another account is refused
 /// (REVIEW items 26, 191). A link (Homebrew's `bin/ffmpeg` leads into its `Cellar`) is followed:
@@ -278,7 +278,6 @@ pub fn exe_below(folder: &Path, depth: usize) -> Option<PathBuf> {
     dirs.iter().find_map(|d| exe_below(d, depth - 1))
 }
 
-/// The decoders folder for a download, made private to the person (mode 0700 on Unix).
 /// The decoders folder and AudioCraft's data folder above it, only the person's: made under
 /// the umask (0775 with 002), the data folder failed `trusted()` for every build below it
 /// (ISSUES.md #507).
@@ -294,6 +293,8 @@ pub(crate) fn private_root(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder `dest` for a download (a staging folder), made private to the person, with the
+/// folder it is in (mode 0700 on Unix).
 fn private_dir(dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
     #[cfg(unix)]
@@ -333,7 +334,7 @@ pub fn read_capped(r: &mut impl std::io::Read, cap: usize, mut each: impl FnMut(
     }
 }
 
-/// curl's arguments for downloading `size` bytes: https only (redirects too), a minute to
+/// curl's arguments for downloading `size` bytes: https only (redirects too), 20 s to
 /// connect, stopped below 1 KB/s for a minute, at most 1 GB, and in all at most the time `size`
 /// takes at 4 KB/s plus ten minutes (an hour at least), so a redirect or a misbehaving proxy can
 /// never stream into the data folder until the disk is full (REVIEW item 69, ISSUES #384). A
@@ -420,7 +421,7 @@ pub(crate) fn swap_in(stage: &Path, dest: &Path, runs: &dyn Fn(&Path) -> bool) -
         return Err("The downloaded decoder does not run on this computer, so it was not installed; the one already there was kept.".into());
     }
     let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    // beside the builds, hidden (`builds_in` never lists a name starting with '.')
+    // beside the builds, hidden (a name starting with '.', which no build has)
     let old = dest.with_file_name(format!(".{name}.old"));
     let _ = std::fs::remove_dir_all(&old);
     let had_old = dest.exists();
