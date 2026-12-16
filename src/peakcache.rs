@@ -16,6 +16,10 @@ const OLD_EXT: &str = "acpk";
 
 /// Where the peak files live.
 pub fn cache_dir() -> PathBuf {
+    // the tests' own folder: they pruned the person's real media cache (ISSUES #655)
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("ac-test-media-cache-{}", std::process::id()));
+    }
     crate::prefs::temp_dir().join("AudioCraft Media Cache")
 }
 

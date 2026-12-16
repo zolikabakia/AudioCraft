@@ -926,7 +926,6 @@ impl App {
         let mut open = true;
         let mut want_editor = false;
         let title = format!("Rack Effect - {}", slots[i].effect.name());
-        let mut __shut = false;
         crate::cw::tool_window(ctx, &title, &format!("rack_effect_{i}"), &mut open, egui::vec2(560.0, 520.0), |ui| {
                 let s = &mut slots[i];
                 // presets of this effect: its defaults, the person's saved ones, or (Custom),
@@ -1024,7 +1023,6 @@ impl App {
                     });
                 });
             });
-        if __shut { open = false; }
         if slots[i] != orig {
             self.rack_set(t, slots.clone(), None);
         }

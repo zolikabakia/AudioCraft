@@ -20,7 +20,6 @@ pub const UNREADABLE_EXTS: &[(&str, &str, bool)] = &[
     ("wmv", "WMV video", true),
     ("asf", "ASF (Windows Media) files", true),
     ("flv", "FLV (Flash Video) files", true),
-    ("f4v", "F4V (Flash Video) files", true),
     ("amr", "AMR sound", false),
     ("awb", "AMR-WB sound", false),
     ("rm", "RealMedia files", true),
@@ -370,7 +369,16 @@ pub struct Build {
 
 /// The builds for this system. macOS has none (use your own, e.g. from Homebrew).
 pub fn builds() -> &'static [Build] {
-    builds_for(std::env::consts::OS)
+    builds_on(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// [`builds_for`] on a processor as `std::env::consts::ARCH` names it: the Linux build is for
+/// x86_64 only (a Raspberry Pi downloaded 41 MB it could not run; ISSUES #680).
+pub fn builds_on(os: &str, arch: &str) -> &'static [Build] {
+    if os == "linux" && arch != "x86_64" {
+        return &[];
+    }
+    builds_for(os)
 }
 
 /// [`builds`] for an operating system as `std::env::consts::OS` names it.
@@ -456,8 +464,15 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
             let _ = child.wait();
             return Err(CANCELLED.into());
         }
-        if let Ok(Some(st)) = child.try_wait() {
-            break st;
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {}
+            // the status can't be read (on Unix, reaped elsewhere): an error, not a loop for
+            // ever (ISSUES #673)
+            Err(e) => {
+                let _ = child.kill();
+                return Err(format!("The download could not be followed (curl): {e}"));
+            }
         }
         let have = std::fs::metadata(&archive.0).map(|m| m.len()).unwrap_or(0);
         progress((have as f64 / b.size.max(1) as f64).min(0.99) as f32 * 0.9);

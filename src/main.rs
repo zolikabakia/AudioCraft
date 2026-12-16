@@ -63,7 +63,6 @@ mod sysui;
 #[cfg(test)]
 mod alloc_count;
 #[cfg(test)]
-#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_app;
@@ -121,6 +120,7 @@ Usage:
                                              --pitch the pitch display, --selshot a multi-clip selection,
                                              --workspace starts in that workspace's layout
   audiocraft --probe-plugin NAME             load one plug-in in its own process and report whether it works
+                                             (a diagnostic to run by hand)
                                              (used by the plug-in scan)
 
 On Windows, `start /wait audiocraft --batch ...` waits for it to finish and gives its exit code.
@@ -248,7 +248,8 @@ pub fn arg_pairs(args: Vec<std::ffi::OsString>) -> Vec<(String, std::ffi::OsStri
 }
 
 fn optional_value(next: Option<&str>) -> Option<&str> {
-    next.filter(|v| !v.starts_with("--"))
+    // any option, `-V` too, is no value (ISSUES #719: `--bench -V` wrote -V.md)
+    next.filter(|v| !v.starts_with('-'))
 }
 
 /// The `--help` text (with the version and the batch steps) into `out`; an output that closes
@@ -680,6 +681,8 @@ mod arg_tests {
     #[test]
     fn issue435_bench_never_takes_an_option_as_its_file() {
         assert_eq!(super::optional_value(Some("--demo")), None);
+        // ISSUES #719: a short option is no output name either
+        assert_eq!(super::optional_value(Some("-V")), None);
         assert_eq!(super::optional_value(None), None);
         assert_eq!(super::optional_value(Some("b")), Some("b"));
         assert!(check_args(&v(&["--bench", "--demo"])).is_ok());

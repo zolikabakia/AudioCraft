@@ -320,6 +320,8 @@ pub fn read_capped(r: &mut impl std::io::Read, cap: usize, mut each: impl FnMut(
     while total < cap {
         let want = buf.len().min(cap - total);
         match r.read(&mut buf[..want]) {
+            // a signal during the read is retried, as std's readers do (ISSUES #681)
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 total += n;

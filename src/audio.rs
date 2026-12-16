@@ -870,7 +870,8 @@ fn wav_bytes(d: &AudioData, bits: u16, float: bool) -> Result<Vec<u8>, String> {
         out.reserve(data_len);
         for i in 0..n {
             for c in &d.ch {
-                out.extend_from_slice(&c[i].to_le_bytes());
+                // a channel shorter than the first is silence there, never a panic (ISSUES #654)
+                out.extend_from_slice(&c.get(i).copied().unwrap_or(0.0).to_le_bytes());
             }
         }
         return Ok(out);
@@ -1137,7 +1138,7 @@ fn flac_bytes(d: &AudioData, bits: u16) -> Result<Vec<u8>, String> {
     let mut planar = vec![Vec::with_capacity(d.frames()); d.channels()];
     for i in 0..d.frames() {
         for (c, ch) in d.ch.iter().enumerate() {
-            planar[c].push(quantize(ch[i], maxv, &mut dz) as f32 * scale);
+            planar[c].push(quantize(ch.get(i).copied().unwrap_or(0.0), maxv, &mut dz) as f32 * scale);
         }
     }
     let buf = AudioBuffer {
@@ -1391,8 +1392,27 @@ const LOSSY_TAGS: [(&str, &str, &str); 7] = [
 /// when there is none.
 pub fn id3_tag(meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
     let mut frames = Vec::new();
+    // ID3v2.3's TYER holds a year only: a full date gives its year there and its day and month
+    // in TDAT (DDMM); strict readers dropped a TYER of "2026-12-13" (ISSUES #657)
+    let mut tags: Vec<(&str, String)> = Vec::new();
     for (key, id, _) in LOSSY_TAGS {
         let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) else { continue };
+        if id == "TYER" {
+            let digits: Vec<&str> = v.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).collect();
+            match digits.as_slice() {
+                [y, m, d, ..] if y.len() == 4 && m.len() <= 2 && d.len() <= 2 => {
+                    tags.push(("TYER", y.to_string()));
+                    tags.push(("TDAT", format!("{d:0>2}{m:0>2}")));
+                }
+                [y, ..] if y.len() == 4 => tags.push(("TYER", y.to_string())),
+                _ => {}
+            }
+            continue;
+        }
+        tags.push((id, v.to_string()));
+    }
+    for (id, v) in &tags {
+        let (id, v) = (*id, v.as_str());
         // UTF-16 with a byte-order mark (encoding 1): any language survives
         let mut text: Vec<u8> = vec![0xFF, 0xFE];
         text.extend(v.encode_utf16().flat_map(u16::to_le_bytes));
@@ -1484,7 +1504,8 @@ const MP3_PRIMING: u64 = 1057;
 /// players that don't read it. `None` when the stream's first frame can't be read.
 pub fn mp3_info_frame(body: &[u8], frames: u64) -> Option<Vec<u8>> {
     use craft_audio::mpa;
-    let h = mpa::parse_header(body).ok().filter(|h| h.layer == 3)?;
+    // a free-format frame (no size in its header) has no room for the Info frame (ISSUES #664)
+    let h = mpa::parse_header(body).ok().filter(|h| h.layer == 3 && h.frame_bytes >= 4 + 32 + 36)?;
     let per = h.samples() as u64;
     // count the frames of the stream
     let mut n = 0u32;
@@ -1535,7 +1556,14 @@ fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String,
     wopts.compatible_brands.push(*b"M4A ");
     for (key, _, mp4) in LOSSY_TAGS {
         if let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
-            wopts.metadata.push((mp4.to_string(), v.to_string()));
+            // craft-media writes a text atom's length in 16 bits: a longer value (a comment up
+            // to 1 MiB) got a wrapped length and a broken file; it is cut at 65,535 bytes
+            // (ISSUES #658)
+            let mut end = v.len().min(u16::MAX as usize);
+            while !v.is_char_boundary(end) {
+                end -= 1;
+            }
+            wopts.metadata.push((mp4.to_string(), v[..end].to_string()));
         }
     }
     let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), wopts).map_err(|e| e.to_string())?;
@@ -1700,6 +1728,65 @@ mod codec_tests {
         let n = (rate as f32 * secs) as usize;
         let ch = (0..chs).map(|c| (0..n).map(|i| (i as f32 * 0.03 * (c + 1) as f32).sin() * 0.4).collect()).collect();
         AudioData { rate, ch }
+    }
+
+    /// ISSUES #654: ragged channels (one shorter than the first) save as silence there, as WAV
+    /// float, WAV integer and FLAC, never a panic.
+    #[test]
+    fn issue654_ragged_channels_save_without_a_panic() {
+        let d = AudioData { rate: 48000, ch: vec![vec![0.25; 10], vec![0.25; 5]] };
+        assert!(wav_bytes(&d, 32, true).is_ok());
+        assert!(wav_bytes(&d, 16, false).is_ok());
+        assert!(flac_bytes(&d, 16).is_ok());
+    }
+
+    /// ISSUES #657: a date goes into ID3v2.3 as its year (TYER) and its day and month (TDAT).
+    #[test]
+    fn issue657_the_mp3_year_tag_holds_a_year() {
+        let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let frame = |tag: &[u8], id: &[u8; 4]| -> Option<Vec<u8>> {
+            let at = tag.windows(4).position(|w| w == id)?;
+            let len = u32::from_be_bytes([tag[at + 4], tag[at + 5], tag[at + 6], tag[at + 7]]) as usize;
+            Some(tag[at + 10 + 3..at + 10 + len].to_vec()) // encoding byte and BOM skipped
+        };
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("Date".to_string(), "2026-12-13".to_string());
+        let tag = id3_tag(&meta);
+        assert_eq!(frame(&tag, b"TYER"), Some(utf16("2026")));
+        assert_eq!(frame(&tag, b"TDAT"), Some(utf16("1312")));
+        meta.insert("Date".to_string(), "1999".to_string());
+        let tag = id3_tag(&meta);
+        assert_eq!(frame(&tag, b"TYER"), Some(utf16("1999")));
+        assert_eq!(frame(&tag, b"TDAT"), None);
+    }
+
+    /// ISSUES #658: a tag value longer than an M4A text atom holds is cut, and the file reads
+    /// back whole.
+    #[test]
+    fn issue658_a_long_m4a_tag_keeps_the_file_whole() {
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("Title".to_string(), "Song".to_string());
+        meta.insert("Comment".to_string(), "x".repeat(70_000));
+        let d = AudioData { rate: 48000, ch: vec![vec![0.1; 4800]; 2] };
+        let p = tmp("long-tag.m4a");
+        save_with_meta(&p, &d, 16, false, false, &meta).expect("saved");
+        let src = craft_media::FileReader::open(&p).expect("opens");
+        assert!(craft_media::isobmff::open(&src).is_ok(), "the MP4 structure is whole");
+        // the comment atom's own text length agrees with its size (8 bytes of header, then a
+        // 16-bit length and a language, then the text): a wrapped length broke that
+        let bytes = std::fs::read(&p).unwrap();
+        let at = bytes.windows(4).position(|w| w == b"\xa9cmt").expect("a comment atom");
+        let size = u32::from_be_bytes([bytes[at - 4], bytes[at - 3], bytes[at - 2], bytes[at - 1]]) as usize;
+        let len = u16::from_be_bytes([bytes[at + 4], bytes[at + 5]]) as usize;
+        assert_eq!(size, 8 + 4 + len, "the comment's length is its size");
+        assert!(load(&p).is_ok_and(|l| l.data.frames() > 0), "and it plays");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// ISSUES #664: a free-format first frame gets no Info frame (it panicked).
+    #[test]
+    fn issue664_a_free_format_frame_gets_no_info_frame() {
+        assert_eq!(mp3_info_frame(&[0xFF, 0xFB, 0x00, 0x00], 0), None);
     }
 
     /// ISSUES #648: an AIFF is built in one buffer asked for once (its capacity is its length),

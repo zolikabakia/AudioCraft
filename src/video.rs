@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 /// Common video containers accepted by the import dialog and drag/drop.
 pub const VIDEO_EXTS: &[&str] = &[
     "mp4", "mov", "m4v", "mkv", "avi", "webm", "mpeg", "mpg", "wmv", "flv", "ts", "mts", "3gp",
-    "ogv",
+    "ogv", "f4v",
 ];
 
 pub fn is_video_path(p: &Path) -> bool {

@@ -4151,6 +4151,66 @@ fn issue369_long_peaks_are_built_in_order() {
     assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
 }
 
+/// ISSUES #655: the tests' media cache is a folder of this run, never the person's own.
+#[test]
+fn issue655_the_tests_have_their_own_media_cache() {
+    let d = crate::peakcache::cache_dir();
+    assert!(d.to_string_lossy().contains(&std::process::id().to_string()), "{}", d.display());
+    assert!(!d.ends_with("AudioCraft Media Cache"));
+}
+
+/// ISSUES #680: the Linux FFmpeg build is offered only on x86_64.
+#[test]
+fn issue680_arm_linux_is_offered_no_amd64_build() {
+    assert!(crate::converter::builds_on("linux", "aarch64").is_empty());
+    assert!(!crate::converter::builds_on("linux", "x86_64").is_empty());
+    assert!(!crate::converter::builds_on("windows", "x86_64").is_empty());
+}
+
+/// ISSUES #681: an interrupted read is tried again: all the output arrives.
+#[test]
+fn issue681_an_interrupted_read_is_retried() {
+    struct Flaky(bool, std::io::Cursor<Vec<u8>>);
+    impl std::io::Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.0 {
+                self.0 = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            self.1.read(buf)
+        }
+    }
+    let mut r = Flaky(false, std::io::Cursor::new(b"ffmpeg version 9.1".to_vec()));
+    let mut got = Vec::new();
+    crate::ffmpeg::read_capped(&mut r, 1 << 16, |c| {
+        got.extend(c);
+        true
+    });
+    assert_eq!(got, b"ffmpeg version 9.1");
+}
+
+/// ISSUES #698: an F4V (ISO-BMFF with H.264 and AAC, which AudioCraft reads) is no file to
+/// convert.
+#[test]
+fn issue698_f4v_is_read_not_converted() {
+    let d = temp("issue698");
+    let p = d.join("clip.f4v");
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &p).unwrap();
+    assert_eq!(crate::converter::unreadable_quick(&p), None);
+    assert_eq!(crate::converter::needs_converting(&p), None);
+    assert!(crate::video::is_video_path(&p));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #724: an old preferences file read the lenient way keeps its FFmpeg path (it clashed
+/// with the new name and was dropped).
+#[test]
+fn issue724_the_old_ffmpeg_path_survives_a_lenient_read() {
+    let (p, bad) = crate::prefs::parse_lenient(r#"{"video_decoder_exe":"C:/t/ffmpeg.exe","undo_steps":"x"}"#);
+    assert_eq!(p.converter_ffmpeg, "C:/t/ffmpeg.exe");
+    assert!(!bad.iter().any(|b| b.contains("video_decoder_exe") || b.contains("converter_ffmpeg")), "{bad:?}");
+}
+
 /// ISSUES #703: a CraftLibs effect's presets are its own: its (Default) is the CraftLibs effect at
 /// its defaults, not the built-in effect of the same name, and a built-in's saved preset is not
 /// offered for it.

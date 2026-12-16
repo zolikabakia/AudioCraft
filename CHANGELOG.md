@@ -9,6 +9,27 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.6 (2026-12-16)
+
+### Fixed
+- **MP3 exports** write the year in the year tag (TYER) and the day and month in TDAT, which
+  strict players read; the full date in TYER was dropped by them (ISSUES #657).
+- **M4A exports with a very long comment** (over 64 KB) are no longer written with a broken
+  tag; the value is cut to what an M4A text tag holds (#658).
+- **F4V videos** open in AudioCraft instead of being sent to the converter (#698).
+- **Convert Unsupported Files** no longer offers the x86_64 FFmpeg build on ARM Linux (a
+  Raspberry Pi), a download that couldn't run there (#680); a download whose progress can't
+  be followed ends with a message instead of running on for ever (#673); a version check
+  interrupted by a signal is read again instead of failing (#681).
+- `--bench -V` prints the version instead of writing files named -V (#719, in part).
+- An old preferences file with a damaged setting keeps its FFmpeg path (#724).
+- Hardening: saving uneven channels and reading a free-format MP3 frame can't panic (#654,
+  #664); the tests no longer empty your own media cache (#655); --help and dead code tidied
+  (#708, #720, #725).
+
+### Issues list
+- 13 issues fixed and verified, in `FIXED.md`. `ISSUES(121).md`.
+
 ## 0.36.5 (2026-12-16)
 
 ### Issues list

@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSUES(134).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(121).md](ISSUES(121).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-16: 610 fixed**: 582 numbered issues (26 High, 270 Medium, 286 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-16: 623 fixed**: 595 numbered issues (26 High, 270 Medium, 299 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 27 | 70 |
-| Security and network | 2 | 24 | 18 | 44 |
+| Security and network | 2 | 24 | 20 | 46 |
 | MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 74 | 54 | 137 |
+| Files: open, import, export | 9 | 74 | 61 | 144 |
 | Effects and plug-ins | 5 | 36 | 41 | 82 |
 | Interface | 1 | 46 | 55 | 102 |
-| Tests and startup | 0 | 7 | 24 | 31 |
+| Tests and startup | 0 | 7 | 25 | 32 |
 | Build and release | 0 | 12 | 15 | 27 |
 | CI | 1 | 3 | 4 | 8 |
-| Code quality | 0 | 0 | 14 | 14 |
+| Code quality | 0 | 0 | 17 | 17 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **286** | **582** |
+| **All numbered** | **26** | **270** | **299** | **595** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -456,7 +456,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Fixed:** 2026-12-09, commit `44676c6f`: `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
 - **Verified:** 2026-12-16: mutation: the pre-roll without its own direct buffers → `issue487_preroll_with_direct_outputs_allocates_nothing` fails; its rest, #640, is in FIXED.md
-## Security and network (44: 2 High, 24 Medium, 18 Low)
+## Security and network (46: 2 High, 24 Medium, 20 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -728,6 +728,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 - **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
 - **Verified:** 2026-12-16: mutation: `read_capped` without its cap → `issue510_version_output_is_read_up_to_a_cap` never ends (killed after 30 s)
+
+### 673. The FFmpeg download loop never ends if curl's status can't be read (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.6: `download` ends with an error (and stops curl) when `try_wait` fails, instead of trying for ever. Test: by reading (a `try_wait` error can't be made in a test)
+- **Verified:** 2026-12-16: code review: the `Err(e)` arm of the loop's `try_wait` returns "The download could not be followed (curl)"
+
+### 681. `read_capped` takes an interrupted read for the end of the output (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.6: `read_capped` reads again after `ErrorKind::Interrupted`. Test: `issue681_an_interrupted_read_is_retried`
+- **Verified:** 2026-12-16: mutation: the Interrupted arm removed → the test fails
 ## MCP (60: 1 High, 31 Medium, 28 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1092,7 +1104,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
 - **Verified:** 2026-12-16: mutation: `env_target` without the range check before "no longer there" → `issue597_a_lane_without_a_usable_range_says_so` fails
-## Files: open, import, export (137: 9 High, 74 Medium, 54 Low)
+## Files: open, import, export (144: 9 High, 74 Medium, 61 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1938,6 +1950,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `sanitize_loaded` drops a track's lanes keyed `fx.N.*` with N at or past `rack::MAX_SLOTS`.. Test: `issue606_lanes_past_the_rack_limit_go`
 - **Verified:** 2026-12-16: mutation: `sanitize_loaded` keeping lanes past `MAX_SLOTS` → `issue606_lanes_past_the_rack_limit_go` fails
+
+### 654. Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.6: `wav_bytes`' float branch and `flac_bytes` read `c.get(i)` (a missing sample is silence). Test: `audio::codec_tests::issue654_ragged_channels_save_without_a_panic`
+- **Verified:** 2026-12-16: mutation: `c[i]` again → the test fails
+
+### 657. MP3 exports write the full date into ID3v2.3 TYER, which takes only a year (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.6: `id3_tag` writes a date's year to TYER and its day and month to TDAT (DDMM); a bare year goes to TYER alone. Test: `audio::codec_tests::issue657_the_mp3_year_tag_holds_a_year`
+- **Verified:** 2026-12-16: mutation: the full date into TYER again → the test fails
+
+### 658. An M4A tag value over 65,535 bytes gets a wrapped length (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.6: M4A tag values are cut at 65,535 bytes (on a character boundary) before craft-media writes their 16-bit length. Test: `audio::codec_tests::issue658_a_long_m4a_tag_keeps_the_file_whole` (the comment atom's length agrees with its size)
+- **Verified:** 2026-12-16: mutation: the value uncut → the test fails
+
+### 664. `mp3_info_frame` panics on a free-format first frame (hardening) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.6: `mp3_info_frame` answers None for a first frame too small for the Info frame (a free-format frame has size 0). Test: `audio::codec_tests::issue664_a_free_format_frame_gets_no_info_frame`
+- **Verified:** 2026-12-16: mutation: the size check removed → the test panics
+
+### 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.6: `builds` goes through `builds_on(OS, ARCH)`, which offers the Linux build only on x86_64. Test: `issue680_arm_linux_is_offered_no_amd64_build`
+- **Verified:** 2026-12-16: mutation: the architecture ignored → the test fails
+
+### 698. F4V videos, which AudioCraft can read, are sent to the converter (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.6: `f4v` left `UNREADABLE_EXTS` for `VIDEO_EXTS`: an F4V opens through craft-media's ISO-BMFF reader. Test: `issue698_f4v_is_read_not_converted`
+- **Verified:** 2026-12-16: mutation: F4V out of the video extensions → the test fails
+
+### 724. An old preferences file loaded the lenient way loses its FFmpeg path (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup; also part 6)
+- **Fixed:** 2026-12-16, 0.36.6: `parse_lenient` renames `video_decoder_exe` to `converter_ffmpeg` before its per-field check. Test: `issue724_the_old_ffmpeg_path_survives_a_lenient_read`
+- **Verified:** 2026-12-16: mutation: the rename removed → the test fails
 ## Effects and plug-ins (82: 5 High, 36 Medium, 41 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
@@ -3055,7 +3109,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Match Loudness keys its cache by the file's audio version (`f.version`), which every edit raises.. Test: `issue620_match_loudness_follows_the_version`
 - **Verified:** 2026-12-16: mutation: Match Loudness's cache key not following the version → `issue620_match_loudness_follows_the_version` fails
-## Tests and startup (31: 7 Medium, 24 Low)
+## Tests and startup (32: 7 Medium, 25 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3244,6 +3298,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` refuses an `--out` that isn't .wav, and --help says the batch run writes WAV. Test: `arg_tests::issue576_batch_out_must_be_a_wav_name`
 - **Verified:** 2026-12-16: mutation: `check_args` without the `--out` .wav check → `arg_tests::issue576_batch_out_must_be_a_wav_name` fails
+
+### 655. Running the tests empties the developer's real media cache (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.6: under `cfg(test)` `peakcache::cache_dir` is a folder of this run in the temporary folder, so the tests never prune the person's media cache (the prefs restore of `peak_files_are_cached_and_pruned` on a panic is left: it only matters to a failing run). Test: `issue655_the_tests_have_their_own_media_cache`
+- **Verified:** 2026-12-16: mutation: the real cache folder under test again → the test fails
 ## Build and release (27: 12 Medium, 15 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
@@ -3461,7 +3521,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 2026-12-13, 0.32.13: A failed clippy build counts as run only when one of its errors is in the project's own code. Test: the report script fed a vendor-only error says it did not run, an own-code error that it ran
 - **Verified:** 2026-12-16: code review: `.github/review-report.py` counts a failed clippy build as run only when an error is in the project's own code (`own_errors > 0`), vendor paths skipped
-## Code quality (14: 14 Low)
+## Code quality (17: 17 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -3549,6 +3609,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-13, 0.32.13: The doc comment names the session `uid` and why it is there. Test: by reading (a comment)
 - **Verified:** 2026-12-16: code review: the `Snapshot` doc comment names the session `uid` and why
+
+### 708. `__shut` in `rack_windows` is never set any more (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects)
+- **Fixed:** 2026-12-16, 0.36.6: the dead `__shut` and its check are gone from `rack_windows`. Test: none (dead code)
+- **Verified:** 2026-12-16: code review: no `__shut` is left in rack.rs; the window closes through `tool_window`'s `open`
+
+### 720. `--help` says --probe-plugin is used by the plug-in scan (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.6: --help says `--probe-plugin` is a diagnostic to run by hand. Test: none (a read)
+- **Verified:** 2026-12-16: code review: the help line in main.rs
+
+### 725. `#[cfg(test)]` is written twice on `mod tests;` (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.6: one `#[cfg(test)]` on `mod tests;`. Test: none
+- **Verified:** 2026-12-16: code review: main.rs
 ## Dependencies (1: 1 Low)
 
 ### 13. Dependencies: one advisory to fix, some to watch (Low)

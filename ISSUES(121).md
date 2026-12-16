@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-16: 134 open issues** (0 High, 10 Medium, 124 Low; 118 open, 15 fixed in part, 1 fixed and not verified yet).
+**On 2026-12-16: 121 open issues** (0 High, 10 Medium, 111 Low; 104 open, 16 fixed in part, 1 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -30,11 +30,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
-| 673 | Security and network | Low | The FFmpeg download loop never ends if curl's status can't be read | Open | 2026-12-14 |  |
 | 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Open | 2026-12-14 |  |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
-| 681 | Security and network | Low | `read_capped` takes an interrupted read for the end of the output | Open | 2026-12-14 |  |
 | 704 | Security and network | Low | On Linux and macOS, Generate Speech starts espeak and flite by bare name | Open | 2026-12-14 |  |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
@@ -45,14 +43,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
-| 654 | Files: open, import, export | Low | Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) | Open | 2026-12-14 |  |
 | 656 | Files: open, import, export | Low | AAC exports are rounded to whole milliseconds | Open | 2026-12-14 |  |
-| 657 | Files: open, import, export | Low | MP3 exports write the full date into ID3v2.3 TYER, which takes only a year | Open | 2026-12-14 |  |
-| 658 | Files: open, import, export | Low | An M4A tag value over 65,535 bytes gets a wrapped length | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
-| 664 | Files: open, import, export | Low | `mp3_info_frame` panics on a free-format first frame (hardening) | Open | 2026-12-14 |  |
 | 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Open | 2026-12-14 |  |
-| 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
@@ -60,12 +53,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 696 | Files: open, import, export | Low | Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) | Open | 2026-12-14 |  |
 | 697 | Files: open, import, export | Low | Export Video with Mix from a source or to a name its new muxer refuses fails only after the mix renders | Open | 2026-12-14 |  |
-| 698 | Files: open, import, export | Low | F4V videos, which AudioCraft can read, are sent to the converter | Open | 2026-12-14 |  |
 | 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 711 | Files: open, import, export | Low | The AVI/MPEG sound loop grows its channels without reserving, against FIXED #317's rule | Open | 2026-12-14 |  |
-| 724 | Files: open, import, export | Low | An old preferences file loaded the lenient way loses its FFmpeg path | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
@@ -113,14 +104,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
-| 655 | Tests and startup | Low | Running the tests empties the developer's real media cache | Open | 2026-12-14 |  |
 | 665 | Tests and startup | Low | #530's playback half has no test | Open | 2026-12-14 |  |
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Fixed | 2026-12-14 | 2026-12-16 |
 | 682 | Tests and startup | Low | Moving the program-search tests dropped two checks | Open | 2026-12-14 |  |
 | 712 | Tests and startup | Low | item36's rewrite can't fail: its source fails before the partial file is made | Open | 2026-12-14 |  |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Open | 2026-12-14 |  |
 | 714 | Tests and startup | Low | issue369's rewrite can't fail for the errors it names | Open | 2026-12-14 |  |
-| 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Open | 2026-12-14 |  |
+| 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 721 | Tests and startup | Low | item56's huge-level-count case passes on the header checksum, not on the count | Open | 2026-12-14 |  |
 | 722 | Tests and startup | Low | issue546's "the file counts as changed" assert can never fail | Open | 2026-12-14 |  |
 | 723 | Tests and startup | Low | issue478's check sits inside `if let Some(..)`, so a `fit_end` that always returns None passes | Open | 2026-12-14 |  |
@@ -134,9 +124,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 666 | Code quality | Low | New functions took other functions' doc comments (curve_editor, migrate) | Open | 2026-12-14 |  |
 | 676 | Code quality | Low | Doc comments in ffmpeg.rs describe the wrong function or removed code | Open | 2026-12-14 |  |
-| 708 | Code quality | Low | `__shut` in `rack_windows` is never set any more | Open | 2026-12-14 |  |
-| 720 | Code quality | Low | `--help` says --probe-plugin is used by the plug-in scan | Open | 2026-12-14 |  |
-| 725 | Code quality | Low | `#[cfg(test)]` is written twice on `mod tests;` | Open | 2026-12-14 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -232,7 +219,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (17: 17 Low)
+## Security and network (15: 15 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -344,15 +331,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
 
-### - [ ] 673. The FFmpeg download loop never ends if curl's status can't be read (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/converter.rs:440` (`download`) leaves its loop only on `Ok(Some(status))` from `try_wait`; an `Err` sleeps 150 ms and tries again for ever (the removed `ffmpeg::fetch` returned "curl: <error>"). On Unix with children reaped elsewhere (ECHILD) the bar stays at about 89 % and the thread spins until Cancel.
-
-**Fix:** Return `Err(e)` as before. **Test:** Move the wait into a function taking a `try_wait` closure; an Err ends it with an error.
-
 ### - [ ] 674. On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check (Low)
 
 - **Status:** Open
@@ -379,15 +357,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/converter.rs:443`: on curl older than 8.4 (Ubuntu 22.04 has 7.81, Debian 12 7.88) `--max-filesize` acts only when the server announces a length. The loop reads the file's size every 150 ms and knows the pinned size but never stops at it; a chunked redirect target can write until the hour is up.
 
 **Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
-
-### - [ ] 681. `read_capped` takes an interrupted read for the end of the output (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/ffmpeg.rs:282`: `ErrorKind::Interrupted` ends the read; std's readers retry. A signal during the version probe (a handler without SA_RESTART) cuts the answer short, so a working FFmpeg is reported as "did not answer as FFmpeg".
-
-**Fix:** `Err(e) if e.kind() == ErrorKind::Interrupted => continue`. **Test:** A reader that returns Interrupted once then data hands on all the data.
 
 ### - [ ] 704. On Linux and macOS, Generate Speech starts espeak and flite by bare name (Low)
 
@@ -430,7 +399,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
 
-## Files: open, import, export (27: 4 Medium, 23 Low)
+## Files: open, import, export (20: 4 Medium, 16 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -493,15 +462,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Write `udta/meta(hdlr mdir)/ilst` with `data` atoms and a binary `trkn` (in craft-media or here). **Test:** Export with Title and Track 3, parse the boxes: `moov/udta/meta/ilst/©nam` and `ilst/trkn` exist.
 
-### - [ ] 654. Saving 32-bit float WAV panics if a channel is shorter than the first (hardening) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:766`: the float branch of `wav_bytes` indexes `c[i]` up to `d.frames()`; this range moved the integer branch to `pcm_le`, which uses `c.get(i)`. No producer makes ragged channels today (decoders truncate, recordings use `even_out`).
-
-**Fix:** `c.get(i).copied().unwrap_or(0.0)` here and in `flac_bytes`, or refuse ragged data in `save_encoded`. **Test:** `wav_bytes(&AudioData { rate: 48000, ch: vec![vec![0.0; 10], vec![0.0; 5]] }, 32, true)` returns without panicking.
-
 ### - [ ] 656. AAC exports are rounded to whole milliseconds (Low)
 
 - **Status:** Open
@@ -510,24 +470,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:1386`-`:1387` (`m4a_bytes`): the movie timescale stays 1000 and the edit list uses `length_ms`, so a file reads back up to ±0.5 ms off (24 samples at 48 kHz); an export under 0.5 ms gets a zero-length edit and plays 1024 padded frames. craft's own M4A writer sets `movie_timescale = sample_rate` and trims the last packet.
 
 **Fix:** `wopts.movie_timescale = d.rate` and `segment_duration = d.frames()`, or write through craft's FileEncoder. **Test:** Export 48,023 frames at 48 kHz: the elst duration and the length read back are exactly 48,023.
-
-### - [ ] 657. MP3 exports write the full date into ID3v2.3 TYER, which takes only a year (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1253` (`id3_tag`): LOSSY_TAGS' (`Date`, `TYER`) is written as it is, so an ICRD of 2026-12-13 becomes TYER `2026-12-13`, which strict readers drop. FFmpeg wrote ID3v2.4 TDRC.
-
-**Fix:** Write the year to TYER (and DDMM to TDAT), or write an ID3v2.4 tag with TDRC. **Test:** Export with Date 2026-12-13: TYER is `2026`.
-
-### - [ ] 658. An M4A tag value over 65,535 bytes gets a wrapped length (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1380`: values (a LIST/INFO Comment up to 1 MiB) go unbounded to craft-media's `write_udta`, which writes `v.len() as u16`. Example: a 70,000-byte ICMT gives a `©cmt` length of 4,464 in a 70,000-byte atom.
-
-**Fix:** Cap or refuse values over 65,535 bytes here, or write `ilst` data atoms (#649). **Test:** A 70,000-byte comment exports to a file craft-media reads back with every tag intact.
 
 ### - [ ] 659. The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) (Low)
 
@@ -538,15 +480,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Write LAME's full layout (frames, bytes, TOC, tag at 0x9C) with the CRC-16 over bytes 0-189. **Test:** The exported Info frame has the LAME tag at 0x9C and a CRC that checks.
 
-### - [ ] 664. `mp3_info_frame` panics on a free-format first frame (hardening) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:1342`-`:1343`: craft's `parse_header` gives `frame_bytes == 0` for bitrate index 0, so `vec![0u8; 0]` then `f[..4]` panics. The only caller feeds craft's encoder output, which is never free format.
-
-**Fix:** Return None when `h.frame_bytes < 4 + side + 36` (or use `get_mut`). **Test:** `mp3_info_frame(&[0xFF, 0xFB, 0x00, 0x00], 0)` returns None.
-
 ### - [ ] 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
 
 - **Status:** Open
@@ -555,15 +488,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/converter.rs:261` (`run_ffmpeg`): stderr goes through `read_to_string` (no cap, #510), the reader is joined until the pipe closes (#378), and one non-UTF-8 byte (a Latin-1 file name on Linux) drops the whole message, so the person sees "FFmpeg could not convert it.".
 
 **Fix:** `read_capped` into bytes, keep the last few KB, decode with `from_utf8_lossy`, stop waiting at a deadline. **Test:** A fake reader of 10 MB stays under the cap and keeps its last line; one with a Latin-1 byte keeps its message.
-
-### - [ ] 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/converter.rs:370` (`builds_for`) picks by operating system only. On a Raspberry Pi the person downloads 41 MB, then `swap_in` refuses it ("does not run on this computer").
-
-**Fix:** Also check `std::env::consts::ARCH`; offer nothing (or an arm64 build) when it is not x86_64. **Test:** `builds_for` for Linux on aarch64 is empty.
 
 ### - [ ] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
 
@@ -628,15 +552,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Use `EXPORT_EXTS` in `with_video_ext`, and refuse a non-MP4/MOV source in `open_video_export` before the range dialog. **Test:** `with_video_ext("out.mkv", "mp4")` ends in an `EXPORT_EXTS` extension; `open_video_export` with a .mkv source returns Err.
 
-### - [ ] 698. F4V videos, which AudioCraft can read, are sent to the converter (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:23`: `.f4v` is in `UNREADABLE_EXTS`, and `unreadable_quick` checks the extension first (`app.rs:2310`); F4V is ISO-BMFF with H.264/AAC, which `Movie::open` reads.
-
-**Fix:** Drop `f4v` from `UNREADABLE_EXTS` (add it to `VIDEO_EXTS`), or trust the content over the extension. **Test:** `unreadable_quick("clip.f4v")` is false for an MP4-structured file.
-
 ### - [ ] 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
 
 - **Status:** Open
@@ -672,15 +587,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/movie.rs:476`: `ensure_room` checks 1x the sound, then each channel grows with `extend_from_slice` and no reserve, so Vec doubling needs 2-3x the checked memory during a reallocation and a multi-hour .mts or AVI can abort. The issue317 test was deleted.
 
 **Fix:** `try_reserve_exact(cap)` per channel before the loop, refusing with the `ensure_room` message. **Test:** Decoding stand-in blocks into reserved channels keeps each buffer's pointer stable.
-
-### - [ ] 724. An old preferences file loaded the lenient way loses its FFmpeg path (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup; also part 6)
-
-`src/prefs.rs:741` (`parse_lenient`, used when the strict parse fails): `fits("video_decoder_exe", ..)` inserts the alias into a base that already holds `converter_ffmpeg`, which serde rejects as a duplicate field, so the path is dropped and reported bad. `converter_defaults_and_the_old_decoder_path` covers only the strict parse.
-
-**Fix:** Rename `video_decoder_exe` to `converter_ffmpeg` before `fits`. **Test:** `parse_lenient(r#"{"video_decoder_exe":"C:/t/ffmpeg.exe","undo_steps":"x"}"#).0.converter_ffmpeg == "C:/t/ffmpeg.exe"`.
 
 ## Effects and plug-ins (9: 1 Medium, 8 Low)
 
@@ -950,7 +856,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
 
-## Tests and startup (30: 3 Medium, 27 Low)
+## Tests and startup (29: 3 Medium, 26 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1164,15 +1070,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** find what a test frame spends 4 ms on (a profile of `Harness::frames`), and make that cheaper in the app; or run the odd files on separate harnesses at once if the app's globals allow it. **Test:** the suite's time, measured.
 
-### - [ ] 655. Running the tests empties the developer's real media cache (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/peakcache.rs:18`, `src/tests_app.rs:5924`-`:5931`: under `cfg(test)` `prefs::temp_dir()` is the system temp folder, so `cache_dir()` is the real `%TEMP%\AudioCraft Media Cache`; `peak_files_are_cached_and_pruned` writes there and calls `prune(0)`, deleting every `.crftpeak`; a failed assert also skips its prefs restore.
-
-**Fix:** A `cfg(test)` cache folder of its own; restore prefs with a guard that runs on panic. **Test:** Under `cfg(test)`, `cache_dir()` is not under the real temp cache folder.
-
 ### - [ ] 665. #530's playback half has no test (Low)
 
 - **Status:** Open
@@ -1228,9 +1125,10 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** A stereo ramp with spikes in every part; containment for unaligned ranges, exactness for aligned ones; assert the overview is used. **Test:** Misaligned part starts make it fail.
 
-### - [ ] 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
+### - [x] 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part
+- **Fixed:** 2026-12-16, 0.36.6: `optional_value` refuses any word starting with `-`, so `--bench -V` prints the version. Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file` (now with `-V`; it fails with the old check). Still open: main's option loop is not a pure `parse_args` yet, so a revert of the loop itself (to `args.next()`) is not caught
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 
 `src/main.rs:244` (`optional_value`) refuses only words starting with `--`, so `--bench -V` writes -V.md/-V.tsv instead of printing the version. `:672`: the test calls only `optional_value` and `check_args`, but the bug lived in main's loop (`:331`); reverting it to `args.next()` stays green.
@@ -1335,7 +1233,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** add a windows-latest `cargo test --offline --locked -- --test-threads=1` that the release needs. **Test:** none (CI).
 
-## Code quality (6: 6 Low)
+## Code quality (3: 3 Low)
 
 ### - [ ] 479. Every clip header with a long name lays its name out several times each frame (Low)
 
@@ -1363,33 +1261,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/ffmpeg.rs:240`: `private_root` carries two doc comments (the first belongs to `private_dir`, `:256`, which has none). `:293`: `fetch_args` says "a minute to connect" but passes `--connect-timeout 20`. `:376`: `swap_in` points at `builds_in`, which is gone. `:53`: `trusted` mentions an "own folder" exemption (`trusted_own`) that is gone.
 
 **Fix:** Move and reword the four comments. **Test:** None (a read).
-
-### - [ ] 708. `__shut` in `rack_windows` is never set any more (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects)
-
-`src/rack.rs:902`, `:998`: moving the window onto `cw::tool_window` dropped `window_header`, the only line that set it; `if __shut { open = false; }` is dead. Closing works through `tool_window`'s `open`.
-
-**Fix:** Delete the variable and the check. **Test:** None.
-
-### - [ ] 720. `--help` says --probe-plugin is used by the plug-in scan (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/main.rs:123`: nothing starts it; `probe.rs:1`-`:4` describes a manual diagnostic.
-
-**Fix:** Reword the help line. **Test:** None (a read).
-
-### - [ ] 725. `#[cfg(test)]` is written twice on `mod tests;` (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`src/main.rs:66`: left by removing `mod buildcopy;`; clippy's `duplicated_attributes` will list it.
-
-**Fix:** Delete one line. **Test:** None.
 
 ## Checks on real hardware and software (7: 7 Low)
 

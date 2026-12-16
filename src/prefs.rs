@@ -744,6 +744,9 @@ pub fn parse_lenient(text: &str) -> (Prefs, Vec<String>) {
         serde_json::from_value::<Prefs>(serde_json::Value::Object(one)).is_ok()
     };
     for (k, v) in file {
+        // the old name of the FFmpeg path: under it, it clashed with the default's
+        // `converter_ffmpeg` and was dropped (ISSUES #724)
+        let k = if k == "video_decoder_exe" { "converter_ffmpeg".to_string() } else { k };
         if fits(&k, &v) {
             merged.insert(k, v);
         } else if let serde_json::Value::Object(entries) = &v {
