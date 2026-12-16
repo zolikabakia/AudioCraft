@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSUES(220).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(134).md](ISSUES(134).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-16: 524 fixed**: 496 numbered issues (26 High, 270 Medium, 200 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-16: 610 fixed**: 582 numbered issues (26 High, 270 Medium, 286 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 27 | 70 |
-| Security and network | 2 | 24 | 15 | 41 |
-| MCP | 1 | 31 | 15 | 47 |
-| Files: open, import, export | 9 | 74 | 43 | 126 |
-| Effects and plug-ins | 5 | 36 | 28 | 69 |
-| Interface | 1 | 46 | 29 | 76 |
-| Tests and startup | 0 | 7 | 19 | 26 |
-| Build and release | 0 | 12 | 12 | 24 |
-| CI | 1 | 3 | 1 | 5 |
-| Code quality | 0 | 0 | 5 | 5 |
+| Security and network | 2 | 24 | 18 | 44 |
+| MCP | 1 | 31 | 28 | 60 |
+| Files: open, import, export | 9 | 74 | 54 | 137 |
+| Effects and plug-ins | 5 | 36 | 41 | 82 |
+| Interface | 1 | 46 | 55 | 102 |
+| Tests and startup | 0 | 7 | 24 | 31 |
+| Build and release | 0 | 12 | 15 | 27 |
+| CI | 1 | 3 | 4 | 8 |
+| Code quality | 0 | 0 | 14 | 14 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **200** | **496** |
+| **All numbered** | **26** | **270** | **286** | **582** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -456,7 +456,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Fixed:** 2026-12-09, commit `44676c6f`: `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
 - **Verified:** 2026-12-16: mutation: the pre-roll without its own direct buffers → `issue487_preroll_with_direct_outputs_allocates_nothing` fails; its rest, #640, is in FIXED.md
-## Security and network (41: 2 High, 24 Medium, 15 Low)
+## Security and network (44: 2 High, 24 Medium, 18 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -710,7 +710,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 - **Fixed:** 2026-12-15, 0.36.3: `fetch_args(size)` gives curl a total time of the size at 4 KB/s plus ten minutes, at least an hour. Test: `issue672_the_download_time_limit_fits_a_slow_line`
 - **Verified:** 2026-12-15: mutation: a fixed hour again → the test fails
-## MCP (47: 1 High, 31 Medium, 15 Low)
+
+### 384. A decoder download has no size or total-time limit (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-13, 0.32.13: curl gets `--max-filesize 1073741824` and `--max-time 3600` (`ffmpeg::fetch_args`). Test: `issue384_downloads_have_size_and_time_limits`
+- **Verified:** 2026-12-16: mutation: `fetch_args` without `--max-filesize` → `issue384_downloads_have_size_and_time_limits` fails
+
+### 385. A hash-only line in a checksum list is taken for any file (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-13, 0.32.12: A hash-only line counts only when the list has a single non-empty line. Test: `issue385_a_bare_hash_only_counts_alone`
+- **Verified:** 2026-12-16: mutation: a bare hash taken for any file again → `issue385_a_bare_hash_only_counts_alone` fails
+
+### 510. A decoder probed for its version can fill memory (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
+- **Verified:** 2026-12-16: mutation: `read_capped` without its cap → `issue510_version_output_is_read_up_to_a_cap` never ends (killed after 30 s)
+## MCP (60: 1 High, 31 Medium, 28 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -996,7 +1014,85 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the Authorization scheme is compared without case. Test: `tests_review::item87_90_217_mcp_http_answers`
 - **Verified:** 2026-12-07, commit `6557d8fc` (sixth fix batch, 0.25.4-0.25.8)
 
-## Files: open, import, export (126: 9 High, 74 Medium, 43 Low)
+
+### 392. At "Navigate & play" the assistant can change the saved session through the metronome (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `command_level` gives `view.toggle_metronome` level 2 (asked like any edit).. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
+- **Verified:** 2026-12-16: mutation: `view.toggle_metronome` out of `command_level`'s change list → `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone` fails
+
+### 393. The Allow window promises Ctrl+Z for commands that have no undo (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `mcp_undoable` is false for transport.record, transport.record_ready, window.workspace_save, window.workspace_reset, view.theme_toggle and view.spectral_log.. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
+- **Verified:** 2026-12-16: mutation: `mcp_undoable` without the no-undo list → `item85_the_allow_window_knows_what_cannot_be_undone` fails (a build of its own)
+
+### 395. get_changes can drop changes without saying so (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): get_changes gives at most 100 changes after `since` from the oldest, with `more` and `latest` naming the last one given; `missed` counts changes after `since` no longer kept; a `since` past the latest is answered as after a restart (`restarted`). The tool's description says so.. Test: `issue395_get_changes_says_what_it_could_not_list`
+- **Verified:** 2026-12-16: mutation: `missed` never reported → `issue395_get_changes_says_what_it_could_not_list` fails
+
+### 396. add_clip can make a 257th track, and moving or removing a clip ignores its group (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): add_clip refuses a new track past 256; move_clip moves a grouped clip's whole group by the same time (on their own tracks; another track is refused with a note); remove_clip refuses one clip of a group.. Test: `issue396_assistant_clip_edits_keep_the_limits_and_groups`
+- **Verified:** 2026-12-16: mutation: add_clip without the 256-track limit → `issue396_assistant_clip_edits_keep_the_limits_and_groups` fails
+
+### 397. The MCP server accepts `Origin: null` (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Origin check no longer lets `null` through: it must name this computer and AudioCraft's port like any other origin.. Test: `mcp::tests::only_this_computer_names_pass`
+- **Verified:** 2026-12-16: mutation: an `Origin: null` accepted again → `mcp::tests::only_this_computer_names_pass` fails
+
+### 398. A failed MCP server start is retried every frame (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `retry_at` keeps the time and the settings of a failed start; the start is tried again only after 250 ms for the same settings (at once for new ones).. Test: `issue398_a_failed_mcp_start_waits_before_trying_again`
+- **Verified:** 2026-12-16: mutation: no wait after a failed start → `issue398_a_failed_mcp_start_waits_before_trying_again` fails
+
+### 495. At "Navigate & play", an assistant can make undo steps and drop the person's Redo through view.volume_automation (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `command_level` gives `view.volume_automation` level 2.. Test: `mcp::tests::item85_the_allow_window_knows_what_cannot_be_undone`
+- **Verified:** 2026-12-16: mutation: `view.volume_automation` out of `command_level`'s change list → `item85_the_allow_window_knows_what_cannot_be_undone` fails (a build of its own)
+
+### 496. The Allow window promises Ctrl+Z for Waveform marker and rack commands that have no undo (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): In the Waveform editor `mcp_undoable` is false for `marker.*`, `rack.*` and `process.mark_audio` run through run_command.. Test: `issue496_waveform_marker_commands_are_not_promised_undo`
+- **Verified:** 2026-12-16: mutation: Waveform marker and rack commands promised undo again → `issue496_waveform_marker_commands_are_not_promised_undo` fails
+
+### 499. A request found stale near the time limit gets an empty 202 and the assistant waits for ever (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): A request found past `REPLY_WAIT` is answered with `refuse(.., "timed out")` instead of an empty reply.. Test: `issue499_a_stale_request_gets_an_error_answer`
+- **Verified:** 2026-12-16: mutation: no answer for a stale request → `issue499_a_stale_request_gets_an_error_answer` fails
+
+### 500. The Origin check accepts a local origin with no port (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `local_name` accepts a bare local name for an Origin only when the server is on port 80; a Host header may still leave its port out.. Test: `mcp::tests::only_this_computer_names_pass`
+- **Verified:** 2026-12-16: mutation: a bare local origin accepted on any port → `only_this_computer_names_pass` fails (a build of its own)
+
+### 501. set_automation and set_curve mark the session changed when nothing changed (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): set_automation and set_curve leave the touch to `session_push`, which marks the session changed only when it records a step.. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
+- **Verified:** 2026-12-16: mutation: set_automation marking the session changed again → `issue501_the_same_automation_again_leaves_the_session_saved` fails
+
+### 502. Requests queued when MCP settings change are told "did not answer in time" (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Before the old server goes (settings changed), the requests left in its queue are answered with "MCP settings changed".. Test: By reading (no test can put a request in the server's queue without a real connection)
+- **Verified:** 2026-12-16: code review: before the old server goes, `mcp_service` answers the requests left in its queue, the held ones and the one waiting for the person with "MCP settings changed" (`mcp.rs`, the settings-change branch)
+
+### 597. A lane on a setting with a non-finite range gets "the effect is no longer there" (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
+- **Verified:** 2026-12-16: mutation: `env_target` without the range check before "no longer there" → `issue597_a_lane_without_a_usable_range_says_so` fails
+## Files: open, import, export (137: 9 High, 74 Medium, 54 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1776,7 +1872,73 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
 - **Verified:** 2026-12-16: mutation: the status without `kept_for_undo`'s names → `issue602_604_a_copied_clips_file_is_kept_and_named` fails
-## Effects and plug-ins (69: 5 High, 36 Medium, 28 Low)
+
+### 373. Cached peaks ignore the "clip float files on open" setting (Low)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The peak cache key (`cache_file_with`) holds the "clip float files on open" setting with the path, size and modification time.. Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
+- **Verified:** 2026-12-16: mutation: the cache key without the clip setting → `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key` fails
+
+### 408. A .sesx save lowers envelope volumes above +6 dB without a word (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `compat::issues` names clip envelopes (envelope plus clip gain), track and master volume automation louder than a .sesx keyframe holds (`sesx::env_max_db`, about +6 dB), so the compatibility window lists them before the save.. Test: `issue408_loud_envelopes_are_named_before_a_sesx_save`
+- **Verified:** 2026-12-16: mutation: `compat::issues` naming no loud clip envelope → `issue408_loud_envelopes_are_named_before_a_sesx_save` fails
+
+### 409. A video export can write over the source video it is reading (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The half-written file carries the process id (`<stem>.partial-<pid>.<ext>`), and `mux_audio_with` refuses when the source video is the target or the half-written file (`export_reads_its_target`).. Test: `issue409_an_export_never_writes_over_its_source`
+- **Verified:** 2026-12-16: mutation: `export_reads_its_target` always false → `issue409_an_export_never_writes_over_its_source` fails
+
+### 410. An import can stay "loading" for ever when reading its metadata panics (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The import worker reads the file identity and the WAV metadata inside a `catch_unwind` of their own; a panic there sends the event with no identity and no metadata.. Test: `issue410_a_panicking_metadata_read_still_ends_the_import`
+- **Verified:** 2026-12-16: mutation: the metadata read's panic passed on → `issue410_a_panicking_metadata_read_still_ends_the_import` fails
+
+### 411. On Unix, opening a session that is a FIFO or device never finishes (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `read_session_bytes` refuses anything that is not a regular file (InvalidInput, so Open Recent keeps the entry) and reads with `take(MAX_SESSION_BYTES + 1)`.. Test: `issue411_a_session_that_is_no_regular_file_is_refused` (/dev/zero on Unix, a folder everywhere)
+- **Verified:** 2026-12-16: mutation: `read_session_bytes` without the regular-file check → `issue411_a_session_that_is_no_regular_file_is_refused` fails (the folder case, on Windows)
+
+### 516. Relinking two missing files with the same name links both to one disk file (Low)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Relink skips a row whose picked path another row (or a relink still reading) takes, with a note; `finish_relink` moves the clips to the open file (through `relink_file`) when the path became another open file meanwhile.. Test: `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file`
+- **Verified:** 2026-12-16: mutation: `finish_relink` without the opened-meanwhile branch → `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file` fails
+
+### 523. Insert Files and Open Append open their dialog showing only session files (Low)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Insert Files and Open Append use `audio_dialog_filters` (audio first, no session filter); Insert Files leaves picked session files out and says so.. Test: `issue523_the_audio_pickers_start_with_audio`
+- **Verified:** 2026-12-16: mutation: `audio_dialog_filters` starting with a session filter → `issue523_the_audio_pickers_start_with_audio` fails
+
+### 524. With Native preview, a video claiming a huge width makes a gigabyte frame per request (Low)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `scaled_size` caps the width at 8192, as playback does.. Test: `issue524_a_huge_video_width_is_capped`
+- **Verified:** 2026-12-16: mutation: `scaled_size` without the 8192 cap → `issue524_a_huge_video_width_is_capped` fails
+
+### 590. Every AIFF and FLAC file opens as 32-bit, whatever its depth (Low)
+
+- **Found:** 2026-12-09, branch `review/verify-older` (while fixing #370)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `audio::load` maps the decoder's integer sample formats to their depth for AIFF and FLAC as for WAV (the lossy formats stay 32-bit float); the codec test now expects every lossless file at its own depth.. Test: `issue590_aiff_and_flac_keep_their_depth`, `audio::codec_tests::integer_files_keep_every_quantized_sample`
+- **Verified:** 2026-12-16: mutation: AIFF and FLAC 16-bit opened as 32-bit float again → `issue590_aiff_and_flac_keep_their_depth` fails
+
+### 605. The .sesx own-file marker resets to false instead of the earlier value (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `OwnFile` keeps the marker it replaced and puts it back when dropped.. Test: `sesx::issue605_a_nested_read_restores_the_outer_marker`
+- **Verified:** 2026-12-16: mutation: `OwnFile`'s drop not giving back the earlier marker → `sesx::issue605_a_nested_read_restores_the_outer_marker` fails
+
+### 606. Automation lanes for effects past slot 64 stay after the rack is cut (to confirm) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `sanitize_loaded` drops a track's lanes keyed `fx.N.*` with N at or past `rack::MAX_SLOTS`.. Test: `issue606_lanes_past_the_rack_limit_go`
+- **Verified:** 2026-12-16: mutation: `sanitize_loaded` keeping lanes past `MAX_SLOTS` → `issue606_lanes_past_the_rack_limit_go` fails
+## Effects and plug-ins (82: 5 High, 36 Medium, 41 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2199,7 +2361,85 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-16: no longer happens: the Parametric EQ's fields are craft-ui number fields since 0.30, which never write back a value they only show, so a 22 kHz band at 44.1 kHz, a gain past 96 dB and a frequency under 10 Hz stay as they are. Test: `issue609_opening_the_eq_cuts_nothing` (added as a guard)
 - **Verified:** 2026-12-16: the test passes with the fields as they are; checked while debugging that the fields are drawn in the test (`find_named`) and the values unchanged after six frames
-## Interface (76: 1 High, 46 Medium, 29 Low)
+
+### 418. Chorus/Flanger, Analog Delay and Phaser tails sink into denormals (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-13, 0.32.12: The Flanger/Chorus delay line, the Analog Delay's feedback and its low-pass state (`BqState::flush`) and the Phaser's all-pass states and feedback go through `flush_denormal`. Test: `issue418_feedback_tails_never_sink_into_denormals` (each of the three fails with its flush undone)
+- **Verified:** 2026-12-16: mutation (again, on today's code): the Phaser's feedback without `flush_denormal` → `issue418_feedback_tails_never_sink_into_denormals` fails (the other two flushes were each checked so when fixed)
+
+### 420. At low sample rates the Phaser goes unstable and silences the chain after it (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-13, 0.32.12: `Phaser::new` keeps the sweep's top at 0.45 x rate and its bottom at most half of it. Test: `issue420_the_phaser_works_at_low_sample_rates`
+- **Verified:** 2026-12-16: mutation: the sweep's top not kept under 0.45 x rate → `issue420_the_phaser_works_at_low_sample_rates` fails
+
+### 421. An extreme EQ gain makes a band go silent for good (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-13, 0.32.12: `Biquad::new` keeps the gain within ±150 dB (a non-finite gain is 0 dB). Test: `issue421_extreme_eq_gains_stay_finite`
+- **Verified:** 2026-12-16: mutation: `Biquad::new` without the ±150 dB limit → `issue421_extreme_eq_gains_stay_finite` fails
+
+### 423. The Multiband Compressor leaves channels past the 8th unprocessed (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-13, 0.32.13: Each channel's band values live in a per-channel scratch (`bands`, sized with `st`), not a fixed 8. Test: `issue423_multiband_processes_every_channel`
+- **Verified:** 2026-12-16: mutation: the band scratch kept at 8 channels → `issue423_multiband_processes_every_channel` fails
+
+### 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-13, 0.32.12: The glottal phase moves through `tract::advance_phase`, which wraps with `rem_euclid` (a non-finite step restarts the cycle). Test: `issue424_the_glottal_phase_always_wraps`
+- **Verified:** 2026-12-16: mutation: `advance_phase` without the wrap → `issue424_the_glottal_phase_always_wraps` fails
+
+### 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, 0.32.13: A dragged point moves through `dsp::move_curve_point`, which keeps its frequency between its neighbours'. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
+- **Verified:** 2026-12-16: mutation: `move_curve_point` not kept between the neighbours → `issue529_a_dragged_curve_point_never_passes_its_neighbour` fails
+
+### 530. With "Smooth curves through fade points" off, fades with points still curve (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, 0.32.13: `fade_gain` and `fade_table` pass the preference as `smooth`; the test at tests_app checks the straight 0.1. Test: `tests_app::clip_preferences_shape_fades_and_overlaps`
+- **Verified:** 2026-12-16: mutation: `fade_gain` and `fade_table` always smooth → `tests_app::clip_preferences_shape_fades_and_overlaps` fails
+
+### 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, 0.32.13: A drag reorder and the slot menu's Remove Effect renumber the picks (`rack::picks_after_move`, `picks_after_remove`) and the selected slot. Test: `issue532_rack_picks_follow_their_effects`
+- **Verified:** 2026-12-16: mutation: `picks_after_remove` doing nothing → `issue532_rack_picks_follow_their_effects` fails
+
+### 533. A new preset can get the name of an existing one (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): Rack and effect presets are named by `rack::free_preset_name` (the lowest free number). Test: `issue533_a_new_preset_name_is_never_taken`
+- **Verified:** 2026-12-16: mutation: a new preset named by the count again → `issue533_a_new_preset_name_is_never_taken` fails
+
+### 534. Bypassing a plug-in from the Plug-ins panel can't be undone (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Plug-ins panel's Bypass records "Effect On/Off", as the rack's power switch does. Test: by reading (panel button)
+- **Verified:** 2026-12-16: code review: the Plug-ins panel's Bypass button goes through `rack_set(.., Some("Effect On/Off"))` (`plugdock.rs`), the undo step the rack's power switch makes
+
+### 535. Vocal Tract says "igh" words as "ei" (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): "igh" becomes "ai" after the "ai" to "ei" rule. Test: `issue535_igh_keeps_its_ai_sound`
+- **Verified:** 2026-12-16: mutation: the "igh" rule taken out → `issue535_igh_keeps_its_ai_sound` fails
+
+### 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
+- **Verified:** 2026-12-16: mutation: `fit_phase_points` never reporting a moved point → `issue536_phase_range_switch_counts_as_a_change` fails
+
+### 610. rack_set's by-place fallback can put a removed effect's lanes on another effect (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-13, 0.32.13: The by-place fallback (`rack::lane_target`) also needs the effect now in the slot to be new, and compares plug-ins by id (`lane_kind`). In the example A was removed, so its lanes go with it (the rule for a removed effect) rather than to C; B keeps its own. Test: `issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind` (both parts fail when undone)
+- **Verified:** 2026-12-16: mutation (again, on today's code): the by-place fallback without the new-effect check → `issue610_lanes_by_place_go_only_to_a_new_effect_of_the_same_kind` fails
+## Interface (102: 1 High, 46 Medium, 55 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -2659,7 +2899,163 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The pitch analysis is let go when the pitch display is not drawn and when the Waveform editor is not shown; its key is the file and its audio version; a refused thread leaves no job, so it is tried again (the spectrogram already starts through `par::spawn`).. Test: `issue621_closing_the_pitch_display_stops_its_analysis`
 - **Verified:** 2026-12-16: mutation: neither the closed display nor another editor lets the analysis go → `issue621_closing_the_pitch_display_stops_its_analysis` fails
-## Tests and startup (26: 7 Medium, 19 Low)
+
+### 349. Importing a shortcut set can take a command's shortcut away (Low)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `import_set` skips an override whose listed keys could none of them be read (counted as left out); a row the file left empty still means no shortcut.. Test: `issue349_unreadable_imported_keys_leave_the_default`
+- **Verified:** 2026-12-16: mutation: `import_set` keeping a row whose keys could not be read → `issue349_unreadable_imported_keys_leave_the_default` fails
+
+### 355. Diagnostics' Mark Audio adds markers Undo can't take away (Low)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Diagnostics' Mark Audio settles earlier marker changes, then records its markers as a "Mark Audio" step (`AudioFile::push_marker_step`), which Undo takes away.. Test: `issue355_mark_audio_can_be_undone`
+- **Verified:** 2026-12-16: mutation: Mark Audio without its marker step → `issue355_mark_audio_can_be_undone` fails
+
+### 356. Six new commands are on no menu and have no shortcut (Low)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Effects Rack panel menu has Copy, Cut, Paste and Remove Effects, and the Diagnostics panel menu Scan and Repair All, run as commands.. Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
+- **Verified:** 2026-12-16: mutation: the Effects Rack panel menu without its four commands → `issue356_rack_and_diagnostics_commands_are_on_a_menu` fails
+
+### 427. The Media Browser hides most session files (Low)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Media Browser lists every session kind with `library::is_session_file` (any letter case), and opening a session from it no longer switches to the Waveform editor first.. Test: `issue427_the_media_browser_lists_every_session_kind`
+- **Verified:** 2026-12-16: mutation: the Media Browser listing only `.acsession` → `issue427_the_media_browser_lists_every_session_kind` fails
+
+### 428. Rename Track and Rename Marker apply to whatever is at the old index (Low)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Rename Track keeps the track's id and Rename Marker its file and time; OK looks them up again and renames nothing (with a note) when they are gone.. Test: `issue428_rename_finds_its_track_and_marker_again`
+- **Verified:** 2026-12-16: mutation: Rename Marker by index again → `issue428_rename_finds_its_track_and_marker_again` fails
+
+### 432. Dragging keyframes past one another scrambles their curve handles (Low)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): After a keyframe drag the keyframes are sorted with their handles (`keys::sort_keys_with_handles`).. Test: `issue432_reordered_keyframes_keep_their_handles`
+- **Verified:** 2026-12-16: mutation: `sort_keys_with_handles` doing nothing → `issue432_reordered_keyframes_keep_their_handles` fails
+
+### 454. Space and Enter releases are dropped even when their press wasn't taken (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `claim_button_keys` remembers the Space and Enter presses it took (`extra.claimed_keys`) and removes only their releases (also in a later frame); a release whose press passed through stays.. Test: `issue454_only_taken_presses_lose_their_release`
+- **Verified:** 2026-12-16: mutation: every Space/Enter release dropped again → `issue454_only_taken_presses_lose_their_release` fails
+
+### 455. Save All in the Save Changes question closes nothing outside quitting or Close (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Save All in the Save Changes question closes (`discard_item`) each item it saved when not quitting, as Save and Don't Save do.. Test: By reading (the question's buttons are not reached by a test)
+- **Verified:** 2026-12-16: code review: Save All in the Save Changes question closes (`discard_item`) each item it saved when not quitting (`dock.rs`)
+
+### 456. A time display picked from the Selection/View panel menu doesn't stick (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Selection/View panel menu's time displays go through `set_time_format` (saved in the preferences).. Test: `issue456_the_panel_menus_time_display_sticks`
+- **Verified:** 2026-12-16: mutation: the panel menu setting the time format without `set_time_format` → `issue456_the_panel_menus_time_display_sticks` fails
+
+### 457. Zoom Out (Amplitude) stops at different limits depending on where it's clicked (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The transport's Zoom Out (Amplitude) floors at 0.25, as the Zoom panel and the command do.. Test: By reading: the three places now share 0.25 and 64
+- **Verified:** 2026-12-16: code review: the transport's Zoom Out (Amplitude), the Zoom panel and the command all floor at 0.25 (`layout.rs`, `dock.rs`, `filecmds.rs`)
+
+### 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The title bar's stored key is `theme::title_key` (theme, Brightness and Saturation bits), so a Brightness or Saturation change repaints it.. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
+- **Verified:** 2026-12-16: mutation: `title_key` of the theme alone → `issue458_the_title_bar_follows_brightness_and_saturation` fails
+
+### 459. Audio Hardware's "Auto-scroll during playback" ignores Cancel and is never saved (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Audio Hardware page no longer has its own auto-scroll box (bound to the live toggle, ignoring Cancel, never saved): auto-scroll is View > Auto-scroll During Playback, and how it scrolls is on the General page.. Test: By reading: `prefs_audio_hardware`
+- **Verified:** 2026-12-16: code review: the Audio Hardware page has no auto-scroll box of its own; the General page's auto-scroll mode is a preference edited through Preferences' OK and Cancel (`prefs_ui.rs`)
+
+### 460. Some panel layout changes aren't kept across a restart (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The panel menu's close, undock, undock group and close others, and a panel window docked back (Dock Back or its close box), save the workspaces (`ws.persist`); Maximize stays unsaved on purpose (its layout is the temporary one).. Test: By reading (saving is off in tests)
+- **Verified:** 2026-12-16: code review: closing, undocking and docking back a panel call `ws.persist()` (`dock.rs`); Maximize stays unsaved on purpose
+
+### 475. A Rack Effect window taller than the screen can no longer be shrunk (Low)
+
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): Rack effect windows are craft-ui's `Dialog` through `cw::tool_window`, resizable by their edges down to 280 x 160 pt (`.resizable(true)`), so a window taller than the screen can be made smaller. Test: none (a read of `cw::tool_window_with`; resizing is craft-ui's)
+- **Verified:** 2026-12-16: code review: Rack effect windows go through `cw::tool_window`, a craft `Dialog` with `.resizable(true)` and a 280 x 160 pt minimum (checked again by screenshot in 0.34.0)
+
+### 478. A clip name with leading spaces can be shortened to a bare "…" (Low)
+
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+- **Fixed:** 2026-12-13, 0.32.12: `fit_end` returns None when the start that fits is only spaces. Test: `issue478_fit_end_never_shows_a_bare_ellipsis`
+- **Verified:** 2026-12-16: mutation: `fit_end` showing a start of only spaces → `issue478_fit_end_never_shows_a_bare_ellipsis` fails (the test's weak spot is #723)
+
+### 544. Dragging a keyframe on a plug-in setting's lane can crash on a NaN range (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, 0.32.12: A dragged keyframe's value is limited by `keys::fit_key_value` through `audio::fit`; `theme::knob_angle` refuses a NaN range too. Test: `issue544_a_nan_lane_range_never_panics`
+- **Verified:** 2026-12-16: mutation: `fit_key_value` with `clamp` again → `issue544_a_nan_lane_range_never_panics` fails
+
+### 546. Import Markers in the Waveform editor makes no undo step (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `App::add_imported_markers` makes an "Import Markers" marker step in the Waveform editor too (the file counts as changed). Test: `issue546_imported_markers_are_one_undo_step`
+- **Verified:** 2026-12-16: mutation: Import Markers in the Waveform editor without its marker step → `issue546_imported_markers_are_one_undo_step` fails (its "changed" assert is #722)
+
+### 547. Moving, duplicating or adding tracks leaves the rack's multi-pick on the old track index (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Move Track Up/Down, Duplicate Track and Add Track Below let a track rack's multi-pick and selected slot go (`forget_track_picks`).. Test: `issue547_track_moves_let_the_rack_pick_go`
+- **Verified:** 2026-12-16: mutation: `forget_track_picks` doing nothing → `issue547_track_moves_let_the_rack_pick_go` fails
+
+### 548. Keys test the Effects Rack's place from two frames back (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The rack's last-drawn place (`rack_rect_shown`, and its layer) is taken before `handle_keys` runs, so the keys read last frame's place, not the one from two frames back; the click check reads the same.. Test: By reading (one frame)
+- **Verified:** 2026-12-16: code review: `App::ui` takes the rack's last-drawn place and layer (`rack_rect_shown`, `rack_layer_shown`) before `handle_keys` runs (`layout.rs`)
+
+### 549. Ctrl+V over the rack with no rack shown does nothing and says nothing (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `paste_effects` says "Show a rack to paste the effects into..." when no rack is shown.. Test: `issue549_a_paste_with_no_rack_says_so`
+- **Verified:** 2026-12-16: mutation: `paste_effects` silent with no rack → `issue549_a_paste_with_no_rack_says_so` fails
+
+### 553. Edit Original in the clip's right-click menu does nothing (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The clip menu sends `cmd:clip.edit_original`, and `run_at` runs any registered command id it has no arm for instead of dropping it. Test: `issue553_a_bare_command_id_still_runs`
+- **Verified:** 2026-12-16: mutation: `run_at` dropping a bare command id → `issue553_a_bare_command_id_still_runs` fails
+
+### 555. Snapping choices in the Multitrack Tools dropdown are lost at the next start (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Multitrack snapping dropdown saves the preferences when a box changes. Test: by reading (popup)
+- **Verified:** 2026-12-16: code review: the snapping dropdown saves the preferences when a box changed (`ui_multi.rs`)
+
+### 558. Each visible grouped clip rebuilds the group numbers every frame (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `group_numbers()` is built once per frame before the clip loop. Test: by reading (performance)
+- **Verified:** 2026-12-16: code review: `group_numbers()` is built once before the clip loop (`ui_multi.rs`)
+
+### 560. The Mixer's R button arms a track with no input (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The Mixer's R is greyed out and the arm cleared for a track that can't record, as in the track header. Test: by reading (drawing code)
+- **Verified:** 2026-12-16: code review: the Mixer's R is greyed out and the arm cleared for a track that can't record (`ui_multi.rs`, two places)
+
+### 562. preferences.json.bad is overwritten with the lossy text (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The preferences load keeps the file's own bytes in `.json.bad` (`prefs::keep_original`), not the text read from them.. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
+- **Verified:** 2026-12-16: mutation: `keep_original` writing the text read → `issue562_the_bad_copy_keeps_the_original_bytes` fails
+
+### 620. Match Loudness can show a stale measurement (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Match Loudness keys its cache by the file's audio version (`f.version`), which every edit raises.. Test: `issue620_match_loudness_follows_the_version`
+- **Verified:** 2026-12-16: mutation: Match Loudness's cache key not following the version → `issue620_match_loudness_follows_the_version` fails
+## Tests and startup (31: 7 Medium, 24 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -2818,7 +3214,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-15, 0.36.3: under `cfg(test)`, `ffmpeg::install_root` is a folder of this run in the temporary folder, so no test looks in, or starts a program from, the person's data folder. Test: `issue702_tests_never_look_in_the_real_data_folder`
 - **Verified:** 2026-12-15: read: the `cfg!(test)` branch; the test checks the folder is this run's
-## Build and release (24: 12 Medium, 12 Low)
+
+### 434. On Windows `audiocraft --bench` prints nothing (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `--bench` is in `CONSOLE_OPTIONS`. Test: `arg_tests::issue434_bench_prints_to_the_console`
+- **Verified:** 2026-12-16: mutation: `--bench` out of `CONSOLE_OPTIONS` → `arg_tests::issue434_bench_prints_to_the_console` fails
+
+### 441. `item34_effect_settings_from_outside_are_safe` can't fail if its JSON stops parsing (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-13, 0.32.12: Both parses `.expect` and the checks are unconditional. Test: the test passes with its checks running (by reading)
+- **Verified:** 2026-12-16: code review: `item34_effect_settings_from_outside_are_safe` parses with `.expect` and checks unconditionally
+
+### 463. The reverb settings check can't fail if its JSON stops parsing (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-13, 0.32.12: The parse `.expect`s and the check is unconditional. Test: the test passes with its check running (by reading)
+- **Verified:** 2026-12-16: code review: the reverb settings check parses with `.expect` and checks unconditionally
+
+### 473. item104's test claims to check negative-length clips but doesn't (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-13, 0.32.13: The test adds a negative-length clip and a sound one and asserts the load keeps only the sound one; the dead lines are gone. Test: the test itself
+- **Verified:** 2026-12-16: code review: item104's test adds a negative-length clip and a sound one and asserts the load keeps only the sound one
+
+### 576. `--batch ... --out song.flac` writes a WAV file under that name (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` refuses an `--out` that isn't .wav, and --help says the batch run writes WAV. Test: `arg_tests::issue576_batch_out_must_be_a_wav_name`
+- **Verified:** 2026-12-16: mutation: `check_args` without the `--out` .wav check → `arg_tests::issue576_batch_out_must_be_a_wav_name` fails
+## Build and release (27: 12 Medium, 15 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
 
@@ -2966,7 +3392,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: The finishing step runs in PowerShell (`finish_script`): it waits for the uninstaller's process (`Wait-Process -Id`), and the paths are `ps_quote` literals, so `%TEMP%` in a folder name stays as written; the folder goes only when empty. Test: `issue586_the_finishing_step_takes_the_folder_literally` (installer)
 - **Verified:** 2026-12-12: mutation: the folder in plain double quotes in `finish_script` → `issue586_the_finishing_step_takes_the_folder_literally` fails (installer)
 
-## CI (5: 1 High, 3 Medium, 1 Low)
+
+### 577. check-case.py can't find a case mismatch on Windows (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, 0.32.13: `exact` makes the path absolute as written (no `resolve()`), and the Linux CI test job runs the script. Test: `exact('SRC/MAIN.RS')` is false on Windows, `src/main.rs` true; the script prints OK
+- **Verified:** 2026-12-16: run: `python scripts/check-case.py` prints OK; code review of `exact` (the path as written, no `resolve()`)
+
+### 582. check-build-files.py checks only the first part of each path the code reads (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The check keeps each read path whole and honours the `!` exclusions (the bundled FFmpeg is named as fetched on its own). Test: an unlisted `tests/midi` read added by hand is reported, then removed
+- **Verified:** 2026-12-16: code review: the check keeps each read path whole and honours the `!` exclusions; `python scripts/check-build-files.py` prints OK
+
+### 588. compare-bench.py crashes on `--names` with fewer than two names (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `--names` needs two names that aren't options; otherwise the usage is printed. Test: run with one name: the usage, no traceback
+- **Verified:** 2026-12-16: run: `python scripts/compare-bench.py --names onlyone` prints the usage, no traceback
+## CI (8: 1 High, 3 Medium, 4 Low)
 
 ### 159. Published release downloads are replaced by builds of later code (High)
 
@@ -2999,7 +3443,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Fixed:** 2026-12-06, commit `daa8dfc6`: the clippy step keeps its exit status; `review-report.py` says "clippy did not run" when cargo ended without `build-finished` (or failed with no compiler message), the job fails after uploading the report, and the issue is still updated. Test: checked by hand: an empty clippy.json gives "clippy did not run", a clean one "0 lint findings"
 - **Verified:** 2026-12-07, commit `1f49d571` (verification round)
 
-## Code quality (5: 5 Low)
+
+### 445. The fix-list issue can link to an ISSUES file that main doesn't have (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The report links ISSUES(N).md and FIXED.md at `$GITHUB_SHA`, the commit it was made from. Test: by reading (CI script)
+- **Verified:** 2026-12-16: code review: `.github/review-report.py` links the issues list and FIXED.md at `GITHUB_SHA`
+
+### 579. Every branch deletion shows a failed Review run (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `publish-report` is skipped on a `delete` event. Test: by reading (workflow)
+- **Verified:** 2026-12-16: code review: `review.yml`'s jobs other than the closing one have `if: github.event_name != 'delete'`
+
+### 584. A clippy run stopped by an error in vendor/ is reported as run with 0 errors (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, 0.32.13: A failed clippy build counts as run only when one of its errors is in the project's own code. Test: the report script fed a vendor-only error says it did not run, an own-code error that it ran
+- **Verified:** 2026-12-16: code review: `.github/review-report.py` counts a failed clippy build as run only when an error is in the project's own code (`own_errors > 0`), vendor paths skipped
+## Code quality (14: 14 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -3033,6 +3495,60 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(220).md](ISSU
 - **Fixed:** 2026-12-12, commit `614d5152`: `icon::png` makes a size of 0 one pixel. Test: `issue567_an_icon_of_size_0_does_not_panic`
 - **Verified:** 2026-12-12: mutation: no minimum size → `issue567_an_icon_of_size_0_does_not_panic` fails (panic: chunk size must be non-zero)
 
+
+### 333. The snap-target panel is an egui popup (kept on purpose) (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): The snap targets are a craft `Popover` hung from their arrow; a press outside closes it and still reaches the tool buttons. Test: `tests_app` snap-panel test (it opens, ticks and closes it with the tool buttons answering)
+- **Verified:** 2026-12-16: code review: the snap targets are a craft `Popover` (`ui_multi.rs`), opened by their arrow; checked by screenshot in 0.34.0
+
+### 334. egui windows still carry Preferences, Help, Relink Media and the effect windows (kept on purpose) (Low)
+
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+- **Fixed:** 2026-12-13, 0.34.0 (CraftLibs task 2): Preferences, Help, Relink Media, the Rack effect windows and the Track EQ are craft-ui's own window (`craft_ui_panels::dialog::Dialog` through `cw::tool_window`). Test: their app tests (Preferences' Escape rules #451 and #616, Relink, Help, the Rack windows) pass on it
+- **Verified:** 2026-12-16: code review: Preferences, Help, Relink Media, the Rack effect windows and the Track EQ go through `cw::tool_window` (craft-ui's `Dialog`); checked by screenshot in 0.34.0 and 0.36.1
+
+### 357. Doc comments sit on the wrong items in audio.rs and mcp.rs (Low)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-13, 0.32.12: Each comment is above its own item: `set_rack`, `widest`, `ChainCache::flush`, `proc_for`, `clip_ref`, `is_edit`, `add_bext`; the repeated "(REVIEW item 46)" is gone. Test: by reading (comments)
+- **Verified:** 2026-12-16: code review: the doc comments sit on their own items (spot-checked `add_bext`, `set_rack`, `is_edit`)
+
+### 366. Test helpers' doc comments still say 5 s (Low)
+
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+- **Fixed:** 2026-12-13, 0.32.12: The helpers' comments say `WAIT_DEADLINE`; `wait_for`'s old line is gone. Test: by reading (comments)
+- **Verified:** 2026-12-16: code review: the test helpers' comments say `WAIT_DEADLINE`
+
+### 443. build-macos.sh names a workflow that doesn't exist (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** 2026-12-13, 0.32.12: The comment names the macOS jobs in build.yml. Test: by reading (a comment)
+- **Verified:** 2026-12-16: code review: build-macos.sh names the macOS jobs in `.github/workflows/build.yml`
+
+### 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, 0.32.13: `bench::with_suffix` adds `.md`/`.tsv` to the name as given; the docs no longer promise a mixdown row. Test: `issue566_bench_names_keep_their_dotted_parts`
+- **Verified:** 2026-12-16: mutation: `with_suffix` through `with_extension` again → `issue566_bench_names_keep_their_dotted_parts` fails
+
+### 568. The Lucide SVG reader misreads exponents and compact arc flags (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-13, 0.32.13: The scanner reads exponents, and in an arc the two flags as single digits. Test: `issue568_icon_paths_read_exponents_and_compact_arc_flags` (both parts fail when undone)
+- **Verified:** 2026-12-16: mutation: the scanner without exponents → `issue568_icon_paths_read_exponents_and_compact_arc_flags` fails
+
+### 587. main.rs: a doc comment on the wrong item, a stray allow, and --help missing options (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 2026-12-13, 0.32.12: The icon comment is on `app_icon`, the stray `allow(unused_mut)` is gone, and --help lists `--pitch`, `--selshot`, `--workspace` and `--probe-plugin`. Test: by reading (docs)
+- **Verified:** 2026-12-16: code review: the icon comment is on `app_icon`, and --help lists `--pitch`, `--selshot`, `--workspace` and `--probe-plugin`
+
+### 598. The `Snapshot` doc comment doesn't mention the session identity (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-13, 0.32.13: The doc comment names the session `uid` and why it is there. Test: by reading (a comment)
+- **Verified:** 2026-12-16: code review: the `Snapshot` doc comment names the session `uid` and why
 ## Dependencies (1: 1 Low)
 
 ### 13. Dependencies: one advisory to fix, some to watch (Low)
