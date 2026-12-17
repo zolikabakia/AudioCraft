@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUES(89).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUES(83).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-17: 655 fixed**: 627 numbered issues (26 High, 270 Medium, 331 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-17: 661 fixed**: 633 numbered issues (26 High, 270 Medium, 337 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 29 | 72 |
 | Security and network | 2 | 24 | 23 | 49 |
-| MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 74 | 68 | 151 |
-| Effects and plug-ins | 5 | 36 | 46 | 87 |
-| Interface | 1 | 46 | 59 | 106 |
+| MCP | 1 | 31 | 30 | 62 |
+| Files: open, import, export | 9 | 74 | 69 | 152 |
+| Effects and plug-ins | 5 | 36 | 47 | 88 |
+| Interface | 1 | 46 | 61 | 108 |
 | Tests and startup | 0 | 7 | 33 | 40 |
 | Build and release | 0 | 12 | 16 | 28 |
 | CI | 1 | 3 | 4 | 8 |
 | Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **331** | **627** |
+| **All numbered** | **26** | **270** | **337** | **633** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -770,7 +770,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-17, 0.36.9: `offline_speech_command` starts espeak and flite by their full path through `programs::system_program`. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
 - **Verified:** 2026-12-17: mutation: the bare name again → the test fails
-## MCP (60: 1 High, 31 Medium, 28 Low)
+## MCP (62: 1 High, 31 Medium, 30 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1134,7 +1134,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUE
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
 - **Verified:** 2026-12-16: mutation: `env_target` without the range check before "no longer there" → `issue597_a_lane_without_a_usable_range_says_so` fails
-## Files: open, import, export (151: 9 High, 74 Medium, 68 Low)
+
+### 494. Automation on a plug-in setting is limited to 0 up to its current value (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-17, 0.36.10: `Effect::auto_params` gives a plug-in setting its own range from `plugins::info` where known. Test: `issue494_plugin_automation_uses_the_plugins_range`
+- **Verified:** 2026-12-17: mutation: 0 up to the value again → the test fails
+
+### 596. `clip: null` and `to_track: null` are now refused (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
+- **Verified:** 2026-12-17: mutation: null refused again → the test fails
+## Files: open, import, export (152: 9 High, 74 Medium, 69 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2064,7 +2076,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
 - **Verified:** 2026-12-17: code review: no `to_string_lossy` of a path left in `ffmpeg_args` or `run_ffmpeg`
-## Effects and plug-ins (87: 5 High, 36 Medium, 46 Low)
+
+### 693. Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-17, 0.36.10: an empty Theora packet is no key frame (`movie::theora_key`). Test: `issue693_an_empty_theora_packet_is_no_key_frame`
+- **Verified:** 2026-12-17: mutation: the size check removed → the test fails
+## Effects and plug-ins (88: 5 High, 36 Medium, 47 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2595,7 +2613,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-17, 0.36.9: `Biquad::new` keeps Q within 0.05-1000 and `safe_value` has a `q` rule. Test: `issue705_706_absurd_gains_and_qs_stay_safe` (an impulse through a Q of ten million decays)
 - **Verified:** 2026-12-17: mutation (a build of its own): Q unbounded above → the test fails
-## Interface (106: 1 High, 46 Medium, 59 Low)
+
+### 531. Opening a plug-in's Generic Controls nudges its values and marks the session changed (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-17, 0.36.10: Generic Controls write a setting back only when its control reports a change (`r.changed()`; the slider reports one only when its value moved). Test: by reading (a plug-in's log-taper setting can't be drawn in a test without a hosted plug-in)
+- **Verified:** 2026-12-17: code review: `plugins::params_ui` and `cw::slider`'s change report
+## Interface (108: 1 High, 46 Medium, 61 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3235,6 +3259,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUE
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 - **Fixed:** 2026-12-17, 0.36.9: the lasso measures how far a new point is on screen (`axis.frac`), which 0 Hz on the linear scale has. Test: by reading (pointer drag on the spectral display)
 - **Verified:** 2026-12-17: code review: `ui_wave.rs`, the lasso's distance no longer takes `log2` of a frequency
+
+### 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-17, 0.36.10: a trim drag keeps its group as it was when it began (`MultiDrag::trim_origin`, `Session::group_snapshot`) and each frame works from there (`restore_clips`, then the group trim). Test: `issue344_a_trim_out_and_back_keeps_the_group`
+- **Verified:** 2026-12-17: mutation: `restore_clips` doing nothing → the test fails (the drag's use of it by code review)
+
+### 632. With Spline Curves on, a long envelope slows every frame quadratically (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-17, 0.36.10: whether every keyframe has handles is worked out once per envelope, before the keyframe loop. Test: none (performance)
+- **Verified:** 2026-12-17: code review: `keys.rs`, `spline` computed before the loop
 ## Tests and startup (40: 7 Medium, 33 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)

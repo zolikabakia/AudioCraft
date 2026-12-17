@@ -4213,6 +4213,62 @@ fn issue697_unexportable_videos_are_refused_first() {
     assert!(h.app.dialog.is_none(), "no range asked");
 }
 
+/// ISSUES #344: a group trim that goes out and back leaves the group as it was: each frame
+/// works from where the drag began, so a clip that stopped at its audio's edge doesn't drift.
+#[test]
+fn issue344_a_trim_out_and_back_keeps_the_group() {
+    let clip = |id: u64, start: f64, offset: f64| crate::session::Clip {
+        id, file_id: 1, name: format!("c{id}"), start, offset, len: 4.0, gain_db: 0.0, muted: false, fade_in: 0.0, fade_out: 0.0,
+        env: vec![], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    };
+    let mut s = crate::session::Session::new("S", 48000, 2);
+    s.tracks[0].clips.push(clip(1, 5.0, 2.0)); // 2 s of audio before its start
+    s.tracks[1].clips.push(clip(2, 5.0, 1.0)); // 1 s
+    s.groups.insert(1, 7);
+    s.groups.insert(2, 7);
+    let before = s.group_snapshot(1);
+    // the drag, frame by frame: 2 s out, then back to where it began
+    let origin = s.group_snapshot(1);
+    for t in [4.5, 4.0, 3.5, 3.0, 3.5, 4.0, 4.5, 5.0] {
+        s.restore_clips(&origin);
+        s.trim_group_start(1, t);
+    }
+    let now = s.group_snapshot(1);
+    assert_eq!(now, before, "the group is where it was");
+}
+
+/// ISSUES #693: an empty Theora packet (a repeated frame) is no key frame; one with the top data
+/// bit clear is, one with it set isn't.
+#[test]
+fn issue693_an_empty_theora_packet_is_no_key_frame() {
+    assert!(!crate::movie::theora_key(0, 0));
+    assert!(crate::movie::theora_key(120, 0x00));
+    assert!(!crate::movie::theora_key(120, 0x40));
+}
+
+/// ISSUES #494: a plug-in setting's automation range is the plug-in's own (a frequency of 20 Hz
+/// to 20 kHz at 1000 Hz), not 0 up to its current value.
+#[test]
+fn issue494_plugin_automation_uses_the_plugins_range() {
+    let info = crate::plugins::info("craft:phaser").expect("the CraftLibs Phaser");
+    let spec = info.params.iter().find(|p| p.max > 1.5).expect("a setting reaching past 1");
+    let e = crate::dsp::Effect::Plugin { id: "craft:phaser".into(), name: "Phaser".into(), params: vec![(spec.id.to_string(), spec.min)], state: None };
+    let (_, _, _, lo, hi) = e.auto_params().into_iter().next().expect("one setting");
+    assert_eq!((lo, hi), (spec.min, spec.max), "{}", spec.id);
+}
+
+/// ISSUES #596: an unset clip sent as null is taken as left out, as many assistants send it.
+#[test]
+fn issue596_a_null_clip_is_left_out() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.session = Some(crate::session::Session::new("S", 48000, 1));
+    let ctx = h.ctx.clone();
+    let r = h.app.mcp_call("get_automation", &serde_json::json!({"track": 0, "clip": null}), &ctx);
+    assert!(r.is_ok(), "{r:?}");
+    let r = h.app.mcp_call("get_automation", &serde_json::json!({"track": 0, "clip": "x"}), &ctx);
+    assert!(r.is_err(), "a clip that is no number is still refused");
+}
+
 /// ISSUES #662: zoomed far out, a spike past a range's end isn't drawn in it (the edge buckets
 /// reached half a column beyond the range).
 #[test]

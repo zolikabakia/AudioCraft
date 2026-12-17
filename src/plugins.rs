@@ -717,8 +717,10 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -
                 let r = param_widget(ui, pi, &mut v);
                 crate::cw::text_as(ui, pi.format(v), crate::cw::Look::new().mono().tone(craft_theme::variant::Tone::Accent));
                 ui.end_row();
-                let _ = r;
-                if (v - cur).abs() > f32::EPSILON {
+                // only a control the person moved writes back: drawn, a value went through the
+                // control's normalized form and came back a hair off, marking the session
+                // changed (ISSUES #531)
+                if r.changed() && (v - cur).abs() > f32::EPSILON {
                     match params.iter_mut().find(|(k, _)| k == pi.id) {
                         Some(e) => e.1 = v,
                         None => params.push((pi.id.to_string(), v)),

@@ -1498,8 +1498,9 @@ impl App {
         }
         // a clip or target track that is no whole number is refused: read as absent, an edit
         // meant for a clip went to its track (ISSUES.md #493)
+        // (null means left out, as many assistants send unset arguments; ISSUES #596)
         for key in ["clip", "to_track"] {
-            if let Some(v) = args.get(key)
+            if let Some(v) = args.get(key).filter(|v| !v.is_null())
                 && v.as_u64().is_none()
             {
                 return Err(format!("{key} must be a whole number of 0 or more (an index from list_tracks)"));

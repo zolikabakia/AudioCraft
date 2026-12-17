@@ -9,6 +9,24 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.10 (2026-12-17)
+
+### Fixed
+- **Trimming a grouped clip** out and back no longer leaves the group out of step when one clip
+  stopped at the edge of its audio (ISSUES #344).
+- **Opening a plug-in's Generic Controls** no longer nudges its values and marks the session
+  changed (#531).
+- **AI assistant (MCP):** automation of a plug-in setting uses the plug-in's own range, not 0 up
+  to its current value (#494), and an unset `clip` or `to_track` sent as null is taken as left
+  out again (#596).
+- **Ogg/Theora videos** with repeated (empty) frames no longer seek onto them as if they were key
+  frames (#693).
+- Long envelopes with Spline Curves on no longer slow every frame (#632); on Linux and macOS,
+  curl, tar and xdg-open from a folder others can write to are passed over (#674).
+
+### Issues list
+- 6 issues fixed and verified, in `FIXED.md`; #674 fixed (its test runs on Linux only). `ISSUES(83).md`.
+
 ## 0.36.9 (2026-12-17)
 
 ### Fixed

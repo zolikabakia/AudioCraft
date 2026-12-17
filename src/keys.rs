@@ -554,6 +554,9 @@ impl App {
                 continue;
             };
             let n = env.len();
+            // whether every keyframe has its handles on, once per envelope: worked out for each
+            // keyframe drawn it went over all of them every frame (ISSUES #632)
+            let spline = n > 1 && (0..n).all(|k| curves::h_at(&hs, n, k).on);
             for (i, &(t, val)) in env.iter().enumerate() {
                 let c = v.pos(t, val);
                 if !v.clip.expand(1.0).contains(c) {
@@ -676,7 +679,6 @@ impl App {
                 } else {
                     0
                 };
-                let spline = n > 1 && (0..n).all(|k| curves::h_at(&hs, n, k).on);
                 let mut act: Option<KeyMenu> = None;
                 crate::cmenu::context(ui, "Keyframe", &r, |ui| { key_menu(ui, h.interp(), sel_n, n, spline, &mut act); });
                 if let Some(a) = act

@@ -386,8 +386,9 @@ impl Movie {
                     .packets
                     .iter()
                     .enumerate()
-                    // a Theora packet with the top data bit clear is an intra frame
-                    .map(|(k, p)| Sample { pts: if video { k as f64 / fps } else { 0.0 }, key: !video || p.prefix[0] & 0x40 == 0 })
+                    // a Theora packet with the top data bit clear is an intra frame; an empty one (a
+                    // repeated frame) is none (ISSUES #693: its [0, 0] prefix made it one)
+                    .map(|(k, p)| Sample { pts: if video { k as f64 / fps } else { 0.0 }, key: !video || theora_key(p.size, p.prefix[0]) })
                     .collect();
                 let mut params = s.codec_params();
                 if video
@@ -912,6 +913,11 @@ pub fn edit_shift(mut media_times: impl Iterator<Item = i64>, pts: impl Iterator
     let last = pts.max().unwrap_or(0).max(0);
     media_times.find(|t| *t >= 0).filter(|t| *t <= last).unwrap_or(0)
 }
+/// Whether a Theora packet of `size` bytes starting with `first` is a key (intra) frame.
+pub fn theora_key(size: u32, first: u8) -> bool {
+    size > 0 && first & 0x40 == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::edit_shift;

@@ -53,12 +53,20 @@ pub fn system_program(name: &str) -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        system_dirs(std::env::consts::OS, std::env::var_os("PATH").as_deref())
-            .into_iter()
-            .map(|d| d.join(name))
-            .find(|p| p.is_file())
-            .unwrap_or_else(|| PathBuf::from("/usr/bin").join(name))
+        system_program_in(name, std::env::var_os("PATH").as_deref())
     }
+}
+
+/// [`system_program`] with the PATH given. One that others could have put there is passed
+/// over, as an FFmpeg is (FIXED #377; ISSUES #674: a group-writable /usr/local/bin's tar ran on
+/// the verified archive).
+#[cfg(not(windows))]
+pub fn system_program_in(name: &str, path: Option<&std::ffi::OsStr>) -> PathBuf {
+    system_dirs(std::env::consts::OS, path)
+        .into_iter()
+        .map(|d| d.join(name))
+        .find(|p| p.is_file() && crate::ffmpeg::trusted(p))
+        .unwrap_or_else(|| PathBuf::from("/usr/bin").join(name))
 }
 
 /// Windows' system folder (`C:\Windows\System32`), from Windows itself.
@@ -103,5 +111,25 @@ mod tests {
         let sep = if cfg!(windows) { ";" } else { ":" };
         let dirs = system_dirs_for_test("linux", &format!("relative{sep}/usr/bin"));
         assert!(!dirs.contains(&PathBuf::from("relative")), "{dirs:?}");
+    }
+
+    /// ISSUES #674: a program in a PATH folder others can write to is passed over for the next
+    /// folder's (nothing is run).
+    #[cfg(unix)]
+    #[test]
+    fn issue674_an_open_path_folder_is_passed_over() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = crate::ffmpeg::private_test_dir("issue674");
+        let (open, closed) = (d.join("open"), d.join("closed"));
+        for (f, mode) in [(&open, 0o777), (&closed, 0o755)] {
+            std::fs::create_dir_all(f).unwrap();
+            let p = f.join("ac-tool");
+            std::fs::write(&p, b"#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let path = std::env::join_paths([&open, &closed]).unwrap();
+        assert_eq!(system_program_in("ac-tool", Some(&path)), closed.join("ac-tool"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

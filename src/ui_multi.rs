@@ -238,6 +238,8 @@ pub struct MultiDrag {
     pub fine: Option<(egui::Pos2, egui::Pos2)>,
     /// Where the pointer button went down this frame's drag (for precision dragging).
     pub press_origin: Option<egui::Pos2>,
+    /// The trimmed clip and its group as they were when a trim drag began (ISSUES #344).
+    pub trim_origin: Vec<crate::session::Clip>,
     /// Where each keyframe's curve handles were drawn last frame (target, index, in-side, pos).
     pub handle_spots: Vec<(crate::keys::EnvTarget, usize, bool, egui::Pos2)>,
     /// Where each Multitrack Tools button was drawn last frame (for tests and hit checks).
@@ -4241,8 +4243,14 @@ impl App {
                         }
                         None => MDrag::None,
                     },
-                    (Hit::LeftEdge(id), _) => MDrag::TrimL { id },
-                    (Hit::RightEdge(id), _) => MDrag::TrimR { id },
+                    (Hit::LeftEdge(id), _) => {
+                        self.multi_drag.trim_origin = s.group_snapshot(id);
+                        MDrag::TrimL { id }
+                    }
+                    (Hit::RightEdge(id), _) => {
+                        self.multi_drag.trim_origin = s.group_snapshot(id);
+                        MDrag::TrimR { id }
+                    }
                     (Hit::FadeIn(id), _) => {
                         let sh = s.clip_mut(id).map(|c| c.curves.fin_shape).unwrap_or(0.0);
                         self.multi_drag.fade_start = (pp.y, sh);
@@ -4614,6 +4622,7 @@ impl App {
                     // (ISSUES.md #320)
                     MDrag::TrimL { id } => {
                         if s.find_clip(id).is_some() {
+                            s.restore_clips(&self.multi_drag.trim_origin);
                             s.trim_group_start(id, t);
                             s.touch();
                             self.multi_drag.changed = true;
@@ -4622,6 +4631,7 @@ impl App {
                     MDrag::TrimR { id } => {
                         if s.find_clip(id).is_some() {
                             let files = &self.files;
+                            s.restore_clips(&self.multi_drag.trim_origin);
                             s.trim_group_end(id, t, |fid| files.iter().find(|f| f.id == fid).map(|f| f.data.duration()));
                             s.touch();
                             self.multi_drag.changed = true;

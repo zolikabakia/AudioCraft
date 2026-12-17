@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-17: 89 open issues** (0 High, 10 Medium, 79 Low; 71 open, 16 fixed in part, 2 fixed and not verified yet).
+**On 2026-12-17: 83 open issues** (0 High, 10 Medium, 73 Low; 64 open, 16 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -26,12 +26,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
-| 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Open | 2026-12-14 |  |
+| 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Fixed | 2026-12-14 | 2026-12-17 |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
-| 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
@@ -41,15 +39,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
-| 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-09 |  |
-| 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
@@ -62,7 +57,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
-| 632 | Interface | Low | With Spline Curves on, a long envelope slows every frame quadratically | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
@@ -261,9 +255,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
 
-### - [ ] 674. On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check (Low)
+### - [x] 674. On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-17, 0.36.10: `programs::system_program_in` (what `system_program` uses on Unix) passes over a program `ffmpeg::trusted` refuses, for the next PATH folder's. Test: `programs::tests::issue674_an_open_path_folder_is_passed_over` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP (pre-existing))
 
 `src/programs.rs:56` (`system_program`): the first absolute PATH folder wins, with no `trusted()` check, though an FFmpeg found the same way had to pass it (FIXED #377); the module doc promises "the operating system's own". Example: a group-writable `/usr/local/bin` (root:staff 2775 on older Debian) with a planted `tar` runs on the verified archive as the person.
@@ -288,7 +283,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
 
-## MCP (3: 3 Low)
+## MCP (1: 1 Low)
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
 
@@ -301,26 +296,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** compare the step's label or a step counter in the file branch too, and a counter that only grows (`session.revision`) for the session. **Test:** an edit at a full history is listed.
 
-### - [ ] 494. Automation on a plug-in setting is limited to 0 up to its current value (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
-- **Re-checked:** 2026-12-14, still present (mcp.rs:2927) (max review of 78cddadd..de21ae5e)
-
-`src/mcp.rs:2715` (`automatable`) takes ranges from `Effect::auto_params()`, which gives plug-in settings `v.min(0.0)..v.max(1.0)` (`src/dsp.rs:786`), not the plug-in's own range that set_effect uses (`knobs()` / `plugins::info`). Example: a plug-in cutoff of 20-20000 Hz at 1000: get_automation reports 0-1000, set_automation keyframes [[0,200],[4,8000]] are stored as [[0,200],[4,1000]], and 5 Hz is accepted.
-
-**Fix:** take plug-in ranges from `knobs(&s.effect)` as set_effect does. **Test:** set_automation on a stand-in plug-in keeps a keyframe above the current value within the plug-in's range.
-
-### - [ ] 596. `clip: null` and `to_track: null` are now refused (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
-
-`src/mcp.rs:1370`-`:1375` (#493's fix) refuses any present value `as_u64()` can't read, Null included; many clients fill optional parameters with null, which used to mean absent (get_automation {track:0, clip:null} worked on the track).
-
-**Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
-
-## Files: open, import, export (13: 4 Medium, 9 Low)
+## Files: open, import, export (12: 4 Medium, 8 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -410,15 +386,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Also stop after N packets (say 256) without a picture, and check `cancel` inside the loop. **Test:** A stand-in decoder that never yields a frame: `next_frame` gives up after N packets.
 
-### - [ ] 693. Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/movie.rs:390`: a 0-byte Theora packet (a repeated frame) has prefix [0, 0] (craft-media `ogg/mod.rs:828`), so `p.prefix[0] & 0x40 == 0` marks it key; seek, `frame_at`, the play stream and the thumbnails then start a decoder there and the inter frames after it have no reference. Common in screencasts (runs of 0-byte packets).
-
-**Fix:** `key: !video || (p.size > 0 && p.prefix[0] & 0x40 == 0)`. **Test:** A 0-byte packet is not a key frame.
-
 ### - [ ] 694. After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) (Low)
 
 - **Status:** Open
@@ -446,7 +413,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
 
-## Effects and plug-ins (4: 1 Medium, 3 Low)
+## Effects and plug-ins (3: 1 Medium, 2 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
@@ -480,17 +447,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only for effects that have readings. **Test:** a Convolution Reverb window: no lock taken per frame.
 
-### - [ ] 531. Opening a plug-in's Generic Controls nudges its values and marks the session changed (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
-- **Re-checked:** 2026-12-14, still present (plugins.rs:721) (max review of 78cddadd..de21ae5e)
-
-`src/plugins.rs:618`-`:626` (`params_ui`): every value goes through `to_normalized`/`from_normalized` (clamped, ln/exp for log tapers) and any difference above `f32::EPSILON` counts as an edit, which `rack_windows` turns into `rack_set` (touch and mix refresh). Example: a log-taper frequency at 1000 Hz becomes about 999.9999 and the session shows unsaved changes.
-
-**Fix:** write back only when the widget changed (`r.changed()`), or compare normalized values. **Test:** drawing Generic Controls without input changes no value.
-
-## Interface (15: 1 Medium, 14 Low)
+## Interface (13: 1 Medium, 12 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -502,15 +459,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendor/crates/egui-winit/src/lib.rs:3131`-`:3145`, `:3765`); `clipboard_events_as_keys` (`src/layout.rs:162`) turns every Cut into Ctrl+X, so the keymap's Shift+Delete (ripple delete, `src/shortcuts.rs:56`) never fires. Ctrl+Insert and Shift+Insert also become Ctrl+C and Ctrl+V. Example: select clips in Multitrack and press Shift+Delete: they are cut and the gap stays.
 
 **Fix:** turn off egui-winit's clipboard shortcuts (`set_clipboard_shortcuts(false)`) so the keys reach the keymap as plain presses, or rebuild the chord from the real key and modifiers. **Test:** Shift+Delete runs ripple delete.
-
-### - [ ] 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
-
-`src/session.rs:1328` (`trim_group_start`, `trim_group_end`, #320's fix) run on every frame of the drag (`src/ui_multi.rs:4489`-`:4503`) and move each other clip by that frame's change of the dragged clip. When another clip stops at the edge of its own audio, later changes still apply from where it stopped. Example: clip A has 2 s of audio before its start, grouped clip B 1 s; drag A's left edge 2 s left (B stops after 1 s), then 2 s back: A is where it was, B is 1 s further in than before.
-
-**Fix:** record each grouped clip's start or end when the drag begins and set it on every frame to that edge plus the dragged clip's whole change, kept within its own audio. **Test:** a trim out past a peer's limit and back leaves every clip of the group where it started.
 
 ### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
 
@@ -612,15 +560,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/extras.rs:1140` (`export_mix_audio_range`) runs `session::mixdown` over the whole range on the interface thread from `dialog_commit`; other mixdowns use a worker with progress (`src/app.rs:5535`). A 40-minute session with plug-ins freezes for minutes before the save dialog.
 
 **Fix:** render through the mix job worker, or on the video export worker. **Test:** none (timing); the mix runs on a worker.
-
-### - [ ] 632. With Spline Curves on, a long envelope slows every frame quadratically (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
-
-`src/keys.rs:646`: `spline` walks all keyframes with `curves::h_at` once per visible editable keyframe; with handles on every key it never stops early (5,000 keyframes: about 25 million calls per frame).
-
-**Fix:** compute `spline` once per envelope before the loop. **Test:** none (performance).
 
 ### - [ ] 635. Properties' clip Start, Offset and Duration ignore groups and the source length (Low)
 

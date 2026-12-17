@@ -799,8 +799,18 @@ impl Effect {
     pub fn auto_params(&self) -> Vec<(String, String, f32, f32, f32)> {
         let mut out = vec![];
         if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
+            // a plug-in's own range for each setting where it is known (as set_effect uses), not
+            // 0 up to the value it has now (ISSUES #494)
+            let info = match self {
+                Effect::Plugin { id, .. } => crate::plugins::info(id),
+                _ => None,
+            };
             for (i, (n, v)) in params.iter().enumerate() {
-                out.push((format!("p.{i}"), n.clone(), *v, v.min(0.0), v.max(1.0)));
+                let (lo, hi) = info
+                    .as_ref()
+                    .and_then(|inf| inf.params.iter().find(|p| p.id == n.as_str()))
+                    .map_or((v.min(0.0), v.max(1.0)), |p| (p.min, p.max));
+                out.push((format!("p.{i}"), n.clone(), *v, lo, hi));
             }
             return out;
         }

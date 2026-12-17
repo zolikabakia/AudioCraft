@@ -1453,6 +1453,25 @@ impl Session {
         }
     }
 
+    /// Put the clips of `origin` back as they were (by id): a trim drag works from where its
+    /// group was when it began, so a clip that stopped at its audio's edge doesn't drift when the
+    /// drag goes back (ISSUES #344).
+    pub fn restore_clips(&mut self, origin: &[Clip]) {
+        for o in origin {
+            if let Some(c) = self.clip_mut(o.id) {
+                *c = o.clone();
+            }
+        }
+    }
+
+    /// Clip `id` and the clips of its group as they are now (for `restore_clips`).
+    pub fn group_snapshot(&self, id: u64) -> Vec<Clip> {
+        std::iter::once(id)
+            .chain(self.group_peers(id))
+            .filter_map(|c| self.find_clip(c).map(|(a, b)| self.tracks[a].clips[b].clone()))
+            .collect()
+    }
+
     /// Trim clip `id`'s end to `t`, and every other clip of its group by the same amount (each
     /// within its own audio, `file_len` by file id).
     pub fn trim_group_end(&mut self, id: u64, t: f64, file_len: impl Fn(u64) -> Option<f64>) {
