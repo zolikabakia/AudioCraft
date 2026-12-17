@@ -130,9 +130,17 @@ fn item107_save_selection_never_writes_over_an_open_file() {
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.add_file("long.wav".into(), Some(wav.clone()), data, 16, false, "test");
     let id = h.app.files.last().unwrap().id;
-    // the same check Save Selection As makes on the chosen path
-    assert_eq!(h.app.file_at(&wav), Some(id));
-    assert_eq!(h.app.file_at(&d.join(".").join("long.wav")), Some(id));
+    // Save Selection As run onto the open file's own path, spelled another way: refused, and
+    // the file on disk is as it was (ISSUES #471: the test only called `file_at`)
+    h.app.current = Some(id);
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.file_mut(id).unwrap().selection = Some((0.1, 0.2));
+    let before = std::fs::read(&wav).unwrap();
+    h.app.extra.test_save_path = Some(d.join(".").join("long.wav"));
+    let ctx = h.ctx.clone();
+    let e = h.app.exec("file.save_selection_as", &ctx).expect_err("refused");
+    assert!(e.contains("is open in AudioCraft"), "{e}");
+    assert_eq!(std::fs::read(&wav).unwrap(), before, "the open file is untouched");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -1770,7 +1778,9 @@ fn item303_a_short_hold_still_renders_the_block() {
     let t = std::thread::spawn(move || {
         let g = held.lock().unwrap();
         tx.send(()).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // a quarter of the wait: a holder woken late on a busy machine still lets go in time
+        // (50 ms of a 70 ms limit failed without a bug; ISSUES #469)
+        std::thread::sleep(limit / 4);
         drop(g);
     });
     rx.recv().unwrap();
@@ -4406,6 +4416,59 @@ fn issue724_the_old_ffmpeg_path_survives_a_lenient_read() {
     let (p, bad) = crate::prefs::parse_lenient(r#"{"video_decoder_exe":"C:/t/ffmpeg.exe","undo_steps":"x"}"#);
     assert_eq!(p.converter_ffmpeg, "C:/t/ffmpeg.exe");
     assert!(!bad.iter().any(|b| b.contains("video_decoder_exe") || b.contains("converter_ffmpeg")), "{bad:?}");
+}
+
+/// ISSUES #731: with Preferences open, the MCP access token the server made stays the same
+/// frame after frame (the window's copy, taken before it existed, wiped it every frame).
+#[test]
+fn issue731_preferences_keep_the_mcp_token() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.prefs.mcp_enabled = true;
+    h.app.prefs.mcp_port = 0;
+    h.app.prefs.mcp_token = String::new();
+    h.app.open_prefs("General");
+    h.frames(2);
+    let token = h.app.prefs.mcp_token.clone();
+    assert!(token.len() >= 16, "a token was made");
+    h.frames(4);
+    assert_eq!(h.app.prefs.mcp_token, token, "and it stays");
+    h.app.prefs_edit = None;
+    h.app.prefs.mcp_enabled = false;
+    h.frames(1);
+}
+
+/// ISSUES #729: the Rack Effect window's preset list (`presets_for`, which the window calls)
+/// for a CraftLibs Phaser holds neither the built-in Phaser's default nor a saved built-in
+/// Phaser preset, and does hold a saved CraftLibs Phaser preset.
+#[test]
+fn issue729_the_preset_list_holds_only_the_effects_own() {
+    use crate::dsp::Effect;
+    let native = Effect::all_defaults().into_iter().find(|e| e.name() == "Phaser").expect("the built-in Phaser");
+    let craft = Effect::Plugin { id: "craft:phaser".into(), name: "Phaser".into(), params: vec![], state: None };
+    let saved = vec![
+        ("Phaser".to_string(), "Built-in 1".to_string(), native.clone()),
+        ("Phaser".to_string(), "Craft 1".to_string(), craft.clone()),
+    ];
+    let (default, list) = crate::rack::presets_for(&craft, &saved);
+    assert!(default.is_some_and(|d| d != native), "its own default");
+    let names: Vec<&str> = list.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Craft 1"]);
+    let (_, list) = crate::rack::presets_for(&native, &saved);
+    assert_eq!(list.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Built-in 1"]);
+}
+
+/// ISSUES #730: an effect dragged to another slot takes its open Rack Effect window along,
+/// through what the drag's release runs (`rack_slot_moved`).
+#[test]
+fn issue730_the_drag_moves_the_open_window() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let t = crate::rack::RackTarget::Track(0);
+    h.app.rack_window = Some((t, 0));
+    h.app.rack_generic = Some((t, 2));
+    h.app.rack_slot_moved(t, 0, 2);
+    assert_eq!(h.app.rack_window, Some((t, 2)), "the window went with its effect");
+    assert_eq!(h.app.rack_generic, Some((t, 1)), "and the one below moved up with its effect");
+    assert_eq!(h.app.rack_selected, Some(2));
 }
 
 /// ISSUES #703: a CraftLibs effect's presets are its own: its (Default) is the CraftLibs effect at

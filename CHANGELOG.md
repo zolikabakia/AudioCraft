@@ -9,6 +9,24 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.11 (2026-12-17)
+
+### Fixed
+- **AI assistant (MCP) with Preferences open:** with MCP on and no access token yet (an older
+  settings file), Preferences wiped the token the server had just made, so a new token was
+  made and the server restarted every frame and every waiting request was refused. The token
+  now stays (ISSUES #731, found while strengthening a test).
+
+### Tests
+- Fixes the 2026-12-17 mutation check left unproven now have tests that fail without them: a
+  video's sound decode stops at its cap (#728, the rest of #689), the Rack Effect window's
+  preset list (#729, #703) and the drag that moves its window (#730, #707).
+- Four tests that could pass without their fix now check it (#465, #469, #470, #471); Save
+  Selection As takes the tests' save-path hook.
+
+### Issues list
+- 11 issues fixed and verified, in `FIXED.md`. `ISSUES(81).md`.
+
 ## 0.36.10 (2026-12-17)
 
 ### Fixed

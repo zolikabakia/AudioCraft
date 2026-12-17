@@ -247,7 +247,8 @@ fn p2_write_guards_find_a_file_another_program_replaced() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let id = h.app.add_file("a.wav".into(), Some(p.clone()), data.clone(), 16, false, "test");
     h.app.file(id).unwrap().refresh_disk_identity();
-    let kept = h.app.file(id).unwrap().kept_identity().flatten();
+    // an identity must be kept, or the check below proves nothing (ISSUES #470)
+    let kept = Some(h.app.file(id).unwrap().kept_identity().flatten().expect("the opened file's identity is kept"));
     let tmp = d.join("a-new.wav");
     crate::audio::save_any(&tmp, &data, 16, false, false).unwrap();
     std::fs::rename(&tmp, &p).unwrap();

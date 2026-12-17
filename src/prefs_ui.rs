@@ -463,6 +463,10 @@ impl App {
         }
         // Every change shows at once. The interface size waits until the mouse button is let go,
         // so the window doesn't rescale under a slider that is still being dragged.
+        // (the window's copy takes the token the server made meanwhile, ISSUES #731)
+        if p.mcp_token.len() < 16 && self.prefs.mcp_token.len() >= 16 {
+            p.mcp_token = self.prefs.mcp_token.clone();
+        }
         let mut live = p.clone();
         if ctx.input(|i| i.pointer.any_down()) {
             live.ui_scale = self.prefs.ui_scale;
@@ -506,6 +510,12 @@ impl App {
         p.audio_input = self.engine.in_choice.clone().unwrap_or_default();
         p.extra_outputs = self.engine.extra_outs.clone();
         p.extra_inputs = self.engine.extra_ins.clone();
+        // the access token the running server made stays (a copy taken before it existed wiped
+        // it each frame: a new token and a restarted server every frame, and waiting requests
+        // refused; ISSUES #731)
+        if p.mcp_token.len() < 16 {
+            p.mcp_token = self.prefs.mcp_token.clone();
+        }
         // so do the MIDI devices
         p.midi_input = self.prefs.midi_input.clone();
         p.midi_output = self.prefs.midi_output.clone();

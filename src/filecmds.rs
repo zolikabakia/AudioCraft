@@ -1252,7 +1252,11 @@ impl App {
                 if let Some(dir) = self.default_save_dir() {
                     dlg = dlg.set_directory(dir);
                 }
-                let Some(p) = dlg.ask_save() else {
+                let picked = match self.extra.test_save_path.take() {
+                    Some(p) => Some(p),
+                    None => dlg.ask_save(),
+                };
+                let Some(p) = picked else {
                     return Ok(true);
                 };
                 // never over a file open in AudioCraft (the current one included): it would keep

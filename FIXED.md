@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUES(92).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(81).md](ISSUES(81).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-17: 658 fixed**: 630 numbered issues (26 High, 267 Medium, 337 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-17: 669 fixed**: 641 numbered issues (26 High, 271 Medium, 344 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 29 | 72 |
 | Security and network | 2 | 24 | 23 | 49 |
 | MCP | 1 | 31 | 30 | 62 |
-| Files: open, import, export | 9 | 73 | 69 | 151 |
-| Effects and plug-ins | 5 | 34 | 47 | 86 |
-| Interface | 1 | 46 | 61 | 108 |
-| Tests and startup | 0 | 7 | 33 | 40 |
+| Files: open, import, export | 9 | 74 | 69 | 152 |
+| Effects and plug-ins | 5 | 36 | 47 | 88 |
+| Interface | 1 | 47 | 61 | 109 |
+| Tests and startup | 0 | 7 | 40 | 47 |
 | Build and release | 0 | 12 | 16 | 28 |
 | CI | 1 | 3 | 4 | 8 |
 | Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **267** | **337** | **630** |
+| **All numbered** | **26** | **271** | **344** | **641** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1146,7 +1146,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUE
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
 - **Verified:** 2026-12-17: mutation: null refused again → the test fails
-## Files: open, import, export (151: 9 High, 73 Medium, 69 Low)
+## Files: open, import, export (152: 9 High, 74 Medium, 69 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2076,7 +2076,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-17, 0.36.10: an empty Theora packet is no key frame (`movie::theora_key`). Test: `issue693_an_empty_theora_packet_is_no_key_frame`
 - **Verified:** 2026-12-17: mutation: the size check removed → the test fails
-## Effects and plug-ins (86: 5 High, 34 Medium, 47 Low)
+
+### 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
+- **Verified:** 2026-12-17: 2026-12-14 the fix's code reviewed; its test made to prove it in #728 (decoded frames counted), 2026-12-17
+## Effects and plug-ins (88: 5 High, 36 Medium, 47 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2601,7 +2607,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUE
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 - **Fixed:** 2026-12-17, 0.36.10: Generic Controls write a setting back only when its control reports a change (`r.changed()`; the slider reports one only when its value moved). Test: by reading (a plug-in's log-taper setting can't be drawn in a test without a hosted plug-in)
 - **Verified:** 2026-12-17: code review: `plugins::params_ui` and `cw::slider`'s change report
-## Interface (108: 1 High, 46 Medium, 61 Low)
+
+### 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
+- **Verified:** 2026-12-17: its rest, #729 (the window's preset list as `presets_for`, tested), verified 2026-12-17
+
+### 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
+- **Verified:** 2026-12-17: its rest, #730 (the drag's release as `rack_slot_moved`, tested), verified 2026-12-17
+## Interface (109: 1 High, 47 Medium, 61 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3253,7 +3271,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUE
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 - **Fixed:** 2026-12-17, 0.36.10: whether every keyframe has handles is worked out once per envelope, before the keyframe loop. Test: none (performance)
 - **Verified:** 2026-12-17: code review: `keys.rs`, `spline` computed before the loop
-## Tests and startup (40: 7 Medium, 33 Low)
+
+### 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
+
+- **Found:** 2026-12-17, while strengthening #465's test: the Allow button never appeared over Preferences
+- **Fixed:** 2026-12-17, 0.36.11: `apply_prefs_live` keeps the running token when the window's copy has none, and `prefs_window` gives its copy the token the server made. Test: `issue731_preferences_keep_the_mcp_token`; also `tests_app::the_assistant_request_window_draws_no_egui_warning`, whose request-over-Preferences part now presses the Allow button instead of skipping it (#465)
+- **Verified:** 2026-12-17: mutation: both token keeps removed → `issue731_preferences_keep_the_mcp_token` and the #465 test fail
+## Tests and startup (47: 7 Medium, 40 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3496,6 +3520,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(92).md](ISSUE
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 - **Fixed:** 2026-12-17, 0.36.9: `clip_header_texts_never_overlap` asserts the clip's name (whole or cut) is drawn in every view where the clip spans a tenth of the timeline or more; the `println!` in `effect_windows_have_no_overlapping_text` is gone. Test: the two tests
 - **Verified:** 2026-12-17: code review: the assert runs at the 12 s and 60 s views (the clip spans more than a tenth of both)
+
+### 465. The "request while Preferences is open" check passes when the Allow button never appears (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-17, 0.36.11: the request-over-Preferences part expects the Allow all button and asserts it was pressed; its setup lets a frame pass after changing the confirm setting. Test: `tests_app::the_assistant_request_window_draws_no_egui_warning`
+- **Verified:** 2026-12-17: the stronger check failed at once and found #731; with #731's fix undone it fails
+
+### 469. item303's lock test has about 20 ms of margin (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-17, 0.36.11: item303's holder keeps the lock a quarter of the wait. Test: none (test timing)
+- **Verified:** 2026-12-17: code review: `item303_a_short_hold_still_renders_the_block`
+
+### 470. p2_write_guards_find_a_file_another_program_replaced can pass without a kept identity (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-17, 0.36.11: the test expects a kept identity before the rename. Test: `tests_rules::p2_write_guards_find_a_file_another_program_replaced`
+- **Verified:** 2026-12-17: mutation: `refresh_disk_identity` keeping nothing → the test fails
+
+### 471. item107's test never runs Save Selection As (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
+- **Fixed:** 2026-12-17, 0.36.11: Save Selection As takes the tests' save-path hook, and item107 runs it onto the open file's path (spelled another way): refused, the file unchanged. Test: `item107_save_selection_never_writes_over_an_open_file`
+- **Verified:** 2026-12-17: mutation: the open-file check removed from Save Selection As → the test fails
+
+### 728. No test proves that a video's sound decode stops at its cap (the rest of #689) (Low)
+
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+- **Fixed:** 2026-12-17, 0.36.11: `load_limited` counts the frames it decodes (`audio::DECODED`, tests only), and `issue689_a_sound_decode_stops_at_its_cap` asserts the decode stopped within a block of the cap. Test: `movie::tests::issue689_a_sound_decode_stops_at_its_cap`
+- **Verified:** 2026-12-17: mutation: the early stop removed → the test fails
+
+### 729. No test covers the Rack Effect window's preset list (the rest of #703) (Low)
+
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+- **Fixed:** 2026-12-17, 0.36.11: the window takes its presets from `rack::presets_for`. Test: `issue729_the_preset_list_holds_only_the_effects_own`
+- **Verified:** 2026-12-17: mutation: saved presets matched by name → the test fails
+
+### 730. No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) (Low)
+
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+- **Fixed:** 2026-12-17, 0.36.11: the drag's release runs `App::rack_slot_moved` (selected slot, picks, windows). Test: `issue730_the_drag_moves_the_open_window`
+- **Verified:** 2026-12-17: mutation: the window moves removed from `rack_slot_moved` → the test fails
 ## Build and release (28: 12 Medium, 16 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)

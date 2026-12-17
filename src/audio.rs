@@ -381,6 +381,13 @@ pub(crate) fn take_blocks(
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Frames `load_limited` decoded on this thread in its last call (for the tests: a decode
+    /// that runs on past its cap returns the same length, so the length proves nothing; #728).
+    pub static DECODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Open any audio file AudioCraft reads (craft-audio: native WAV, AIFF, MP3, AAC, ALAC, Opus
 /// decoders, its symphonia fallback for FLAC and Vorbis). Decoding streams block by block, so
 /// the memory check happens before the audio grows, never after.
@@ -458,6 +465,8 @@ pub fn load_limited(path: &Path, max_frames: Option<usize>, cancel: Option<&std:
             }
             let b = dec.next_block().map(|b| b.map(|b| b.channels))?;
             taken += b.as_ref().and_then(|c| c.first()).map_or(0, Vec::len);
+            #[cfg(test)]
+            DECODED.with(|d| d.set(taken));
             Ok(b)
         },
         &mut planar,

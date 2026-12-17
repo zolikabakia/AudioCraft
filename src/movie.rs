@@ -943,8 +943,13 @@ mod tests {
         let p = d.join("long.wav");
         let data = crate::audio::AudioData { rate: 8000, ch: vec![vec![0.25; 8000 * 3]] };
         crate::audio::save_wav(&p, &data, 16, false).unwrap();
+        crate::audio::DECODED.with(|d| d.set(0));
         let l = crate::audio::load_limited(&p, Some(8000), None).expect("reads");
         assert_eq!(l.data.frames(), 8000, "one second of three");
+        // and the decode itself stopped there (a block past the cap at most), not only the
+        // length returned (ISSUES #728)
+        let decoded = crate::audio::DECODED.with(|d| d.get());
+        assert!((8000..16_000).contains(&decoded), "decoded {decoded} frames for a cap of 8000");
         assert_eq!(crate::audio::load(&p).unwrap().data.frames(), 8000 * 3, "without a cap, all of it");
         let _ = std::fs::remove_dir_all(&d);
     }

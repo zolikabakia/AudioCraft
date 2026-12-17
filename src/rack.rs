@@ -71,6 +71,15 @@ pub fn lane_kind(e: &Effect) -> String {
     }
 }
 
+/// What the Rack Effect window offers `effect` under Presets: its default (`default_of`) and the
+/// person's saved presets of the same kind (`lane_kind`: a plug-in by its id), never another
+/// effect's of the same name (ISSUES #703, #729).
+pub fn presets_for(effect: &Effect, saved: &[(String, String, Effect)]) -> (Option<Effect>, Vec<(String, Effect)>) {
+    let kind = lane_kind(effect);
+    let mine = saved.iter().filter(|(_, _, fx)| lane_kind(fx) == kind).map(|(_, n, fx)| (n.clone(), fx.clone())).collect();
+    (default_of(effect), mine)
+}
+
 /// The defaults of the effect `e` is: a built-in effect's, or a built-in or CraftLibs plug-in's
 /// (its parameters at their defaults). None for a hosted plug-in (CLAP, VST3).
 pub fn default_of(e: &Effect) -> Option<Effect> {
@@ -897,6 +906,17 @@ impl App {
     }
 
     /// Floating "Rack Effect" window for one slot.
+    /// What follows an effect of rack `t` dragged from slot `from` to `dest`: the selected slot,
+    /// the picked effects (ISSUES #532) and an open Rack Effect window (#707) go with it.
+    pub fn rack_slot_moved(&mut self, t: RackTarget, from: usize, dest: usize) {
+        self.rack_selected = Some(dest);
+        if self.extra.rack_picked.0 == Some(t) {
+            picks_after_move(&mut self.extra.rack_picked.1, from, dest);
+        }
+        self.rack_window = window_after_move(self.rack_window, t, from, dest);
+        self.rack_generic = window_after_move(self.rack_generic, t, from, dest);
+    }
+
     pub fn rack_windows(&mut self, ctx: &egui::Context) {
         // a VST3/CLAP effect opens its own editor (in the Plug-ins panel), not the sliders;
         // the sliders stay for plug-ins without an editor or when they are asked for
@@ -933,14 +953,7 @@ impl App {
                 // the built-in Phaser's default and presets, and picking one replaced the effect
                 // (ISSUES #703)
                 let ename = s.effect.name().to_string();
-                let kind = lane_kind(&s.effect);
-                let default = default_of(&s.effect);
-                let saved: Vec<(String, Effect)> = self
-                    .effect_presets
-                    .iter()
-                    .filter(|(_, _, fx)| lane_kind(fx) == kind)
-                    .map(|(_, n, fx)| (n.clone(), fx.clone()))
-                    .collect();
+                let (default, saved) = presets_for(&s.effect, &self.effect_presets);
                 let current = if default.as_ref() == Some(&s.effect) {
                     "(Default)".to_string()
                 } else {
@@ -1508,14 +1521,7 @@ impl App {
                 self.rack_drag = None;
                 if released && !cancel
                     && let Some(dest) = move_slot(&mut slots, from, to) {
-                        self.rack_selected = Some(dest);
-                        // the picked effects keep pointing at the same effects (ISSUES #532)
-                        if self.extra.rack_picked.0 == Some(t) {
-                            picks_after_move(&mut self.extra.rack_picked.1, from, dest);
-                        }
-                        // an open Rack Effect window goes with its effect (ISSUES #707)
-                        self.rack_window = window_after_move(self.rack_window, t, from, dest);
-                        self.rack_generic = window_after_move(self.rack_generic, t, from, dest);
+                        self.rack_slot_moved(t, from, dest);
                         reordered = true;
                     }
             }

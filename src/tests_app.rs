@@ -4663,6 +4663,9 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // a request arrives while Preferences is open (the person had just allowed assistants)
     h.app.mcp.allow_all = false;
     h.app.prefs.mcp_confirm = true;
+    // a frame for the changed setting first: requests made under the old settings are answered
+    // "MCP settings changed" (REVIEW item 208), so these must come after it
+    h.frames(1);
     for _ in 0..2 {
         h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)) });
     }
@@ -4670,15 +4673,17 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     for _ in 0..4 {
         seen.extend(egui_warnings(&mut h, vec![]));
     }
-    if let Some(r) = find_named(&mut h, "Allow all until AudioCraft closes") {
-        let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
-        seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
-        seen.extend(egui_warnings(&mut h, vec![press(true)]));
-        seen.extend(egui_warnings(&mut h, vec![press(false)]));
-        for _ in 0..6 {
-            seen.extend(egui_warnings(&mut h, vec![]));
-        }
+    // the question shows over Preferences and answers (ISSUES #465: when it never appeared the
+    // press was skipped and the test passed)
+    let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button over Preferences");
+    let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
+    seen.extend(egui_warnings(&mut h, vec![press(true)]));
+    seen.extend(egui_warnings(&mut h, vec![press(false)]));
+    for _ in 0..6 {
+        seen.extend(egui_warnings(&mut h, vec![]));
     }
+    assert!(h.app.mcp.allow_all, "the button over Preferences was pressed");
     assert!(seen.is_empty(), "a request over Preferences warned: {seen:?}");
     h.app.prefs.mcp_enabled = false;
 }
