@@ -463,7 +463,7 @@ impl App {
         }
         // Every change shows at once. The interface size waits until the mouse button is let go,
         // so the window doesn't rescale under a slider that is still being dragged.
-        // (the window's copy takes the token the server made meanwhile, ISSUES #731)
+        // (the window's copy takes the token the server made meanwhile, ISSUES #734)
         if p.mcp_token.len() < 16 && self.prefs.mcp_token.len() >= 16 {
             p.mcp_token = self.prefs.mcp_token.clone();
         }
@@ -512,7 +512,7 @@ impl App {
         p.extra_inputs = self.engine.extra_ins.clone();
         // the access token the running server made stays (a copy taken before it existed wiped
         // it each frame: a new token and a restarted server every frame, and waiting requests
-        // refused; ISSUES #731)
+        // refused; ISSUES #734)
         if p.mcp_token.len() < 16 {
             p.mcp_token = self.prefs.mcp_token.clone();
         }

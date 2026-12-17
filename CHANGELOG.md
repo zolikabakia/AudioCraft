@@ -15,7 +15,7 @@ Each version gets an entry here, newest first.
 - **AI assistant (MCP) with Preferences open:** with MCP on and no access token yet (an older
   settings file), Preferences wiped the token the server had just made, so a new token was
   made and the server restarted every frame and every waiting request was refused. The token
-  now stays (ISSUES #731, found while strengthening a test).
+  now stays (ISSUES #734, found while strengthening a test).
 
 ### Tests
 - Fixes the 2026-12-17 mutation check left unproven now have tests that fail without them: a
@@ -25,7 +25,7 @@ Each version gets an entry here, newest first.
   Selection As takes the tests' save-path hook.
 
 ### Issues list
-- 11 issues fixed and verified, in `FIXED.md`. `ISSUES(81).md`.
+- 11 issues fixed and verified, in `FIXED.md`. `ISSUES(82).md`.
 
 ## 0.36.10 (2026-12-17)
 

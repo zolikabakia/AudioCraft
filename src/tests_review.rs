@@ -4418,10 +4418,10 @@ fn issue724_the_old_ffmpeg_path_survives_a_lenient_read() {
     assert!(!bad.iter().any(|b| b.contains("video_decoder_exe") || b.contains("converter_ffmpeg")), "{bad:?}");
 }
 
-/// ISSUES #731: with Preferences open, the MCP access token the server made stays the same
+/// ISSUES #734: with Preferences open, the MCP access token the server made stays the same
 /// frame after frame (the window's copy, taken before it existed, wiped it every frame).
 #[test]
-fn issue731_preferences_keep_the_mcp_token() {
+fn issue734_preferences_keep_the_mcp_token() {
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.prefs.mcp_enabled = true;
     h.app.prefs.mcp_port = 0;
