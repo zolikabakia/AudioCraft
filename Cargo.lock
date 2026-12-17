@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "audiocraft"
-version = "0.36.8"
+version = "0.36.9"
 dependencies = [
  "cpal",
  "craft-atomic",

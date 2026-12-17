@@ -380,7 +380,7 @@ impl Multiband {
                 Comp::new(rate, thr[1], ratio[1], 10.0, 150.0),
                 Comp::new(rate, thr[2], ratio[2], 5.0, 100.0),
             ],
-            makeup: undb(makeup_db),
+            makeup: undb(crate::audio::fit(makeup_db, -150.0, 150.0)),
         }
     }
 }
@@ -461,7 +461,7 @@ impl DynamicsProc {
             gg: 1.0,
             att: coef(2.0, rate),
             rel: coef(120.0, rate),
-            makeup: undb(makeup_db),
+            makeup: undb(crate::audio::fit(makeup_db, -150.0, 150.0)),
         }
     }
 }
@@ -521,7 +521,7 @@ impl TubeComp {
         TubeComp {
             comp: Comp::new(rate, thr, ratio, att, rel),
             drive: drive.clamp(0.0, 1.0),
-            makeup: undb(makeup_db),
+            makeup: undb(crate::audio::fit(makeup_db, -150.0, 150.0)),
         }
     }
 }

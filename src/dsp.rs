@@ -59,7 +59,9 @@ pub struct Biquad {
 impl Biquad {
     pub fn new(kind: FilterKind, rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
         let freq = fit(freq, 10.0, rate * 0.49);
-        let q = q.max(0.05);
+        // below 1000 a filter's poles stay inside the unit circle in f32 (at Q 1e7 they sat on
+        // it and rang for ever; ISSUES #706)
+        let q = fit(q, 0.05, 1000.0);
         // a gain far past any knob (-2000 dB from a session or preset) underflowed or overflowed
         // `a` and the band played silence for good (ISSUES #421); ±150 dB is still finite
         let gain_db = if gain_db.is_finite() { gain_db.clamp(-150.0, 150.0) } else { 0.0 };
@@ -365,6 +367,10 @@ pub fn safe_value(leaf: &str, v: f64) -> f64 {
         // every Ratio knob starts at 1:1; below it a compressor became a +90 dB booster (185)
         "ratio" => fit(1.0, 100.0),
         "harmonics" => fit(1.0, 10.0),
+        // a gain or makeup of 1000 dB overflowed to infinity and silenced every effect after it
+        // (ISSUES #705); a Q in the millions put a filter on the unit circle (#706)
+        l if l == "makeup" || l.ends_with("_db") => fit(-150.0, 150.0),
+        "q" => fit(0.05, 1000.0),
         "stages" => fit(1.0, 32.0),
         l if l == "freq" || l.ends_with("_hz") => fit(1.0, 100_000.0),
         _ => v,
@@ -3781,7 +3787,7 @@ impl Effect {
             PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         match self.clone() {
-            Effect::Amplify { gain_db } => Box::new(Gain { g: undb(gain_db) }),
+            Effect::Amplify { gain_db } => Box::new(Gain { g: undb(fit(gain_db, -150.0, 150.0)) }),
             Effect::ParametricEq { bands, master_db } => {
                 let filters: Vec<Biquad> = bands
                     .iter()

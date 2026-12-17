@@ -9,6 +9,27 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.9 (2026-12-17)
+
+### Fixed
+- **Effects with absurd settings** from a session or preset (a 1000 dB gain or makeup, a filter
+  Q in the millions) are kept to safe values; they silenced every effect after them, or rang
+  for ever (ISSUES #705, #706).
+- **Convert Unsupported Files** copies an H.264 or HEVC picture as it is and converts only the
+  sound, instead of encoding the picture again (hours for a long 4K file, and 10-bit became
+  8-bit; #699); file names that aren't UTF-8 reach FFmpeg unchanged (#700).
+- **The waveform** zoomed far out no longer shows a transient in the column beside its own
+  (#662), and long multi-part waveforms draw with much less work (#661).
+- **A docked Mixer panel's menu** can close, undock and move it again (#453).
+- **A lasso along 0 Hz** on the linear spectral scale keeps its points (#565).
+- Generate Speech starts espeak and flite from a system folder by their full path (#704).
+
+### Tests
+- The clip header test checks the name is drawn when zoomed out (#480).
+
+### Issues list
+- 10 issues fixed and verified, in `FIXED.md`. `ISSUES(89).md`.
+
 ## 0.36.8 (2026-12-17)
 
 ### Fixed

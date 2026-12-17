@@ -171,7 +171,9 @@ fn windows_script(text: &str, voice: &str, rate: i32, semis: f32, out: &Path) ->
 /// file; REVIEW items 10, 245).
 #[cfg(any(test, not(windows)))]
 fn offline_speech_command(program: &str, flags: &[&str], out: &Path, before_text: &str, text: &str) -> Command {
-    let mut cmd = Command::new(program);
+    // from a system folder by its full path, never by bare name (a planted espeak in the working
+    // folder ran with the typed text; ISSUES #704)
+    let mut cmd = Command::new(crate::programs::system_program(program));
     cmd.args(flags).arg(out).arg(before_text).arg(text);
     cmd
 }
@@ -295,7 +297,10 @@ mod tests {
         // REVIEW items 10, 245: the text comes after a marker that makes it text, never an
         // option or (for flite) a file to read
         let command = offline_speech_command("espeak", &["-w"], Path::new("spoken words.wav"), "--", "-w /etc/passwd");
-        assert_eq!(command.get_program(), std::ffi::OsStr::new("espeak"));
+        // from a system folder by its full path, never a bare name the working folder could
+        // answer (ISSUES #704)
+        let program = Path::new(command.get_program());
+        assert!(program.is_absolute() && program.file_name() == Some(std::ffi::OsStr::new("espeak")), "{}", program.display());
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(args, ["-w", "spoken words.wav", "--", "-w /etc/passwd"].map(std::ffi::OsStr::new));
         let flite = offline_speech_command("flite", &["-o"], Path::new("o.wav"), "-t", "hello");

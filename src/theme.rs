@@ -2572,6 +2572,9 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
     let shown = tabs.iter().position(|t| t.0 == *active).unwrap_or(0);
     let key = tabs.get(shown).map(|t| t.1).unwrap_or("");
     let key = if key.starts_with("Editor") { "Editor" } else { key };
+    // the centre's tab row (the editor and the Mixer tab beside it), not a docked Mixer panel,
+    // whose menu greyed out its own Close, Undock and Move (ISSUES #453)
+    let centre = tabs.iter().any(|t| t.1.starts_with("Editor"));
     let names: Vec<String> = tabs.iter().map(|t| t.1.to_string()).collect();
     let order: Vec<usize> = (0..tabs.len()).collect();
     let mut pick: Option<usize> = None;
@@ -2638,7 +2641,7 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
                     .size(craft_theme::ControlSize::Sm)
                     .show(ui)
                     .response;
-                crate::cmenu::dropdown(ui, "Panel", &r, |ui| panel_menu(ui, key));
+                crate::cmenu::dropdown(ui, "Panel", &r, |ui| panel_menu(ui, key, centre));
             });
         });
     });
@@ -2649,7 +2652,7 @@ pub fn tab_header_ex<T: PartialEq + Copy>(
         let Some(name) = names.get(*i) else { continue };
         let tab_key = if name.starts_with("Editor") { "Editor" } else { name.as_str() };
         let opener = ui.interact(*rect, ui.scope_id().with(("ac_panel_tab_menu", name.as_str())), egui::Sense::hover());
-        crate::cmenu::context(ui, &format!("{tab_key} panel"), &opener, |ui| panel_menu(ui, tab_key));
+        crate::cmenu::context(ui, &format!("{tab_key} panel"), &opener, |ui| panel_menu(ui, tab_key, centre));
     }
     if let Some(d) = dock {
         tab_rects.sort_by_key(|t| t.0);
@@ -2677,7 +2680,7 @@ pub fn take_panel_request(ctx: &egui::Context) -> Option<String> {
 }
 
 /// The panel menu: the docking items every panel has, then the panel's own items.
-fn panel_menu(ui: &mut egui::Ui, key: &str) {
+fn panel_menu(ui: &mut egui::Ui, key: &str, centre: bool) {
     ui.set_min_width(200.0);
     // the panel the menu is for, named at its top and in the items that act on it
     crate::cmenu::heading(ui, key);
@@ -2752,7 +2755,7 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
             req(ui, "Zoom to Selection", "", "view.zoom_selection".into());
             crate::cmenu::sep(ui);
         }
-        "Editor" | "Mixer" => {
+        "Editor" | "Mixer" if centre => {
             req(
                 ui,
                 "Spectral Frequency Display",
@@ -2838,7 +2841,9 @@ fn panel_menu(ui: &mut egui::Ui, key: &str) {
         _ => {}
     }
     // the docking items: a panel (or its whole group) can move to a window of its own
-    let closable = !matches!(key, "Editor" | "Mixer");
+    let closable = !(centre && matches!(key, "Editor" | "Mixer"));
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("ac_test_panel_menu_closable"), (key.to_string(), closable)));
     let movable = closable && key != "Plug-ins";
     if crate::cmenu::item(ui, movable, &format!("Undock {key}"), "", "")
         .on_hover_text("Move this panel to a window of its own")

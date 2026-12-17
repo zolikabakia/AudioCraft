@@ -3999,7 +3999,6 @@ fn effect_windows_have_no_overlapping_text() {
         report.push(format!("Parametric Equalizer with HP and LP on: {}", o.join("; ")));
     }
     h.app.dialog = None;
-    println!("OVERLAPS {}\n{}", report.len(), report.join("\n"));
     assert!(report.is_empty(), "texts on top of each other:\n{}", report.join("\n"));
 }
 
@@ -4030,6 +4029,7 @@ fn clip_header_texts_never_overlap() {
         c.speed = 0.8;
         c.len /= 0.8;
     }
+    let clip_len = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| t.clips.iter()).next().map_or(0.0, |c| c.len);
     for view in [(0.0, 12.0), (0.0, 60.0), (0.0, 400.0)] {
         h.app.session.as_mut().unwrap().view = view;
         h.frames(2);
@@ -4042,7 +4042,11 @@ fn clip_header_texts_never_overlap() {
         assert!(o.is_empty(), "view {view:?}: {o:?}");
         if view.1 < 20.0 {
             assert!(header.iter().any(|(t, _)| t == "-4.5 dB"), "the gain shows when there is room: {header:?}");
-            assert!(header.iter().any(|(t, _)| t.starts_with('A')), "so does the name: {header:?}");
+        }
+        // the name, whole or cut, in every view where the clip is a tenth of the timeline or more
+        // (ISSUES #480: zoomed out, a header that drew nothing passed)
+        if clip_len / (view.1 - view.0) >= 0.1 {
+            assert!(header.iter().any(|(t, _)| t.starts_with('A')), "view {view:?}: the name shows: {header:?}");
         }
     }
 }
@@ -4207,6 +4211,56 @@ fn issue697_unexportable_videos_are_refused_first() {
     let e = h.app.open_video_export().expect_err("refused");
     assert!(e.contains("MP4"), "{e}");
     assert!(h.app.dialog.is_none(), "no range asked");
+}
+
+/// ISSUES #662: zoomed far out, a spike past a range's end isn't drawn in it (the edge buckets
+/// reached half a column beyond the range).
+#[test]
+fn issue662_a_transient_stays_in_its_own_column() {
+    let n = 8_000_000;
+    let mut ch = vec![0f32; n];
+    ch[2_641_440] = 1.0;
+    let d = crate::audio::AudioData { rate: 48_000, ch: vec![ch] };
+    let p = crate::audio::Peaks::build(&d);
+    assert!(p.covers(&d));
+    assert_eq!(p.range(&d, 0, 2_021_940, 2_621_940), Some((0.0, 0.0)), "the spike is 19,500 frames past the range");
+    assert_eq!(p.range(&d, 0, 2_621_940, 3_221_940).map(|r| r.1), Some(1.0), "and is drawn in its own");
+}
+
+/// ISSUES #705, #706: an effect setting far past any knob, from a session or preset, is kept to
+/// a safe value: a 1000 dB gain or makeup stays finite, and a filter with a Q of ten million
+/// still decays.
+#[test]
+fn issue705_706_absurd_gains_and_qs_stay_safe() {
+    use crate::dsp::{Biquad, Effect, FilterKind};
+    for e in [Effect::Amplify { gain_db: 1000.0 }, Effect::Multiband { x1: 200.0, x2: 2000.0, thr_low: -20.0, thr_mid: -20.0, thr_high: -20.0, ratio: 2.0, makeup: 1000.0 }] {
+        let mut p = e.make(48_000.0);
+        let mut b = vec![vec![0.5f32; 4096]; 2];
+        p.process(&mut b);
+        assert!(b.iter().flatten().all(|v| v.is_finite()), "{} stays finite", e.name());
+        let safe = serde_json::to_value(e.sanitized()).unwrap().to_string();
+        assert!(!safe.contains("1000"), "{safe}");
+    }
+    let f = Biquad::new(FilterKind::LowPass, 48_000.0, 1000.0, 1e7, 0.0);
+    let mut st = crate::dsp::BqState::default();
+    let out: Vec<f32> = (0..48_000 * 6).map(|i| st.run(&f, if i == 0 { 1.0 } else { 0.0 })).collect();
+    let peak = |s: &[f32]| s.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let (first, last) = (peak(&out[..48_000]), peak(&out[48_000 * 5..]));
+    assert!(first > 0.0 && last < first * 1e-4, "rings on: {last} after {first}");
+}
+
+/// ISSUES #453: a docked Mixer panel's menu has its own Close, Undock and Move (it was taken for
+/// the centre's Mixer tab and greyed them out).
+#[test]
+fn issue453_a_docked_mixer_menu_can_close_it() {
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.show_panel(crate::workspace::PanelId::Mixer);
+    h.frames(3);
+    let menu = crate::tests_app::find_named(&mut h, "Mixer panel menu").expect("the docked Mixer's menu button");
+    h.click(menu.center());
+    h.frames(2);
+    let seen: Option<(String, bool)> = h.ctx.data(|d| d.get_temp(egui::Id::unique("ac_test_panel_menu_closable")));
+    assert_eq!(seen, Some(("Mixer".to_string(), true)), "its menu offers Close and Undock");
 }
 
 /// ISSUES #678: FFmpeg's error output keeps its last line from 10 MB of output, and a

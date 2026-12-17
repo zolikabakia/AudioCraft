@@ -519,6 +519,9 @@ pub struct Peaks {
     /// The parts: each covers frames from `start` and channels from `ch0`. Group by group (in
     /// channel order), and within a group in time order and back to back.
     parts: Vec<PeakPart>,
+    /// (frames, channels) the parts cover, worked out once when they are put together: `range`
+    /// checked every part on every call (ISSUES #661). None when they don't fit together.
+    covers: Option<(usize, usize)>,
 }
 
 #[derive(Clone)]
@@ -574,7 +577,7 @@ impl Peaks {
             })
         };
         let parts: Option<Vec<PeakPart>> = jobs.iter().zip(built).map(|(&(ch0, start, _), l)| Some(PeakPart { start, ch0, levels: l? })).collect();
-        Peaks { parts: parts.unwrap_or_default() }
+        Peaks::of_parts(parts.unwrap_or_default())
     }
 
     /// The overview of `d`; a long one in parts of `PEAK_PART` frames.
@@ -593,7 +596,12 @@ impl Peaks {
     }
 
     pub fn from_whole(levels: Option<craft_audio::peak_file::PeakLevels>) -> Peaks {
-        Peaks { parts: levels.map(|levels| vec![PeakPart { start: 0, ch0: 0, levels }]).unwrap_or_default() }
+        Peaks::of_parts(levels.map(|levels| vec![PeakPart { start: 0, ch0: 0, levels }]).unwrap_or_default())
+    }
+
+    fn of_parts(parts: Vec<PeakPart>) -> Peaks {
+        let covers = Self::extent(&parts);
+        Peaks { parts, covers }
     }
 
     /// The overview when it is one part (built by `build_whole`, 256 channels or fewer).
@@ -609,22 +617,30 @@ impl Peaks {
         self.parts.iter().all(|p| p.levels.levels().is_empty())
     }
 
-    /// Whether the parts cover `d` exactly: channel groups side by side over every channel,
-    /// each covering every frame back to back.
+    /// Whether the parts cover `d` exactly (worked out once, in `extent`).
     fn fits(&self, d: &AudioData) -> bool {
-        let (n, chans) = (d.frames(), d.channels());
-        let (mut ch_next, mut next, mut group) = (0usize, 0usize, None::<(usize, usize)>);
-        for p in &self.parts {
+        self.covers == Some((d.frames(), d.channels()))
+    }
+
+    /// (frames, channels) `parts` cover when they fit together: channel groups side by side,
+    /// each covering the same frames back to back.
+    fn extent(parts: &[PeakPart]) -> Option<(usize, usize)> {
+        let (mut ch_next, mut next, mut group, mut n) = (0usize, 0usize, None::<(usize, usize)>, None::<usize>);
+        for p in parts {
             let width = usize::from(p.levels.channels());
             match group {
                 Some((ch0, w)) if ch0 == p.ch0 && w == width => {}
                 _ => {
-                    // a new group: the last one ended at the end, and this one starts where it ended
-                    if group.is_some() && next != n {
-                        return false;
+                    // a new group: the one before ended where the first did; this one starts
+                    // where that one's channels ended
+                    if group.is_some() {
+                        if n.is_some_and(|n| n != next) {
+                            return None;
+                        }
+                        n = Some(next);
                     }
                     if p.ch0 != ch_next {
-                        return false;
+                        return None;
                     }
                     group = Some((p.ch0, width));
                     ch_next = p.ch0 + width;
@@ -632,11 +648,14 @@ impl Peaks {
                 }
             }
             if p.start != next {
-                return false;
+                return None;
             }
             next = p.start.saturating_add(p.levels.frames() as usize);
         }
-        !self.parts.is_empty() && next == n && ch_next == chans
+        if parts.is_empty() || n.is_some_and(|n| n != next) {
+            return None;
+        }
+        Some((next, ch_next))
     }
 
     /// Min/max over frame range [a,b) for channel c: in each part it touches, from the coarsest
@@ -655,11 +674,15 @@ impl Peaks {
             return raw(a, b);
         }
         let mut acc: Option<(f32, f32)> = None;
-        for p in &self.parts {
+        // from the first part that reaches (channel c, frame a) on until the range ends: the
+        // parts are in channel-group order, then time order (ISSUES #661)
+        let width = |p: &PeakPart| usize::from(p.levels.channels());
+        let first = self.parts.partition_point(|p| p.ch0 + width(p) <= c || (p.ch0 <= c && p.start + p.levels.frames() as usize <= a));
+        for p in self.parts.get(first..).unwrap_or_default() {
             let (lv, start) = (&p.levels, p.start);
             let ch = usize::from(lv.channels());
-            if c < p.ch0 || c >= p.ch0 + ch {
-                continue;
+            if p.ch0 > c || start >= b {
+                break;
             }
             let lc = c - p.ch0;
             let end = start + lv.frames() as usize;
@@ -669,7 +692,14 @@ impl Peaks {
             }
             let (la, lb) = (pa - start, pb - start);
             let span = (lb - la) as u64;
-            let pick = lv.levels().iter().enumerate().rev().find(|(_, info)| span >= info.frames_per_bucket.saturating_mul(2));
+            // the coarsest level whose buckets fit twice in the range and stay small beside it
+            // (at most a sixteenth of it, or 16,384 frames as AudioCraft's own overview had):
+            // coarser edge buckets reached half a column past the range, and a transient drew
+            // in the column beside its own (ISSUES #662)
+            let pick = lv.levels().iter().enumerate().rev().find(|(_, info)| {
+                let fb = info.frames_per_bucket;
+                span >= fb.saturating_mul(2) && (fb.saturating_mul(16) <= span || fb <= 16_384)
+            });
             let got = match pick {
                 Some((l, info)) => {
                     let fb = usize::try_from(info.frames_per_bucket).ok()?.max(1);

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-17: 99 open issues** (0 High, 10 Medium, 89 Low; 81 open, 16 fixed in part, 2 fixed and not verified yet).
+**On 2026-12-17: 89 open issues** (0 High, 10 Medium, 79 Low; 71 open, 16 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,8 +15,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
-| 661 | Audio engine | Low | Drawing a long multi-part overview walks every part twice per pixel column | Open | 2026-12-14 |  |
-| 662 | Audio engine | Low | At extreme zoom-out a transient also draws in the neighbouring pixel column | Open | 2026-12-14 |  |
 | 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
@@ -31,7 +29,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Open | 2026-12-14 |  |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
-| 704 | Security and network | Low | On Linux and macOS, Generate Speech starts espeak and flite by bare name | Open | 2026-12-14 |  |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 494 | MCP | Low | Automation on a plug-in setting is limited to 0 up to its current value | Open | 2026-12-09 |  |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Open | 2026-12-09 |  |
@@ -47,26 +44,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
-| 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Open | 2026-12-14 |  |
-| 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-09 |  |
-| 705 | Effects and plug-ins | Low | An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops | Open | 2026-12-14 |  |
-| 706 | Effects and plug-ins | Low | A filter band with an absurd Q from a session rings for ever (unconfirmed) | Open | 2026-12-14 |  |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
-| 453 | Interface | Low | A docked Mixer panel's menu can't close, undock or move it | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
-| 565 | Interface | Low | A lasso drawn along 0 Hz on the linear scale adds no points | Open | 2026-12-09 |  |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
@@ -85,7 +76,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 469 | Tests and startup | Low | item303's lock test has about 20 ms of margin | Open | 2026-12-08 |  |
 | 470 | Tests and startup | Low | p2_write_guards_find_a_file_another_program_replaced can pass without a kept identity | Open | 2026-12-08 |  |
 | 471 | Tests and startup | Low | item107's test never runs Save Selection As | Open | 2026-12-08 |  |
-| 480 | Tests and startup | Low | The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line | Open | 2026-12-08 |  |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
 | 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed in part | 2026-12-09 | 2026-12-11 |
 | 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed in part | 2026-12-12 | 2026-12-13 |
@@ -110,7 +100,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (9: 1 Medium, 8 Low)
+## Audio engine (7: 1 Medium, 6 Low)
 
 ### - [x] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
 
@@ -161,24 +151,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Lower the single-part threshold, count frames x channels, or rebuild off the UI thread. **Test:** A bench of `Peaks::build` on 170 s x 8 channels.
 
-### - [ ] 661. Drawing a long multi-part overview walks every part twice per pixel column (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:558`, `:563`: each `range` call (per column, per channel, navigator, lanes, every Multitrack clip lane) walks all parts in `fits()` and in the loop with no early exit. Multi-part overviews come from any edit, recordings and opens with the cache off; a 10-hour stereo recording has 412 parts, about 6 M part visits per repaint.
-
-**Fix:** Check `fits` once when the overview is attached; find the first part with `a / PEAK_PART` (or `partition_point`) and stop at `b`. **Test:** A bench of 4,000 `range` calls on a 3-hour multi-part `Peaks`.
-
-### - [ ] 662. At extreme zoom-out a transient also draws in the neighbouring pixel column (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/audio.rs:571`: `range` picks the coarsest craft level with 2 x bucket <= span; craft's levels go past the old 16,384-frame cap, so edge buckets reach up to half a column beyond each edge. Example: mono 8 M frames with one spike at 2,641,440: `range(2,021,940, 2,621,940)` returns 1.0 though the spike is 19,500 frames past b. Shows in the navigator of any file of about 3 hours or more.
-
-**Fix:** Cap the drawing level (bucket at most span/16 or 16,384 frames), or take the edge buckets from a finer level. **Test:** The example above returns hi = 0.
-
 ### - [ ] 663. An infinite sample vanishes from the zoomed-out waveform (unconfirmed) (Low)
 
 - **Status:** Open
@@ -197,7 +169,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (13: 13 Low)
+## Security and network (12: 12 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -316,15 +288,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
 
-### - [ ] 704. On Linux and macOS, Generate Speech starts espeak and flite by bare name (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-
-`src/speech.rs:174` (`offline_speech_command`) uses `Command::new(program)` (called at `:254`), while PowerShell, curl and tar go through `programs::system_program` (items 135, 193); this range moved only the Windows branch. With an empty or relative PATH entry a planted espeak in the working folder runs with the typed text.
-
-**Fix:** Build the command from `programs::system_program(program)` (also finds a Homebrew espeak when started from Finder). **Test:** With PATH `bin::/usr/bin`, the espeak command's program path is absolute.
-
 ## MCP (3: 3 Low)
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
@@ -357,7 +320,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
 
-## Files: open, import, export (15: 4 Medium, 11 Low)
+## Files: open, import, export (13: 4 Medium, 9 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -474,24 +437,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Let a frames-only re-decode run beside the import, or decode the sound in the new job when it hasn't arrived yet. **Test:** Start an import, restart it frames-only before its Audio event: the sound still arrives.
 
-### - [ ] 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:201` (`ffmpeg_args`) always passes `-c:v libx264` and `-pix_fmt yuv420p`, even for an H.264 or HEVC + DTS MKV: hours for a long 4K file, and 10-bit becomes 8-bit.
-
-**Fix:** Carry "picture readable" in `Item` (`needs_converting` knows `m.video.is_some()`) and use `-c:v copy` then. **Test:** `ffmpeg_args` for an item with a readable picture contains `-c:v copy`.
-
-### - [ ] 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:198`, `:248`: input and output go to FFmpeg as `to_string_lossy()` strings, so a Latin-1 name becomes U+FFFD and FFmpeg can't open it.
-
-**Fix:** Build the arguments as `OsString`/`&Path`. **Test:** (Unix) `ffmpeg_args` for a non-UTF-8 path keeps its bytes.
-
 ### - [ ] 701. Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) (Low)
 
 - **Status:** Open
@@ -501,7 +446,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
 
-## Effects and plug-ins (6: 1 Medium, 5 Low)
+## Effects and plug-ins (4: 1 Medium, 3 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
@@ -545,25 +490,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** write back only when the widget changed (`r.changed()`), or compare normalized values. **Test:** drawing Generic Controls without input changes no value.
 
-### - [ ] 705. An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-
-`src/fx2.rs:383` (`Multiband::new`: `makeup: undb(makeup_db)` unbounded) and `src/dsp.rs:3784` (Amplify `undb(gain_db)`): `safe_value` (`dsp.rs:353`) limits no dB setting and #421 clamped only `Biquad::new`. `Chain::process` cleans NaN/inf only at the chain's ends (`:5197`-`:5199`), so the next filter's state turns NaN and stays so even after makeup returns to 0, until a stop or seek flushes it. Needs a session or preset with makeup about 1000 dB.
-
-**Fix:** Limit dB settings in `safe_value` (say ±150 dB) for `makeup`, `gain_db` and other `*_db` fields. **Test:** A Multiband at makeup 1000 then a Parametric EQ gives finite output, and passes sound again once makeup is 0.
-
-### - [ ] 706. A filter band with an absurd Q from a session rings for ever (unconfirmed) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-
-`src/dsp.rs:62` (`Biquad::new`) bounds Q only from below (`q.max(0.05)`) and `safe_value` has no rule for `q`. At Q about 1e7, `alpha` is below f32's step next to 1, so `a0` and `a2` round to 1.0 and a low-pass, high-pass, band-pass or notch band sits on the unit circle: #421's failure through Q.
-
-**Fix:** Bound Q from above too (`fit(q, 0.05, <editor maximum>)` or a `q` rule in `safe_value`). **Test:** An impulse through `Biquad::new(LowPass, 48000, 1000, 1e7, 0)` decays below 1e-6 within a few seconds.
-
-## Interface (17: 1 Medium, 16 Low)
+## Interface (15: 1 Medium, 14 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -621,15 +548,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** look the target float up by its id (or the anchor via `find_panel`) after the remove. **Test:** drag the only panel of float 0 onto float 1: it joins float 1.
 
-### - [ ] 453. A docked Mixer panel's menu can't close, undock or move it (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
-
-`src/theme.rs:2782` (`panel_menu`) keys on the active tab's title, and the check meant for the centre Editor/Mixer tabs (`matches!(key, "Editor" | "Mixer")`) also matches the docked Mixer panel: its ≡ menu greys out Close, Undock, Float, Dock and Move Panel To and lists the Editor's view items.
-
-**Fix:** give the centre tabs their own key or an `is_center` flag. **Test:** a docked Mixer's menu has the panel items.
-
 ### - [ ] 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
 
 - **Status:** Open
@@ -657,15 +575,6 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/sysinfo.rs:258`: while a query is out, `self.disk` stays `Some`; if it never returns (a hung share), free space is never asked again and the status bar keeps an old value from another drive.
 
 **Fix:** remember when and for which folder the query went out; after a timeout or a folder change, drop it and ask again. **Test:** a stand-in query that never answers is replaced after the timeout.
-
-### - [ ] 565. A lasso drawn along 0 Hz on the linear scale adds no points (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
-
-`src/ui_wave.rs:2009`: `pf.log2() - f.log2()` is `-inf - -inf = NaN` at 0 Hz, so the `> 2.0` test fails and the lasso collapses to a shape with no width.
-
-**Fix:** compare screen positions (`axis.frac` or `y`) instead of log2 of frequencies. **Test:** a lasso along 0 Hz keeps its points.
 
 ### - [ ] 617. Internal and assistant copies overwrite the system clipboard with a note (Low)
 
@@ -722,7 +631,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
 
-## Tests and startup (22: 3 Medium, 19 Low)
+## Tests and startup (21: 3 Medium, 18 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -884,16 +793,6 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 `src/tests_review.rs:175` (`item107_save_selection_never_writes_over_an_open_file`) only calls `file_at`, already covered by `p2_finds_the_open_file_by_identity`; removing the check from Save Selection As leaves it green.
 
 **Fix:** drive `save_selection_as` through the save-path hook with the open file's path and assert the refusal and the file unchanged. **Test:** removing the check fails the test.
-
-### - [ ] 480. The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
-- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
-
-`src/tests_review.rs:4225` (`clip_header_texts_never_overlap`, 0.29.1): at views (0, 60) and (0, 400) it only checks that the texts it found don't overlap, so a header that draws nothing passes; the positive checks run only for the narrowest view and depend on the demo's first clip. `effect_windows_have_no_overlapping_text` (`:4194`) leaves a `println!("OVERLAPS ...")` in.
-
-**Fix:** assert the name (whole or cut) is drawn in every view, working out what fits from the clip's width on screen; remove the println. **Test:** a header that draws no name when zoomed out fails the test.
 
 ### - [ ] 585. The installer test claiming list lines can't reach outside the folder never checks it (Low)
 

@@ -211,18 +211,28 @@ pub fn output_path(src: &Path, folder: Option<&Path>, ext: &str, rename: bool) -
 /// FFmpeg's arguments for one file: its picture as H.264 (`h264`: the encoder this FFmpeg has)
 /// and its sound as AAC in MP4, or its sound alone as FLAC or 24-bit WAV. The input is only
 /// read; `out` is written. Progress goes to standard output.
-pub fn ffmpeg_args(src: &Path, out: &Path, item_video: bool, plan: &Plan, h264: &str) -> Vec<String> {
-    let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
-    a.push(src.to_string_lossy().to_string());
-    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+/// FFmpeg's arguments to convert `src` into `out`. Paths go as they are (a file name that isn't
+/// UTF-8 reached FFmpeg changed, and couldn't be opened; ISSUES #700). `copy_picture`: the
+/// picture is H.264 or HEVC, which AudioCraft reads, so it is copied into the MP4, not encoded
+/// again (hours for a long 4K file, and 10-bit became 8-bit; ISSUES #699).
+pub fn ffmpeg_args(src: &Path, out: &Path, item_video: bool, plan: &Plan, h264: &str, copy_picture: bool) -> Vec<std::ffi::OsString> {
+    let mut a: Vec<std::ffi::OsString> = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.into()).collect();
+    a.push(src.as_os_str().to_owned());
+    let s = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
     if item_video && plan.video == VideoTo::Mp4 {
-        a.extend(s(&["-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn", "-c:v", h264]));
-        if h264 == "libx264" {
-            a.extend(s(&["-preset", "medium", "-crf", "18"]));
+        a.extend(s(&["-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn"]));
+        if copy_picture {
+            a.extend(s(&["-c:v", "copy"]));
         } else {
-            a.extend(s(&["-b:v", "12M"]));
+            a.extend(s(&["-c:v", h264]));
+            if h264 == "libx264" {
+                a.extend(s(&["-preset", "medium", "-crf", "18"]));
+            } else {
+                a.extend(s(&["-b:v", "12M"]));
+            }
+            a.extend(s(&["-pix_fmt", "yuv420p"]));
         }
-        a.extend(s(&["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]));
+        a.extend(s(&["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]));
     } else {
         a.extend(s(&["-map", "0:a:0", "-vn", "-sn", "-dn"]));
         match plan.sound {
@@ -231,8 +241,13 @@ pub fn ffmpeg_args(src: &Path, out: &Path, item_video: bool, plan: &Plan, h264: 
         }
     }
     a.extend(s(&["-progress", "pipe:1", "-nostats"]));
-    a.push(out.to_string_lossy().to_string());
+    a.push(out.as_os_str().to_owned());
     a
+}
+
+/// A picture AudioCraft reads that an MP4 holds as it is: H.264 and HEVC.
+pub fn picture_copies_into_mp4(codec: craft_media::CodecId) -> bool {
+    matches!(codec, craft_media::CodecId::H264 | craft_media::CodecId::Hevc)
 }
 
 /// The H.264 encoder an FFmpeg has: x264, then OpenH264, then the system's (Media Foundation,
@@ -279,12 +294,12 @@ pub fn error_tail(r: &mut impl std::io::Read) -> String {
 const ERROR_KEEP: usize = 8 * 1024;
 const ERROR_READ_CAP: usize = 64 << 20;
 
-pub fn run_ffmpeg(ffmpeg: &Path, args: &[String], out: &Path, seconds: Option<f64>, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
+pub fn run_ffmpeg(ffmpeg: &Path, args: &[std::ffi::OsString], out: &Path, seconds: Option<f64>, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
     use std::io::BufRead as _;
     let partial = partial_path(out);
     let mut args = args.to_vec();
     if let Some(last) = args.last_mut() {
-        *last = partial.to_string_lossy().to_string();
+        *last = partial.as_os_str().to_owned();
     }
     let mut child = crate::programs::command(ffmpeg)
         .args(&args)
@@ -1300,8 +1315,10 @@ pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &
             (_, e) => e.unwrap_or("libx264"),
         };
         tell(*k, ItemState::Running(0.0));
-        let args = ffmpeg_args(&item.path, &out, item.video, plan, enc);
-        let seconds = crate::movie::Movie::open(&item.path).ok().map(|m| m.duration).filter(|d| *d > 0.0);
+        let movie = crate::movie::Movie::open(&item.path).ok();
+        let seconds = movie.as_ref().map(|m| m.duration).filter(|d| *d > 0.0);
+        let copy_picture = movie.as_ref().and_then(|m| m.video.as_ref()).is_some_and(|v| picture_copies_into_mp4(v.params.codec));
+        let args = ffmpeg_args(&item.path, &out, item.video, plan, enc, copy_picture);
         let r = run_ffmpeg(ffmpeg, &args, &out, seconds, &|f| tell(*k, ItemState::Running(f)), cancel);
         tell(
             *k,
@@ -1402,11 +1419,13 @@ mod tests {
     #[test]
     fn ffmpeg_arguments_make_mp4_or_the_sound_alone() {
         let p = plan();
-        let a = ffmpeg_args(Path::new("in.wmv"), Path::new("out.mp4"), true, &p, "libx264");
-        let s = a.join(" ");
+        let join = |a: Vec<std::ffi::OsString>| a.iter().map(|x| x.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
+        let s = join(ffmpeg_args(Path::new("in.wmv"), Path::new("out.mp4"), true, &p, "libx264", false));
         assert!(s.contains("-c:v libx264") && s.contains("-c:a aac") && s.ends_with("out.mp4"), "{s}");
-        let a = ffmpeg_args(Path::new("in.wma"), Path::new("out.flac"), false, &p, "libx264");
-        let s = a.join(" ");
+        // ISSUES #699: a picture AudioCraft reads is copied, only the sound converted
+        let s = join(ffmpeg_args(Path::new("in.mkv"), Path::new("out.mp4"), true, &p, "libx264", true));
+        assert!(s.contains("-c:v copy") && !s.contains("libx264") && !s.contains("yuv420p") && s.contains("-c:a aac"), "{s}");
+        let s = join(ffmpeg_args(Path::new("in.wma"), Path::new("out.flac"), false, &p, "libx264", false));
         assert!(s.contains("-vn") && s.contains("-c:a flac") && !s.contains("-c:v"), "{s}");
         let wav = Plan { sound: SoundTo::Wav, video: VideoTo::SoundOnly, ..p };
         assert_eq!(wav.ext(&Item { path: "a.wmv".into(), what: String::new(), video: true, state: ItemState::Waiting }), "wav");

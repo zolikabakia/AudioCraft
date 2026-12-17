@@ -2029,8 +2029,11 @@ impl App {
                             let far = pts
                                 .last()
                                 .map(|(pt, pf)| {
+                                    // how far apart on screen, so 0 Hz on the linear scale
+                                    // counts too (log2 of 0 made the distance NaN and no
+                                    // point was ever added; ISSUES #565)
                                     (x_of(*pt) - x_of(t)).abs()
-                                        + (pf.log2() - f.log2()).abs() * 20.0
+                                        + (axis.frac(*pf) - axis.frac(f)).abs() * 200.0
                                         > 2.0
                                 })
                                 .unwrap_or(true);

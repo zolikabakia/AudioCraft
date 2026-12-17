@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUES(99).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUES(89).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-17: 645 fixed**: 617 numbered issues (26 High, 270 Medium, 321 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-17: 655 fixed**: 627 numbered issues (26 High, 270 Medium, 331 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 36 | 27 | 70 |
-| Security and network | 2 | 24 | 22 | 48 |
+| Audio engine | 7 | 36 | 29 | 72 |
+| Security and network | 2 | 24 | 23 | 49 |
 | MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 74 | 66 | 149 |
-| Effects and plug-ins | 5 | 36 | 44 | 85 |
-| Interface | 1 | 46 | 57 | 104 |
-| Tests and startup | 0 | 7 | 32 | 39 |
+| Files: open, import, export | 9 | 74 | 68 | 151 |
+| Effects and plug-ins | 5 | 36 | 46 | 87 |
+| Interface | 1 | 46 | 59 | 106 |
+| Tests and startup | 0 | 7 | 33 | 40 |
 | Build and release | 0 | 12 | 16 | 28 |
 | CI | 1 | 3 | 4 | 8 |
 | Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **321** | **617** |
+| **All numbered** | **26** | **270** | **331** | **627** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (70: 7 High, 36 Medium, 27 Low)
+## Audio engine (72: 7 High, 36 Medium, 29 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -456,7 +456,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Fixed:** 2026-12-09, commit `44676c6f`: `preroll_step` swaps in the cache's own kept `pre_direct` buffers for the real direct ones (direct routing and in-place rebuilds stay on), so a pre-roll block reuses them instead of sizing new ones.. Test: `issue487_preroll_with_direct_outputs_allocates_nothing`
 - **Verified:** 2026-12-16: mutation: the pre-roll without its own direct buffers → `issue487_preroll_with_direct_outputs_allocates_nothing` fails; its rest, #640, is in FIXED.md
-## Security and network (48: 2 High, 24 Medium, 22 Low)
+
+### 661. Drawing a long multi-part overview walks every part twice per pixel column (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-17, 0.36.9: the parts' coverage is worked out once when they are put together (`Peaks::extent`, kept in `covers`), and `range` starts at the first part that reaches the range (`partition_point`) and stops at its end. Test: the overview tests (`issue369_long_peaks_are_built_in_order`, `issue651_more_than_256_channels_get_an_overview`) pass on the new walk
+- **Verified:** 2026-12-17: code review: `fits` is a comparison, the walk starts with `partition_point` and breaks at the range's end; correctness by the overview tests
+
+### 662. At extreme zoom-out a transient also draws in the neighbouring pixel column (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-17, 0.36.9: `Peaks::range` uses a level only when its buckets are at most a sixteenth of the range or 16,384 frames (the old overview's largest). Test: `issue662_a_transient_stays_in_its_own_column`
+- **Verified:** 2026-12-17: mutation: the cap removed → the test fails
+## Security and network (49: 2 High, 24 Medium, 23 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -752,6 +764,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 - **Fixed:** 2026-12-17, 0.36.8: `install_checked` takes the download's cancel flag: checked before the unpack, and while tar runs (spawned, `try_wait` every 50 ms, killed and its staging folder removed on Cancel); tar's errors come through `error_tail`. Test: `issue511_a_cancelled_download_is_not_unpacked`
 - **Verified:** 2026-12-17: mutation: the cancel check before the unpack removed → the test fails (the cancel during tar by code review: tests start no programs)
+
+### 704. On Linux and macOS, Generate Speech starts espeak and flite by bare name (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-17, 0.36.9: `offline_speech_command` starts espeak and flite by their full path through `programs::system_program`. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
+- **Verified:** 2026-12-17: mutation: the bare name again → the test fails
 ## MCP (60: 1 High, 31 Medium, 28 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1116,7 +1134,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): `env_target` answers "no usable range to automate" for an effect lane whose stored range is not finite, before "no longer there".. Test: `issue597_a_lane_without_a_usable_range_says_so`
 - **Verified:** 2026-12-16: mutation: `env_target` without the range check before "no longer there" → `issue597_a_lane_without_a_usable_range_says_so` fails
-## Files: open, import, export (149: 9 High, 74 Medium, 66 Low)
+## Files: open, import, export (151: 9 High, 74 Medium, 68 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2034,7 +2052,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files; also part 6)
 - **Fixed:** 2026-12-17, 0.36.8: `open_video_export` refuses a video that isn't MP4/MOV before asking anything, and `with_video_ext` keeps only the types it writes (`EXPORT_EXTS`). Test: `issue697_unexportable_videos_are_refused_first`
 - **Verified:** 2026-12-17: mutation: each half undone → the test fails
-## Effects and plug-ins (85: 5 High, 36 Medium, 44 Low)
+
+### 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-17, 0.36.9: when the picture is H.264 or HEVC (`picture_copies_into_mp4`), the converter copies it (`-c:v copy`) and converts only the sound. Test: `converter::tests::ffmpeg_arguments_make_mp4_or_the_sound_alone`
+- **Verified:** 2026-12-17: mutation: the copy branch skipped → the test fails
+
+### 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
+- **Verified:** 2026-12-17: code review: no `to_string_lossy` of a path left in `ffmpeg_args` or `run_ffmpeg`
+## Effects and plug-ins (87: 5 High, 36 Medium, 46 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2553,7 +2583,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 - **Fixed:** 2026-12-17, 0.36.8: a guide name is kept between the plot's edges (`min` then `max`, so the left edge wins on a plot narrower than the name). Test: by reading (drawing code)
 - **Verified:** 2026-12-17: code review: `fx_ui.rs`, the guide-name placement
-## Interface (104: 1 High, 46 Medium, 57 Low)
+
+### 705. An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-17, 0.36.9: `safe_value` keeps `makeup` and every `*_db` setting within ±150 dB, and Amplify and the multiband compressors limit their gain when they are made. Test: `issue705_706_absurd_gains_and_qs_stay_safe`
+- **Verified:** 2026-12-17: mutation: the limits removed → the test fails
+
+### 706. A filter band with an absurd Q from a session rings for ever (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-17, 0.36.9: `Biquad::new` keeps Q within 0.05-1000 and `safe_value` has a `q` rule. Test: `issue705_706_absurd_gains_and_qs_stay_safe` (an impulse through a Q of ten million decays)
+- **Verified:** 2026-12-17: mutation (a build of its own): Q unbounded above → the test fails
+## Interface (106: 1 High, 46 Medium, 59 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3181,7 +3223,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 - **Fixed:** 2026-12-17, 0.36.8: the Effects menu's Show Effects Rack and Auto Heal Selection show `shortcuts::for_command` of their commands. Test: by reading (menu drawing)
 - **Verified:** 2026-12-17: code review: `menus.rs`, no fixed shortcut text left there
-## Tests and startup (39: 7 Medium, 32 Low)
+
+### 453. A docked Mixer panel's menu can't close, undock or move it (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-17, 0.36.9: `panel_menu` knows whether it is the centre's tab row (one with the editor), so a docked Mixer's menu has its own Close, Undock and Move and no editor items. Test: `issue453_a_docked_mixer_menu_can_close_it`
+- **Verified:** 2026-12-17: mutation: the centre check removed → the test fails
+
+### 565. A lasso drawn along 0 Hz on the linear scale adds no points (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-17, 0.36.9: the lasso measures how far a new point is on screen (`axis.frac`), which 0 Hz on the linear scale has. Test: by reading (pointer drag on the spectral display)
+- **Verified:** 2026-12-17: code review: `ui_wave.rs`, the lasso's distance no longer takes `log2` of a frequency
+## Tests and startup (40: 7 Medium, 33 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3418,6 +3472,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(99).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 - **Fixed:** 2026-12-17, 0.36.8: the Homebrew test checks both folders with a PATH given, and `every_build_is_pinned_over_https` checks Windows is offered a .zip and Linux an amd64 .tar.xz. Test: `programs::tests::macos_also_looks_in_the_homebrew_folders`, `converter::tests::every_build_is_pinned_over_https`
 - **Verified:** 2026-12-17: mutation: `/usr/local/bin` taken out of `system_dirs` → the Homebrew test fails
+
+### 480. The clip header test can pass with nothing drawn when zoomed out, and the effect window test prints a debug line (Low)
+
+- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+- **Fixed:** 2026-12-17, 0.36.9: `clip_header_texts_never_overlap` asserts the clip's name (whole or cut) is drawn in every view where the clip spans a tenth of the timeline or more; the `println!` in `effect_windows_have_no_overlapping_text` is gone. Test: the two tests
+- **Verified:** 2026-12-17: code review: the assert runs at the 12 s and 60 s views (the clip spans more than a tenth of both)
 ## Build and release (28: 12 Medium, 16 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
