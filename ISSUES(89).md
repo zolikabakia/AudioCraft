@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-17: 83 open issues** (0 High, 10 Medium, 73 Low; 64 open, 16 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-17: 89 open issues** (0 High, 13 Medium, 76 Low; 67 open, 19 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -42,9 +42,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
+| 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed in part | 2026-12-14 | 2026-12-15 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 707 | Effects and plug-ins | Medium | After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot | Fixed in part | 2026-12-14 | 2026-12-15 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
@@ -79,6 +82,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Fixed | 2026-12-14 | 2026-12-16 |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Fixed | 2026-12-14 | 2026-12-16 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 728 | Tests and startup | Low | No test proves that a video's sound decode stops at its cap (the rest of #689) | Open | 2026-12-17 |  |
+| 729 | Tests and startup | Low | No test covers the Rack Effect window's preset list (the rest of #703) | Open | 2026-12-17 |  |
+| 730 | Tests and startup | Low | No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) | Open | 2026-12-17 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -296,7 +302,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** compare the step's label or a step counter in the file branch too, and a counter that only grows (`session.revision`) for the session. **Test:** an edit at a full history is listed.
 
-## Files: open, import, export (12: 4 Medium, 8 Low)
+## Files: open, import, export (13: 5 Medium, 8 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -413,7 +419,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
 
-## Effects and plug-ins (3: 1 Medium, 2 Low)
+### - [x] 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
+
+- **Status:** Fixed in part, see #728
+- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
+- **Note:** earlier check, 2026-12-15: mutation: `load_limited` without its cap → the test fails
+- **Note:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`: with the early stop in `load_limited` undone (the decode loop runs to the end), `issue689_a_sound_decode_stops_at_its_cap` still passes: the final `truncate(m)` gives the same length. The early stop is in the code but unproven; the rest is #728.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
+
+## Effects and plug-ins (5: 3 Medium, 2 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
@@ -446,6 +462,26 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/rack.rs:913` calls `with_live_proc` for every effect shown, to find a meter's readings (item 130); it clones the slot (a Convolution Reverb's impulse response with it) and takes the engine's lock each frame, though only the Loudness Meter and Automatic Pitch Correction have readings.
 
 **Fix:** call it only for effects that have readings. **Test:** a Convolution Reverb window: no lock taken per frame.
+
+### - [x] 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
+
+- **Status:** Fixed in part, see #729
+- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
+- **Note:** earlier check, 2026-12-16: mutation: defaults by name again → the test fails
+- **Note:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`: with the Rack Effect window's preset list matched by name again (`rack.rs:941`), `issue703_a_craft_effect_has_its_own_default_and_presets` still passes: it tests `default_of` and `lane_kind`, not the window's list. The rest is #729.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+
+The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
+
+### - [x] 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
+
+- **Status:** Fixed in part, see #730
+- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
+- **Note:** earlier check, 2026-12-15: mutation: the window keeps its slot number → the test fails
+- **Note:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`: with the drag release's two `window_after_move` calls removed (`rack.rs:1517`-`:1518`), `issue707_the_effect_window_follows_its_effect` still passes: it tests the helper only (undoing the helper does fail it). The rest is #730.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+
+The full write-up is in git history (`git log -p -S "### - [ ] 707." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
 
 ## Interface (13: 1 Medium, 12 Low)
 
@@ -570,7 +606,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
 
-## Tests and startup (21: 3 Medium, 18 Low)
+## Tests and startup (24: 3 Medium, 21 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -803,6 +839,33 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/main.rs:244` (`optional_value`) refuses only words starting with `--`, so `--bench -V` writes -V.md/-V.tsv instead of printing the version. `:672`: the test calls only `optional_value` and `check_args`, but the bug lived in main's loop (`:331`); reverting it to `args.next()` stays green.
 
 **Fix:** Refuse any word starting with `-`; move main's option loop into a pure `parse_args` and test that. **Test:** `optional_value(Some("-V"))` is None; `parse_args(["--bench", "--demo"])` keeps `--demo` a flag.
+
+### - [ ] 728. No test proves that a video's sound decode stops at its cap (the rest of #689) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+
+`src/movie.rs:934` (`issue689_a_sound_decode_stops_at_its_cap`) checks only the length `load_limited` returns. `src/audio.rs:468`-`:472` trims the result to the cap after decoding, so a `load_limited` that decodes the whole file (the memory and time #689 is about) returns the same length and the test passes. Found by undoing the early stop (`if max_frames.is_some_and(|m| taken >= m)`) and the cap in the frame count: the test stayed green.
+
+**Fix:** Count what is decoded, not what is returned. **Test:** A test that fails with the early stop removed: e.g. a counter of decoded frames (a test hook in the block loop) that stays near the cap for a 3 s file capped at 1 s, or a file whose tail can't be decoded, so only a decode that stops early succeeds.
+
+### - [ ] 729. No test covers the Rack Effect window's preset list (the rest of #703) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+
+`src/rack.rs:936`-`:943` builds the window's default and saved presets inside `rack_windows` (drawing code). `issue703_a_craft_effect_has_its_own_default_and_presets` tests `default_of` and `lane_kind` only, so matching the saved presets by `fx.name() == ename` again (the bug) passes every test.
+
+**Fix:** Move the preset list into a plain function (`rack::presets_for(effect, saved)`) that the window calls. **Test:** For `Plugin { id: craft:phaser, name: Phaser }` and a saved native-Phaser preset, the function's list holds neither the native default nor that preset; it fails with name matching.
+
+### - [ ] 730. No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+
+`src/rack.rs:1517`-`:1518`: the drag release calls `window_after_move` for `rack_window` and `rack_generic`, but `issue707_the_effect_window_follows_its_effect` calls the helper only; removing both calls (the bug) passes every test.
+
+**Fix:** Test the move through the app (the headless harness and the move command or the drag's release function), or move the release handling into a function the test calls. **Test:** Rack [Delay, Reverb, EQ] with slot 0's window open, move slot 0 below slot 2 through the app: `rack_window == Some((t, 2))`; it fails with the calls removed.
 
 ## Build and release (4: 4 Low)
 

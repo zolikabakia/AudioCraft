@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(83).md](ISSUES(83).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(89).md](ISSUES(89).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -134,6 +134,8 @@ FIXED.md; the fixed part of 352, 353, 416, 426, 449, 451, 521, 522, 527, 528, 53
 (Fixed in part, see the item named); 447, 448, 481, 550 then verified too (448 and 550 with new tests, 447 and 481 by code review).
 
 The CraftLibs move (`78cddadd..de21ae5e`, 0.32.10-0.36.1: FFmpeg replaced by craft-media/craft-audio, the converter, movie.rs, craft-ui windows), max `/code-review` by parts as a diff, 2026-12-14: part 1 items 646-667, parts 2-3 668-682, part 4 683-702, part 5 703-708, part 7 709-726 (duplicates across parts merged); #354 and #374 closed as Gone; #435, #444, #642 found partial. Part 6 (interface) was stopped unfinished to save tokens: its findings are not in the list.
+
+Mutation check 2026-12-17 of nine 0.36.2-0.36.4 fixes (646, 647, 668, 683, 688, 689, 690, 703, 707) in a copy of main at `4e66f1e2`: seven tests fail with their fix undone; #689, #703 and #707 (the drag's call) do not, so they went back to ISSUES as Fixed in part, with #728-730 for the missing tests. #686 checked by reading.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

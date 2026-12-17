@@ -1,16 +1,16 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUES(83).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(89).md](ISSUES(89).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-17: 661 fixed**: 633 numbered issues (26 High, 270 Medium, 337 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-17: 658 fixed**: 630 numbered issues (26 High, 267 Medium, 337 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 29 | 72 |
 | Security and network | 2 | 24 | 23 | 49 |
 | MCP | 1 | 31 | 30 | 62 |
-| Files: open, import, export | 9 | 74 | 69 | 152 |
-| Effects and plug-ins | 5 | 36 | 47 | 88 |
+| Files: open, import, export | 9 | 73 | 69 | 151 |
+| Effects and plug-ins | 5 | 34 | 47 | 86 |
 | Interface | 1 | 46 | 61 | 108 |
 | Tests and startup | 0 | 7 | 33 | 40 |
 | Build and release | 0 | 12 | 16 | 28 |
@@ -18,7 +18,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUE
 | Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **337** | **633** |
+| **All numbered** | **26** | **267** | **337** | **630** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1146,7 +1146,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUE
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
 - **Verified:** 2026-12-17: mutation: null refused again → the test fails
-## Files: open, import, export (152: 9 High, 74 Medium, 69 Low)
+## Files: open, import, export (151: 9 High, 73 Medium, 69 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1855,12 +1855,6 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUE
 - **Fixed:** 2026-12-15, 0.36.3: Add Files and Add Folder look through the files on a worker (`scan_with`), with a count of files looked at and a Stop button; `offer_conversion` adds its known file unopened. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (the scan runs on a worker and its files join the list)
 - **Verified:** 2026-12-15: code review: `converter_add` only starts the worker; the test checks the scan is still running when it returns
 
-### 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
-
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
-- **Verified:** 2026-12-15: mutation: `load_limited` without its cap → the test fails
-
 ### 690. Cancelling a video import doesn't stop its sound decode for MP4, MOV, MKV, WebM and Ogg (Medium)
 
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
@@ -2082,7 +2076,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-17, 0.36.10: an empty Theora packet is no key frame (`movie::theora_key`). Test: `issue693_an_empty_theora_packet_is_no_key_frame`
 - **Verified:** 2026-12-17: mutation: the size check removed → the test fails
-## Effects and plug-ins (88: 5 High, 36 Medium, 47 Low)
+## Effects and plug-ins (86: 5 High, 34 Medium, 47 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2475,18 +2469,6 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(83).md](ISSUE
 - **Fixed:** 2026-12-12, commit `614d5152`: `change_speed` limits the ratio to `1/STRETCH_MAX..=1/STRETCH_MIN` and takes 1 for a value that is not finite.. Test: `issue422_change_speed_is_bounded`
 - **Verified:** 2026-12-12: mutation: the ratio limited to 0.01-100 instead of 0.1-10 → `issue422_change_speed_is_bounded` fails (4,800,000 frames)
 
-
-### 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
-
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
-- **Verified:** 2026-12-15: mutation: the window keeps its slot number → the test fails
-
-### 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
-
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
-- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
-- **Verified:** 2026-12-16: mutation: defaults by name again → the test fails
 
 ### 416. Automating a delay time resizes delay lines on the audio thread (Medium)
 
