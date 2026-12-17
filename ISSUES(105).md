@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-18: 87 open issues** (0 High, 14 Medium, 73 Low; 66 open, 18 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-18: 105 open issues** (0 High, 32 Medium, 73 Low; 66 open, 18 fixed in part, 21 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -17,6 +17,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
+| 651 | Audio engine | Medium | A file with more than 256 channels gets no overview, and every repaint reads every sample | Fixed | 2026-12-14 | 2026-12-15 |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 379 | Security and network | Low | A hand-over can drop some of its files without a word | Open | 2026-12-08 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
@@ -29,6 +30,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Fixed | 2026-12-14 | 2026-12-17 |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
+| 672 | Security and network | Medium | The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line | Fixed | 2026-12-14 | 2026-12-15 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
 | 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Open | 2026-12-18 |  |
@@ -46,9 +48,23 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
 | 736 | Files: open, import, export | Low | A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) | Open | 2026-12-18 |  |
+| 648 | Files: open, import, export | Medium | Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft | Fixed | 2026-12-14 | 2026-12-16 |
+| 650 | Files: open, import, export | Medium | MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render | Fixed | 2026-12-14 | 2026-12-15 |
+| 652 | Files: open, import, export | Medium | Saving to a .aac path writes an MP4 container under the .aac name | Fixed | 2026-12-14 | 2026-12-15 |
+| 669 | Files: open, import, export | Medium | Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open | Fixed | 2026-12-14 | 2026-12-15 |
+| 670 | Files: open, import, export | Medium | The `-encoders` call that starts a conversion has no time limit, output cap or Cancel | Fixed | 2026-12-14 | 2026-12-15 |
+| 671 | Files: open, import, export | Medium | The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow | Fixed | 2026-12-14 | 2026-12-15 |
+| 684 | Files: open, import, export | Medium | A portrait phone video exported with the mix comes out sideways or upside down | Fixed | 2026-12-14 | 2026-12-16 |
+| 685 | Files: open, import, export | Medium | A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build | Fixed | 2026-12-14 | 2026-12-15 |
+| 687 | Files: open, import, export | Medium | Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes | Fixed | 2026-12-14 | 2026-12-15 |
+| 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed | 2026-12-14 | 2026-12-15 |
+| 709 | Files: open, import, export | Medium | A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) | Fixed | 2026-12-14 | 2026-12-15 |
+| 727 | Files: open, import, export | Medium | Mixing 5.1 or 7.1 down to stereo keeps only channels 1 and 2 | Fixed | 2026-12-15 | 2026-12-15 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed | 2026-12-14 | 2026-12-16 |
+| 707 | Effects and plug-ins | Medium | After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot | Fixed | 2026-12-14 | 2026-12-15 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
@@ -83,6 +99,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Fixed | 2026-12-14 | 2026-12-16 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 737 | Tests and startup | Medium | 27 fixes' tests may pass with the fix undone: they test a helper, not the code that uses it (to confirm by mutation) | Open | 2026-12-18 |  |
+| 710 | Tests and startup | Medium | `looks_runnable`, the guard against Windows' 16-bit box, lost its only test | Fixed | 2026-12-14 | 2026-12-15 |
+| 716 | Tests and startup | Medium | A non-UTF-8 command-line argument crashes startup | Fixed | 2026-12-14 | 2026-12-15 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -98,7 +116,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (7: 1 Medium, 6 Low)
+## Audio engine (8: 2 Medium, 6 Low)
 
 ### - [x] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
 
@@ -167,7 +185,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (12: 12 Low)
+### - [x] 651. A file with more than 256 channels gets no overview, and every repaint reads every sample (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: no overview past 256 channels → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+
+`src/audio.rs:488`: craft's `PeakBuilder::new` refuses more than 256 channels, so `build_part` returns None, `fits()` is false and `range` falls back to `raw(a, b)` for every pixel column of the navigator and every lane. Example: a 10-minute 300-channel 48 kHz WAV (Ambisonics, mic array): about 17 G sample reads per repaint; the window stops responding. The old pyramid had no channel limit.
+
+**Fix:** Build overviews per group of up to 256 channels (or per channel). **Test:** A 300-channel file of a few seconds gets `fits()` true and `range` never takes the raw path.
+## Security and network (13: 1 Medium, 12 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -287,6 +315,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
 
+### - [x] 672. The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: `fetch_args(size)` gives curl a total time of the size at 4 KB/s plus ten minutes, at least an hour. Test: `issue672_the_download_time_limit_fits_a_slow_line`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: a fixed hour again → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+
+`src/ffmpeg.rs:301` (`fetch_args`, #384's fix) passes `--max-time 3600`. The pinned Windows archive is 119,467,219 bytes, so any line under about 33 KB/s (11 KB/s for the 41 MB Linux build) is cut off every time, after an hour and up to 110 MB of data, though `--speed-limit 1024 --speed-time 60` already ends a stalled transfer.
+
+**Fix:** Derive the limit from the pinned size (size / 4 KB/s plus a margin), or drop `--max-time` and cap the size at the pinned size. **Test:** For each pinned build, the `--max-time` passed is at least `size / 4096` seconds.
 ## MCP (3: 3 Low)
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
@@ -318,7 +356,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Test each value with `.filter(|v| !v.is_null())`, as the shared check does. **Test:** Each of the three tools with `clip: null` behaves as with `clip` left out.
 
-## Files: open, import, export (14: 4 Medium, 10 Low)
+## Files: open, import, export (26: 16 Medium, 10 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -452,7 +490,134 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Build the names from `OsString` (`file_stem` plus the new extension) without a lossy step. **Test:** (Unix) `output_path` of a non-UTF-8 name keeps its bytes.
 
-## Effects and plug-ins (3: 1 Medium, 2 Low)
+### - [x] 648. Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-16, 0.36.4: `aiff_bytes` writes craft's header and the quantized samples big-endian into one buffer reserved once with `try_reserve_exact` (no memory: a message, not an abort). Test: `issue648_an_aiff_is_built_in_one_buffer` (capacity equals length; the bytes equal craft's `pcm_aiff_file` of the WAV PCM)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: the two-step build through `pcm_le` and `pcm_aiff_file` → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+
+`src/audio.rs:982` (`aiff_bytes`): the whole PCM is built in `pcm_le`, then craft's `pcm_aiff_file` copies it into a Vec that grows by doubling from 54 bytes while the first copy lives; Vec growth aborts when memory runs out. Example: 3.5 hours of 24-bit stereo 48 kHz (3.63 GB, passes `aiff_fits`) needs about 14.5 GB at the last reallocation, beside the source and the save's clone; the old writer needed about 3.6 GB.
+
+**Fix:** Write `craft_audio::pcm_aiff_header` and quantize straight to big-endian into one buffer reserved with `try_reserve_exact`, returning an error when memory is short. **Test:** By reading, plus a unit test that `aiff_bytes` reserves once (output capacity equals its length).
+
+### - [x] 650. MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `lossy_buffer` resamples to the nearest rate the encoder takes (`nearest_rate` over craft's MP3 and AAC rate tables) instead of refusing after the render. Test: `issue650_lossy_saves_at_any_rate` (8 kHz and 96 kHz MP3, 192 kHz and 11.025 kHz M4A)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: no resampling → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+
+`src/audio.rs:1296`-`:1297`, `:1306`, `:1371`; `export.rs:28`-`:30` (RATES): the MP3 check admits 8-48 kHz but craft's encoder takes only 16-48 kHz, so 8 and 11.025 kHz fail with the encoder's error and 88.2-192 kHz fail AudioCraft's check; AAC refuses 176.4/192 kHz and non-standard rates. FFmpeg resampled. The check runs on the worker after a mixdown has rendered, and its advice (Edit > Convert Sample Type) doesn't apply to a session. Example: a 96 kHz session, Export Mixdown as MP3 at the default rate: the render completes, then an error.
+
+**Fix:** Resample to the nearest supported rate (`mp3::nearest_sample_rate`, the nearest AAC rate) in `lossy_buffer`, or limit and check the dialog's rates before rendering; make the message match the real rates. **Test:** Export 8 kHz and 96 kHz tones to .mp3 and .m4a: `Ok`, and the file reads back at a supported rate.
+
+### - [x] 652. Saving to a .aac path writes an MP4 container under the .aac name (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: a `.aac` path is written as ADTS (`adts_bytes`: each AAC packet behind its 7-byte header); `.m4a` and `.mp4` stay MP4. Test: `issue652_a_dot_aac_file_is_adts`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: `.aac` written as MP4 again → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+
+`src/audio.rs:687`: `SaveFormat::from_path` maps `aac` to `SaveFormat::Aac` and `m4a_bytes` always writes MP4; FFmpeg chose ADTS from the name. Example: open an ADTS song.aac, edit, Ctrl+S: Save As suggests song.aac and Replace overwrites it with an MP4 still named .aac, which extension-based players (car stereos) refuse.
+
+**Fix:** Write ADTS for .aac (a 7-byte header per packet), or make Save As turn .aac into .m4a and stop accepting `aac` for writing. **Test:** Saving to x.aac writes a file starting with the ADTS sync word 0xFFF.
+
+### - [x] 669. Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: FFmpeg is looked up and probed on a worker (`converter_look`/`look_up`) once when the window opens and after a download, a removal or a choice; `offer_conversion` adds its file without a probe. Test: `issue669_the_converter_looks_things_up_off_the_window_thread`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: `offer_conversion` starting a look-up again → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also parts 4 and 6)
+
+`src/converter.rs:530` (`open_converter`) runs `check_ffmpeg` (a `-version` probe, up to 5 s) on every call, before checking whether the window is open, and throws the answer away if it is. `offer_conversion` (from `open_path_impl`, `app.rs:2310`) calls it once per WMA/WMV/FLV file; `converter_poll` (`:649`) and Remove Downloaded (`:969`) also probe on this thread. FIXED #70 (probes hang the window) is back. Example: with FFmpeg set up, drop a folder of 200 .wmv files: 200 probes in a row, the window frozen for 20-60 s.
+
+**Fix:** Probe only when the converter is created, on a worker (a `Job` like the download), and reuse `c.version`. **Test:** With the converter open, `offer_conversion` for three files makes no probe (count calls through a test hook; start nothing).
+
+### - [x] 670. The `-encoders` call that starts a conversion has no time limit, output cap or Cancel (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: the `-encoders` call runs through `ffmpeg::run_bounded` (the version probe's runner, generalized): 30 s at most, 1 MB of output, stopped by Cancel. Test: `issue670_cancel_stops_the_encoders_question`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: the old `.output()` call → the test fails (5 s)
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
+
+`src/converter.rs:1053` (`convert_all`) runs `ffmpeg -hide_banner -encoders` with `.output()`: no limit (FIXED #70), no cap (#510), it waits for every holder of the pipes (#378), and Cancel is not looked at until it returns (against #644). Example: Defender scanning a fresh 120 MB ffmpeg.exe, or a wrapper that waits: Cancel Converting does nothing and Convert answers "A conversion is already running."; closing the window leaves the thread and FFmpeg behind.
+
+**Fix:** Run it like `probe_version` (`read_capped`, `try_wait` with a limit and the cancel flag), or find the encoder once in `check_ffmpeg`. **Test:** A fake runner (no real program) that blocks on `-encoders`; Cancel at 0.5 s returns within about a second.
+
+### - [x] 671. The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: the converter no longer looks on disk on a timer: the look-up runs on a worker when the window opens and after an action. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (no look-up starts over later frames)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: code review: the per-second refresh in `converter_window` is gone; the test checks no look-up runs over frames
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+
+`src/converter.rs:712` (`converter_window`): `found` is refreshed with `current_ffmpeg` (`is_file()` on the saved path) and `downloaded()`, but `Instant::now()` is taken before them, so a lookup slower than a second runs again next frame. Example: FFmpeg chosen on a sleeping NAS: each `is_file()` waits for the SMB timeout (about 20 s) and the window stays frozen while the converter is open.
+
+**Fix:** Look up on a worker (or only on open and after an action), and take the time after the lookup. **Test:** A lookup stub that takes 1.5 s runs once over two frames.
+
+### - [x] 684. A portrait phone video exported with the mix comes out sideways or upside down (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-16, 0.36.4: craft-media writes no track matrix, so `video::set_video_matrix` writes the source's into the exported video track's `tkhd` (36 bytes, version 0 and 1 headers) when it is not the identity. Test: `issue684_an_export_keeps_the_rotation` (a 90-degree source)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: the matrix not written → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+`src/video.rs:649`: the copied track is built with `TrackConfig::new(entry, vt.timescale)`, which has no matrix, and craft-media always writes the identity matrix into `tkhd` (`mux/boxes.rs:5`, `:101`-`:103`); `vt.matrix` is dropped where `ffmpeg -c:v copy` kept it.
+
+**Fix:** Add a matrix to craft-media's `TrackConfig` and pass `vt.matrix`; until then warn or refuse when it is not the identity. **Test:** A fixture with a 90-degree matrix exports with the same matrix (`isobmff::open(..).tracks[v].matrix`).
+
+### - [x] 685. A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `movie::edit_shift` ignores a media edit past the media, and the edit-list arithmetic in `movie.rs` and `video.rs` saturates (`saturating_sub`/`saturating_add`). Test: `issue685_a_media_edit_past_the_media_moves_nothing`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: an edit past the media used again → the test fails
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+`src/movie.rs:255` (`secs(s.pts - shift, scale)`), `src/video.rs:611` (`s.pts - shift`), `:648` (`... as i64 + shift`): the elst media_time is used raw as `shift` (any i64); with signed composition offsets pts can be negative. Example: media_time = i64::MAX and a ctts of 0xFFFFFFFE: -2 - i64::MAX panics with overflow checks (on in `[profile.dev]`). Add Folder in the converter runs `Movie::open` on the UI thread, so AudioCraft ends; on the export worker the `.partial-<pid>` file stays. Release builds wrap: wrong times.
+
+**Fix:** `saturating_sub` / `checked_add`, or ignore an edit whose media_time lies past the media. **Test:** A hand-built MP4 with that elst and ctts opens and exports without panicking.
+
+### - [x] 687. Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: Add Files and Add Folder look through the files on a worker (`scan_with`), with a count of files looked at and a Stop button; `offer_conversion` adds its known file unopened. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (the scan runs on a worker and its files join the list)
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: code review: `converter_add` only starts the worker; the test checks the scan is still running when it returns
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+`src/converter.rs:86` (`scan`, from `converter_add`, `:1010`) runs on the UI thread and opens every video and every .ogg/.oga/.opus/.m4a/.mka with `Movie::open`, up to 20,000 files; that open reads the whole file for MPEG-TS/PS, Matroska and Ogg. Example: a camera card with 60 AVCHD .mts clips of 2-4 GB: each read in full, no progress, no Cancel.
+
+**Fix:** List by extension or magic bytes at once, then open each on a worker with progress and Cancel. **Test:** `converter_add` with a folder returns at once (the scan runs on a worker).
+
+### - [x] 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: 2026-12-14 the fix's code reviewed; its test made to prove it in #728 (decoded frames counted), 2026-12-17
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
+
+### - [x] 709. A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.3: a video's sound rate must lie in `movie::SOUND_RATES` (1 kHz to 768 kHz) on both decode paths, and `prepare_timeline_audio` sizes its padding with the bounded rate and asks for the memory first (`ensure_room`, `try_reserve_exact`). Test: `issue709_a_huge_sound_rate_never_sizes_the_padding`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: code review: without the bound the test would ask for 16 GB and abort the run, so no mutation was run; the bound and the checked padding are in `prepare_timeline_audio` and `decode_sound`
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+
+`src/video.rs:436`-`:438` (`prepare_timeline_audio`): the old parser clamped the rate to 1000..768000 and that bound and its item96 asserts were deleted; `decode_sound` and `audio::load` refuse only 0, and `c.resize(min(duration*rate, decoded + 5*rate))` is infallible. Example: an MKV whose PCM track claims 2e9 Hz for 2 s asks for 4e9 frames per channel (16 GB) and the process aborts.
+
+**Fix:** Refuse or clamp the rate to 1000..=768000 in `decode_sound`, and use `try_reserve` for the padding. **Test:** `prepare_timeline_audio` with rate 2,000,000,000 and 100 frames keeps at most 100 + 5 x 768,000 frames.
+
+### - [x] 727. Mixing 5.1 or 7.1 down to stereo keeps only channels 1 and 2 (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `remap_channels` mixes 5.1 and 7.1 (WAV order) down to stereo with the centre and each surround at -3 dB into their side, the LFE left out, scaled so the mix can't pass full scale; it took channels 1 and 2 and dropped the dialogue and the surrounds. Test: `issue727_surround_to_stereo_mixes_every_speaker_down`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: read: the old copy of channels 1 and 2 gives silence for a centre-only input, which the test's first check refuses
+- **Found:** 2026-12-15, 0.36.1 (while fixing #646, whose message points at Convert Sample Type)
+
+Found and fixed in one step, so it had no write-up here; what the bug was is in the Fixed line above and in `CHANGELOG.md` 0.36.2.
+## Effects and plug-ins (5: 3 Medium, 2 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
@@ -486,6 +651,23 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only for effects that have readings. **Test:** a Convolution Reverb window: no lock taken per frame.
 
+### - [x] 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: its rest, #729 (the window's preset list as `presets_for`, tested), verified 2026-12-17
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+
+The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
+
+### - [x] 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: its rest, #730 (the drag's release as `rack_slot_moved`, tested), verified 2026-12-17
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+
+The full write-up is in git history (`git log -p -S "### - [ ] 707." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
 ## Interface (16: 4 Medium, 12 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
@@ -637,7 +819,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** Restore only the fields a trim changes (start, offset, length, fades); refresh or drop the snapshot when `session_hist_pos` or the clip's group changes; clear `trim_origin` when the drag ends. **Test:** Start a TrimR drag, change `clip.gain` mid-drag, run one more drag frame: the gain is kept.
 
-## Tests and startup (18: 4 Medium, 14 Low)
+## Tests and startup (20: 6 Medium, 14 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -868,6 +1050,27 @@ Three read-only agents re-read the builder's proofs at `8b54cac2`. These tests l
 
 **Fix:** For each, a test that drives the code path the fix is in (the app method, the dialog or drag through the headless harness), or move that logic into a function the test calls. **Test:** Each undo listed fails its item's test.
 
+### - [x] 710. `looks_runnable`, the guard against Windows' 16-bit box, lost its only test (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `looks_runnable` has its test back: a text file, a cut-off header and a missing PE signature named .exe are refused on Windows; `stand_in_program()`, the running program and a .cmd are accepted. Nothing is run. Test: `issue710_only_real_windows_programs_look_runnable`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: mutation: `looks_runnable` always true → the test fails (Windows)
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+
+`src/ffmpeg.rs:26`: issue377 was deleted; `looks_runnable` still guards `probe_version` and `check_ffmpeg`, but no test calls it (on Linux `a_chosen_file_that_is_not_ffmpeg_is_refused` stops at `trusted` first). Making it always true keeps the suite green. The deleted item197 and item300 guarded the old selection checks (#668).
+
+**Fix:** Restore the asserts. **Test:** A text ffmpeg.exe is refused; `stand_in_program()` and `current_exe()` are accepted.
+
+### - [x] 716. A non-UTF-8 command-line argument crashes startup (Medium)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-15, 0.36.2: `main` takes its arguments with `args_os` (`arg_pairs`: each with its text for the options), and file arguments keep their bytes; `app.rs` reads its own option names the same way. Test: `issue716_a_non_unicode_argument_is_kept`
+- **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: code review: no `std::env::args()` is left in src/; the test checks that a non-Unicode argument keeps its path (the parse loop itself is not under test)
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
+
+`src/main.rs:149` (`attach_console_for_output`), `:265`, `:271`: `std::env::args()` panics on an argument that isn't valid Unicode, which also makes FIXED #68 unreachable from the command line. Example: on Linux, double-clicking `caf\xe9.wav` (Exec=audiocraft %F) exits with a panic before any window.
+
+**Fix:** Use `args_os()` and keep file arguments as `OsString`/`PathBuf`. **Test:** A pure `parse_args` over `OsString` returns that path.
 ## Build and release (4: 4 Low)
 
 ### - [ ] 444. The packaging check doesn't look at the Python build scripts (Low)

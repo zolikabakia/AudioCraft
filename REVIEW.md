@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(87).md](ISSUES(87).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(105).md](ISSUES(105).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -174,3 +174,11 @@ code review of the fix), the issue moves to FIXED.md: its row and section leave 
 entry (found, fixed, verified and how) goes under its category in FIXED.md, and both files' counts
 are updated. A fix found to be partial stays in ISSUES(N).md as "Fixed in part, see #N" with a new
 issue N for the rest.
+
+**Who validates (the person's rule, 2026-12-18):** the session that fixes an issue only sets it to
+**Fixed**; it never moves its own fixes to FIXED.md, and an issue it finds and fixes itself is
+added to ISSUES(N).md as Fixed, not to FIXED.md. Its own check of the fix (a mutation run, a read)
+may be written as a **Note:** for the validator. Only a separate check (another session, a review)
+validates a fix and moves it to FIXED.md. The 18 entries a builder had moved itself went back to
+ISSUES(N).md as Fixed on 2026-12-18 (#648, #650-652, #669-672, #684, #685, #687, #689, #703, #707,
+#709, #710, #716, #727).
