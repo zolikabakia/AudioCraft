@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-17: 82 open issues** (0 High, 13 Medium, 69 Low; 63 open, 16 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-18: 87 open issues** (0 High, 14 Medium, 73 Low; 66 open, 18 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -30,6 +30,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
+| 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
+| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Open | 2026-12-18 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
@@ -42,6 +44,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
+| 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
+| 736 | Files: open, import, export | Low | A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) | Open | 2026-12-18 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
@@ -78,6 +82,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Fixed | 2026-12-14 | 2026-12-16 |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Fixed | 2026-12-14 | 2026-12-16 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 737 | Tests and startup | Medium | 27 fixes' tests may pass with the fix undone: they test a helper, not the code that uses it (to confirm by mutation) | Open | 2026-12-18 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -282,7 +287,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
 
-## MCP (1: 1 Low)
+## MCP (3: 3 Low)
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
 
@@ -296,7 +301,24 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Fix:** compare the step's label or a step counter in the file branch too, and a counter that only grows (`session.revision`) for the session. **Test:** an edit at a full history is listed.
 
 
-## Files: open, import, export (12: 4 Medium, 8 Low)
+### - [x] 596. `clip: null` and `to_track: null` are now refused (Low)
+
+- **Status:** Fixed in part, see #735
+- **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
+- **Note:** earlier check, 2026-12-17: mutation: null refused again → the test fails
+- **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the shared check (`mcp.rs:1502`) treats `clip: null` as left out, but three tools still treat it as given; the rest is #735.
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+
+### - [ ] 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+
+`src/mcp.rs:2215` (`mcp_rack`): `{"track":"master"|"file","clip":null}` is still refused ("clips belong to tracks"); `:2727` (`env_target`, Master) the same; `:2877` (`show_lane`): a null clip means the new lane is not opened. Only the shared check at `:1502` treats null as left out.
+
+**Fix:** Test each value with `.filter(|v| !v.is_null())`, as the shared check does. **Test:** Each of the three tools with `clip: null` behaves as with `clip` left out.
+
+## Files: open, import, export (14: 4 Medium, 10 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -412,6 +434,23 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/video.rs:605`: the export takes the first `TrackKind::Video` track, the preview the first one CraftLibs decodes (`Movie::video`); neither checks whether the track is enabled. Example: a disabled chapter-image track before the main H.264 track.
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
+
+### - [x] 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
+
+- **Status:** Fixed in part, see #736
+- **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
+- **Note:** earlier check, 2026-12-17: code review: no `to_string_lossy` of a path left in `ffmpeg_args` or `run_ffmpeg`
+- **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the input and output reach FFmpeg as `OsString`, but the new file's name is still built with `to_string_lossy`; the rest is #736.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+
+### - [ ] 736. A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+
+`src/converter.rs:193` (`output_path`) and `:264` (`partial_path`) build the new file's name with `to_string_lossy`, so on Linux a source named with a Latin-1 byte converts now but the output gets U+FFFD in its place.
+
+**Fix:** Build the names from `OsString` (`file_stem` plus the new extension) without a lossy step. **Test:** (Unix) `output_path` of a non-UTF-8 name keeps its bytes.
 
 ## Effects and plug-ins (3: 1 Medium, 2 Low)
 
@@ -598,7 +637,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** Restore only the fields a trim changes (start, offset, length, fades); refresh or drop the snapshot when `session_hist_pos` or the clip's group changes; clear `trim_origin` when the drag ends. **Test:** Start a TrimR drag, change `clip.gain` mid-drag, run one more drag frame: the gain is kept.
 
-## Tests and startup (17: 3 Medium, 14 Low)
+## Tests and startup (18: 4 Medium, 14 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -791,6 +830,43 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/main.rs:244` (`optional_value`) refuses only words starting with `--`, so `--bench -V` writes -V.md/-V.tsv instead of printing the version. `:672`: the test calls only `optional_value` and `check_args`, but the bug lived in main's loop (`:331`); reverting it to `args.next()` stays green.
 
 **Fix:** Refuse any word starting with `-`; move main's option loop into a pure `parse_args` and test that. **Test:** `optional_value(Some("-V"))` is None; `parse_args(["--bench", "--demo"])` keeps `--demo` a flag.
+
+### - [ ] 737. 27 fixes' tests may pass with the fix undone: they test a helper, not the code that uses it (to confirm by mutation) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+
+Three read-only agents re-read the builder's proofs at `8b54cac2`. These tests look like the pattern already confirmed for #689, #703 and #707 (#728-730): the named test calls a helper, or its checks hold without the fix, so the undo given would leave it green. Each is still in FIXED.md; once an undo is confirmed to leave its test green, the item goes back here as Fixed in part with its own issue. Items, with the undo to try:
+
+- **#344** (`src/ui_multi.rs:4625, :4634`): delete `s.restore_clips(&self.multi_drag.trim_origin);` (and the snapshot at :4247, :4251): the drag is not exercised.
+- **#409** (`src/video.rs:623`): `if export_reads_its_target(video, out) {` -> `if false {`: no test reaches the refusal in `mux_audio_with`.
+- **#604** (`src/filecmds.rs:1051-1054`): the `self.session_hist` source of `later` -> `std::iter::empty::<u64>()`: only the copied-clip half is tested.
+- **#516** (`src/relink.rs:441`): `if taken.iter().any(..same_path(t, &p)) {` -> `if false {`: only `finish_relink` is tested.
+- **#696** (`src/converter.rs:1288`): delete `let _running = RunCount::new();`: the test makes its own `RunCount`.
+- **#529** (`src/dsp.rs:6791`): `move_curve_point(points, i, from_px(q));` -> `points[i] = from_px(q);`: the drag handler is not exercised.
+- **#533** (`src/rack.rs:984, :1300`): `free_preset_name(..)` -> `format!("{ename} {}", n + 1)` at both call sites.
+- **#619** (`src/workspace.rs:753`): delete `w.repair_weights();`: `Workspaces::load` returns the default under `cfg!(test)`.
+- **#544** (`src/keys.rs:964`): `env[j] = (t, fit_key_value(v.kind, val));` -> `env[j] = (t, val);`: the keyframe drag is not exercised.
+- **#397** (`src/mcp.rs:377`): `!local_name(o, port, true)` -> `o != "null" && !local_name(o, port, true)`: the test calls `local_name` only.
+- **#373** (`src/peakcache.rs:28`): `cache_file_with(path, crate::prefs::clip_float_on_open())` -> `cache_file_with(path, false)`.
+- **#530** (`src/session.rs:1837`): `crate::prefs::smooth_fade_points()` -> `true` in `fade_table`: the test checks `fade_gain` only (as #665 said).
+- **#432** (`src/keys.rs:968`): `sort_keys_with_handles(env, hs);` -> `env.sort_by(|a, b| a.0.total_cmp(&b.0));`.
+- **#458** (`src/theme.rs:3336`): `title_key(theme_kind(), b, s)` -> `title_key(theme_kind(), 0.0, 1.0)` (Windows title bar).
+- **#356** (`src/theme.rs:2719-2720`): delete the Diagnostics menu's Scan and Repair All entries: the test opens only the Effects Rack menu.
+- **#501** (`src/mcp.rs:2202`): insert `s.touch();` before `self.session_push("Assistant: Keyframe Curve")`: `set_curve` is untested.
+- **#511** (`src/converter.rs:533`): pass `&AtomicBool::new(false)` instead of `cancel` to `install_verified`: the real download path isn't tested.
+- **#680** (`src/converter.rs:408`): `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only.
+- **#523** (`src/filecmds.rs:1173, :1464`): the two `pick_audio_files()` call sites and Insert Files' message are untested (the rfd dialog can't run in a test).
+- **#532** (`src/rack.rs:914, :1534`): delete `picks_after_move(..)` in `rack_slot_moved` or `picks_after_remove(..)` on Remove: the tests never set `rack_picked`.
+- **#536** (`src/dsp.rs:3714`): `ch |= fit_phase_points(points, *range360);` -> `let _ = fit_phase_points(..);`: the dialog's drawing isn't run.
+- **#424** (`src/tract.rs:817`): `phase = advance_phase(phase, f0 * dt);` -> `phase += f0 * dt; if phase >= 1.0 { phase -= 1.0; }`: rendering isn't run.
+- **#699** (`src/converter.rs:1320 / :250`): `let copy_picture = false;`: the test passes `copy_picture` into `ffmpeg_args` itself.
+- **#678** (`src/converter.rs:315, ffmpeg.rs:411`): `error_tail(&mut e)` -> a plain `read_to_string`: the fake FFmpeg's error text is ASCII.
+- **#510** (`src/ffmpeg.rs:177`): `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only.
+- **#562** (`src/prefs.rs:714`): `keep_original(&p, &text);` -> the old write of `text`: `prefs::load` returns defaults under `cfg!(test)`.
+- **#566** (`src/bench.rs:140-141`): `with_suffix(out, ..)` -> `out.with_extension(..)`: the bench run isn't exercised.
+
+**Fix:** For each, a test that drives the code path the fix is in (the app method, the dialog or drag through the headless harness), or move that logic into a function the test calls. **Test:** Each undo listed fails its item's test.
 
 ## Build and release (4: 4 Low)
 

@@ -1,15 +1,15 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(82).md](ISSUES(82).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(87).md](ISSUES(87).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-17: 669 fixed**: 641 numbered issues (26 High, 270 Medium, 345 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-18: 667 fixed**: 639 numbered issues (26 High, 270 Medium, 343 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 36 | 29 | 72 |
 | Security and network | 2 | 24 | 23 | 49 |
-| MCP | 1 | 31 | 31 | 63 |
-| Files: open, import, export | 9 | 74 | 69 | 152 |
+| MCP | 1 | 31 | 30 | 62 |
+| Files: open, import, export | 9 | 74 | 68 | 151 |
 | Effects and plug-ins | 5 | 36 | 47 | 88 |
 | Interface | 1 | 46 | 61 | 108 |
 | Tests and startup | 0 | 7 | 40 | 47 |
@@ -18,7 +18,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(82).md](ISSUE
 | Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **270** | **345** | **641** |
+| **All numbered** | **26** | **270** | **343** | **639** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -770,7 +770,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(82).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-17, 0.36.9: `offline_speech_command` starts espeak and flite by their full path through `programs::system_program`. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
 - **Verified:** 2026-12-17: mutation: the bare name again → the test fails
-## MCP (63: 1 High, 31 Medium, 31 Low)
+## MCP (62: 1 High, 31 Medium, 30 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1141,18 +1141,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(82).md](ISSUE
 - **Fixed:** 2026-12-17, 0.36.10: `Effect::auto_params` gives a plug-in setting its own range from `plugins::info` where known. Test: `issue494_plugin_automation_uses_the_plugins_range`
 - **Verified:** 2026-12-17: mutation: 0 up to the value again → the test fails
 
-### 596. `clip: null` and `to_track: null` are now refused (Low)
-
-- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
-- **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
-- **Verified:** 2026-12-17: mutation: null refused again → the test fails
-
 ### 734. With Preferences open, the MCP access token is made anew and the server restarted every frame (Low)
 
 - **Found:** 2026-12-17, while strengthening #465's test: the Allow button never appeared over Preferences
 - **Fixed:** 2026-12-17, 0.36.11: `apply_prefs_live` keeps the running token when the window's copy has none, and `prefs_window` gives its copy the token the server made. Test: `issue734_preferences_keep_the_mcp_token`; also `tests_app::the_assistant_request_window_draws_no_egui_warning`, whose request-over-Preferences part now presses the Allow button instead of skipping it (#465)
 - **Verified:** 2026-12-17: mutation: both token keeps removed → `issue734_preferences_keep_the_mcp_token` and the #465 test fail
-## Files: open, import, export (152: 9 High, 74 Medium, 69 Low)
+## Files: open, import, export (151: 9 High, 74 Medium, 68 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2070,12 +2064,6 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(82).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 - **Fixed:** 2026-12-17, 0.36.9: when the picture is H.264 or HEVC (`picture_copies_into_mp4`), the converter copies it (`-c:v copy`) and converts only the sound. Test: `converter::tests::ffmpeg_arguments_make_mp4_or_the_sound_alone`
 - **Verified:** 2026-12-17: mutation: the copy branch skipped → the test fails
-
-### 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
-
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-- **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
-- **Verified:** 2026-12-17: code review: no `to_string_lossy` of a path left in `ffmpeg_args` or `run_ffmpeg`
 
 ### 693. Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) (Low)
 

@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(82).md](ISSUES(82).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(87).md](ISSUES(87).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -138,6 +138,8 @@ The CraftLibs move (`78cddadd..de21ae5e`, 0.32.10-0.36.1: FFmpeg replaced by cra
 Mutation check 2026-12-17 of nine 0.36.2-0.36.4 fixes (646, 647, 668, 683, 688, 689, 690, 703, 707) in a copy of main at `4e66f1e2`: seven tests fail with their fix undone; #689, #703 and #707 (the drag's call) do not, so they went back to ISSUES as Fixed in part, with #728-730 for the missing tests. #686 checked by reading.
 
 Part 6 (interface) of the same range, finished 2026-12-17 as a high `/code-review` of 78cddadd..01e44090 (after the max run was stopped): items 731-733; 461, 479, 631 seen still present.
+
+Reading check 2026-12-18 of the builder's other proofs since 2026-12-14 (147 Low items, three read-only agents at `8b54cac2`): every fix proven by reading is in the code, except #596 and #700, which are only partial (#735, #736); 27 tests look like they pass with the fix undone (#737, to confirm by mutation).
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
