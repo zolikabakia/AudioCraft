@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-17: 89 open issues** (0 High, 13 Medium, 76 Low; 67 open, 19 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-17: 92 open issues** (0 High, 16 Medium, 76 Low; 70 open, 19 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -61,6 +61,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
+| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Open | 2026-12-17 |  |
+| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Open | 2026-12-17 |  |
+| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Open | 2026-12-17 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -483,7 +486,7 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 The full write-up is in git history (`git log -p -S "### - [ ] 707." -- "ISSUES(*).md"`); the fix is in the code, its test does not prove it.
 
-## Interface (13: 1 Medium, 12 Low)
+## Interface (16: 4 Medium, 12 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -536,6 +539,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 - **Status:** Open
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Re-checked:** 2026-12-17, still present (`panel_menu` items are not commands) (high review of part 6)
 
 `src/theme.rs:2784`: Undock Panel, Undock Panel Group, Move Panel To, Float Panel, Dock Panel, Close Panel, Close Other Panels in Group and Maximize Panel Group exist only as `panel.*` strings in `handle_panel_request`, missing from `commands.rs`, docs/COMMANDS.md and the palette (AGENTS.md: every feature is a command), and the ` shown for Maximize is bound to nothing.
 
@@ -591,7 +595,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 - **Status:** Open
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
-- **Re-checked:** 2026-12-14, still present (extras.rs:1179-1180) (max review of 78cddadd..de21ae5e)
+- **Re-checked:** 2026-12-17, still present (`export_mix_audio_range` on the UI thread) (high review of part 6)
 
 `src/extras.rs:1140` (`export_mix_audio_range`) runs `session::mixdown` over the whole range on the interface thread from `dialog_commit`; other mixdowns use a worker with progress (`src/app.rs:5535`). A 40-minute session with plug-ins freezes for minutes before the save dialog.
 
@@ -605,6 +609,33 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/panels.rs:908`: Start moves only the selected clip, leaving its group behind; Duration and Offset take any time up to `TIME_MAX`, past the end of the source (a 600 s clip silent after 5 s).
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
+
+### - [ ] 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+
+`src/prefs_ui.rs:443`: `esc` comes from `extra.escape_pressed`, read from the raw input before craft-ui takes the key, and `esc_held` only looks inside Preferences. An Escape that closes another craft window (the converter, which Preferences > Video opens) or clears the Help search field also cancels Preferences: `apply_prefs_live(before)` undoes every change and Preferences closes in the same frame.
+
+**Fix:** Count the raw Escape only when Preferences is the layer that takes keys (`craft_ui::runtime::overlay::top(ctx)` is its dialog), or the focus is inside `prefs_window_rect`; otherwise use only an Escape craft left unconsumed. **Test:** Open Preferences, change a value, open the converter, send one Escape: `prefs_edit.is_some()` and the change is kept.
+
+### - [ ] 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+
+`src/prefs_ui.rs:470`: every frame Preferences runs `if live != self.prefs { apply_prefs_live(live) }` from its own copy. The converter (its settings and `converter_ffmpeg`, `converter.rs:880`, `:1090`) and the snap popover (`ui_multi.rs:1597`) write `self.prefs` and call `prefs::save(&self.prefs)`. Example: from the snap popover open Snapping Preferences, then tick Clip ends in the popover: the box springs back, and the save has written the unconfirmed theme and scale to disk, so Cancel no longer undoes them after a restart. A download in the converter while Preferences is open is forgotten (OK saves the empty path).
+
+**Fix:** While `prefs_edit` is open, write such values into `prefs_edit.0` and `prefs_before` too, and save only the fields that changed. **Test:** Open Preferences, set `prefs.snap_clip_ends` as the popover does, run a frame: it holds; Cancel: the saved file has the pre-Preferences theme.
+
+### - [ ] 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+
+`src/ui_multi.rs:4625`: #344's fix (0.36.10) calls `restore_clips(&self.multi_drag.trim_origin)` each frame, writing a full `Clip` clone over each id. An MCP clip edit (gain, name), an Undo shortcut or a group change during the drag is overwritten, and on release Trim Clip is pushed over it. It also clones each clip every frame.
+
+**Fix:** Restore only the fields a trim changes (start, offset, length, fades); refresh or drop the snapshot when `session_hist_pos` or the clip's group changes; clear `trim_origin` when the drag ends. **Test:** Start a TrimR drag, change `clip.gain` mid-drag, run one more drag frame: the gain is kept.
 
 ## Tests and startup (24: 3 Medium, 21 Low)
 
@@ -935,6 +966,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 - **Status:** Open
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
+- **Re-checked:** 2026-12-17, still present (`fit_end` lays out per search step) (high review of part 6)
 
 `src/ui_multi.rs:842` (`fit_end`, 0.29.1) searches by halving and builds a String and a galley at each step, for every visible clip whose name doesn't fit, on every repaint (about log2(length)+2 layouts per clip). egui caches galleys, so the cost is hashing and allocation, but a zoomed-out session with hundreds of clips pays it each frame (REVIEW.md part 6: slow work every frame).
 
