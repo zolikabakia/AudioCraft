@@ -1427,6 +1427,9 @@ impl App {
                         // effect, and every change is heard at once
                         craft_note(ui, if previewing { "Playing through the effect." } else { "Press Play (Space) to hear it." });
                     });
+                    // the readings belong to this window only: another effect drawn later shows
+                    // none of them (ISSUES #365)
+                    crate::fx3::show_readings(None);
                     // the effect is heard whenever the file plays while this dialog is open,
                     // however playback started (the transport, Space)
                     *preview = self.is_playing();

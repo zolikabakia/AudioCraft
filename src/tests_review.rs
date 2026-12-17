@@ -3207,10 +3207,10 @@ fn item29_a_download_must_match_its_checksum() {
     std::fs::create_dir_all(dest.join("bin")).unwrap();
     std::fs::write(dest.join("bin").join("old"), b"the build already there").unwrap();
     let wrong = format!("{}  x.zip", "00".repeat(32));
-    let r = install_checked(&archive, &wrong, "x.zip", &dest, Path::new("tar"));
+    let r = install_checked(&archive, &wrong, "x.zip", &dest, Path::new("tar"), &std::sync::atomic::AtomicBool::new(false));
     assert!(r.is_err_and(|e| e.contains("does not match")));
     assert!(dest.join("bin").join("old").exists(), "the old build stays");
-    assert!(install_checked(&archive, "", "x.zip", &dest, Path::new("tar")).is_err(), "no checksum listed: nothing");
+    assert!(install_checked(&archive, "", "x.zip", &dest, Path::new("tar"), &std::sync::atomic::AtomicBool::new(false)).is_err(), "no checksum listed: nothing");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -4177,6 +4177,36 @@ fn issue369_long_peaks_are_built_in_order() {
     }
     assert_eq!(p.range(&d, 2, 0, n), None, "no such channel");
     assert_eq!(p.range(&d, 0, n, n + 10), None, "past the end");
+}
+
+/// ISSUES #665 (#530's playback half): with "Smooth curves through fade points" off, the fade
+/// that plays is straight between its points too, not only the one drawn.
+#[test]
+fn issue665_a_played_fade_follows_the_smoothing_setting() {
+    let set = |smooth: bool| crate::prefs::set_live(&crate::prefs::Prefs { clip_fade_points_smooth: smooth, ..Default::default() });
+    set(false);
+    let straight = crate::session::fade_at(&crate::session::fade_table(&[(0.5, 0.2)], &[]), 0.25, false);
+    set(true);
+    let smooth = crate::session::fade_at(&crate::session::fade_table(&[(0.5, 0.2)], &[]), 0.25, false);
+    crate::prefs::set_live(&crate::prefs::Prefs::default());
+    assert!((straight - 0.1).abs() < 0.01, "straight from 0 to 0.2 at half way: {straight}");
+    assert!((smooth - straight).abs() > 0.005, "smoothing changes it: {smooth} against {straight}");
+}
+
+/// ISSUES #697: Export Video with Mix refuses a video it can't copy before asking anything, and
+/// a name of a type it doesn't write gets an .mp4 or .mov name.
+#[test]
+fn issue697_unexportable_videos_are_refused_first() {
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    assert_eq!(crate::extras::with_video_ext(PathBuf::from("x.webm"), "mp4"), PathBuf::from("x.webm.mp4"));
+    assert_eq!(crate::extras::with_video_ext(PathBuf::from("x.MOV"), "mp4"), PathBuf::from("x.MOV"));
+    let mut h = crate::tests_app::Harness::new(true, false);
+    let mut media = VideoMedia::new(PathBuf::from("clip.webm"), VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 });
+    media.complete = true;
+    h.app.video = VideoState::Ready(Box::new(media));
+    let e = h.app.open_video_export().expect_err("refused");
+    assert!(e.contains("MP4"), "{e}");
+    assert!(h.app.dialog.is_none(), "no range asked");
 }
 
 /// ISSUES #678: FFmpeg's error output keeps its last line from 10 MB of output, and a

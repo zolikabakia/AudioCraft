@@ -457,12 +457,12 @@ pub fn remove_downloaded(b: &Build) -> Result<(), String> {
 /// Install the downloaded `archive` (named `name`) into `dest`, only when its SHA-256 is
 /// `expected`: a wrong or damaged download installs nothing (and runs nothing). Unpacked into a
 /// staging folder first; the build is tried before it takes the place of an old one.
-pub fn install_verified(archive: &Path, expected: &str, name: &str, dest: &Path, tar: &Path) -> Result<PathBuf, String> {
+pub fn install_verified(archive: &Path, expected: &str, name: &str, dest: &Path, tar: &Path, cancel: &AtomicBool) -> Result<PathBuf, String> {
     let got = crate::sha256::file_hex(archive).map_err(|e| format!("Could not read the download: {e}"))?;
     if !got.eq_ignore_ascii_case(expected) {
         return Err(format!("The download of {name} does not match its published checksum (SHA-256 {got}, expected {expected}): nothing was installed. Try again later, or use your own FFmpeg."));
     }
-    crate::ffmpeg::install_checked(archive, &format!("{expected}  {name}"), name, dest, tar)
+    crate::ffmpeg::install_checked(archive, &format!("{expected}  {name}"), name, dest, tar, cancel)
 }
 
 /// Download `b` into AudioCraft's data folder, check it, install it. `progress` hears 0..1
@@ -472,7 +472,8 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
     let root = dest.parent().map(Path::to_path_buf).ok_or("no data folder")?;
     crate::ffmpeg::private_root(&root)?;
     let name = b.url.rsplit('/').next().unwrap_or(b.url);
-    let archive = crate::speech::TempFile(root.join(format!(".{}.download", b.id)));
+    // this AudioCraft's own names: two windows downloading at once shared them (ISSUES #383)
+    let archive = crate::speech::TempFile(root.join(format!(".{}.{}.download", b.id, std::process::id())));
     let curl = crate::programs::system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
     let mut child = crate::programs::command(&curl)
         .args(crate::ffmpeg::fetch_args(b.size))
@@ -514,7 +515,7 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
     }
     progress(0.92);
     let tar = crate::programs::system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
-    let exe = install_verified(&archive.0, b.sha256, name, &dest, &tar)?;
+    let exe = install_verified(&archive.0, b.sha256, name, &dest, &tar, cancel)?;
     progress(1.0);
     Ok(exe)
 }
@@ -702,6 +703,9 @@ impl App {
         let Some(c) = &mut self.extra.converter else { return Err("The converter is not open.".into()) };
         if c.run.is_some() {
             return Err("A conversion is already running.".into());
+        }
+        if RUNS.load(Ordering::SeqCst) > 0 {
+            return Err("The conversion from before is still stopping: try again in a moment.".into());
         }
         let jobs: Vec<(usize, Item)> = c.items.iter().cloned().enumerate().filter(|(_, i)| !matches!(i.state, ItemState::Done(_))).collect();
         if jobs.is_empty() {
@@ -1247,7 +1251,26 @@ pub fn summary(items: &[Item]) -> (usize, usize, usize) {
 
 /// Convert `jobs` one after the other with `ffmpeg` (tells `tell` each file's state as it
 /// moves). A cancel stops the running file (its partial copy removed) and skips the rest.
+/// How many conversion runs are working (a closed window's run goes on to its end, or its
+/// cancel): a new run waits for them, so two never write the same half-written file (its name
+/// holds only the process id; ISSUES #696).
+pub static RUNS: AtomicU32 = AtomicU32::new(0);
+
+struct RunCount;
+impl RunCount {
+    fn new() -> RunCount {
+        RUNS.fetch_add(1, Ordering::SeqCst);
+        RunCount
+    }
+}
+impl Drop for RunCount {
+    fn drop(&mut self) {
+        RUNS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &AtomicBool, tell: &dyn Fn(usize, ItemState)) {
+    let _running = RunCount::new();
     // the H.264 encoder this FFmpeg has, asked once
     let h264 = if jobs.iter().any(|(_, i)| i.video) && plan.video == VideoTo::Mp4 {
         // bounded like the version probe: 30 s at most, 1 MB of output, and Cancel stops it
@@ -1524,6 +1547,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ISSUES #511: a download cancelled by the time it is checked installs nothing and runs no
+    /// unpacker (the archive's checksum is right, so only the cancel stops it).
+    #[test]
+    fn issue511_a_cancelled_download_is_not_unpacked() {
+        let d = temp("cancel-unpack");
+        let archive = d.join("ffmpeg.zip");
+        std::fs::write(&archive, b"a build, as published").unwrap();
+        let sum = crate::sha256::file_hex(&archive).unwrap();
+        let dest = d.join("decoders").join("build");
+        let e = install_verified(&archive, &sum, "ffmpeg.zip", &dest, Path::new("tar-never-run"), &AtomicBool::new(true)).expect_err("cancelled");
+        assert_eq!(e, CANCELLED);
+        assert!(!dest.exists() && !d.join("decoders").join(".staging").exists(), "nothing unpacked");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #696: a new conversion waits while a run from before (a closed window's) still
+    /// works, so two never write one half-written file.
+    #[test]
+    fn issue696_a_new_run_waits_for_the_old_one() {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.app.open_converter(Vec::new());
+        if let Some(c) = &mut h.app.extra.converter {
+            c.items.push(Item { path: "a.wma".into(), what: "WMA sound".into(), video: false, state: ItemState::Waiting });
+            c.found = Some(Found { ffmpeg: Some(std::env::current_exe().unwrap()), ..Found::default() });
+        }
+        h.app.prefs.converter_ffmpeg = std::env::current_exe().unwrap().to_string_lossy().to_string();
+        let _old = RunCount::new();
+        let e = h.app.converter_start().expect_err("the old run still works");
+        assert!(e.contains("still stopping"), "{e}");
+    }
+
     /// A download whose SHA-256 is not the pinned one installs nothing (and runs nothing).
     #[test]
     fn a_download_that_does_not_match_its_checksum_is_refused() {
@@ -1531,7 +1585,7 @@ mod tests {
         let archive = d.join("ffmpeg.zip");
         std::fs::write(&archive, b"not the build that was published").unwrap();
         let dest = d.join("install");
-        let e = install_verified(&archive, &"0".repeat(64), "ffmpeg.zip", &dest, Path::new("tar-never-run")).expect_err("refused");
+        let e = install_verified(&archive, &"0".repeat(64), "ffmpeg.zip", &dest, Path::new("tar-never-run"), &AtomicBool::new(false)).expect_err("refused");
         assert!(e.contains("checksum") && e.contains("nothing was installed"), "{e}");
         assert!(!dest.exists(), "nothing installed");
         let _ = std::fs::remove_dir_all(&d);
@@ -1549,6 +1603,9 @@ mod tests {
             }
         }
         assert!(builds_for("macos").is_empty(), "no download on macOS: use your own");
+        // each system is offered a build made for it (ISSUES #682: swapped entries passed)
+        assert!(builds_for("windows").iter().all(|b| b.url.ends_with(".zip") && b.url.to_lowercase().contains("ffmpeg")), "a Windows .zip");
+        assert!(builds_for("linux").iter().all(|b| b.url.ends_with(".tar.xz") && b.url.contains("amd64")), "a Linux x86_64 .tar.xz");
     }
 
     #[test]

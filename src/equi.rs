@@ -143,7 +143,7 @@ pub(crate) fn fit_labels(labels: &[(f32, f32, bool)], gap: f32) -> Vec<bool> {
 /// The frequency labels under a graph from `lo` to `hi` Hz (`x_of` places a frequency): the
 /// "Hz" at the left and the decade labels always, the others that `wanted` picks where they fit
 /// (they ran into each other at 50-100 Hz and 300-700 Hz).
-fn freq_labels(p: &egui::Painter, lo: f32, hi: f32, left: f32, y: f32, x_of: impl Fn(f32) -> f32, wanted: impl Fn(u32) -> bool) {
+fn freq_labels(p: &egui::Painter, lo: f32, hi: f32, left: f32, y: f32, x_of: impl Fn(f32) -> f32, wanted: impl Fn(u32, f32) -> bool) {
     let small = FontId::proportional(9.5);
     let big = FontId::proportional(10.5);
     let hz = p.layout_no_wrap("Hz".into(), small.clone(), LABEL());
@@ -152,7 +152,7 @@ fn freq_labels(p: &egui::Painter, lo: f32, hi: f32, left: f32, y: f32, x_of: imp
     while dec <= hi {
         for m in 1..10u32 {
             let f = dec * m as f32;
-            if f < lo || f > hi || !(m == 1 || wanted(m)) {
+            if f < lo || f > hi || !(m == 1 || wanted(m, f)) {
                 continue;
             }
             let t = if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") };
@@ -193,7 +193,8 @@ fn draw_axes(p: &egui::Painter, ax: &Axes, outer: Rect) {
         }
         f *= 10.0;
     }
-    freq_labels(p, ax.lo, ax.hi, ax.r.left() + 1.0, ax.r.bottom() + 3.0, |f| ax.x(f), |m| matches!(m, 2 | 3 | 4 | 5 | 7));
+    freq_labels(p, ax.lo, ax.hi, ax.r.left() + 1.0, ax.r.bottom() + 3.0, |f| ax.x(f), |m, f| f < 100.0 || matches!(m, 2 | 3 | 4 | 5 | 7));
+    // (every label under 100 Hz is offered: `fit_labels` keeps those that fit; ISSUES #476)
     let step = if ax.range > 40.0 { 12.0 } else { 5.0 };
     let mut d = -ax.range;
     while d <= ax.range + 0.01 {
@@ -312,7 +313,7 @@ pub fn phase_curve_editor(
         }
         dec *= 10.0;
     }
-    freq_labels(&p, lo, hi, r.left(), r.bottom() + 3.0, x_of, |m| matches!(m, 2 | 3 | 4 | 5 | 6 | 8) && (log || m % 2 == 0));
+    freq_labels(&p, lo, hi, r.left(), r.bottom() + 3.0, x_of, |m, _| matches!(m, 2 | 3 | 4 | 5 | 6 | 8) && (log || m % 2 == 0));
     // degree grid and labels on the right
     let step = if range > 200.0 { 40.0 } else { 20.0 };
     let mut d = -range;

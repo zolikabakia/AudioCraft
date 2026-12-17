@@ -94,6 +94,10 @@ mod tests {
         let dirs = system_dirs("macos", Some(std::ffi::OsStr::new("/usr/bin")));
         assert_eq!(dirs.first(), Some(&PathBuf::from("/usr/bin")));
         assert!(system_dirs("macos", None).contains(&PathBuf::from("/opt/homebrew/bin")));
+        // and both Homebrew folders when a PATH is given too (ISSUES #682)
+        for d in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            assert!(dirs.contains(&PathBuf::from(d)), "{d}: {dirs:?}");
+        }
         assert!(system_dirs("linux", None).is_empty());
         assert!(system_dirs("windows", None).is_empty());
         let sep = if cfg!(windows) { ";" } else { ":" };

@@ -376,29 +376,63 @@ pub fn listed_sha256(list: &str, name: &str) -> Option<String> {
 /// unpacked into an empty staging folder first and moved into place only when it holds
 /// ffmpeg, so a wrong or partial download installs nothing and the build already there stays
 /// (and two builds are never mixed in one folder; REVIEW item 29).
-pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar: &Path) -> Result<PathBuf, String> {
+pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<PathBuf, String> {
+    use std::sync::atomic::Ordering;
     let want = listed_sha256(list, name).ok_or_else(|| format!("The publisher lists no checksum for {name}: nothing was installed."))?;
     let got = crate::sha256::file_hex(archive).map_err(|e| format!("Could not read the download: {e}"))?;
     if got != want {
         return Err(format!("The download of {name} does not match its published checksum: nothing was installed."));
     }
+    // a Cancel during the download, or during the unpack below, installs nothing (ISSUES #511)
+    if cancel.load(Ordering::Relaxed) {
+        return Err(crate::converter::CANCELLED.into());
+    }
     let root = dest.parent().ok_or("no decoders folder")?;
-    let stage = root.join(".staging").join(dest.file_name().unwrap_or_default());
+    // this AudioCraft's own staging folder: two windows installing at once shared one, and
+    // each emptied it first (ISSUES #383)
+    let mut leaf = dest.file_name().unwrap_or_default().to_os_string();
+    leaf.push(format!("-{}", std::process::id()));
+    let stage = root.join(".staging").join(leaf);
     let _ = std::fs::remove_dir_all(&stage);
     private_dir(&stage)?;
-    let unpacked = command(tar)
+    let mut child = command(tar)
         .arg("-xf")
         .arg(archive)
         .arg("-C")
         .arg(&stage)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Could not start tar: {e}"))?;
-    if !unpacked.status.success() {
+    let (etx, erx) = std::sync::mpsc::channel::<String>();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = crate::par::spawn("tar-errors", move || {
+            let _ = etx.send(crate::converter::error_tail(&mut e));
+        });
+    }
+    // looked at every 50 ms, Cancel stops tar and leaves nothing behind
+    let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(crate::converter::CANCELLED.into());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = std::fs::remove_dir_all(&stage);
+                return Err(format!("Could not follow tar: {e}"));
+            }
+        }
+    };
+    if !status.success() {
         let _ = std::fs::remove_dir_all(&stage);
-        return Err(format!(
-            "Could not unpack the decoder: {}",
-            String::from_utf8_lossy(&unpacked.stderr).trim()
-        ));
+        let err = erx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_default();
+        return Err(format!("Could not unpack the decoder: {}", err.trim()));
     }
     // what tar unpacked got the person's umask (002 on many Linux systems): writable by the
     // group, `trusted()` refused the build right after the download (ISSUES.md #351)

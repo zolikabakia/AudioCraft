@@ -99,7 +99,9 @@ def is_listed(rel: str) -> bool:
         # a folder read whose every part is listed: `tests` when only `tests/golden/*.json` and
         # `tests/fixtures/` are under it counts when each existing child is listed
         base = e.split("*")[0].rstrip("/")
-        if base.startswith(rel + "/") and (ROOT / rel).is_dir():
+        # (an entry whose base is the folder itself counts too: `tests/golden/*.json` lists
+        # `tests/golden`; ISSUES #718)
+        if (base == rel or base.startswith(rel + "/")) and (ROOT / rel).is_dir():
             return all(is_listed(f"{rel}/{c.name}") for c in (ROOT / rel).iterdir())
     return False
 

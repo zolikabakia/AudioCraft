@@ -312,7 +312,7 @@ impl App {
             .ws
             .layout
             .contains(crate::workspace::PanelId::EffectsRack);
-        if crate::cmenu::check(ui, true, showing, "Show Effects Rack", "Alt+0").clicked() {
+        if crate::cmenu::check(ui, true, showing, "Show Effects Rack", &crate::shortcuts::for_command("window.effects_rack")).clicked() {
             if showing {
                 self.ws
                     .layout
@@ -398,7 +398,7 @@ impl App {
                 self.dialog = Some(Dialog::Loudness { target: -23.0 });
                 ui.close();
             }
-            if crate::cmenu::item(ui, true, "Auto Heal Selection", "Ctrl+U", "")
+            if crate::cmenu::item(ui, true, "Auto Heal Selection", &crate::shortcuts::for_command("process.auto_heal"), "")
                 .clicked()
             {
                 self.auto_heal();

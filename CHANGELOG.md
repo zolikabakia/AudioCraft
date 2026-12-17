@@ -9,6 +9,28 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.8 (2026-12-17)
+
+### Fixed
+- **Export Video with Mix** says at once that it copies only MP4 and MOV pictures, before asking
+  for a range or rendering the mix, and a name of another video type gets .mp4 or .mov added
+  (ISSUES #697).
+- **Convert Unsupported Files:** Cancel also stops FFmpeg's download while it unpacks (#511);
+  two AudioCraft windows downloading at once no longer share files (#383); a new Convert waits
+  for a run from a closed window to stop (#696).
+- **The EQ graph** labels 60, 80 and 90 Hz again where they fit (#476), and a guide's name stays
+  inside the graph (#477).
+- **The Effects menu** shows the real shortcuts of Show Effects Rack and Auto Heal Selection,
+  including ones you changed (#639).
+- The Effect dialog no longer leaves a meter's readings behind for the next effect (#365).
+
+### Tests
+- The played fade's smoothing setting has a test (#665), two dropped checks are back (#682),
+  and the packaging check counts a folder listed by its own files (#718).
+
+### Issues list
+- 11 issues fixed and verified, in `FIXED.md`. `ISSUES(99).md`.
+
 ## 0.36.7 (2026-12-16)
 
 ### Fixed

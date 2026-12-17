@@ -446,6 +446,9 @@ pub fn graph(
         let g = p.layout_no_wrap(text.clone(), FontId::proportional(9.5), *col);
         let w = g.size().x;
         let left = if x + 3.0 + w > r.right() - 2.0 { x - 3.0 - w } else { x + 3.0 };
+        // never past the plot's edges; on a plot narrower than the name the left edge wins
+        // (ISSUES #477)
+        let left = left.min(r.right() - 2.0 - w).max(r.left() + 2.0);
         let mut at = Rect::from_min_size(pos2(left, r.top() + 2.0), g.size());
         while placed.iter().any(|q| q.expand(1.0).intersects(at)) && at.bottom() + g.size().y < r.bottom() {
             at = at.translate(vec2(0.0, g.size().y + 1.0));

@@ -1142,6 +1142,12 @@ impl App {
             return Err("Open a video first (File > Import > Video): its picture is what gets exported.".into());
         };
         let video_len = m.info.duration.max(0.0);
+        // the picture is copied, so only from MP4 or MOV: said before the range is asked and the
+        // mix rendered (ISSUES #697)
+        let copyable = m.path.extension().is_some_and(|e| ["mp4", "mov", "m4v", "3gp"].contains(&e.to_string_lossy().to_lowercase().as_str()));
+        if !copyable {
+            return Err("Export Video with Mix copies the picture of an MP4 or MOV video; this video is in another container. Convert it to MP4 first (File > Convert Unsupported Files), or export the mix as audio.".into());
+        }
         if self.extra.video_export.is_some() {
             return Err("A video is being exported already.".into());
         }
@@ -1290,8 +1296,9 @@ pub struct VideoExportJob {
 /// A save name typed without a video extension gets the source video's (`ext`): the decoder
 /// picks the file's format by its extension, and fails without one.
 pub fn with_video_ext(out: std::path::PathBuf, ext: &str) -> std::path::PathBuf {
-    const KNOWN: [&str; 9] = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "mpg", "mpeg"];
-    let has = out.extension().map(|e| KNOWN.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false);
+    // only the types Export Video with Mix writes keep their name (ISSUES #697: a .webm name
+    // was kept and refused only after the whole mix)
+    let has = out.extension().map(|e| crate::video::EXPORT_EXTS.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false);
     if has {
         return out;
     }

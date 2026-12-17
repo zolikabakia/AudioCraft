@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-16: 110 open issues** (0 High, 10 Medium, 100 Low; 92 open, 16 fixed in part, 2 fixed and not verified yet).
+**On 2026-12-17: 99 open issues** (0 High, 10 Medium, 89 Low; 81 open, 16 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -24,11 +24,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 381 | Security and network | Low | `instance.json` can name a listener that never answers | Open | 2026-12-08 |  |
 | 382 | Security and network | Low | A connection thread that panics never gives back its slot | Open | 2026-12-08 |  |
-| 383 | Security and network | Low | Two AudioCraft windows downloading the same build at once overwrite each other's files | Open | 2026-12-08 |  |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
 | 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
 | 674 | Security and network | Low | On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check | Open | 2026-12-14 |  |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
@@ -49,16 +47,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 693 | Files: open, import, export | Low | Zero-length Theora packets count as key frames, so a seek can start on one (unconfirmed) | Open | 2026-12-14 |  |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
-| 696 | Files: open, import, export | Low | Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) | Open | 2026-12-14 |  |
-| 697 | Files: open, import, export | Low | Export Video with Mix from a source or to a name its new muxer refuses fails only after the mix renders | Open | 2026-12-14 |  |
 | 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
-| 365 | Effects and plug-ins | Low | The Effect dialog never clears the readings it shows | Open | 2026-12-08 |  |
-| 476 | Effects and plug-ins | Low | The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit | Open | 2026-12-08 |  |
-| 477 | Effects and plug-ins | Low | A guide name moved left of its line can run past the graph's left edge | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 531 | Effects and plug-ins | Low | Opening a plug-in's Generic Controls nudges its values and marks the session changed | Open | 2026-12-09 |  |
 | 705 | Effects and plug-ins | Low | An absurd Multiband Compressor makeup or Amplify gain silences every effect after it until playback stops | Open | 2026-12-14 |  |
@@ -80,7 +73,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 632 | Interface | Low | With Spline Curves on, a long envelope slows every frame quadratically | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
-| 639 | Interface | Low | The Effects menu shows fixed shortcut text | Open | 2026-12-09 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -100,15 +92,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
-| 665 | Tests and startup | Low | #530's playback half has no test | Open | 2026-12-14 |  |
 | 679 | Tests and startup | Low | #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` | Fixed | 2026-12-14 | 2026-12-16 |
-| 682 | Tests and startup | Low | Moving the program-search tests dropped two checks | Open | 2026-12-14 |  |
 | 713 | Tests and startup | Low | item194's rewrite tests its own closure, not `converter::downloaded` | Fixed | 2026-12-14 | 2026-12-16 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
-| 718 | Build and release | Low | check-build-files.py calls a folder unlisted when an entry's base is the folder itself | Open | 2026-12-14 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
@@ -208,7 +197,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (15: 15 Low)
+## Security and network (13: 13 Low)
 
 ### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
@@ -260,16 +249,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** decrement in a drop guard made at the start of the closure. **Test:** a panicking connection handler leaves the count where it was.
 
-### - [ ] 383. Two AudioCraft windows downloading the same build at once overwrite each other's files (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
-- **Re-checked:** 2026-12-14, still present (converter.rs:422, ffmpeg.rs:338-339; also hit by closing and reopening the converter during a download) (max review of 78cddadd..de21ae5e)
-
-`src/converter.rs` (`download`, since 0.33 the converter's FFmpeg download) uses the fixed name `.<id>.download`, and `src/ffmpeg.rs` (`install_checked`) the fixed `.staging/<id>` and starts with `remove_dir_all(&stage)`. Two windows (possible: the hand-over covers only files opened from outside) clicking Download together share them: a checksum fails, or one deletes the other's staging folder while tar unpacks into it.
-
-**Fix:** add the process id or a random suffix to the temporary names. **Test:** two downloads with stand-in fetches use different names.
-
 ### - [ ] 506. A file double-clicked while AudioCraft closes can be lost (Low)
 
 - **Status:** Open
@@ -299,16 +278,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/instance.rs:160`-`:163`: `AllowSetForegroundWindow(pid)` runs with the record's pid before `ask` checks the proof; after a crash Windows may have reused the pid for another program, which then gets the right to take the focus at each double-click.
 
 **Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
-
-### - [ ] 511. Cancel doesn't stop a decoder download while it unpacks (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
-- **Re-checked:** 2026-12-14, still present (tar via `.output()`; the archive is now hashed twice without checking Cancel) (max review of 78cddadd..de21ae5e)
-
-`src/ffmpeg.rs:608`-`:623` (`install_checked`) runs `tar` with `.output()`, which waits for the end, keeps its output in memory and never looks at `cancel` (only `fetch` does). On a slow disk, Cancel during the unpack does nothing and the build is installed anyway, replacing the old one.
-
-**Fix:** pass `cancel` in, spawn tar and poll `try_wait` as `fetch` does, kill it and remove the staging folder on cancel; send its output to null. **Test:** a cancel during a stand-in unpack leaves no build installed.
 
 ### - [ ] 515. Locate... in Relink Media touches a network path from the session (Low)
 
@@ -388,7 +357,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** treat `Value::Null` as absent (also in `show_lane` and `mcp_rack`), or document that null is refused. **Test:** get_automation with clip null works on the track.
 
-## Files: open, import, export (17: 4 Medium, 13 Low)
+## Files: open, import, export (15: 4 Medium, 11 Low)
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
@@ -505,24 +474,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Let a frames-only re-decode run beside the import, or decode the sound in the new job when it hasn't arrived yet. **Test:** Start an import, restart it frames-only before its Audio event: the sound still arrives.
 
-### - [ ] 696. Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/converter.rs:233` (`partial_path`) carries only the process id. Closing the window during a run drops `c.run` (`:901`-`:911`) while the worker lives on; Convert in a reopened window can start a second worker on the same name, and the first one's cancel path deletes it (`:309`).
-
-**Fix:** A per-run serial in the name (as the removed `mux_serial`), and refuse a new run while the old worker lives. **Test:** Two `partial_path` calls for one output differ.
-
-### - [ ] 697. Export Video with Mix from a source or to a name its new muxer refuses fails only after the mix renders (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files; also part 6)
-
-`src/video.rs:602`: `mux_audio_with` now copies only from MP4/MOV and writes only `EXPORT_EXTS` (mp4, mov, m4v; `:598`), but `export_video_range` checks neither before mixing on the UI thread (`extras.rs:1179`-`:1180`, #631), and `with_video_ext` (`extras.rs:1286`) still keeps .mkv, .webm, .avi, .wmv, .mpg names. Example: an imported .webm: freeze, save dialog, then "...this video is in another container". The comment there still speaks of the decoder.
-
-**Fix:** Use `EXPORT_EXTS` in `with_video_ext`, and refuse a non-MP4/MOV source in `open_video_export` before the range dialog. **Test:** `with_video_ext("out.mkv", "mp4")` ends in an `EXPORT_EXTS` extension; `open_video_export` with a .mkv source returns Err.
-
 ### - [ ] 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
 
 - **Status:** Open
@@ -550,7 +501,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
 
-## Effects and plug-ins (9: 1 Medium, 8 Low)
+## Effects and plug-ins (6: 1 Medium, 5 Low)
 
 ### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
@@ -584,34 +535,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only for effects that have readings. **Test:** a Convolution Reverb window: no lock taken per frame.
 
-### - [ ] 365. The Effect dialog never clears the readings it shows (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
-- **Re-checked:** 2026-12-14, still present (dialogs.rs:1420) (max review of 78cddadd..de21ae5e)
-
-`src/dialogs.rs:1372` sets `show_readings(...)` but, unlike `src/rack.rs:920`, never sets it back to None after drawing, so the thread-local keeps the last preview meter's readings after the dialog closes; a later effect drawn without setting them shows stale values.
-
-**Fix:** call `crate::fx3::show_readings(None)` after the form. **Test:** after the dialog is drawn, no readings are left set.
-
-### - [ ] 476. The EQ graph no longer labels 60, 80 and 90 Hz, even where they fit (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
-
-`src/equi.rs:182` (0.29.1): the old rule showed every label below 100 Hz (`|| fr < 100.0`); the new `wanted` closure (`matches!(m, 2 | 3 | 4 | 5 | 7)`) drops 60, 80 and 90 before `fit_labels` decides what fits. A wide Parametric EQ shows 20, 30, 40, 50, 70 only.
-
-**Fix:** let `wanted` keep every multiple below 100 Hz (or all of them) and leave the choice to `fit_labels`. **Test:** a wide EQ graph shows 60 and 80 Hz.
-
-### - [ ] 477. A guide name moved left of its line can run past the graph's left edge (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
-
-`src/fx_ui.rs:440` (0.29.1): when a marker's name would pass the right edge, it moves to `x - 3 - w` with no check against `r.left()`; on a narrow graph a long name ("Threshold") near the right edge runs into the panel at the left.
-
-**Fix:** keep `left` within `r.left() + 2` and `r.right() - 2 - w` (with min/max, the bounds can cross). **Test:** a narrow graph's guide names stay inside the plot.
-
 ### - [ ] 531. Opening a plug-in's Generic Controls nudges its values and marks the session changed (Low)
 
 - **Status:** Open
@@ -640,7 +563,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Bound Q from above too (`fit(q, 0.05, <editor maximum>)` or a `q` rule in `safe_value`). **Test:** An impulse through `Biquad::new(LowPass, 48000, 1000, 1e7, 0)` decays below 1e-6 within a few seconds.
 
-## Interface (18: 1 Medium, 17 Low)
+## Interface (17: 1 Medium, 16 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -799,16 +722,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
 
-### - [ ] 639. The Effects menu shows fixed shortcut text (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
-
-`src/menus.rs:315` ("Show Effects Rack", "Alt+0") and `:401` ("Auto Heal Selection", "Ctrl+U") show fixed text; elsewhere menus use `shortcuts::for_command`, so a rebound or other set shows the wrong keys.
-
-**Fix:** use `crate::shortcuts::for_command(..)` for both. **Test:** after rebinding Auto Heal, the menu shows the new keys.
-
-## Tests and startup (24: 3 Medium, 21 Low)
+## Tests and startup (22: 3 Medium, 19 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1022,15 +936,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** find what a test frame spends 4 ms on (a profile of `Harness::frames`), and make that cheaper in the app; or run the odd files on separate harnesses at once if the app's globals allow it. **Test:** the suite's time, measured.
 
-### - [ ] 665. #530's playback half has no test (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
-
-`src/session.rs:1818` (`fade_table`): the test named for #530 (`clip_preferences_shape_fades_and_overlaps`) checks only `curves::fade_gain` (drawing); putting `true` back here passes every test.
-
-**Fix:** Add the test below. **Test:** With `clip_fade_points_smooth` off, `fade_at(&fade_table(&[(0.5, 0.2)], &[]), 0.25, false)` is about 0.1 (prefs restored after).
-
 ### - [x] 679. #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` (Low)
 
 - **Status:** Fixed
@@ -1040,15 +945,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `src/ffmpeg.rs:132` (`private_test_dir`) makes only its own two folders 0700, but `trusted()` also refuses a group-writable folder above them or a group-writable file. Under umask 002 (stock Fedora and Ubuntu desktops) cargo's folders are 0775 and the stand-in 0664, so `issue642_test_decoder_folders_are_trusted` and `item194_a_world_writable_decoders_folder_lists_nothing` fail. `:123`: when `current_exe()` fails, the fallback chmods the temp folder itself to 0700 (run as root without /proc, `/tmp` loses its sticky bit).
 
 **Fix:** Pick a folder whose every ancestor passes (check with `trusted_by`, else skip with a note), chmod the stand-in, and never chmod a folder the helper didn't create. **Test:** Run both tests under `umask 002` on Linux.
-
-### - [ ] 682. Moving the program-search tests dropped two checks (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/programs.rs:95`: the Homebrew test no longer checks `/opt/homebrew/bin` and `/usr/local/bin` when a PATH is given; the removed per-OS URL check (`each_system_is_offered_only_builds_that_run_on_it`) has no counterpart in `every_build_is_pinned_over_https` (`converter.rs:1252`). Dropping `/usr/local/bin` or swapping `builds_for`'s entries passes every test.
-
-**Fix:** Restore both checks, the second against `builds_for`. **Test:** The restored assertions.
 
 ### - [x] 713. item194's rewrite tests its own closure, not `converter::downloaded` (Low)
 
@@ -1070,7 +966,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 
 **Fix:** Refuse any word starting with `-`; move main's option loop into a pure `parse_args` and test that. **Test:** `optional_value(Some("-V"))` is None; `parse_args(["--bench", "--demo"])` keeps `--demo` a flag.
 
-## Build and release (5: 5 Low)
+## Build and release (4: 4 Low)
 
 ### - [ ] 444. The packaging check doesn't look at the Python build scripts (Low)
 
@@ -1100,15 +996,6 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 `scripts/check-build-files.py:126`: the regex sees only whole `/` paths under packaging|docs|vendor|tests, so #444's own cases (`build-linux-cross.py:124`, `:132` `os.path.join(APP, "docs", ...)`, `build-windows-installer.py:64`-`:68` `APP / "docs" / ...`) can't match; the Rust scan (`:117`) misses `root.join("tools/appimage/...")`.
 
 **Fix:** Collect quoted-part chains after APP/ROOT and widen the prefixes. **Test:** A scratch script with `APP / "notlisted" / "f"` makes the check exit 1.
-
-### - [ ] 718. check-build-files.py calls a folder unlisted when an entry's base is the folder itself (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
-
-`scripts/check-build-files.py:101`: the new folder branch of `is_listed` counts a folder only when an entry's base lies strictly below it, so `is_listed("tests/golden")` is False and the comment's own example would be reported. No such read today (#582's fix).
-
-**Fix:** Treat a folder as listed when a glob entry's base equals it. **Test:** `is_listed("tests/golden")` is True.
 
 ### - [ ] 726. The packaging scripts still write packages into the project's dist/ folder (Low)
 
