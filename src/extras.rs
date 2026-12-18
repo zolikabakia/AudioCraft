@@ -106,6 +106,9 @@ pub struct Extras {
     pub prefs_search_rect: Option<egui::Rect>,
     /// Where the Preferences window was last drawn (see `prefs_search_rect`).
     pub prefs_window_rect: Option<egui::Rect>,
+    /// The settings as Preferences left them last frame: a difference is a change made
+    /// elsewhere while it is open (ISSUES #732).
+    pub prefs_shown: Option<crate::prefs::Prefs>,
     /// The open sessions that are not the one being edited (see `sessions.rs`).
     pub parked: Vec<crate::sessions::ParkedSession>,
     /// Every open session's `uid`, in the order they were opened (the Files panel's order).
@@ -274,6 +277,7 @@ impl Default for Extras {
             console_seen: 0,
             prefs_search_rect: None,
             prefs_window_rect: None,
+            prefs_shown: None,
             parked: Vec::new(),
             session_order: Vec::new(),
             seeker: None,

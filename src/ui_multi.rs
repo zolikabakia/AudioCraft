@@ -211,6 +211,21 @@ impl MDrag {
     }
 }
 
+impl MultiDrag {
+    /// Before a trim drag's frame: what a trim changes in clip `id`'s group goes back to where the
+    /// drag began. After an Undo or Redo (the history moved to `hist_pos`) or a change of group,
+    /// the snapshot is taken again from the session as it is now (ISSUES #733).
+    pub fn trim_from(&mut self, s: &mut crate::session::Session, id: u64, hist_pos: usize) {
+        let members: Vec<u64> = std::iter::once(id).chain(s.group_peers(id)).collect();
+        let same_group = self.trim_origin.len() == members.len() && self.trim_origin.iter().all(|c| members.contains(&c.id));
+        if hist_pos != self.trim_origin_at || !same_group {
+            self.trim_origin = s.group_snapshot(id);
+            self.trim_origin_at = hist_pos;
+        }
+        s.restore_clips(&self.trim_origin);
+    }
+}
+
 #[derive(Default)]
 pub struct MultiDrag {
     pub drag: MDrag,
@@ -238,8 +253,10 @@ pub struct MultiDrag {
     pub fine: Option<(egui::Pos2, egui::Pos2)>,
     /// Where the pointer button went down this frame's drag (for precision dragging).
     pub press_origin: Option<egui::Pos2>,
-    /// The trimmed clip and its group as they were when a trim drag began (ISSUES #344).
+    /// The trimmed clip and its group as they were when a trim drag began (ISSUES #344), and the
+    /// session history step it was taken at (an Undo during the drag takes it again; #733).
     pub trim_origin: Vec<crate::session::Clip>,
+    pub trim_origin_at: usize,
     /// Where each keyframe's curve handles were drawn last frame (target, index, in-side, pos).
     pub handle_spots: Vec<(crate::keys::EnvTarget, usize, bool, egui::Pos2)>,
     /// Where each Multitrack Tools button was drawn last frame (for tests and hit checks).
@@ -4245,10 +4262,12 @@ impl App {
                     },
                     (Hit::LeftEdge(id), _) => {
                         self.multi_drag.trim_origin = s.group_snapshot(id);
+                        self.multi_drag.trim_origin_at = self.session_hist_pos;
                         MDrag::TrimL { id }
                     }
                     (Hit::RightEdge(id), _) => {
                         self.multi_drag.trim_origin = s.group_snapshot(id);
+                        self.multi_drag.trim_origin_at = self.session_hist_pos;
                         MDrag::TrimR { id }
                     }
                     (Hit::FadeIn(id), _) => {
@@ -4622,7 +4641,7 @@ impl App {
                     // (ISSUES.md #320)
                     MDrag::TrimL { id } => {
                         if s.find_clip(id).is_some() {
-                            s.restore_clips(&self.multi_drag.trim_origin);
+                            self.multi_drag.trim_from(s, id, self.session_hist_pos);
                             s.trim_group_start(id, t);
                             s.touch();
                             self.multi_drag.changed = true;
@@ -4631,7 +4650,7 @@ impl App {
                     MDrag::TrimR { id } => {
                         if s.find_clip(id).is_some() {
                             let files = &self.files;
-                            s.restore_clips(&self.multi_drag.trim_origin);
+                            self.multi_drag.trim_from(s, id, self.session_hist_pos);
                             s.trim_group_end(id, t, |fid| files.iter().find(|f| f.id == fid).map(|f| f.data.duration()));
                             s.touch();
                             self.multi_drag.changed = true;
@@ -4818,6 +4837,7 @@ impl App {
             self.multi_drag.changed = false;
             self.multi_drag.crew.clear();
             self.multi_drag.new_track = None;
+            self.multi_drag.trim_origin.clear();
             self.multi_drag.drag = MDrag::None;
         }
         if resp.clicked()

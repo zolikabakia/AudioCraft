@@ -792,7 +792,38 @@ pub fn parse_lenient(text: &str) -> (Prefs, Vec<String>) {
     (p, bad)
 }
 
+/// The names of the settings that differ between `a` and `b` (as saved: serde field names).
+pub fn changed_fields(a: &Prefs, b: &Prefs) -> Vec<String> {
+    let (Ok(serde_json::Value::Object(a)), Ok(serde_json::Value::Object(b))) = (serde_json::to_value(a), serde_json::to_value(b)) else {
+        return vec![];
+    };
+    b.iter().filter(|(k, v)| a.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect()
+}
+
+/// `into` with the settings named in `fields` taken from `from`.
+pub fn take_fields(into: &mut Prefs, from: &Prefs, fields: &[String]) {
+    let (Ok(serde_json::Value::Object(mut to)), Ok(serde_json::Value::Object(src))) = (serde_json::to_value(&*into), serde_json::to_value(from)) else {
+        return;
+    };
+    for f in fields {
+        if let Some(v) = src.get(f) {
+            to.insert(f.clone(), v.clone());
+        }
+    }
+    if let Ok(p) = serde_json::from_value::<Prefs>(serde_json::Value::Object(to)) {
+        *into = p;
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What `save` would have written last on this thread (the tests write no file).
+    pub static LAST_SAVED: std::cell::RefCell<Option<Prefs>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn save(p: &Prefs) {
+    #[cfg(test)]
+    LAST_SAVED.with(|l| *l.borrow_mut() = Some(p.clone()));
     if cfg!(test) || PREFS_UNREAD.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }

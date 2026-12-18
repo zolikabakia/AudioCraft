@@ -190,9 +190,15 @@ impl Plan {
 /// file is skipped (Err says why). Never the original's path.
 pub fn output_path(src: &Path, folder: Option<&Path>, ext: &str, rename: bool) -> Result<PathBuf, String> {
     let dir = folder.map(Path::to_path_buf).or_else(|| src.parent().map(Path::to_path_buf)).unwrap_or_default();
-    let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "converted".into());
+    // the source's own name, bytes and all (a Latin-1 byte became U+FFFD; ISSUES #736)
+    let stem = src.file_stem().map(|s| s.to_os_string()).unwrap_or_else(|| "converted".into());
+    let named = |tail: &str| {
+        let mut n = stem.clone();
+        n.push(tail);
+        n
+    };
     let taken = |p: &Path| p.exists() || crate::library::same_path(p, src);
-    let first = dir.join(format!("{stem}.{ext}"));
+    let first = dir.join(named(&format!(".{ext}")));
     if !taken(&first) {
         return Ok(first);
     }
@@ -200,7 +206,7 @@ pub fn output_path(src: &Path, folder: Option<&Path>, ext: &str, rename: bool) -
         return Err(format!("{} is already there", first.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
     }
     for k in 2..1000 {
-        let p = dir.join(format!("{stem} ({k}).{ext}"));
+        let p = dir.join(named(&format!(" ({k}).{ext}")));
         if !taken(&p) {
             return Ok(p);
         }
@@ -261,9 +267,10 @@ pub fn pick_h264(encoders: &str) -> Option<&'static str> {
 /// Where a conversion is written until it is complete (beside the target, this process's id in
 /// the name), then moved into place.
 pub fn partial_path(out: &Path) -> PathBuf {
-    let stem = out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let ext = out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
-    out.with_file_name(format!("{stem}.converting-{}.{ext}", std::process::id()))
+    let mut name = out.file_stem().map(|s| s.to_os_string()).unwrap_or_default();
+    name.push(format!(".converting-{}.", std::process::id()));
+    name.push(out.extension().unwrap_or_default());
+    out.with_file_name(name)
 }
 
 /// What a cancelled conversion answers.

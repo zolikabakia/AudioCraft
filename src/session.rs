@@ -1453,13 +1453,19 @@ impl Session {
         }
     }
 
-    /// Put the clips of `origin` back as they were (by id): a trim drag works from where its
-    /// group was when it began, so a clip that stopped at its audio's edge doesn't drift when the
-    /// drag goes back (ISSUES #344).
+    /// Put back what a trim changes (start, offset, length, fades, and the envelopes it shifts)
+    /// of the clips of `origin`, by id: a trim drag works from where its group was when it
+    /// began, so a clip that stopped at its audio's edge doesn't drift when the drag goes back
+    /// (ISSUES #344). Only those fields: a whole clip put back undid a gain or a name changed
+    /// during the drag (ISSUES #733).
     pub fn restore_clips(&mut self, origin: &[Clip]) {
         for o in origin {
             if let Some(c) = self.clip_mut(o.id) {
-                *c = o.clone();
+                (c.start, c.offset, c.len, c.fade_in, c.fade_out) = (o.start, o.offset, o.len, o.fade_in, o.fade_out);
+                c.env.clone_from(&o.env);
+                c.pan_env.clone_from(&o.pan_env);
+                c.curves.env_h.clone_from(&o.curves.env_h);
+                c.curves.pan_h.clone_from(&o.curves.pan_h);
             }
         }
     }

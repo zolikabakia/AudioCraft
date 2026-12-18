@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-18: 131 open issues** (0 High, 32 Medium, 99 Low; 66 open, 44 fixed in part, 21 fixed and not verified yet).
+**On 2026-12-18: 131 open issues** (0 High, 32 Medium, 99 Low; 61 open, 44 fixed in part, 26 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -35,7 +35,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed in part | 2026-12-09 | 2026-12-17 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
-| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Open | 2026-12-18 |  |
+| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed | 2026-12-18 | 2026-12-18 |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
@@ -51,7 +51,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
-| 736 | Files: open, import, export | Low | A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) | Open | 2026-12-18 |  |
+| 736 | Files: open, import, export | Low | A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) | Fixed | 2026-12-18 | 2026-12-18 |
 | 648 | Files: open, import, export | Medium | Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft | Fixed | 2026-12-14 | 2026-12-16 |
 | 650 | Files: open, import, export | Medium | MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render | Fixed | 2026-12-14 | 2026-12-15 |
 | 652 | Files: open, import, export | Medium | Saving to a .aac path writes an MP4 container under the .aac name | Fixed | 2026-12-14 | 2026-12-15 |
@@ -95,9 +95,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
-| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Open | 2026-12-17 |  |
-| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Open | 2026-12-17 |  |
-| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Open | 2026-12-17 |  |
+| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-18 |
+| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-18 |
+| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed | 2026-12-17 | 2026-12-18 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed in part | 2026-12-08 | 2026-12-17 |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed in part | 2026-12-08 | 2026-12-12 |
@@ -390,9 +390,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the shared check (`mcp.rs:1502`) treats `clip: null` as left out, but three tools still treat it as given; the rest is #735.
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
-### - [ ] 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
+### - [x] 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-18, 0.36.12: `mcp_rack`, `env_target` (Master) and `show_lane` take `clip: null` as left out. Test: `issue735_master_tools_take_a_null_clip_as_left_out` (get_effects and set_automation on the Master; `show_lane` by reading)
+- **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: `mcp_rack` refusing null again → the test fails
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 
 `src/mcp.rs:2215` (`mcp_rack`): `{"track":"master"|"file","clip":null}` is still refused ("clips belong to tracks"); `:2727` (`env_target`, Master) the same; `:2877` (`show_lane`): a null clip means the new lane is not opened. Only the shared check at `:1502` treats null as left out.
@@ -540,9 +542,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the input and output reach FFmpeg as `OsString`, but the new file's name is still built with `to_string_lossy`; the rest is #736.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 
-### - [ ] 736. A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) (Low)
+### - [x] 736. A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-18, 0.36.12: `output_path` and `partial_path` build the names from `OsString`. Test: `issue736_a_converted_name_keeps_its_bytes`
+- **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: a lossy stem again → the test fails
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 
 `src/converter.rs:193` (`output_path`) and `:264` (`partial_path`) build the new file's name with `to_string_lossy`, so on Linux a source named with a Latin-1 byte converts now but the output gets U+FFFD in its place.
@@ -957,27 +961,33 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** apply Start as a group move and limit Offset and Duration to what the source holds at the clip's speed. **Test:** a typed Start moves the whole group.
 
-### - [ ] 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
+### - [x] 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-18, 0.36.12: Preferences counts a raw Escape only when a field of it has the focus, craft closed it, or it is craft's top layer (`cw::tool_window_on_top`, from the id each tool window records). Test: `issue731_an_escape_for_another_window_keeps_preferences`
+- **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the raw Escape counted again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
 
 `src/prefs_ui.rs:443`: `esc` comes from `extra.escape_pressed`, read from the raw input before craft-ui takes the key, and `esc_held` only looks inside Preferences. An Escape that closes another craft window (the converter, which Preferences > Video opens) or clears the Help search field also cancels Preferences: `apply_prefs_live(before)` undoes every change and Preferences closes in the same frame.
 
 **Fix:** Count the raw Escape only when Preferences is the layer that takes keys (`craft_ui::runtime::overlay::top(ctx)` is its dialog), or the focus is inside `prefs_window_rect`; otherwise use only an Escape craft left unconsumed. **Test:** Open Preferences, change a value, open the converter, send one Escape: `prefs_edit.is_some()` and the change is kept.
 
-### - [ ] 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
+### - [x] 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-18, 0.36.12: each frame Preferences compares the live settings with what it left last frame (`extra.prefs_shown`); fields changed elsewhere (`prefs::changed_fields`) go into its copy and into `prefs_before` (`prefs::take_fields`), and the confirmed settings with them are saved. Test: `issue732_changes_made_elsewhere_survive_preferences` (also: idle frames save nothing)
+- **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the merge skipped → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
 
 `src/prefs_ui.rs:470`: every frame Preferences runs `if live != self.prefs { apply_prefs_live(live) }` from its own copy. The converter (its settings and `converter_ffmpeg`, `converter.rs:880`, `:1090`) and the snap popover (`ui_multi.rs:1597`) write `self.prefs` and call `prefs::save(&self.prefs)`. Example: from the snap popover open Snapping Preferences, then tick Clip ends in the popover: the box springs back, and the save has written the unconfirmed theme and scale to disk, so Cancel no longer undoes them after a restart. A download in the converter while Preferences is open is forgotten (OK saves the empty path).
 
 **Fix:** While `prefs_edit` is open, write such values into `prefs_edit.0` and `prefs_before` too, and save only the fields that changed. **Test:** Open Preferences, set `prefs.snap_clip_ends` as the popover does, run a frame: it holds; Cancel: the saved file has the pre-Preferences theme.
 
-### - [ ] 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
+### - [x] 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-18, 0.36.12: `Session::restore_clips` puts back only what a trim changes (start, offset, length, fades and the shifted envelopes); `MultiDrag::trim_from` takes the snapshot again when the history moves or the group changes, and the snapshot is cleared when the drag ends. Test: `issue733_a_trim_drag_keeps_other_changes`
+- **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the whole clip put back again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
 
 `src/ui_multi.rs:4625`: #344's fix (0.36.10) calls `restore_clips(&self.multi_drag.trim_origin)` each frame, writing a full `Clip` clone over each id. An MCP clip edit (gain, name), an Undo shortcut or a group change during the drag is overwritten, and on release Trim Clip is pushed over it. It also clones each clip every frame.

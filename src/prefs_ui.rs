@@ -291,6 +291,7 @@ impl App {
             .unwrap_or(0);
         self.prefs_before = Some(self.prefs.clone());
         self.prefs_edit = Some((self.prefs.clone(), i, String::new()));
+        self.extra.prefs_shown = Some(self.prefs.clone());
         // "Other:" picked in a window cancelled before shows only while it is the setting
         // (ISSUES #347)
     }
@@ -303,8 +304,23 @@ impl App {
             self.open_prefs("Audio Hardware");
         }
         let Some((mut p, mut cat, mut query)) = self.prefs_edit.take() else {
+            self.extra.prefs_shown = None;
             return;
         };
+        // settings changed elsewhere since the last frame (the converter, the snap popover, the
+        // MCP token) go into the window's copy and into what Cancel goes back to, and the file
+        // holds the confirmed settings with them: the window's copy undid them the next frame,
+        // and their saves wrote Preferences' unconfirmed edits to disk (ISSUES #732)
+        if let Some(shown) = self.extra.prefs_shown.take()
+            && shown != self.prefs
+        {
+            let changed = crate::prefs::changed_fields(&shown, &self.prefs);
+            crate::prefs::take_fields(&mut p, &self.prefs, &changed);
+            if let Some(before) = self.prefs_before.as_mut() {
+                crate::prefs::take_fields(before, &self.prefs, &changed);
+                crate::prefs::save(before);
+            }
+        }
         let (mut ok, mut cancel, mut reset) = (false, false, false);
         let mut open = true;
         let mut __shut = false;
@@ -440,7 +456,12 @@ impl App {
         }
         self.extra.prefs_search_rect = search_rect;
         // taken once: a frame's second pass must not count the same Escape again
-        let esc = std::mem::take(&mut self.extra.escape_pressed) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        let esc_raw = std::mem::take(&mut self.extra.escape_pressed) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
+        // an Escape is Preferences' only when its keys are in Preferences (a field of it has the
+        // focus) or it is the window on top: one that closed the converter or cleared Help's
+        // search cancelled Preferences too (ISSUES #731)
+        let focus_here = focused.is_some_and(|f| self.extra.prefs_window_rect.is_some_and(|a| a.expand(2.0).contains_rect(f)));
+        let esc = esc_raw && (focus_here || !open || crate::cw::tool_window_on_top(ctx, "preferences"));
         // the craft window closes on an Escape with its footer; one that belonged to a field or a
         // list (the search's text, another field, an open list) keeps it open (ISSUES.md #451, #616)
         if !open && esc && esc_held {
@@ -474,6 +495,7 @@ impl App {
         if live != self.prefs {
             self.apply_prefs_live(live);
         }
+        self.extra.prefs_shown = Some(self.prefs.clone());
         self.prefs_edit = Some((p, cat, query));
     }
 

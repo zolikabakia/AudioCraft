@@ -2212,7 +2212,8 @@ impl App {
         use crate::rack::RackTarget;
         let clip = args.get("clip").and_then(|v| v.as_u64()).map(|v| v as usize);
         // a clip given with the Master or the file: never another rack edited (REVIEW item 88)
-        if args.get("clip").is_some() && matches!(args.get("track"), Some(Value::String(_))) {
+        // (a null clip is a clip left out, ISSUES #735)
+        if args.get("clip").is_some_and(|v| !v.is_null()) && matches!(args.get("track"), Some(Value::String(_))) {
             return Err("clips belong to tracks: give a track index with clip".into());
         }
         match args.get("track") {
@@ -2724,7 +2725,7 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
     let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, key: None };
     if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
         // a clip given with the Master: never the Master's envelope edited (REVIEW item 88)
-        if args.get("clip").is_some() {
+        if args.get("clip").is_some_and(|v| !v.is_null()) {
             return Err("clips belong to tracks: give a track index with clip".into());
         }
         if p != "volume" {
@@ -2874,7 +2875,7 @@ fn build_env(mut specs: Vec<KeySpec>, e: &EnvRef) -> (Vec<(f64, f32)>, Vec<crate
 /// Open the lane of an envelope an assistant just drew, so the person sees it (and make sure
 /// the track plays its automation).
 fn show_lane(s: &mut crate::session::Session, args: &Value, param: &str, key: Option<&str>, n: usize) {
-    if n == 0 || args.get("clip").is_some() {
+    if n == 0 || args.get("clip").is_some_and(|v| !v.is_null()) {
         return;
     }
     if matches!(args.get("track"), Some(Value::String(_))) {

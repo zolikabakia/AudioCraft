@@ -524,6 +524,9 @@ fn tool_window_with<R>(ctx: &egui::Context, title: &str, key: &str, open: &mut b
                 Some(run.inner)
             });
             out = shown.inner.flatten();
+            // which layer this window is, so it can ask whether it is the one keys go to
+            let me = shown.output.response.id;
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("audiocraft_tool_window_layer", key)), me));
         });
     out
 }
@@ -541,6 +544,17 @@ pub fn fill_height(ui: &egui::Ui) -> f32 {
     }
     let visible = ui.clip_rect().bottom() - ui.cursor().top();
     if visible.is_finite() { visible.clamp(0.0, screen) } else { screen }
+}
+
+/// Whether the tool window `key` (`tool_window`) is the window keys go to: craft-ui's top
+/// layer that takes them (Escape closes that one, ISSUES #731), or no layer takes them yet (the
+/// window's first frame).
+pub fn tool_window_on_top(ctx: &egui::Context, key: &str) -> bool {
+    let me: Option<egui::Id> = ctx.data(|d| d.get_temp(egui::Id::unique(("audiocraft_tool_window_layer", key))));
+    match craft_ui::runtime::overlay::top(ctx) {
+        None => true,
+        top => me.is_some() && top == me,
+    }
 }
 
 /// Whether a list, menu or dropdown (craft's or egui's) or a modal window is open: they take

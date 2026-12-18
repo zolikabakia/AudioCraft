@@ -9,6 +9,24 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.12 (2026-12-18)
+
+### Fixed
+- **Preferences** stays open with its changes when an Escape closes a window over it (the
+  converter) or clears Help's search (ISSUES #731), and a setting changed elsewhere while it is
+  open (the snap popover's boxes, the converter's choices) is kept instead of springing back;
+  those saves no longer write Preferences' unconfirmed edits to disk (#732).
+- **Trimming a grouped clip** no longer undoes other changes made during the drag (an
+  assistant's gain change, an Undo) (#733).
+- **AI assistant (MCP):** the Master's effects and automation take `clip: null` as left out
+  (#735).
+- **Convert Unsupported Files:** a converted copy keeps the bytes of a source name that isn't
+  UTF-8 (#736).
+
+### Issues list
+- The five are marked Fixed in `ISSUES(131).md`, for a separate check to validate (the person's
+  rule: the session that fixes an issue never moves it to `FIXED.md`).
+
 ## 0.36.11 (2026-12-17)
 
 ### Fixed

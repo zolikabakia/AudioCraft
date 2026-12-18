@@ -4247,6 +4247,150 @@ fn issue344_a_trim_out_and_back_keeps_the_group() {
     assert_eq!(now, before, "the group is where it was");
 }
 
+/// ISSUES #733: a trim drag puts back only what a trim changes: a gain changed during the drag
+/// (by an assistant) stays, the envelope doesn't drift out and back, and after an Undo the
+/// drag works from the session as it is then.
+#[test]
+fn issue733_a_trim_drag_keeps_other_changes() {
+    let clip = |id: u64, start: f64, offset: f64| crate::session::Clip {
+        id, file_id: 1, name: format!("c{id}"), start, offset, len: 4.0, gain_db: 0.0, muted: false, fade_in: 0.0, fade_out: 0.0,
+        env: vec![(1.0, -3.0), (3.0, 0.0)], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    };
+    let mut s = crate::session::Session::new("S", 48000, 2);
+    s.tracks[0].clips.push(clip(1, 5.0, 2.0));
+    s.tracks[1].clips.push(clip(2, 5.0, 1.0));
+    s.groups.insert(1, 7);
+    s.groups.insert(2, 7);
+    let env_before = s.group_snapshot(1).iter().map(|c| c.env.clone()).collect::<Vec<_>>();
+    let mut md = crate::ui_multi::MultiDrag::default();
+    md.trim_from(&mut s, 1, 0);
+    s.trim_group_start(1, 4.0);
+    // the assistant turns clip 2 down mid-drag
+    s.clip_mut(2).unwrap().gain_db = -6.0;
+    for t in [3.5, 3.0, 4.0, 5.0] {
+        md.trim_from(&mut s, 1, 0);
+        s.trim_group_start(1, t);
+    }
+    assert_eq!(s.clip_mut(2).unwrap().gain_db, -6.0, "the gain changed during the drag stays");
+    let now = s.group_snapshot(1);
+    assert_eq!(now.iter().map(|c| c.env.clone()).collect::<Vec<_>>(), env_before, "the envelopes are where they were");
+    assert!(now.iter().all(|c| (c.start - 5.0).abs() < 1e-9), "back where the drag began");
+    // an Undo during the drag (the history moved): the drag takes the clips as they are now
+    s.clip_mut(1).unwrap().start = 6.0;
+    md.trim_from(&mut s, 1, 1);
+    assert_eq!(s.clip_mut(1).unwrap().start, 6.0, "not put back to the old snapshot");
+}
+
+/// ISSUES #731: an Escape meant for a window over Preferences (the converter, which Preferences
+/// > Video opens) leaves Preferences open with its changes.
+#[test]
+fn issue731_an_escape_for_another_window_keeps_preferences() {
+    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.open_prefs("General");
+    h.frames(3);
+    if let Some(e) = h.app.prefs_edit.as_mut() {
+        e.0.zoom_factor = 3.0;
+    }
+    h.frames(2);
+    h.app.open_converter(Vec::new());
+    h.frames(3);
+    // the keys are no Preferences field's (the converter took them, or no field has them)
+    let drop_focus = |h: &mut crate::tests_app::Harness| h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+    drop_focus(&mut h);
+    h.frames_with(1, vec![esc()]);
+    h.frames(2);
+    assert!(h.app.prefs_edit.as_ref().is_some_and(|e| e.0.zoom_factor == 3.0), "Preferences stays open with its change");
+    // and an Escape with Preferences on top still closes it
+    h.app.extra.converter = None;
+    h.frames(3);
+    drop_focus(&mut h);
+    h.frames_with(1, vec![esc()]);
+    h.frames(2);
+    assert!(h.app.prefs_edit.is_none(), "an Escape of its own closes it");
+}
+
+/// ISSUES #732: a setting another window changes while Preferences is open (the snap popover's
+/// Clip ends) stays, and what that window saves holds the confirmed settings, not Preferences'
+/// unconfirmed edits; Cancel keeps the outside change and undoes only Preferences' own. Idle
+/// frames save nothing.
+#[test]
+fn issue732_changes_made_elsewhere_survive_preferences() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let zoom_before = h.app.prefs.zoom_factor;
+    let snap_before = h.app.prefs.snap_clip_ends;
+    h.app.open_prefs("General");
+    h.frames(2);
+    if let Some(e) = h.app.prefs_edit.as_mut() {
+        e.0.zoom_factor = zoom_before + 1.0; // an edit in Preferences, not confirmed
+    }
+    h.frames(2);
+    assert_eq!(h.app.prefs.zoom_factor, zoom_before + 1.0, "shown at once");
+    crate::prefs::LAST_SAVED.with(|l| *l.borrow_mut() = None);
+    h.frames(3);
+    assert!(crate::prefs::LAST_SAVED.with(|l| l.borrow().is_none()), "idle frames save nothing");
+    // the snap popover ticks Clip ends, as it does: on the live settings, then a save
+    h.app.prefs.snap_clip_ends = !snap_before;
+    crate::prefs::save(&h.app.prefs);
+    h.frames(2);
+    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before, "the box doesn't spring back");
+    let saved = crate::prefs::LAST_SAVED.with(|l| l.borrow().clone()).expect("saved");
+    assert_eq!(saved.snap_clip_ends, !snap_before, "the file has the change");
+    assert_eq!(saved.zoom_factor, zoom_before, "and not Preferences' unconfirmed edit");
+    // Cancel: Preferences' own edit goes, the outside change stays
+    if let Some(before) = h.app.prefs_before.clone() {
+        h.app.prefs_edit = None;
+        h.app.apply_prefs_live(before);
+    }
+    assert_eq!(h.app.prefs.zoom_factor, zoom_before);
+    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before);
+}
+
+/// ISSUES #735: the Master's rack and automation take `clip: null` as a clip left out.
+#[test]
+fn issue735_master_tools_take_a_null_clip_as_left_out() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.session = Some(crate::session::Session::new("S", 48000, 1));
+    h.app.prefs.mcp_level = 3;
+    let ctx = h.ctx.clone();
+    let fx = crate::dsp::Effect::all_defaults()[0].name().to_string();
+    let r = h.app.mcp_call("add_effect", &serde_json::json!({"track": "master", "effect": fx}), &ctx);
+    assert!(r.is_ok(), "add_effect: {r:?}");
+    let r = h.app.mcp_call("get_effects", &serde_json::json!({"track": "master", "clip": null}), &ctx);
+    assert!(r.is_ok(), "get_effects: {r:?}");
+    let r = h.app.mcp_call("set_automation", &serde_json::json!({"track": "master", "clip": null, "param": "volume", "keyframes": [[0.0, 0.0], [1.0, -6.0]]}), &ctx);
+    assert!(r.is_ok(), "set_automation: {r:?}");
+    let r = h.app.mcp_call("get_effects", &serde_json::json!({"track": "master", "clip": 0}), &ctx);
+    assert!(r.is_err(), "a real clip with the Master is still refused");
+}
+
+/// ISSUES #736: a converted copy's name keeps the source name's own bytes, also ones that are
+/// no valid text.
+#[test]
+fn issue736_a_converted_name_keeps_its_bytes() {
+    #[cfg(unix)]
+    let stem = {
+        use std::os::unix::ffi::OsStringExt as _;
+        std::ffi::OsString::from_vec(b"caf\xe9".to_vec())
+    };
+    #[cfg(windows)]
+    let stem = {
+        use std::os::windows::ffi::OsStringExt as _;
+        std::ffi::OsString::from_wide(&[0x63, 0xD800])
+    };
+    assert!(stem.to_str().is_none());
+    let d = temp("issue736");
+    let mut name = stem.clone();
+    name.push(".wma");
+    let out = crate::converter::output_path(&d.join(&name), None, "flac", true).expect("a name");
+    let mut want = stem.clone();
+    want.push(".flac");
+    assert_eq!(out.file_name(), Some(want.as_os_str()));
+    let partial = crate::converter::partial_path(&out);
+    assert!(partial.file_name().unwrap().to_str().is_none(), "the half-written name keeps them too");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// ISSUES #693: an empty Theora packet (a repeated frame) is no key frame; one with the top data
 /// bit clear is, one with it set isn't.
 #[test]
