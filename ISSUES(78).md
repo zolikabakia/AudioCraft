@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 64 open, 14 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 62 open, 14 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,7 +13,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Open | 2026-12-20 |  |
+| 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Fixed | 2026-12-20 | 2026-12-20 |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
@@ -36,7 +36,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
-| 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Open | 2026-12-20 |  |
+| 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Fixed | 2026-12-20 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
@@ -118,9 +118,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-### - [ ] 749. #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation (Medium)
+### - [x] 749. #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.29: a list effect's rebuild waits for its answer by time (`LOST_AFTER`, 500 ms), not by calls; a request made again after that carries a reserve copy made on the interface thread (`fill_spares`), so nothing is copied on the audio thread; and the answer to the request a newer one replaced is still taken (unless the newer one's came first), so a moving lane no longer freezes the effect. Tests: `issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied`, `issue593_a_lost_rebuild_answer_is_asked_again` (rewritten for time, keeping its checks: first request out, asked again after a while and not never, answers freed; now also no allocation per call)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: a time limit of 0 → fails at "call 0: not asked again"; the re-ask without the reserve (a copy) → fails at "copies nothing here (1 allocations)"; the replaced request's answer refused → fails at "both taken"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 1); brought in by #593's fix (0.36.26)
 
 `src/dsp.rs:5051`: `Chain::request_rebuild`'s `waits` counts calls (two lanes on one slot count twice a block; at 32-64 frame buffers 64 calls is 40-85 ms), so a build still queued behind other jobs on the single builder thread is taken as lost and asked again with `e.clone()` on the audio thread. When the first answer comes, `take_built` discards it as outdated and keeps it as the spare; the next block finds the spare and asks again at once, outdating the request in flight, so every later answer is outdated too. Case: 32-frame buffers, a Graphic EQ gain lane moving while the builder is busy: the EQ stays frozen until the lane stops.
@@ -344,9 +346,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-### - [ ] 754. A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation (High)
+### - [x] 754. A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.29: `Effect::make` builds at most `DEHUM_MAX_HARMONICS` (10, the panel's range) DeHummer filters whatever Harmonics a preset, the clipboard or a .sesx holds, so it never asks for gigabytes at once. Test: `dsp::dehum_tests::issue754_a_huge_harmonics_value_is_capped`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the cap removed → the test program aborts ("memory allocation of 85899345900 bytes failed")
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 5); brought in by #528's fix (0.36.17)
 
 `src/dsp.rs:3841`: `Effect::make` turns `1..=harmonics` into one `Biquad` per harmonic with no cap (the old filter kept only harmonics below 0.45 x rate, about 180 at 60 Hz); `collect` reserves it all at once. Only `session.rs` sanitizes effects (1..10); saved presets, the effect clipboard and `.sesx` JSON (`sesx.rs:313`) read the `u32` as it is. Case: a preset with `"DeHum":{"freq":60,"harmonics":4000000000,"q":30}` loaded into a rack asks for about 80 GB and the process aborts (AGENTS.md: never crash).

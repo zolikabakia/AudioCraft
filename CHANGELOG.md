@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.29 (2026-12-20)
+
+### Fixed
+- **A DeHummer with a huge Harmonics value** in a preset, the effect clipboard or a session file
+  can no longer crash AudioCraft: it notches at most 10 harmonics, as its panel offers
+  (ISSUES #754).
+- **Automating an effect with lists (EQ bands, curves) at small buffer sizes** no longer freezes
+  it while the effect builder is busy, and makes no copy on the audio thread (#749).
+
 ## 0.36.28 (2026-12-20)
 
 ### Fixed

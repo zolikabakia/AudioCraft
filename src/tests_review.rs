@@ -5547,7 +5547,8 @@ fn issue618_clipboard_chords_keep_all_their_keys() {
 
 /// ISSUES #593: a list effect's rebuild whose answer never reaches the chain (taken from the
 /// queue by another cache, as a scrub's temporary one can) is asked again after a while, so its
-/// automation moves the sound again; before that it waits, copying nothing.
+/// automation moves the sound again; before that it waits, copying nothing. "A while" is time
+/// (ISSUES #749), and the request made again carries the reserve copy: no copy on this thread.
 #[test]
 fn issue593_a_lost_rebuild_answer_is_asked_again() {
     use crate::dsp::{Chain, Effect, EffectSlot};
@@ -5560,15 +5561,21 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
     e.set_auto_param("gains.2", 2.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
     // its answer is never given to this chain
+    let start = std::time::Instant::now();
     let mut asked_again = None;
-    for block in 0..200 {
-        e.set_auto_param("gains.2", 3.0 + block as f32 * 0.01);
-        if chain.request_rebuild(uid, &e, 48000.0) {
-            asked_again = Some(block);
-            break;
+    let mut block = 0usize;
+    while asked_again.is_none() && start.elapsed() < std::time::Duration::from_secs(5) {
+        e.set_auto_param("gains.2", 3.0 + (block % 100) as f32 * 0.01);
+        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+        assert_eq!(n, 0, "block {block}: no copy made here ({n} allocations)");
+        if sent {
+            asked_again = Some((block, start.elapsed()));
         }
+        block += 1;
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert!(asked_again.is_some_and(|b| b >= 16), "asked again after a while, not at once and not never: {asked_again:?}");
+    let (b, t) = asked_again.expect("asked again, not never");
+    assert!(b >= 16 && t >= std::time::Duration::from_millis(300), "asked again after a while, not at once: block {b}, {t:?}");
     // the builder's answers to these requests are taken off the queue and freed
     let start = std::time::Instant::now();
     let mut seen = 0;
@@ -5582,6 +5589,65 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
         });
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+}
+
+/// ISSUES #749: a builder that answers late but within the time limit: a lane moving on every
+/// (small) block asks nothing again however many calls it makes, and the answer is taken. One
+/// that answers after the limit: the request made again copies nothing here, and both answers
+/// that then come (the replaced request's first) are taken, so the effect moves on.
+#[test]
+fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    let take_all = |chain: &mut Chain, want: usize| {
+        let (mut taken, mut refused) = (0, 0);
+        let start = std::time::Instant::now();
+        while taken + refused < want && start.elapsed() < std::time::Duration::from_secs(10) {
+            crate::dsp::take_built(|tag, eff, p| {
+                if tag.uid != uid {
+                    crate::dsp::drop_later(p);
+                    crate::dsp::drop_effect_later(eff);
+                    return;
+                }
+                match chain.take_built(tag, eff, p) {
+                    Ok(old) => {
+                        taken += 1;
+                        crate::dsp::drop_later(old);
+                    }
+                    Err((eff, p)) => {
+                        refused += 1;
+                        crate::dsp::drop_later(p);
+                        crate::dsp::drop_effect_later(eff);
+                    }
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        (taken, refused)
+    };
+    // late, within the limit: 200 calls (two lanes on 32-frame blocks), nothing asked again
+    e.set_auto_param("gains.2", 2.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
+    for k in 0..200 {
+        e.set_auto_param("gains.2", 2.0 + k as f32 * 0.01);
+        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+        assert!(!sent, "call {k}: not asked again while the answer is only late");
+        assert_eq!(n, 0, "call {k}: no copy made here");
+    }
+    assert_eq!(take_all(&mut chain, 1), (1, 0), "the late answer is taken");
+    // past the limit: asked again with the reserve copy, and both answers are taken
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    e.set_auto_param("gains.2", 5.0);
+    let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+    assert!(sent, "asked again after the limit");
+    assert_eq!(n, 0, "the request made again copies nothing here ({n} allocations)");
+    assert_eq!(take_all(&mut chain, 2), (2, 0), "the replaced request's answer and the new one's are both taken");
 }
 
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.

@@ -1952,7 +1952,7 @@ impl Effect {
                 });
             }
             Effect::DeHum { freq, harmonics, q } => {
-                let bank = (1..=(*harmonics).clamp(1, 10))
+                let bank = (1..=(*harmonics).clamp(1, DEHUM_MAX_HARMONICS))
                     .filter_map(|h| {
                         let f = *freq * h as f32;
                         (f > 10.0 && f < rate * 0.45)
@@ -3838,7 +3838,9 @@ impl Effect {
             Effect::DeHum { freq, harmonics, q } => {
                 // one filter per harmonic, always: one past the top is a 0 dB (neutral) filter,
                 // so an automated frequency keeps the filter count and retunes (ISSUES #528)
-                let filters = (1..=harmonics)
+                // never more than the panel offers: a preset, the effect clipboard or a .sesx can
+                // hold any number, and one filter each asked for gigabytes at once (ISSUES #754)
+                let filters = (1..=harmonics.clamp(1, DEHUM_MAX_HARMONICS))
                     .map(|h| h as f32 * freq)
                     .map(|f| {
                         if f < rate * 0.45 {
@@ -4599,7 +4601,9 @@ pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
         rack_dry_stale: false,
         spares: vec![None],
         asked: vec![0],
-        waits: vec![0],
+        asked_at: vec![None],
+        replaced: vec![0],
+        reserves: vec![None],
     }
 }
 
@@ -4788,15 +4792,22 @@ pub struct Chain {
     /// Per slot: the number of the build last asked for (0: none). An answer to another
     /// request (older, or from before a change made on the interface) is not taken.
     asked: Vec<u64>,
-    /// Per slot: the blocks a request has waited for its answer. An answer lost from the queue
-    /// (a scrub's temporary cache can take it) held the lane still until the next edit; past
-    /// `LOST_AFTER_BLOCKS` the request is made again (ISSUES #593).
-    waits: Vec<u32>,
+    /// Per slot: when the request in `asked` went out. An answer lost from the queue (a scrub's
+    /// temporary cache can take it) held the lane still until the next edit; past `LOST_AFTER`
+    /// the request is made again (ISSUES #593). Time, not calls: two lanes on a slot, or small
+    /// buffers, counted out a busy builder's queue in a few milliseconds (ISSUES #749).
+    asked_at: Vec<Option<std::time::Instant>>,
+    /// Per slot: the request a newer one replaced while it was out. Its answer is still taken
+    /// (unless the newer one's came first): thrown away as outdated, every later answer was
+    /// outdated too and a moving lane froze the effect (ISSUES #749).
+    replaced: Vec<u64>,
+    /// Per slot with lists: a second copy made on the interface thread, which a request made
+    /// again after a lost answer carries (no copy made on the audio thread; ISSUES #749).
+    reserves: Vec<Option<Effect>>,
 }
 
-/// Blocks a list effect's rebuild waits for its answer before it is asked again (under a second
-/// at common block sizes).
-const LOST_AFTER_BLOCKS: u32 = 64;
+/// How long a list effect's rebuild waits for its answer before it is asked again.
+const LOST_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl Default for Chain {
     fn default() -> Self {
@@ -4813,7 +4824,9 @@ impl Default for Chain {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
-            waits: vec![],
+            asked_at: vec![],
+            replaced: vec![],
+            reserves: vec![],
         }
     }
 }
@@ -4845,7 +4858,9 @@ impl Chain {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
-            waits: vec![],
+            asked_at: vec![],
+            replaced: vec![],
+            reserves: vec![],
         }
     }
 
@@ -4880,25 +4895,39 @@ impl Chain {
         };
         // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
         // older answer's effect becomes the spare, so the next request needs no copy (#352)
-        if (tag.rate - self.rate).abs() > 0.5 || self.asked.get(i) != Some(&tag.seq) {
+        // the answer to the latest request, or to the one it replaced (still out when the latest
+        // went: taken, unless the latest's came first; ISSUES #749)
+        let latest = self.asked.get(i) == Some(&tag.seq);
+        let earlier = !latest && tag.seq != 0 && self.replaced.get(i) == Some(&tag.seq);
+        if (tag.rate - self.rate).abs() > 0.5 || !(latest || earlier) {
             // only one of the slot's shape: one from before a band was added fails the next
-            // request's copy and was cloned on every block (ISSUES.md #592)
-            if let Some(x) = self.spares.get_mut(i)
-                && x.is_none()
-                && e.holds_lists()
-                && e.same_shape(&self.slots[i].effect)
-            {
-                *x = Some(e);
-                return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
+            // request's copy and was cloned on every block (ISSUES.md #592); a second one goes
+            // to the reserve a lost answer's request takes (ISSUES #749)
+            let fits = e.holds_lists() && e.same_shape(&self.slots[i].effect);
+            for x in [self.spares.get_mut(i), self.reserves.get_mut(i)].into_iter().flatten() {
+                if fits && x.is_none() {
+                    *x = Some(e);
+                    return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
+                }
             }
             return Err((e, fresh));
         }
-        self.asked[i] = 0;
+        if latest {
+            self.asked[i] = 0;
+        }
+        // either way the replaced request's answer can't come after this one (it would bring
+        // older settings back)
+        if let Some(r) = self.replaced.get_mut(i) {
+            *r = 0;
+        }
         let old = std::mem::replace(&mut self.slots[i].effect, e);
-        // the copy replaced is the next spare (never freed here, REVIEW item 295)
-        match self.spares.get_mut(i) {
-            Some(x) if x.is_none() && old.holds_lists() => *x = Some(old),
-            _ => drop_effect_later(old),
+        // the copy replaced is the next spare, or the reserve (never freed here, REVIEW item 295)
+        if old.holds_lists() && self.spares.get(i).is_some_and(|x| x.is_none()) {
+            self.spares[i] = Some(old);
+        } else if old.holds_lists() && self.reserves.get(i).is_some_and(|x| x.is_none()) {
+            self.reserves[i] = Some(old);
+        } else {
+            drop_effect_later(old);
         }
         if self.procs[i].0.retune(fresh.as_ref()) {
             Ok(fresh)
@@ -5023,10 +5052,13 @@ impl Chain {
         // a change made here outdates every build asked for before it (REVIEW item 310)
         self.asked.clear();
         self.asked.resize(self.slots.len(), 0);
-        self.waits.clear();
-        self.waits.resize(self.slots.len(), 0);
+        self.asked_at.clear();
+        self.asked_at.resize(self.slots.len(), None);
+        self.replaced.clear();
+        self.replaced.resize(self.slots.len(), 0);
         self.spares.resize_with(self.slots.len(), || None);
-        for (sp, s) in self.spares.iter_mut().zip(&self.slots) {
+        self.reserves.resize_with(self.slots.len(), || None);
+        for (sp, s) in self.spares.iter_mut().chain(self.reserves.iter_mut()).zip(self.slots.iter().chain(self.slots.iter())) {
             let fits = sp.as_ref().is_some_and(|x| x.same_shape(&s.effect));
             if s.effect.holds_lists() && !fits {
                 *sp = Some(s.effect.clone());
@@ -5043,17 +5075,18 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
             return false;
         };
-        let spare = self.spares.get_mut(i).and_then(|x| x.take());
+        let mut spare = self.spares.get_mut(i).and_then(|x| x.take());
         // no spare while a build is out: wait for its answer (it brings the copy back) rather
-        // than copying the effect here on every block (ISSUES.md #352); asked again next block
+        // than copying the effect here on every block (ISSUES.md #352); asked again next block.
+        // Waited past `LOST_AFTER`, the answer is taken as lost: asked again with the reserve
+        // copy (never a copy made here), when there is one (ISSUES #593, #749)
         if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
-            match self.waits.get_mut(i) {
-                Some(w) if *w < LOST_AFTER_BLOCKS => {
-                    *w += 1;
-                    return false;
-                }
-                // waited too long: the answer is taken as lost and the request made again
-                Some(w) => *w = 0,
+            let lost = self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= LOST_AFTER);
+            if !lost {
+                return false;
+            }
+            match self.reserves.get_mut(i).and_then(|r| r.take()) {
+                Some(r) => spare = Some(r),
                 None => return false,
             }
         }
@@ -5075,9 +5108,13 @@ impl Chain {
         let tag = BuildTag { uid, rate, seq: next_build_seq() };
         match send_build(tag, msg) {
             Ok(()) => {
+                // the request still out is replaced, not forgotten: its answer is still taken
+                if let Some(r) = self.replaced.get_mut(i) {
+                    *r = if *asked != 0 { *asked } else { 0 };
+                }
                 *asked = tag.seq;
-                if let Some(w) = self.waits.get_mut(i) {
-                    *w = 0;
+                if let Some(t) = self.asked_at.get_mut(i) {
+                    *t = Some(std::time::Instant::now());
                 }
                 true
             }
@@ -6883,6 +6920,27 @@ pub fn curve_editor(
     changed
 }
 
+/// The most harmonics a DeHummer notches (its panel's range, and what `make` builds).
+pub const DEHUM_MAX_HARMONICS: u32 = 10;
+
+#[cfg(test)]
+mod dehum_tests {
+    use super::*;
+
+    /// ISSUES #754: a DeHummer with any Harmonics value (here the largest a file can hold) builds
+    /// at most `DEHUM_MAX_HARMONICS` filters, so it never asks for gigabytes and aborts.
+    #[test]
+    fn issue754_a_huge_harmonics_value_is_capped() {
+        for harmonics in [u32::MAX, 4_000_000_000, 11, 0] {
+            let p = Effect::DeHum { freq: 60.0, harmonics, q: 30.0 }.make(48000.0);
+            let n = p.as_ref().as_any().downcast_ref::<FilterChain>().map(|c| c.filters.len()).expect("a filter chain");
+            assert!((1..=DEHUM_MAX_HARMONICS as usize).contains(&n), "{harmonics} harmonics gave {n} filters");
+        }
+        let p = Effect::DeHum { freq: 60.0, harmonics: 5, q: 30.0 }.make(48000.0);
+        assert_eq!(p.as_ref().as_any().downcast_ref::<FilterChain>().map(|c| c.filters.len()), Some(5), "an ordinary count is kept");
+    }
+}
+
 #[cfg(test)]
 mod denormal_tests {
     use super::*;
@@ -6950,7 +7008,9 @@ mod denormal_tests {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
-            waits: vec![],
+            asked_at: vec![],
+            replaced: vec![],
+            reserves: vec![],
         };
         let mut b = vec![(0..256).map(|i| (i as f32 * 0.1).sin()).collect::<Vec<f32>>()];
         c.process(&mut b);
