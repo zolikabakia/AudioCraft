@@ -5497,6 +5497,93 @@ fn issue538_539_clipboard_events_keep_their_keys() {
     assert!(h.app.extra.copied_note.is_none(), "and is handed over in the frame");
 }
 
+/// ISSUES #618: on Windows a Shift+Delete with more keys held arrives as a Cut too; through the
+/// window's input hook, Alt+Shift+Delete and Ctrl+Shift+Delete leave the selected clip (they are
+/// those chords, unbound), a shortcut on Ctrl+Shift+Delete runs, and Shift+Delete still deletes.
+#[test]
+fn issue618_clipboard_chords_keep_all_their_keys() {
+    use egui::{Event, Modifiers};
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let a = h.app.session.as_ref().unwrap().tracks[0].clips[0].id;
+    let pick = |h: &mut crate::tests_app::Harness| {
+        let s = h.app.session.as_mut().unwrap();
+        s.selected_clip = Some(a);
+        s.selected_clips = vec![a];
+    };
+    let there = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().find_clip(a).is_some();
+    for mods in [Modifiers::ALT | Modifiers::SHIFT, Modifiers::CTRL | Modifiers::SHIFT] {
+        pick(&mut h);
+        h.frames_with(1, vec![Event::ModifiersChanged(mods), Event::Cut]);
+        h.frames_with(2, vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        assert!(there(&h), "{mods:?} + Delete leaves the clip");
+    }
+    // a shortcut on Ctrl+Shift+Delete runs its own command (it never fired: the rebuilt key was
+    // Ctrl+X). Added to the command's own chords for this test and taken off after.
+    struct Keys(crate::shortcuts::KeyConfig);
+    impl Drop for Keys {
+        fn drop(&mut self) {
+            crate::shortcuts::configure(self.0.clone());
+        }
+    }
+    let _keys = Keys(crate::shortcuts::config());
+    let mut chords = crate::shortcuts::default_chords("view.spectral_pitch");
+    chords.push(crate::shortcuts::canon("Ctrl+Shift+Delete").expect("a chord"));
+    let mut cfg = crate::shortcuts::config();
+    cfg.overrides.push(("view.spectral_pitch".into(), chords));
+    crate::shortcuts::configure(cfg);
+    let before = h.app.pitch_display;
+    h.frames_with(1, vec![Event::ModifiersChanged(Modifiers::CTRL | Modifiers::SHIFT), Event::Cut]);
+    h.frames_with(2, vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert_ne!(h.app.pitch_display, before, "Ctrl+Shift+Delete ran its own command");
+    drop(_keys);
+    // and Shift+Delete alone is still Ripple Delete
+    pick(&mut h);
+    h.frames_with(1, vec![Event::ModifiersChanged(Modifiers::SHIFT), Event::Cut]);
+    h.frames_with(2, vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert!(!there(&h), "Shift+Delete removes the clip");
+}
+
+/// ISSUES #593: a list effect's rebuild whose answer never reaches the chain (taken from the
+/// queue by another cache, as a scrub's temporary one can) is asked again after a while, so its
+/// automation moves the sound again; before that it waits, copying nothing.
+#[test]
+fn issue593_a_lost_rebuild_answer_is_asked_again() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    e.set_auto_param("gains.2", 2.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
+    // its answer is never given to this chain
+    let mut asked_again = None;
+    for block in 0..200 {
+        e.set_auto_param("gains.2", 3.0 + block as f32 * 0.01);
+        if chain.request_rebuild(uid, &e, 48000.0) {
+            asked_again = Some(block);
+            break;
+        }
+    }
+    assert!(asked_again.is_some_and(|b| b >= 16), "asked again after a while, not at once and not never: {asked_again:?}");
+    // the builder's answers to these requests are taken off the queue and freed
+    let start = std::time::Instant::now();
+    let mut seen = 0;
+    while seen < 2 && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built(|tag, eff, p| {
+            if tag.uid == uid {
+                seen += 1;
+            }
+            crate::dsp::drop_later(p);
+            crate::dsp::drop_effect_later(eff);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
 #[test]
 fn issue540_the_rack_menu_acts_on_the_rack() {

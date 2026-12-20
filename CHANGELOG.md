@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.26 (2026-12-20)
+
+### Fixed
+- **Automating an effect with lists (EQ bands, curves)** can no longer get stuck after scrubbing:
+  a rebuild whose answer was lost is asked for again (ISSUES #593, the rest of #352).
+- **On Windows, Delete and Insert with extra keys held** (Alt+Shift+Delete, Ctrl+Shift+Delete,
+  Ctrl+Alt+Insert...) are those keys now: they no longer run Ripple Delete or Cut, and a
+  shortcut set on them works (#618, the rest of #538).
+
 ## 0.36.25 (2026-12-20)
 
 ### Fixed

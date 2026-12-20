@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 56 open, 13 fixed in part, 53 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 54 open, 11 fixed in part, 57 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -10,9 +10,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
-| 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
+| 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed | 2026-12-08 | 2026-12-20 |
 | 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Fixed | 2026-12-09 | 2026-12-20 |
-| 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
+| 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Fixed | 2026-12-09 | 2026-12-20 |
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Fixed | 2026-12-14 | 2026-12-20 |
@@ -72,11 +72,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
-| 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed | 2026-12-09 | 2026-12-20 |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Fixed | 2026-12-09 | 2026-12-20 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
-| 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
+| 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Fixed | 2026-12-09 | 2026-12-20 |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Fixed | 2026-12-09 | 2026-12-20 |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Fixed | 2026-12-09 | 2026-12-20 |
@@ -137,7 +137,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
 
-- **Status:** Fixed in part, see #592, #593
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.26: its rest is done: #592 (in FIXED.md) and #593 (above). Tests: `issue352_waiting_rebuild_requests_copy_nothing`, `issue593_a_lost_rebuild_answer_is_asked_again`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #593
 - **Fixed:** 2026-12-09, commit `44676c6f`: `request_rebuild` sends nothing while a list effect's build is out and its spare is away (asked again next block); `take_built` keeps an outdated answer's effect as the slot's spare.. Test: `issue352_waiting_rebuild_requests_copy_nothing`
 - **Note:** 2026-12-09: the fixed part verified: `tests_review::issue352_waiting_rebuild_requests_copy_nothing` fails with it undone in a copy of main at `e197d021`; the rest is #592, #593.
 - **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
@@ -158,9 +160,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** wrap `tt` the same way (`Scratch::wrap` / `loop_range`) in render_mix's per-frame loop. **Test:** a looped session with a latent Master and a Mute lane past the loop's end plays the loop's start unmuted.
 
-### - [ ] 593. A lost rebuild answer can freeze a list effect's automation (to confirm) (Low)
+### - [x] 593. A lost rebuild answer can freeze a list effect's automation (to confirm) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.26: a list effect's rebuild that has waited 64 blocks for its answer (lost from the queue) is asked again, with one copy of the effect; before that it waits copying nothing, as #352 has it. Test: `issue593_a_lost_rebuild_answer_is_asked_again` (through `Chain::request_rebuild`, which the mix calls every block)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the re-ask removed (wait for ever) → the test fails ("asked again ...: None")
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Re-checked:** 2026-12-14, still present (dsp.rs:4985-4994) (max review of 78cddadd..de21ae5e)
 
@@ -728,7 +732,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
-- **Status:** Fixed in part, see #613, #618
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.26: its rest is done: #613 (in FIXED.md) and #618 (above). Tests: `issue538_539_clipboard_events_keep_their_keys`, `issue618_clipboard_chords_keep_all_their_keys`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #618
 - **Fixed:** 2026-12-09, commit `44676c6f`: `clipboard_events_as_keys` rebuilds the key from the modifiers held: a Cut with only Shift is Shift+Delete (Ripple Delete), Shift+Insert and Ctrl+Insert stay paste and copy. Test: `tests_review::issue538_539_clipboard_events_keep_their_keys`
 - **Note:** 2026-12-09: the fixed part verified: `tests_review::issue538_539_clipboard_events_keep_their_keys` fails with it undone in a copy of main at `e197d021`; the rest is #613, #618.
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
@@ -815,9 +821,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** set the note only for Copy/Cut from the keyboard or the Edit menu. **Test:** Copy to New leaves the system clipboard unchanged.
 
-### - [ ] 618. On Windows, rebuilt clipboard chords drop or replace modifiers (Low)
+### - [x] 618. On Windows, rebuilt clipboard chords drop or replace modifiers (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.26: the window's clipboard events are turned back into the keys that made them with every modifier held: a Cut with Shift held is Delete with all held keys (Shift alone stays Ripple Delete), a Copy with Shift or Alt held and a Paste with Shift and another key held are Insert with all held keys. Test: `issue618_clipboard_chords_keep_all_their_keys` (through the input hook: Alt+Shift+Delete and Ctrl+Shift+Delete leave the selected clip, a shortcut on Ctrl+Shift+Delete runs, Shift+Delete still deletes)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old `shift_only` rebuild (the code at HEAD) → the test fails at "Alt+Shift + Delete leaves the clip"
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/layout.rs:181`-`:186`: egui-winit sends any Shift+Delete as Cut (with Alt or Ctrl too), any Ctrl+Insert as Copy and Shift+Insert as Paste; `shift_only` ignores Alt, so Alt+Shift+Delete runs Ripple Delete and Ctrl+Shift+Delete becomes Ctrl+X, and custom bindings on these chords never fire.

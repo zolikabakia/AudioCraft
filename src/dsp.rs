@@ -4599,6 +4599,7 @@ pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
         rack_dry_stale: false,
         spares: vec![None],
         asked: vec![0],
+        waits: vec![0],
     }
 }
 
@@ -4787,7 +4788,15 @@ pub struct Chain {
     /// Per slot: the number of the build last asked for (0: none). An answer to another
     /// request (older, or from before a change made on the interface) is not taken.
     asked: Vec<u64>,
+    /// Per slot: the blocks a request has waited for its answer. An answer lost from the queue
+    /// (a scrub's temporary cache can take it) held the lane still until the next edit; past
+    /// `LOST_AFTER_BLOCKS` the request is made again (ISSUES #593).
+    waits: Vec<u32>,
 }
+
+/// Blocks a list effect's rebuild waits for its answer before it is asked again (under a second
+/// at common block sizes).
+const LOST_AFTER_BLOCKS: u32 = 64;
 
 impl Default for Chain {
     fn default() -> Self {
@@ -4804,6 +4813,7 @@ impl Default for Chain {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
+            waits: vec![],
         }
     }
 }
@@ -4835,6 +4845,7 @@ impl Chain {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
+            waits: vec![],
         }
     }
 
@@ -5012,6 +5023,8 @@ impl Chain {
         // a change made here outdates every build asked for before it (REVIEW item 310)
         self.asked.clear();
         self.asked.resize(self.slots.len(), 0);
+        self.waits.clear();
+        self.waits.resize(self.slots.len(), 0);
         self.spares.resize_with(self.slots.len(), || None);
         for (sp, s) in self.spares.iter_mut().zip(&self.slots) {
             let fits = sp.as_ref().is_some_and(|x| x.same_shape(&s.effect));
@@ -5034,7 +5047,15 @@ impl Chain {
         // no spare while a build is out: wait for its answer (it brings the copy back) rather
         // than copying the effect here on every block (ISSUES.md #352); asked again next block
         if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
-            return false;
+            match self.waits.get_mut(i) {
+                Some(w) if *w < LOST_AFTER_BLOCKS => {
+                    *w += 1;
+                    return false;
+                }
+                // waited too long: the answer is taken as lost and the request made again
+                Some(w) => *w = 0,
+                None => return false,
+            }
         }
         let msg = match spare {
             Some(mut sp) => {
@@ -5055,6 +5076,9 @@ impl Chain {
         match send_build(tag, msg) {
             Ok(()) => {
                 *asked = tag.seq;
+                if let Some(w) = self.waits.get_mut(i) {
+                    *w = 0;
+                }
                 true
             }
             Err(back) => {
@@ -6926,6 +6950,7 @@ mod denormal_tests {
             rack_dry_stale: false,
             spares: vec![],
             asked: vec![],
+            waits: vec![],
         };
         let mut b = vec![(0..256).map(|i| (i as f32 * 0.1).sin()).collect::<Vec<f32>>()];
         c.process(&mut b);

@@ -182,11 +182,18 @@ pub(crate) fn clipboard_events_as_keys(ctx: &egui::Context, raw: &mut egui::RawI
             egui::Event::Key { modifiers, .. } | egui::Event::PointerButton { modifiers, .. } => held = *modifiers,
             _ => {}
         }
-        let shift_only = held.shift && !held.command && !held.ctrl;
+        // egui-winit makes a Cut of Ctrl+X only with no other key held, but of Shift+Delete
+        // with any other keys held too (Copy and Paste the same for Ctrl+Insert and Shift+Insert):
+        // with more held than Ctrl+X/C/V allow, the key was Delete or Insert, rebuilt with every
+        // key held (Alt+Shift+Delete ran Ripple Delete and Ctrl+Shift+Delete Cut; ISSUES #618)
+        let held_keys = held;
         let k = match &e {
+            egui::Event::Copy if held.shift || held.alt => Some((egui::Key::Insert, held_keys)),
             egui::Event::Copy => Some((egui::Key::C, egui::Modifiers::COMMAND)),
-            egui::Event::Cut if shift_only => Some((egui::Key::Delete, egui::Modifiers::SHIFT)),
+            egui::Event::Cut if held.shift => Some((egui::Key::Delete, held_keys)),
             egui::Event::Cut => Some((egui::Key::X, egui::Modifiers::COMMAND)),
+            // Shift+Insert alone is Paste (Ctrl+V), with more keys held the Insert key
+            egui::Event::Paste(_) if held.shift && (held.alt || held.ctrl || held.command) => Some((egui::Key::Insert, held_keys)),
             // an image on the system clipboard is still Ctrl+V for AudioCraft's own clipboard (#539)
             egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some((egui::Key::V, egui::Modifiers::COMMAND)),
             _ => None,
