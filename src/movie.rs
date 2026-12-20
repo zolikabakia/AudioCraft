@@ -954,6 +954,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ISSUES #689, #745: through `Movie::decode_sound` itself: an MP4 whose header claims 2 s
+    /// while its sound runs 40 s decodes only up to the claimed length plus the margin
+    /// (`video::audio_cap`), not all of the sound.
+    #[test]
+    fn issue745_decode_sound_stops_at_the_claimed_length() {
+        let d = std::env::temp_dir().join(format!("ac-issue745-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let out = d.join("long-sound.mp4");
+        let rate = 48_000u32;
+        let sound = crate::dsp::gen_tone(rate, 1, 40.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+        // 40 s of AAC in an MP4 (AudioCraft's own M4A export), whose header then claims 2 s
+        let m4a = d.join("long-sound.m4a");
+        crate::audio::save_any(&m4a, &sound, 16, false, false).expect("exported");
+        std::fs::rename(&m4a, &out).unwrap();
+        let picture = 2.0;
+        let mut bytes = std::fs::read(&out).unwrap();
+        let at = bytes.windows(4).position(|w| w == b"mvhd").expect("an mvhd box") + 4;
+        let v1 = bytes[at] == 1;
+        let scale_at = at + if v1 { 20 } else { 12 };
+        let scale = u32::from_be_bytes(bytes[scale_at..scale_at + 4].try_into().unwrap()) as f64;
+        let claim = (picture * scale).round() as u64;
+        if v1 {
+            bytes[scale_at + 4..scale_at + 12].copy_from_slice(&claim.to_be_bytes());
+        } else {
+            bytes[scale_at + 4..scale_at + 8].copy_from_slice(&(claim as u32).to_be_bytes());
+        }
+        std::fs::write(&out, &bytes).unwrap();
+        let m = super::Movie::open(&out).expect("opens");
+        assert!(m.duration < 10.0, "(the claimed length: {})", m.duration);
+        crate::audio::DECODED.with(|c| c.set(0));
+        let l = m.decode_sound(&out, &std::sync::atomic::AtomicBool::new(false)).expect("decodes").expect("has sound");
+        let decoded = crate::audio::DECODED.with(|c| c.get());
+        let most = (crate::video::audio_cap(m.duration, 0.0) + 1.0) * rate as f64;
+        assert!((decoded as f64) < most, "decoded {decoded} frames, the cap is about {most}");
+        assert!(l.data.duration() < 30.0, "kept {} s of the 40", l.data.duration());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// ISSUES #709: a video's sound rate is bounded (1 kHz to 768 kHz), so a rate of
     /// 2,000,000,000 Hz can't size the padding to the picture's length at 16 GB.
     #[test]

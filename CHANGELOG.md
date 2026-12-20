@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.16 (2026-12-20)
+
+### Fixed
+- Two more fixes are tested where they are used: a video's sound decode stops at its claimed
+  length (ISSUES #745, the rest of #689), and the Rack Effect window lists only the effect's own
+  presets (#746, the rest of #703).
+
 ## 0.36.15 (2026-12-20)
 
 ### Fixed

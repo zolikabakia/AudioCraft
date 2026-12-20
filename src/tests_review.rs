@@ -4721,6 +4721,30 @@ fn issue729_the_preset_list_holds_only_the_effects_own() {
     assert_eq!(names, ["Craft 1"]);
     let (_, list) = crate::rack::presets_for(&native, &saved);
     assert_eq!(list.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Built-in 1"]);
+    // the Rack Effect window itself (ISSUES #746): a CraftLibs Phaser's window, its Presets list
+    // opened with the mouse, offers its own saved preset and not the built-in Phaser's
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let own = crate::rack::default_of(&craft).expect("the CraftLibs Phaser's defaults");
+    let Effect::Plugin { params, .. } = &own else { panic!("a CraftLibs effect") };
+    let mut tweaked = own.clone();
+    if let Effect::Plugin { params: p, .. } = &mut tweaked
+        && let Some(first) = p.first_mut()
+    {
+        first.1 += 0.1;
+    }
+    assert!(!params.is_empty() && tweaked != own, "(a preset that differs from the default)");
+    h.app.file_mut(id).unwrap().rack = vec![crate::dsp::EffectSlot::new(own.clone())];
+    h.app.effect_presets = vec![
+        ("Phaser".to_string(), "Built-in 1".to_string(), native.clone()),
+        ("Phaser".to_string(), "Craft 1".to_string(), tweaked),
+    ];
+    h.app.rack_window = Some((crate::rack::RackTarget::File(id), 0));
+    h.frames(3);
+    let combo = crate::tests_app::find_named(&mut h, "(Default)").expect("the Presets list shows (Default)");
+    h.click(combo.center());
+    assert!(crate::tests_app::find_named(&mut h, "Craft 1").is_some(), "its own preset is offered");
+    assert!(crate::tests_app::find_named(&mut h, "Built-in 1").is_none(), "the built-in Phaser's is not");
 }
 
 /// ISSUES #730, #532: in the Effects Rack panel, the first of four effects is dragged with the

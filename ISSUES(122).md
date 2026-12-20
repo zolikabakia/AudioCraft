@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 67 open, 23 fixed in part, 32 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 19 fixed in part, 38 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -36,7 +36,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed | 2026-12-08 | 2026-12-20 |
 | 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed | 2026-12-09 | 2026-12-20 |
 | 740 | MCP | Low | No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) | Open | 2026-12-20 |  |
-| 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
+| 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed | 2026-12-08 | 2026-12-20 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
@@ -49,7 +49,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
-| 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed in part | 2026-12-14 | 2026-12-15 |
+| 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed | 2026-12-14 | 2026-12-20 |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-20 |
 | 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-20 |
 | 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Fixed | 2026-12-09 | 2026-12-20 |
@@ -61,7 +61,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed | 2026-12-14 | 2026-12-20 |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-20 |
 | 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed | 2026-12-09 | 2026-12-20 |
 | 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Fixed | 2026-12-09 | 2026-12-20 |
@@ -105,15 +105,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Open | 2026-12-08 |  |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
 | 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed in part | 2026-12-09 | 2026-12-11 |
-| 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed in part | 2026-12-12 | 2026-12-13 |
+| 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed | 2026-12-12 | 2026-12-20 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Open | 2026-12-18 |  |
 | 730 | Tests and startup | Low | No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) | Fixed | 2026-12-17 | 2026-12-20 |
-| 745 | Tests and startup | Low | No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) | Open | 2026-12-20 |  |
-| 746 | Tests and startup | Low | No test runs the Rack Effect window's own preset list (the rest of #703) | Open | 2026-12-20 |  |
+| 745 | Tests and startup | Low | No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) | Fixed | 2026-12-20 | 2026-12-20 |
+| 746 | Tests and startup | Low | No test runs the Rack Effect window's own preset list (the rest of #703) | Fixed | 2026-12-20 | 2026-12-20 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -397,7 +397,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
 
-- **Status:** Fixed in part, see #594
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16 (bookkeeping, no code change): its rest #594 and its test's rewrite #714 are both in FIXED.md, so nothing of it is left open. Test: `issue369_long_peaks_are_built_in_order`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: none new: the parts it pointed to were validated separately
 - **Fixed:** 2026-12-09, commit `44676c6f`: `Peaks::build` splits a long channel's first level over `par::map` (at most `par::threads()` threads, a worker's panic passed on rather than an empty part). Test: `tests_review::issue369_long_peaks_are_built_in_order` (a 3-minute channel's blocks against a plain pass)
 - **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
 
@@ -520,7 +522,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
 
-- **Status:** Fixed in part, see #745
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16: the rest (#745) is fixed: the cap is tested at its call site. Test: `movie::tests::issue745_decode_sound_stops_at_the_claimed_length`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #745
 - **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
 - **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: 2026-12-14 the fix's code reviewed; its test made to prove it in #728 (decoded frames counted), 2026-12-17
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
@@ -642,7 +646,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
 
-- **Status:** Fixed in part, see #746
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16: the rest (#746) is fixed: the window's own preset list is tested. Test: `issue729_the_preset_list_holds_only_the_effects_own`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #746
 - **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
 - **Note:** 2026-12-18: put back from FIXED.md: the fixer validated it in the same session it was fixed (the person's rule: the session that fixes an issue only marks it Fixed; a separate check moves it). The fixer's own check, not a validation: its rest, #729 (the window's preset list as `presets_for`, tested), verified 2026-12-17
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
@@ -1022,9 +1028,11 @@ In `src/tests_review.rs`: #372 (`:4373`, never reaches the loop end), #369 (`:43
 
 **Fix:** make each test reach the code it fixes (see each item's Test line), so it fails with the fix undone. **Test:** each test fails with its fix undone.
 
-### - [ ] 642. Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) (Medium)
+### - [x] 642. Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) (Medium)
 
-- **Status:** Fixed in part, see #679
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16 (bookkeeping, no code change): its rest #679 is in FIXED.md, so nothing of it is left open. Test: `issue642_test_decoder_folders_are_trusted` (and the four tests on Linux CI)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: none new: the part it pointed to was validated separately
 - **Note:** 2026-12-14: max review of 78cddadd..de21ae5e found the fix partial; the rest is #679.
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The four tests make their decoder folders with `ffmpeg::private_test_dir`: beside the test program, owner-only, on Unix (not under `/tmp`). Test: `issue642_test_decoder_folders_are_trusted`; the four tests run on Linux (WSL Fedora)
 - **Found:** 2026-12-12, commit `614d5152` (GitHub Build and Review runs on main, Linux tests job; checked while verifying fixes)
@@ -1215,18 +1223,22 @@ Each fix below is in the code, but its named test still passes with the undo giv
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: removing the drag release's call `self.rack_slot_moved(t, from, dest);` (`rack.rs:1524`): the test calls `rack_slot_moved` itself
 - **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
 
-### - [ ] 745. No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) (Low)
+### - [x] 745. No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16: a test runs `Movie::decode_sound` on an MP4 whose header claims 2 s while its sound (AudioCraft's own M4A export) runs 40 s, and counts the frames decoded (`audio::DECODED`). Test: `movie::tests::issue745_decode_sound_stops_at_the_claimed_length`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `load_limited(path, None, ..)` in `decode_sound` → the test fails (decoded 1,920,000 frames, the cap is about 624,000)
 - **Found:** 2026-12-20, commit `1f0828b8` (medium `/code-review` of 01e44090..d139ad76, part 7)
 
 `src/movie.rs:947`: #728's `DECODED` counter proves that `audio::load_limited` stops at a cap it is given, but the test passes the cap itself; #689's fix is the cap at the real call site, `Movie::decode_sound` (`src/movie.rs:469`, `Some((most_secs * rate) as usize)`). Changing that back to `None` decodes all of a 12-hour soundtrack under a 10 s video again, and the test stays green.
 
 **Fix:** Test through `decode_sound`. **Test:** a small MP4 (or MKV/Ogg) fixture whose sound runs past its claimed length; `decode_sound` leaves `DECODED` within a block of the claimed length plus margin; fails with the call site's cap removed.
 
-### - [ ] 746. No test runs the Rack Effect window's own preset list (the rest of #703) (Low)
+### - [x] 746. No test runs the Rack Effect window's own preset list (the rest of #703) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.16: the test opens a CraftLibs Phaser's Rack Effect window with a preset saved for it and one for the built-in Phaser, opens its Presets list with the mouse: only its own is offered. Test: `issue729_the_preset_list_holds_only_the_effects_own`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the window's list filtered by name again → the test fails at "the built-in Phaser's is not"
 - **Found:** 2026-12-20, commit `1f0828b8` (medium `/code-review` of 01e44090..d139ad76, part 7)
 
 `src/rack.rs:956`: `issue729_the_preset_list_holds_only_the_effects_own` calls `rack::presets_for` directly; the window (`rack_windows`) is never run, so its call could go back to filtering presets by name (#703) with the suite green.
