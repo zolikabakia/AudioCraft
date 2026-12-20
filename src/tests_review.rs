@@ -5783,6 +5783,28 @@ fn issue528_filter_counts_never_restart_an_automated_effect() {
     assert!(a.retune(guitar(0.0).make(48000.0).as_ref()), "Compression down to 0 retunes");
 }
 
+/// ISSUES #599 (the rest): keyframes made from curves (Convert for Audition, through its
+/// command) never pass the limit a session keeps: a curved track volume of 4,000 keyframes,
+/// baked at up to 64 points a segment, is thinned to `MAX_KEYFRAMES` over its whole length.
+#[test]
+fn issue599_convert_for_audition_keeps_the_keyframe_limit() {
+    use crate::curves::Handles;
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    let n = 4_000;
+    s.tracks[0].vol_env = (0..n).map(|i| (i as f64 * 0.5, if i % 2 == 0 { -20.0 } else { 0.0 })).collect();
+    s.tracks[0].auto.vol_h = (0..n).map(|_| Handles { on: true, in_dt: -0.2, in_dv: 0.0, out_dt: 0.2, out_dv: 0.0, ..Default::default() }).collect();
+    h.app.session = Some(s);
+    h.app.mode = crate::app::Mode::Multitrack;
+    let ctx = h.ctx.clone();
+    h.app.exec("session.convert_for_audition", &ctx).expect("converted");
+    let env = &h.app.session.as_ref().unwrap().tracks[0].vol_env;
+    assert!(env.len() <= crate::session::MAX_KEYFRAMES, "{} keyframes", env.len());
+    assert!(env.len() > n, "(the curves were baked into more points: {})", env.len());
+    assert_eq!(env.first().map(|k| k.0), Some(0.0), "from the start");
+    assert_eq!(env.last().map(|k| k.0), Some((n - 1) as f64 * 0.5), "to the end");
+}
+
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
 #[test]
 fn issue528_reverb_decay_and_predelay_glide() {

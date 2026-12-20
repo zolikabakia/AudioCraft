@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.18 (2026-12-20)
+
+### Fixed
+- **Convert for Audition** (and splitting or trimming a curved envelope) never makes more than
+  20,000 keyframes on one envelope: a long curved lane is thinned over its whole length, so the
+  next open no longer has to thin it (ISSUES #599, the rest of #522).
+
 ## 0.36.17 (2026-12-20)
 
 ### Fixed

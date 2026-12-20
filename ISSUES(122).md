@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 18 fixed in part, 39 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 16 fixed in part, 41 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -39,8 +39,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed | 2026-12-08 | 2026-12-20 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
-| 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed in part | 2026-12-09 | 2026-12-09 |
-| 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed in part | 2026-12-09 | 2026-12-10 |
+| 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed | 2026-12-09 | 2026-12-20 |
+| 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed | 2026-12-09 | 2026-12-20 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
@@ -409,7 +409,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 522. A session with millions of keyframes runs AudioCraft out of memory when opened (Medium)
 
-- **Status:** Fixed in part, see #599, #600
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.18: its rest is done: #599 (above) and #600 (in FIXED.md). Test: `issue518_522_a_loaded_session_is_cut_to_the_limits`, `issue599_convert_for_audition_keeps_the_keyframe_limit`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #599
 - **Fixed:** 2026-12-09, commit `44676c6f`: `sanitize_loaded` keeps at most `MAX_KEYFRAMES` (20,000) keyframes per envelope and their handles (clip volume, pan and fade shapes, track volume, pan and automation lanes, the Master's volume). Test: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits`
 - **Note:** 2026-12-09: the fixed part verified: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits` fails with it undone in a copy of main at `e197d021`; the rest is #599, #600.
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
@@ -418,9 +420,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** cap keyframe counts on load (and in the .sesx `keyframes()` reader), or limit the baked output. **Test:** a session with too many keyframes loads cut to the limit.
 
-### - [ ] 599. Opening a session cuts automation past 20,000 keyframes (Medium)
+### - [x] 599. Opening a session cuts automation past 20,000 keyframes (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.18: the rest: keyframes made from curves (`curves::bake`, which Convert for Audition and splitting or trimming a curved envelope use) are thinned to `MAX_KEYFRAMES` over the whole length when baking makes more (AudioCraft records no automation while playing; the assistant's set_automation already takes at most 2,000). Test: `issue599_convert_for_audition_keeps_the_keyframe_limit` (through the `session.convert_for_audition` command)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the cap in `bake` removed → the test fails (27,994 keyframes)
 - **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `sanitize_loaded` thins an envelope past `MAX_KEYFRAMES` over its whole length (`curves::thin`, largest triangle three buckets; first and last keyframes kept, handles dropped) instead of cutting its end, returns how many were thinned, and opening a session says so in the status bar. Still open: the limit is not applied when keyframes are recorded.. Test: `issue599_long_automation_is_thinned_not_cut`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 

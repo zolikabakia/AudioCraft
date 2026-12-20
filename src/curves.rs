@@ -425,7 +425,11 @@ pub fn bake(env: &[(f64, f32)], hs: &[Handles], smooth: bool, tol: f32) -> Vec<(
         return env.to_vec();
     }
     let dense = polyline(env, hs, smooth, 64);
-    simplify(&dense, tol.max(1e-4))
+    let mut out = simplify(&dense, tol.max(1e-4));
+    // never more keyframes than a session keeps: Convert for Audition (and a split or trim of a
+    // curved envelope) made up to 64 per segment, which the next open thinned or cut (ISSUES #599)
+    thin(&mut out, &mut Vec::new(), crate::session::MAX_KEYFRAMES);
+    out
 }
 
 /// Ramer-Douglas-Peucker on (t, v), measuring the vertical (value) error at each point.
