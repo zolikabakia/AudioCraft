@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 134 open issues** (0 High, 33 Medium, 101 Low; 64 open, 46 fixed in part, 24 fixed and not verified yet).
+**On 2026-12-20: 135 open issues** (0 High, 33 Medium, 102 Low; 65 open, 46 fixed in part, 24 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -137,6 +137,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 741 | Code quality | Low | `rack_windows` lost its doc comment to the new `rack_slot_moved` | Open | 2026-12-20 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -1405,7 +1406,7 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** add a windows-latest `cargo test --offline --locked -- --test-threads=1` that the release needs. **Test:** none (CI).
 
-## Code quality (2: 2 Low)
+## Code quality (3: 3 Low)
 
 ### - [ ] 479. Every clip header with a long name lays its name out several times each frame (Low)
 
@@ -1424,6 +1425,15 @@ Each fix below is in the code, but its named test still passes with the undo giv
 - **Note:** earlier check, 2026-12-16: mutation: `with_suffix` through `with_extension` again → `issue566_bench_names_keep_their_dotted_parts` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `with_suffix(out, ..)` -> `out.with_extension(..)`: the bench run isn't exercised
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+
+### - [ ] 741. `rack_windows` lost its doc comment to the new `rack_slot_moved` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `68e1cd5d` (own read behind the medium `/code-review` of 01e44090..d139ad76, part 5)
+
+`src/rack.rs:908`: 0.36.11 put `rack_slot_moved` between `/// Floating "Rack Effect" window for one slot.` and `rack_windows`, so the new function's doc starts with that line and `rack_windows` has none.
+
+**Fix:** Move the line back above `rack_windows`. **Test:** none (a comment; checked by reading).
 
 ## Checks on real hardware and software (7: 7 Low)
 
