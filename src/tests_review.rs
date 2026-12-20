@@ -2135,6 +2135,26 @@ fn mcp_raw(port: u16, req: &str) -> String {
     out
 }
 
+/// ISSUES #397: a request with `Origin: null` (a sandboxed frame, a file: page) is refused by the
+/// running server itself; the same request with a local origin passes that check.
+#[test]
+fn issue397_the_server_refuses_origin_null() {
+    let token = "t".repeat(40);
+    let server = crate::mcp::McpServer::start(0, token.clone(), None).expect("listening");
+    let port = server.port;
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    let req = |origin: &str| format!(
+        "POST /not-mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let null = mcp_raw(port, &req("null"));
+    assert!(null.starts_with("HTTP/1.1 403") && null.contains("origin not allowed"), "Origin: null is refused: {null}");
+    // (a path the server doesn't serve: the origin is checked before it, so a local origin gets
+    // past the check to the 404 without waiting for an app to answer)
+    let local = mcp_raw(port, &req(&format!("http://127.0.0.1:{port}")));
+    assert!(local.starts_with("HTTP/1.1 404"), "a local origin is let through: {local}");
+}
+
 /// REVIEW items 87, 90, 217: a connection over the limit is told 503 at once; a refused request
 /// reads its body first, so the 401 arrives; the Bearer scheme is read in any case.
 #[test]
@@ -7903,6 +7923,13 @@ fn issue501_the_same_automation_again_leaves_the_session_saved() {
     h.app.session.as_mut().unwrap().mark_saved();
     h.app.mcp_call("set_automation", &args, &ctx).expect("set again");
     assert!(!h.app.session.as_ref().unwrap().dirty, "nothing changed: the session is not marked modified");
+    // set_curve too: the same curve twice leaves the session as saved (ISSUES #737)
+    let curve = serde_json::json!({"track": 0, "param": "volume", "keyframe": 0, "curve": "hold"});
+    h.app.mcp_call("set_curve", &curve, &ctx).expect("curved");
+    assert!(h.app.session.as_ref().unwrap().dirty, "(a new curve is a change)");
+    h.app.session.as_mut().unwrap().mark_saved();
+    h.app.mcp_call("set_curve", &curve, &ctx).expect("curved again");
+    assert!(!h.app.session.as_ref().unwrap().dirty, "the same curve again: not marked modified");
 }
 
 /// ISSUES #396: add_clip never makes a 257th track; move_clip moves a grouped clip's whole
@@ -8247,6 +8274,65 @@ fn issue432_reordered_keyframes_keep_their_handles() {
     assert_eq!(env[0].0, 1.0);
 }
 
+/// ISSUES #432, #544, through a real keyframe drag in the Multitrack view: an envelope that came
+/// in out of order is put in time order with each keyframe keeping its own curve handles (#432),
+/// and a keyframe dragged far above the clip keeps a value in the lane's range (#544).
+#[test]
+fn issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value() {
+    use crate::curves::Handles;
+    use crate::keys::EnvTarget;
+    use egui::Pos2;
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.tool = crate::app::Tool::Move;
+    let hs = [0.1, 0.3, 0.5].map(|d| Handles { on: true, in_dt: -d, out_dt: d, ..Default::default() });
+    let id = {
+        let s = h.app.session.as_mut().unwrap();
+        let c = &mut s.tracks[0].clips[0];
+        c.env = vec![(1.0, 0.0), (5.0, -6.0), (3.0, -3.0)];
+        c.curves.env_h = hs.to_vec();
+        c.pan_env.clear();
+        c.curves.pan_h.clear();
+        c.id
+    };
+    h.frames(2);
+    let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 0).map(|s| s.2).expect("the first keyframe is drawn");
+    let btn = |p: Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    let to = Pos2::new(spot.x + 20.0, spot.y - 600.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(spot), btn(spot, true)]);
+    for k in 1..=6 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(spot + (to - spot) * (k as f32 / 6.0))]);
+    }
+    h.frames_with(2, vec![btn(to, false)]);
+    let s = h.app.session.as_ref().unwrap();
+    let c = &s.tracks[0].clips[0];
+    assert!(c.env[0].0 > 1.0, "the keyframe was dragged: {:?}", c.env);
+    assert!(c.env.windows(2).all(|w| w[0].0 <= w[1].0), "in time order: {:?}", c.env);
+    let at = |t: f64| c.env.iter().position(|k| (k.0 - t).abs() < 1e-9).map(|i| c.curves.env_h[i]);
+    assert_eq!(at(3.0), Some(hs[2]), "the keyframe at 3 s keeps its handles");
+    assert_eq!(at(5.0), Some(hs[1]), "and the one at 5 s its own");
+    assert!(c.env.iter().all(|k| k.1 <= 6.1), "dragged far above the clip, the value stays in range: {:?}", c.env);
+    // #544: two keyframes picked and dragged up together: the higher one would pass the top
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let c = &mut s.tracks[0].clips[0];
+        c.env = vec![(1.0, 3.0), (3.0, -6.0)];
+        c.curves.env_h.clear();
+    }
+    h.app.multi_drag.key_sel.only(EnvTarget::ClipVol(id), 0);
+    h.app.multi_drag.key_sel.toggle(EnvTarget::ClipVol(id), 1);
+    h.frames(2);
+    let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 1).map(|s| s.2).expect("the second keyframe is drawn");
+    let to = Pos2::new(spot.x, spot.y - 600.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(spot), btn(spot, true)]);
+    for k in 1..=6 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(spot + (to - spot) * (k as f32 / 6.0))]);
+    }
+    h.frames_with(2, vec![btn(to, false)]);
+    let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
+    assert!(c.env[1].1 > 0.0, "both moved up: {:?}", c.env);
+    assert!(c.env.iter().all(|k| k.1 <= 6.1), "the values stay in the lane's range: {:?}", c.env);
+}
+
 /// ISSUES #428: Rename Track renames the track it was opened on, even after an earlier track
 /// was removed meanwhile; a renamed marker is found by its time.
 #[test]
@@ -8301,6 +8387,25 @@ fn issue458_the_title_bar_follows_brightness_and_saturation() {
     assert_ne!(title_key(0, 0.0, 0.5), base, "saturation");
     assert_ne!(title_key(1, 0.0, 1.0), base, "theme");
     assert_eq!(title_key(0, 0.0, 1.0), base, "the same settings: no repaint");
+    // what the window does every frame (`sync_title_bar`), which reads Appearance's setting
+    // itself (set for this test's thread only); the handle is no window, so the re-colour does
+    // nothing
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::theme::ADJUST_TEST.with(|c| c.set(None));
+        }
+    }
+    let _restore = Restore;
+    let set = |b: f32, s: f32| crate::theme::ADJUST_TEST.with(|c| c.set(Some((b, s))));
+    let fake = 1isize;
+    set(0.0, 1.0);
+    crate::theme::sync_title_bar(fake);
+    assert!(!crate::theme::sync_title_bar(fake), "nothing changed: no re-colour");
+    set(0.4, 1.0);
+    assert!(crate::theme::sync_title_bar(fake), "Brightness changed: re-coloured");
+    set(0.4, 0.6);
+    assert!(crate::theme::sync_title_bar(fake), "Saturation changed: re-coloured");
 }
 
 /// ISSUES #547: moving, duplicating or adding a track lets the rack's multi-pick go, so Delete
@@ -8390,6 +8495,22 @@ fn issue356_rack_and_diagnostics_commands_are_on_a_menu() {
     h.frames_with(2, vec![press(false)]);
     for item in ["Copy Effects", "Cut Effects", "Paste Effects", "Remove Effects"] {
         assert!(crate::tests_app::find_named(&mut h, item).is_some(), "{item} on the rack's menu");
+    }
+    // and the Diagnostics panel's menu, from its tab (ISSUES #737)
+    let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(2, vec![esc]);
+    h.app.show_panel(crate::workspace::PanelId::Diagnostics);
+    h.frames(3);
+    let tab = crate::tests_app::find_named(&mut h, "Diagnostics").expect("the Diagnostics tab");
+    let at = tab.center();
+    // the panel has Scan and Repair All buttons of its own: the menu adds one of each
+    let before = ["Scan", "Repair All"].map(|n| crate::tests_app::count_named(&mut h, n));
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), press(true)]);
+    h.frames_with(2, vec![press(false)]);
+    assert!(crate::tests_app::find_named(&mut h, "Copy Effects").is_none(), "(the rack's menu is closed)");
+    for (item, n) in ["Scan", "Repair All"].into_iter().zip(before) {
+        assert!(crate::tests_app::count_named(&mut h, item) > n, "{item} on the Diagnostics menu");
     }
 }
 
@@ -8533,6 +8654,16 @@ fn issue424_the_glottal_phase_always_wraps() {
         assert!((0.0..1.0).contains(&q), "{p} + {step} gave {q}");
     }
     assert!((advance_phase(0.25, 0.5) - 0.75).abs() < 1e-6, "an ordinary step is unchanged");
+    // through the renderer: an intonation that rises past a cycle per sample. A phase that ran
+    // away left the glottis on the flat end of its pulse, so the voice died; wrapped, it sounds on.
+    let p = crate::tract::TractParams { pitch: 900.0, vibrato: 0.0, intonation: -200.0, script: "aaaa aaaa".into(), ..Default::default() };
+    let d = crate::tract::render(&p, 48000).expect("rendered");
+    let ch = &d.ch[0];
+    assert!(ch.iter().all(|v| v.is_finite()));
+    let ac = |part: &[f32]| (part.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / part.len().max(1) as f32).sqrt();
+    let n = ch.len();
+    let (head, tail) = (ac(&ch[n / 10..n / 4]), ac(&ch[n * 3 / 4..n * 9 / 10]));
+    assert!(tail > head * 0.3, "the voice still sounds at the top of the rise: {tail} against {head}");
 }
 
 /// ISSUES #544: moving a keyframe on a lane whose range holds a NaN (a plug-in's) never panics.

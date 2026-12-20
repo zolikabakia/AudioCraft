@@ -317,7 +317,7 @@ impl eframe::App for App {
         }
         self.plug_note_window(frame);
         if self.screenshot.is_none() {
-            theme::sync_title_bar(self.plug_dock.main);
+            let _ = theme::sync_title_bar(self.plug_dock.main);
         }
         self.apply_ui_prefs(&ctx);
         self.follow_audio_devices();

@@ -1465,6 +1465,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ISSUES #409: an export whose name is the source video, or the half-written name it would
+    /// use, is refused by the export itself, and the source is left as it was.
+    #[test]
+    fn issue409_an_export_over_its_source_is_refused() {
+        let d = temp("export-over-source");
+        let mix = AudioData::new(48000, 2, 96000);
+        let video = d.join("Take.mp4");
+        std::fs::copy(fixture("h264-aac.mp4"), &video).unwrap();
+        let before = std::fs::read(&video).unwrap();
+        for (src, out) in [(video.clone(), video.clone()), (partial_path(&video), video.clone())] {
+            if src != video {
+                std::fs::copy(&video, &src).unwrap();
+            }
+            let e = mux_audio_with(&src, &mix, &out, 0.0, 0.0, &|_| {}, &AtomicBool::new(false)).expect_err("refused");
+            assert!(e.contains("is the video being exported"), "{e}");
+            assert_eq!(std::fs::read(&video).unwrap(), before, "the source is untouched");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A cancelled export removes its half-written file and leaves an existing one as it was.
     #[test]
     fn a_cancelled_export_leaves_the_old_file() {

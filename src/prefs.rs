@@ -440,7 +440,18 @@ pub fn dither_lsb() -> f32 {
 
 /// Clip 32-bit float files above 0 dBFS when they are opened (Preferences > Data).
 pub fn clip_float_on_open() -> bool {
+    #[cfg(test)]
+    if let Some(on) = CLIP_FLOAT_TEST.with(|c| c.get()) {
+        return on;
+    }
     CLIP_FLOAT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// A test's own "clip float files on open", on its thread only: the setting is process-wide, and
+// other tests run beside it.
+#[cfg(test)]
+thread_local! {
+    pub static CLIP_FLOAT_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Frames of crossfade at a delete or cut seam in the Waveform editor (0: a plain cut;

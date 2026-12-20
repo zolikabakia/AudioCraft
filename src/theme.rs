@@ -962,8 +962,19 @@ pub fn set_adjust(brightness: f32, saturation: f32) {
     SATURATION.store(s.to_bits(), Relaxed);
 }
 
+// A test's own Brightness and Saturation, on its thread only (they are process-wide, and other
+// tests draw beside it).
+#[cfg(test)]
+thread_local! {
+    pub static ADJUST_TEST: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
 fn adjust_now() -> (f32, f32) {
     use std::sync::atomic::Ordering::Relaxed;
+    #[cfg(test)]
+    if let Some(a) = ADJUST_TEST.with(|c| c.get()) {
+        return a;
+    }
     (
         f32::from_bits(BRIGHTNESS.load(Relaxed)),
         f32::from_bits(SATURATION.load(Relaxed)),
@@ -3329,14 +3340,17 @@ pub(crate) fn title_key(kind: u8, brightness: f32, saturation: f32) -> u64 {
     (kind as u64) ^ ((brightness.to_bits() as u64) << 8) ^ ((saturation.to_bits() as u64) << 31)
 }
 
-/// Re-colour the title bar once after each theme change (cheap to call every frame).
-pub fn sync_title_bar(hwnd: isize) {
+/// Re-colour the title bar once after each theme change (cheap to call every frame); true when
+/// it was re-coloured.
+pub fn sync_title_bar(hwnd: isize) -> bool {
     use std::sync::atomic::Ordering;
     let (b, s) = adjust_now();
     let k = title_key(theme_kind(), b, s);
     if hwnd != 0 && TITLE_THEME.swap(k, Ordering::Relaxed) != k {
         apply_title_bar(hwnd);
+        return true;
     }
+    false
 }
 
 /// Blender-style toggling by dragging. Press a toggle: it flips, and while the button stays

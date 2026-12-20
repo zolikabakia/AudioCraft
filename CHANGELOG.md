@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.14 (2026-12-20)
+
+### Fixed
+- Ten earlier fixes now have tests that run them where they are used (the menu, the MCP server,
+  the export, the renderer, the keyframe drag, the title bar, the download), each failing with
+  its fix undone (ISSUES #737: #356, #373, #397, #409, #424, #432, #458, #501, #511, #544).
+- The FFmpeg download's fetch is a step of its own, so the rest of the download can be tested
+  without the internet.
+
 ## 0.36.13 (2026-12-20)
 
 ### Fixed

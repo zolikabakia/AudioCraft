@@ -490,17 +490,35 @@ pub fn install_verified(archive: &Path, expected: &str, name: &str, dest: &Path,
 /// Download `b` into AudioCraft's data folder, check it, install it. `progress` hears 0..1
 /// (from the bytes arrived); `cancel` stops it with nothing left behind.
 pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<PathBuf, String> {
+    download_with(b, cancel, progress, &fetch_with_curl)
+}
+
+/// How a build's archive is fetched into a file: `(build, archive, cancel, progress)`.
+type Fetch<'a> = dyn Fn(&Build, &Path, &AtomicBool, &dyn Fn(f32)) -> Result<(), String> + 'a;
+
+/// `download` with the fetch given (curl for real; the tests give a local copy).
+fn download_with(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32), fetch: &Fetch<'_>) -> Result<PathBuf, String> {
     let dest = build_folder(b).ok_or("AudioCraft has no private folder to keep FFmpeg in (no HOME or local application data folder).")?;
     let root = dest.parent().map(Path::to_path_buf).ok_or("no data folder")?;
     crate::ffmpeg::private_root(&root)?;
     let name = b.url.rsplit('/').next().unwrap_or(b.url);
     // this AudioCraft's own names: two windows downloading at once shared them (ISSUES #383)
     let archive = crate::speech::TempFile(root.join(format!(".{}.{}.download", b.id, std::process::id())));
+    fetch(b, &archive.0, cancel, progress)?;
+    progress(0.92);
+    let tar = crate::programs::system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
+    let exe = install_verified(&archive.0, b.sha256, name, &dest, &tar, cancel)?;
+    progress(1.0);
+    Ok(exe)
+}
+
+/// Fetch `b`'s archive into `archive` with the system's curl (HTTPS only, size and time capped).
+fn fetch_with_curl(b: &Build, archive: &Path, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<(), String> {
     let curl = crate::programs::system_program(if cfg!(windows) { "curl.exe" } else { "curl" });
     let mut child = crate::programs::command(&curl)
         .args(crate::ffmpeg::fetch_args(b.size))
         .arg("-o")
-        .arg(&archive.0)
+        .arg(archive)
         .arg(b.url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -523,7 +541,7 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
                 return Err(format!("The download could not be followed (curl): {e}"));
             }
         }
-        let have = std::fs::metadata(&archive.0).map(|m| m.len()).unwrap_or(0);
+        let have = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
         progress((have as f64 / b.size.max(1) as f64).min(0.99) as f32 * 0.9);
         std::thread::sleep(std::time::Duration::from_millis(150));
     };
@@ -535,11 +553,7 @@ pub fn download(b: &Build, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Resul
         let err = err.trim();
         return Err(if err.is_empty() { "The download failed (no internet connection, or the site did not answer).".into() } else { format!("The download failed: {err}") });
     }
-    progress(0.92);
-    let tar = crate::programs::system_program(if cfg!(windows) { "tar.exe" } else { "tar" });
-    let exe = install_verified(&archive.0, b.sha256, name, &dest, &tar, cancel)?;
-    progress(1.0);
-    Ok(exe)
+    Ok(())
 }
 
 /// Check an FFmpeg the person chose: a full path to a file AudioCraft trusts (REVIEW 191: on
@@ -1585,6 +1599,15 @@ mod tests {
         let e = install_verified(&archive, &sum, "ffmpeg.zip", &dest, Path::new("tar-never-run"), &AtomicBool::new(true)).expect_err("cancelled");
         assert_eq!(e, CANCELLED);
         assert!(!dest.exists() && !d.join("decoders").join(".staging").exists(), "nothing unpacked");
+        // through `download` itself: Cancel pressed once the archive has arrived (the 0.92 step)
+        // stops it before anything is unpacked
+        let b = Build { id: "test-issue511", name: "test", version: "0", licence: "", source: "", url: "https://example.invalid/ffmpeg.zip", sha256: Box::leak(sum.into_boxed_str()), size: 21 };
+        let cancel = AtomicBool::new(false);
+        let local = |_: &Build, to: &Path, _: &AtomicBool, _: &dyn Fn(f32)| std::fs::copy(&archive, to).map(|_| ()).map_err(|e| e.to_string());
+        let progress = |p: f32| if p >= 0.92 { cancel.store(true, std::sync::atomic::Ordering::Relaxed) };
+        let e = download_with(&b, &cancel, &progress, &local).expect_err("cancelled");
+        assert_eq!(e, CANCELLED, "cancelled while unpacking");
+        assert!(build_folder(&b).is_some_and(|f| !f.exists()), "nothing installed");
         let _ = std::fs::remove_dir_all(&d);
     }
 

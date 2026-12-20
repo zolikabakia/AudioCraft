@@ -7848,6 +7848,20 @@ fn smallest_named(h: &mut Harness, name: &str, keep: impl Fn(&Rect) -> bool) -> 
 
 /// Where the control AccessKit names `name` sits on screen (the craft icon buttons draw no text,
 /// so tests find them by their accessible name).
+/// Every widget named `name` in the next frame (a panel's button and a menu's item can share it).
+pub(crate) fn count_named(h: &mut Harness, name: &str) -> usize {
+    h.ctx.enable_accesskit();
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
+    let (app, frame) = (&mut h.app, &mut h.frame);
+    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    out.textures_delta.clear();
+    out.platform_output.accesskit_update.map_or(0, |u| u.nodes.iter().filter(|(_, n)| n.label() == Some(name)).count())
+}
+
 pub(crate) fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     h.ctx.enable_accesskit();
     let mut raw = egui::RawInput {

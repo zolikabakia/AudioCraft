@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 120 open issues** (0 High, 18 Medium, 102 Low; 65 open, 46 fixed in part, 9 fixed and not verified yet).
+**On 2026-12-20: 120 open issues** (0 High, 18 Medium, 102 Low; 65 open, 36 fixed in part, 19 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -29,12 +29,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
-| 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed in part | 2026-12-09 | 2026-12-17 |
+| 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed | 2026-12-09 | 2026-12-20 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
 | 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed in part | 2026-12-18 | 2026-12-18 |
-| 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed in part | 2026-12-09 | 2026-12-12 |
+| 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed | 2026-12-08 | 2026-12-20 |
+| 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed | 2026-12-09 | 2026-12-20 |
 | 740 | MCP | Low | No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) | Open | 2026-12-20 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
@@ -50,8 +50,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
 | 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed in part | 2026-12-14 | 2026-12-15 |
-| 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed in part | 2026-12-08 | 2026-12-12 |
+| 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-20 |
+| 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-20 |
 | 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Fixed in part | 2026-12-14 | 2026-12-16 |
@@ -62,7 +62,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed in part | 2026-12-08 | 2026-12-13 |
+| 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-20 |
 | 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Fixed in part | 2026-12-09 | 2026-12-13 |
@@ -84,10 +84,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-20 |
 | 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed | 2026-12-17 | 2026-12-20 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed | 2026-12-08 | 2026-12-20 |
-| 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed | 2026-12-08 | 2026-12-20 |
+| 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed | 2026-12-08 | 2026-12-20 |
+| 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Fixed | 2026-12-08 | 2026-12-20 |
+| 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed | 2026-12-09 | 2026-12-20 |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Fixed | 2026-12-20 | 2026-12-20 |
@@ -320,7 +320,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 511. Cancel doesn't stop a decoder download while it unpacks (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): `converter::download` now runs `download_with` with curl's fetch split out (`fetch_with_curl`); the test runs `download_with` with a local copy and presses Cancel at the 0.92 step, before unpacking. Test: `converter::tests::issue511_a_cancelled_download_is_not_unpacked`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `&AtomicBool::new(false)` instead of `cancel` to `install_verified` → the test fails at "cancelled while unpacking"
 - **Fixed:** 2026-12-17, 0.36.8: `install_checked` takes the download's cancel flag: checked before the unpack, and while tar runs (spawned, `try_wait` every 50 ms, killed and its staging folder removed on Cancel); tar's errors come through `error_tail`. Test: `issue511_a_cancelled_download_is_not_unpacked`
 - **Note:** earlier check, 2026-12-17: mutation: the cancel check before the unpack removed → the test fails (the cancel during tar by code review: tests start no programs)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: pass `&AtomicBool::new(false)` instead of `cancel` to `install_verified`: the real download path isn't tested
@@ -362,7 +364,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 397. The MCP server accepts `Origin: null` (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a test sends a real HTTP request with `Origin: null` to a running MCP server (403), and with a local origin (past the check). Test: `issue397_the_server_refuses_origin_null`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `o != "null" && !local_name(..)` in the server's check → the test fails (404 instead of 403)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Origin check no longer lets `null` through: it must name this computer and AudioCraft's port like any other origin.. Test: `mcp::tests::only_this_computer_names_pass`
 - **Note:** earlier check, 2026-12-16: mutation: an `Origin: null` accepted again → `mcp::tests::only_this_computer_names_pass` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `!local_name(o, port, true)` -> `o != "null" && !local_name(o, port, true)`: the test calls `local_name` only
@@ -370,7 +374,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 501. set_automation and set_curve mark the session changed when nothing changed (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test runs `set_curve` twice through `mcp_call`: the second leaves the session saved. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `s.touch()` before `session_push("Assistant: Keyframe Curve")` → the test fails at "the same curve again: not marked modified"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): set_automation and set_curve leave the touch to `session_push`, which marks the session changed only when it records a step.. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
 - **Note:** earlier check, 2026-12-16: mutation: set_automation marking the session changed again → `issue501_the_same_automation_again_leaves_the_session_saved` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: insert `s.touch();` before `self.session_push("Assistant: Keyframe Curve")`: `set_curve` is untested
@@ -522,7 +528,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 373. Cached peaks ignore the "clip float files on open" setting (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test goes through `peakcache::store` and `load`, which read the setting themselves (a thread-local test override inside `prefs::clip_float_on_open`, so parallel tests are untouched). Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `cache_file_with(path, false)` in `cache_file` → the test fails at "the setting turned on: the old peaks are not used"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The peak cache key (`cache_file_with`) holds the "clip float files on open" setting with the path, size and modification time.. Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
 - **Note:** earlier check, 2026-12-16: mutation: the cache key without the clip setting → `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `cache_file_with(path, crate::prefs::clip_float_on_open())` -> `cache_file_with(path, false)`
@@ -530,7 +538,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 409. A video export can write over the source video it is reading (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a test runs `video::mux_audio_with` with the output named as the source and as its half-written name: refused, the source unchanged. Test: `video::tests::issue409_an_export_over_its_source_is_refused`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `if export_reads_its_target(video, out)` → `if false` → the test fails (the export runs)
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The half-written file carries the process id (`<stem>.partial-<pid>.<ext>`), and `mux_audio_with` refuses when the source video is the target or the half-written file (`export_reads_its_target`).. Test: `issue409_an_export_never_writes_over_its_source`
 - **Note:** earlier check, 2026-12-16: mutation: `export_reads_its_target` always false → `issue409_an_export_never_writes_over_its_source` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `if export_reads_its_target(video, out) {` -> `if false {`: no test reaches the refusal in `mux_audio_with`
@@ -630,7 +640,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test renders through `tract::render` with an intonation rising past a cycle per sample and checks the voice still sounds at the top (tail against head energy: 0.98 with the fix, 0.04 without). Test: `issue424_the_glottal_phase_always_wraps`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `phase += f0 * dt; if phase >= 1.0 { phase -= 1.0; }` → the test fails at "the voice still sounds at the top of the rise"
 - **Fixed:** 2026-12-13, 0.32.12: The glottal phase moves through `tract::advance_phase`, which wraps with `rem_euclid` (a non-finite step restarts the cycle). Test: `issue424_the_glottal_phase_always_wraps`
 - **Note:** earlier check, 2026-12-16: mutation: `advance_phase` without the wrap → `issue424_the_glottal_phase_always_wraps` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `phase = advance_phase(phase, f0 * dt);` -> `phase += f0 * dt; if phase >= 1.0 { phase -= 1.0; }`: rendering isn't run
@@ -846,7 +858,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 356. Six new commands are on no menu and have no shortcut (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test also opens the Diagnostics panel's menu from its tab and counts Scan and Repair All there (the panel has buttons of the same names). Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the Diagnostics menu's Scan and Repair All entries deleted → the test fails at "Scan on the Diagnostics menu"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Effects Rack panel menu has Copy, Cut, Paste and Remove Effects, and the Diagnostics panel menu Scan and Repair All, run as commands.. Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
 - **Note:** earlier check, 2026-12-16: mutation: the Effects Rack panel menu without its four commands → `issue356_rack_and_diagnostics_commands_are_on_a_menu` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete the Diagnostics menu's Scan and Repair All entries: the test opens only the Effects Rack menu
@@ -854,7 +868,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 432. Dragging keyframes past one another scrambles their curve handles (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a real keyframe drag in the Multitrack view on an envelope that came in out of order; each keyframe keeps its handles. (In a drag of a sorted envelope the clamps already keep the order, so only out-of-order input reaches the sort.) Test: `issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `env.sort_by(..)` instead of `sort_keys_with_handles` → the test fails at "the keyframe at 3 s keeps its handles"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): After a keyframe drag the keyframes are sorted with their handles (`keys::sort_keys_with_handles`).. Test: `issue432_reordered_keyframes_keep_their_handles`
 - **Note:** earlier check, 2026-12-16: mutation: `sort_keys_with_handles` doing nothing → `issue432_reordered_keyframes_keep_their_handles` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `sort_keys_with_handles(env, hs);` -> `env.sort_by(|a, b| a.0.total_cmp(&b.0));`
@@ -862,7 +878,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): `theme::sync_title_bar` (called every frame) returns whether it re-coloured; the test changes Brightness and Saturation (a thread-local test override inside `adjust_now`) and checks each re-colours. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `title_key(theme_kind(), 0.0, 1.0)` in `sync_title_bar` → the test fails at "Brightness changed: re-coloured"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The title bar's stored key is `theme::title_key` (theme, Brightness and Saturation bits), so a Brightness or Saturation change repaints it.. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
 - **Note:** earlier check, 2026-12-16: mutation: `title_key` of the theme alone → `issue458_the_title_bar_follows_brightness_and_saturation` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `title_key(theme_kind(), b, s)` -> `title_key(theme_kind(), 0.0, 1.0)` (Windows title bar)
@@ -870,7 +888,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 544. Dragging a keyframe on a plug-in setting's lane can crash on a NaN range (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a real drag of two picked keyframes up past the top (each moves by the change, so only `fit_key_value` limits the higher one). Test: `issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `env[j] = (t, val)` → the test fails at "the values stay in the lane's range" ([(1.0, 15.0), ...])
 - **Fixed:** 2026-12-13, 0.32.12: A dragged keyframe's value is limited by `keys::fit_key_value` through `audio::fit`; `theme::knob_angle` refuses a NaN range too. Test: `issue544_a_nan_lane_range_never_panics`
 - **Note:** earlier check, 2026-12-16: mutation: `fit_key_value` with `clamp` again → `issue544_a_nan_lane_range_never_panics` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `env[j] = (t, fit_key_value(v.kind, val));` -> `env[j] = (t, val);`: the keyframe drag is not exercised
@@ -1125,7 +1145,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 ### - [ ] 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
 
 - **Status:** Open
-- **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13)
+- **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13); #356, #373, #397, #409, #424, #432, #458, #501, #511, #544 (0.36.14)
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: 25 of the 27 undos listed on 2026-12-18 left their item's test green, as did #730's drag call (#511 needed a static flag to compile); each item is back in this list as Fixed in part, see #737. #530 is proven after all (`issue665_a_played_fade_follows_the_smoothing_setting` fails). #523 could not be undone in a test (the file dialog can't run in one) and stays in FIXED.md, its call sites untested.
 

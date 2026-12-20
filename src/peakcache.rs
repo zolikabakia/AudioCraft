@@ -96,18 +96,31 @@ pub fn decode_for_test(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
     decode(std::io::Cursor::new(bytes), source)
 }
 
-/// ISSUES #373: the same file under both "clip float files on open" settings has two cache
-/// files, so the peaks shown always come from the audio as opened.
+/// ISSUES #373: peaks saved while "clip float files on open" was off are not shown once it is on
+/// (the audio differs), and come back when it is off again. Through `store` and `load`, which read
+/// the setting themselves (set for this test's thread only).
 #[test]
 fn issue373_the_clip_setting_is_part_of_the_cache_key() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::prefs::CLIP_FLOAT_TEST.with(|c| c.set(None));
+        }
+    }
+    let _restore = Restore;
+    let setting = |on: bool| crate::prefs::CLIP_FLOAT_TEST.with(|c| c.set(Some(on)));
     let dir = std::env::temp_dir().join(format!("ac-issue373-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let f = dir.join("loud.wav");
-    std::fs::write(&f, b"RIFF").unwrap();
-    let (a, b) = (cache_file_with(&f, false), cache_file_with(&f, true));
-    assert!(a.is_some() && b.is_some());
-    assert_ne!(a, b, "two entries, one per setting");
-    assert_eq!(cache_file_with(&f, true), b, "and the same one again for the same setting");
+    let data = AudioData { rate: 8000, ch: vec![(0..8000).map(|i| (i as f32 * 0.01).sin() * 1.5).collect()] };
+    crate::audio::save_wav(&f, &data, 32, true).expect("written");
+    setting(false);
+    store(&f, &data, &Peaks::build_whole(&data));
+    assert!(load(&f, &data).is_some(), "(saved and read back)");
+    setting(true);
+    assert!(load(&f, &data).is_none(), "the setting turned on: the old peaks are not used");
+    setting(false);
+    assert!(load(&f, &data).is_some(), "and off again: they are");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
