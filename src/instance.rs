@@ -84,13 +84,16 @@ fn parse(line: &str, token: &str) -> Option<Request> {
     if list.len() > MAX_PATHS {
         return None;
     }
-    let paths: Vec<PathBuf> = list
-        .iter()
-        .filter_map(|p| p.as_str())
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .collect();
+    // every entry an absolute path, or the whole request is refused (the new start then opens
+    // them all itself): one left out was dropped without a word (ISSUES #379)
+    let mut paths: Vec<PathBuf> = Vec::with_capacity(list.len());
+    for p in list {
+        let p = PathBuf::from(p.as_str().filter(|p| !p.is_empty())?);
+        if !p.is_absolute() {
+            return None;
+        }
+        paths.push(p);
+    }
     (!paths.is_empty()).then_some(Request::Open(paths))
 }
 
@@ -187,10 +190,10 @@ fn hand_over_to(info: &serde_json::Value, files: &[PathBuf]) -> bool {
         return false;
     };
     // absolute paths: the running AudioCraft has its own working folder
-    let abs: Vec<PathBuf> = files
-        .iter()
-        .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
-        .collect();
+    // (one that can't be made absolute: this start opens them all itself, ISSUES #379)
+    let Ok(abs) = files.iter().map(std::path::absolute).collect::<Result<Vec<PathBuf>, _>>() else {
+        return false;
+    };
     // let the running AudioCraft come to the front (Windows only lets the program the person
     // just started hand that on)
     #[cfg(windows)]
@@ -233,6 +236,15 @@ fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<Pat
         active.fetch_add(1, Ordering::Relaxed);
         let (tx, wake, mine, token, proof) = (tx.clone(), wake.clone(), active.clone(), token.clone(), proof.clone());
         let spawned = std::thread::Builder::new().name("open-files-conn".into()).spawn(move || {
+            // the slot comes back however this ends: a panic in here (the wake-up on a window
+            // being torn down) kept it, and after four every hand-over was told "no" (ISSUES #382)
+            struct Slot(Arc<AtomicUsize>);
+            impl Drop for Slot {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
+            let _slot = Slot(mine);
             let mut line = read_line_by(&s, Instant::now() + READ);
             let _ = s.set_write_timeout(Some(READ));
             // a challenge first: answered with the proof's hash, then the request follows
@@ -257,7 +269,6 @@ fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<Pat
                     let _ = s.write_all(b"no\n");
                 }
             }
-            mine.fetch_sub(1, Ordering::Relaxed);
         });
         if spawned.is_err() {
             // (the closure and its count went with the failed spawn)
@@ -403,6 +414,15 @@ pub fn listen_early() -> Claimed {
 /// Listen on this computer, record this AudioCraft in `path` (unless another running one is
 /// recorded there) and pass every path handed over to the returned receiver, calling `wake`.
 fn start_at(path: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Receiver<Vec<PathBuf>>, Claimed> {
+    start_at_with(path, wake, |serve| std::thread::Builder::new().name("open-files".into()).spawn(serve).map(|_| ()))
+}
+
+/// `start_at` with the way its serving thread is started given (a test gives one that fails).
+fn start_at_with(
+    path: &Path,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+) -> Result<Receiver<Vec<PathBuf>>, Claimed> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| Claimed::Failed)?;
     let port = listener.local_addr().map_err(|_| Claimed::Failed)?.port();
     let (token, proof) = (crate::mcp::new_token(), crate::mcp::new_token());
@@ -414,7 +434,12 @@ fn start_at(path: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Receiver<V
         Claimed::Ours => {}
         other => return Err(other),
     }
-    let _ = std::thread::Builder::new().name("open-files".into()).spawn(move || serve(listener, token, proof, tx, wake));
+    // no thread to serve: the record goes again (it named a listener that never answers, so
+    // every later start waited for it; ISSUES #381)
+    if spawn(Box::new(move || serve(listener, token, proof, tx, wake))).is_err() {
+        forget_at(path);
+        return Err(Claimed::Failed);
+    }
     Ok(rx)
 }
 
@@ -503,6 +528,53 @@ mod tests {
         (serde_json::json!({ "port": port, "token": token, "proof": proof }), rx)
     }
 
+    /// ISSUES #382: a connection whose handling panics (here its wake-up) still gives back its
+    /// place: more hand-overs than `MAX_CONNECTIONS` in a row are all taken.
+    #[test]
+    fn a_panicking_connection_gives_back_its_place() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || serve(listener, "tok".into(), "proof-2".into(), tx, Arc::new(|| panic!("the wake-up failed (on purpose)"))));
+        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-2" });
+        let f = std::env::temp_dir().join("z.sesx");
+        for i in 0..MAX_CONNECTIONS + 2 {
+            // (each handler ends, by its panic, right after answering)
+            let start = Instant::now();
+            let mut taken = hand_over_to(&info, std::slice::from_ref(&f));
+            while !taken && start.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(20));
+                taken = hand_over_to(&info, std::slice::from_ref(&f));
+            }
+            assert!(taken, "hand-over {i} is taken");
+            assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        }
+    }
+
+    /// ISSUES #381: when the thread that would answer can't be started, no record is left that
+    /// names its listener (every later start waited for it).
+    #[test]
+    fn a_listener_that_cannot_start_leaves_no_record() {
+        let dir = crate::tests::TestDir::new("instance-nothread");
+        let _ = std::fs::create_dir_all(&*dir);
+        let p = dir.join("instance.json");
+        let r = start_at_with(&p, Arc::new(|| {}), |_| Err(std::io::Error::other("no threads left (on purpose)")));
+        assert_eq!(r.err(), Some(Claimed::Failed));
+        assert!(!p.exists(), "no record names it");
+    }
+
+    /// ISSUES #508: the settings folder (where `instance.json` and its token go) comes only from
+    /// an absolute APPDATA or HOME: a relative one is ignored, not the working folder used.
+    #[test]
+    fn the_record_never_goes_to_a_relative_folder() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| std::ffi::OsString::from(v));
+        let home = if cfg!(windows) { r"C:\Users\someone" } else { "/home/someone" };
+        assert_eq!(crate::prefs::config_dir_from(&env(&[("HOME", ".")])), None, "HOME=. is no settings folder");
+        assert_eq!(crate::prefs::config_dir_from(&env(&[("APPDATA", "rel")])), None, "nor a relative APPDATA");
+        let leaked: &'static [(&'static str, &'static str)] = Box::leak(vec![("APPDATA", "rel"), ("HOME", home)].into_boxed_slice());
+        assert_eq!(crate::prefs::config_dir_from(&env(leaked)), Some(PathBuf::from(home).join(".config").join("AudioCraft")), "a relative APPDATA gives way to an absolute HOME");
+    }
+
     /// The listener and the hand-over talk over this computer only.
     #[test]
     fn a_listener_takes_a_hand_over() {
@@ -517,12 +589,21 @@ mod tests {
     #[test]
     fn only_absolute_paths_and_never_too_many() {
         let abs = std::env::temp_dir().join("y.sesx");
+        // one relative path among them: the whole request is refused, not that path dropped
+        // without a word (ISSUES #379)
         let line = request_line("t", &[PathBuf::from("x.sesx"), abs.clone()]);
-        assert_eq!(parse_request(&line, "t"), Some(vec![abs.clone()]));
+        assert_eq!(parse_request(&line, "t"), None);
+        assert_eq!(parse_request(&request_line("t", std::slice::from_ref(&abs)), "t"), Some(vec![abs.clone()]));
+        // and the running listener answers such a request "no" (its start opens them itself)
+        let (info, rx) = running("t", "p");
+        let blank = format!("{}\n", serde_json::json!({ "token": "t", "open": [abs.to_string_lossy(), ""] }));
+        assert!(!ask(&info, &blank, WAIT), "a request with a blank entry is refused");
+        assert!(!ask(&info, &request_line("t", &[abs.clone(), PathBuf::from("rel.wav")]), WAIT), "and one with a relative path");
+        assert!(rx.try_recv().is_err(), "nothing was opened");
         assert_eq!(parse_request(&request_line("t", &[PathBuf::from("x.sesx")]), "t"), None);
         let many: Vec<PathBuf> = (0..300).map(|i| std::env::temp_dir().join(format!("{i}.wav"))).collect();
         assert_eq!(parse_request(&request_line("t", &many), "t"), None);
-        let (info, _rx) = running("t", "p");
+        let (info, _rx2) = running("t", "p");
         assert!(!hand_over_to(&info, &many), "the new start opens them itself");
     }
 

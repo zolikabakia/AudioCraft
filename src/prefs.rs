@@ -678,9 +678,15 @@ pub fn config_dir() -> Option<PathBuf> {
             std::env::temp_dir().join(format!("audiocraft-test-config-{}", std::process::id())),
         );
     }
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    config_dir_from(&|k| std::env::var_os(k))
+}
+
+/// `config_dir` with the environment given (the tests give their own). Only an absolute
+/// `APPDATA` or `HOME` counts: a relative one put the settings and `instance.json` (its token
+/// and proof) in the working folder, perhaps a shared one (ISSUES #508).
+pub fn config_dir_from(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let abs = |k: &str| env(k).map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = abs("APPDATA").or_else(|| abs("HOME").map(|h| h.join(".config")))?;
     Some(base.join("AudioCraft"))
 }
 

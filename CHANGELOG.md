@@ -9,6 +9,17 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.28 (2026-12-20)
+
+### Fixed
+- **Opening files in the AudioCraft already running** (a double-click while it is open): a
+  hand-over that fails inside no longer blocks the later ones, a request with one unusable path
+  is refused whole (the files open in the new start instead of one vanishing), and a listener
+  that couldn't start leaves no record that would make every later start wait
+  (ISSUES #382, #379, #381).
+- **The settings folder** is never a relative folder taken from APPDATA or HOME, so the
+  hand-over record with its token can't land in the working folder (#508).
+
 ## 0.36.27 (2026-12-20)
 
 ### Fixed

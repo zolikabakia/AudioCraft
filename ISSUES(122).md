@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 54 open, 9 fixed in part, 59 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 50 open, 9 fixed in part, 63 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -18,12 +18,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Fixed | 2026-12-14 | 2026-12-20 |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
-| 379 | Security and network | Low | A hand-over can drop some of its files without a word | Open | 2026-12-08 |  |
+| 379 | Security and network | Low | A hand-over can drop some of its files without a word | Fixed | 2026-12-08 | 2026-12-20 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 381 | Security and network | Low | `instance.json` can name a listener that never answers | Open | 2026-12-08 |  |
-| 382 | Security and network | Low | A connection thread that panics never gives back its slot | Open | 2026-12-08 |  |
+| 381 | Security and network | Low | `instance.json` can name a listener that never answers | Fixed | 2026-12-08 | 2026-12-20 |
+| 382 | Security and network | Low | A connection thread that panics never gives back its slot | Fixed | 2026-12-08 | 2026-12-20 |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
-| 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Open | 2026-12-09 |  |
+| 508 | Security and network | Low | instance.json (token and proof) can be written outside the private folder | Fixed | 2026-12-09 | 2026-12-20 |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
@@ -222,9 +222,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call `instance::forget()` in `main` once `run_native` returns (always, or on an error), and say which files were not opened. **Test:** hard to reach in a test; a code review of `main`'s ending.
 
-### - [ ] 379. A hand-over can drop some of its files without a word (Low)
+### - [x] 379. A hand-over can drop some of its files without a word (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.28: a hand-over request with any entry that is not an absolute path (blank, relative, not text) is refused whole, so the new start opens all its files itself, and the sender gives up when it can't make a path absolute. Test: `instance::tests::only_absolute_paths_and_never_too_many` (now also a real listener answering "no" to a request with a blank entry and to one with a relative path)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old filter that dropped such entries → the test fails (the request was taken with one path left out); the sender's part is checked by reading (the listener refuses a blank path either way)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
@@ -242,9 +244,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-### - [ ] 381. `instance.json` can name a listener that never answers (Low)
+### - [x] 381. `instance.json` can name a listener that never answers (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.28: when the serving thread can't be started the record is removed again and the start reports it failed (`start_at_with`, which `start_at` runs with the real thread start). Test: `instance::tests::a_listener_that_cannot_start_leaves_no_record`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the failed start ignored → the test fails (Ours, and the record left)
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-14, still present; a failed spawn now drops the listener, so later starts get "connection refused" rather than the 6 s wait (max review of 78cddadd..de21ae5e)
 
@@ -252,9 +256,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** spawn the thread first and claim only when it started, or forget the record when the spawn fails. **Test:** a failed spawn leaves no record.
 
-### - [ ] 382. A connection thread that panics never gives back its slot (Low)
+### - [x] 382. A connection thread that panics never gives back its slot (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.28: each hand-over connection gives its place back from a drop guard made at the start of its thread, so a panic in it (the wake-up on a window being torn down) no longer keeps the place. Test: `instance::tests::a_panicking_connection_gives_back_its_place` (a real listener whose wake-up panics, six hand-overs in a row)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the HEAD code (the count given back only at the end) → the test fails at "hand-over 4 is taken"
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
@@ -272,9 +278,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** stop the listener (a 'closing' flag the serve thread checks to answer 'no') before or with `forget()`. **Test:** with the flag set, a hand-over returns false.
 
-### - [ ] 508. instance.json (token and proof) can be written outside the private folder (Low)
+### - [x] 508. instance.json (token and proof) can be written outside the private folder (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.28: the settings folder (and so `instance.json` with its token and proof) comes only from an absolute APPDATA or HOME (`prefs::config_dir_from`, which `config_dir` runs outside the tests); a relative one is ignored. Test: `instance::tests::the_record_never_goes_to_a_relative_folder`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the absolute check removed → the test fails (HOME=. gives .\\.config\\AudioCraft)
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
