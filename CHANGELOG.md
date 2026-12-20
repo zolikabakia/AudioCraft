@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.21 (2026-12-20)
+
+### Fixed
+- **Looping with an effect that delays the sound on the Master**: a track's volume, pan and
+  Mute automation after the loop's end no longer mutes or turns down the start of each repeat
+  (ISSUES #483).
+
 ## 0.36.20 (2026-12-20)
 
 ### Fixed

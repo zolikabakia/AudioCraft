@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 61 open, 13 fixed in part, 48 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 60 open, 13 fixed in part, 49 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,7 +11,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 352 | Audio engine | Medium | Live automation of effects that hold lists still copies them on the audio thread | Fixed in part | 2026-12-08 | 2026-12-09 |
-| 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Open | 2026-12-09 |  |
+| 483 | Audio engine | Low | On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end | Fixed | 2026-12-09 | 2026-12-20 |
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
@@ -146,9 +146,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** send at most one request per slot at a time (then the latest values), and put an effect that comes back stale into `spares[i]` instead of dropping it. **Test:** a ramping band-gain lane over many blocks: no allocation on the audio thread after the first.
 
-### - [ ] 483. On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end (Low)
+### - [x] 483. On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.21: `render_mix`'s fader loop reads the track's volume and pan (`t.gains`), its volume automation and its Mute lane at the loop-wrapped time, as the audio and the effect lanes are. Test: `issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start` (a latent effect on the Master, a Mute lane and a volume drop from the loop's end, three passes of the loop through `render_mix`)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the unwrapped time again (the test written and run before the fix) → the test fails ("pass 1: the click near the loop's start is heard (0, ...)")
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Re-checked:** 2026-12-14, still present (session.rs:2718-2726) (max review of 78cddadd..de21ae5e)
 

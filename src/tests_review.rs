@@ -2090,6 +2090,54 @@ fn item309_loop_read_ahead_takes_lanes_from_the_loop_start() {
     }
 }
 
+/// ISSUES #483: on a loop with a latent effect on the Master (the tracks are read ahead by its
+/// latency), the read-ahead past the loop's end takes the fader, pan and Mute automation at the
+/// loop's start too: a Mute lane that turns on at the loop's end never mutes the repeats.
+#[test]
+fn issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::session::{ChainCache, Session, render_mix};
+    let rate = 48000u32;
+    let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
+    d.ch[0][300] = 1.0;
+    let data = std::sync::Arc::new(d);
+    let mut s = Session::new("loop", rate, 1);
+    s.tracks[0].clips.push(crate::session::Clip {
+        id: 1, file_id: 1, name: "click".into(), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
+        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(),
+        auto_in: true, auto_out: true, curves: Default::default(),
+    });
+    let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
+    s.master.rack.push(EffectSlot::new(latent));
+    let (ls, le) = (0.0, 0.25);
+    // the track's volume drops and its Mute turns on at the loop's end
+    s.tracks[0].vol_env = vec![(0.0, 0.0), (le, 0.0), (le + 1e-4, -60.0), (1.0, -60.0)];
+    let mut mix = s.snapshot(&|_| Some(data.clone()));
+    mix.tracks[0].extra.mute = vec![(0.0, 0.0), (le, 0.0), (le + 1e-4, 1.0), (1.0, 1.0)];
+    let mut cache = ChainCache::default();
+    cache.out_channels = 2;
+    cache.sync(&mix, rate as f32);
+    assert!(cache.master.1.latency() > 600, "(the Master holds the sound back: {} frames)", cache.master.1.latency());
+    cache.loop_range = Some((ls, le));
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    cache.preroll(&mix, rate as f32, ls, &mut tmp, &mut peaks);
+    let block = 512usize;
+    let len = ((le - ls) * rate as f64) as usize;
+    let lat = cache.master.1.latency();
+    for pass in 0..3 {
+        let mut heard = vec![];
+        let mut done = 0;
+        while done < len {
+            let n = block.min(len - done);
+            render_mix(&mix, &mut cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
+            heard.extend_from_slice(&out[0][..n]);
+            done += n;
+        }
+        let peak = heard.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.3, "pass {pass}: the click near the loop's start is heard ({peak}, Master latency {lat})");
+    }
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

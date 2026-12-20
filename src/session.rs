@@ -2756,9 +2756,18 @@ pub fn render_mix(
             track_peaks[ti] = [0.0; 2];
             continue;
         }
+        // on a loop, the read-ahead past its end takes the fader, pan and Mute automation at
+        // its start, as the audio and the effect lanes do (ISSUES #483)
+        let wrap = cache.loop_range;
+        let at = |x: f64| -> f64 {
+            match wrap {
+                Some((ls, le)) if le > ls && x >= le => ls + (x - le).rem_euclid(le - ls),
+                _ => x,
+            }
+        };
         let mut pk = [0.0f32; 2];
         for i in 0..n {
-            let tt = t0 + i as f64 * dt;
+            let tt = at(t0 + i as f64 * dt);
             let (gl, gr) = if pre { t.gains(tt) } else { (1.0, 1.0) };
             let ag = if pre {
                 automation_gain(&t.vol_env, tt, t.automation)
