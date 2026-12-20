@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 58 open, 13 fixed in part, 51 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 57 open, 13 fixed in part, 52 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -77,7 +77,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Fixed | 2026-12-09 | 2026-12-20 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
-| 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
+| 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Fixed | 2026-12-09 | 2026-12-20 |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Fixed | 2026-12-09 | 2026-12-20 |
 | 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-20 |
@@ -822,9 +822,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** rebuild with the full held modifiers and the real key, or turn off egui-winit's clipboard shortcuts. **Test:** a binding on Alt+Shift+Delete runs its own command.
 
-### - [ ] 629. Generate Speech can add the wrong text as a file, or drop an Add (Low)
+### - [x] 629. Generate Speech can add the wrong text as a file, or drop an Add (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.24: a Generate Speech request made while one is spoken waits in a queue (at most 8) with its own action instead of replacing the running job's; when the job ends the waiting ones start in turn (the same text with another action comes from the finished result at once). Test: `issue629_speech_requests_keep_their_own_action` (through `speech_start` and `speech_poll`, which the dialog's buttons and the frame loop call)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old overwrite of the running job's action → the test fails at "and then previewed"
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/extras.rs:942`: while a job runs, a new request only overwrites `speech_then`, so the finishing job (the old text) is used for the newest button press; Preview stays enabled while busy. Example: Add text A, change to B and Preview while A runs: A is only previewed and nothing is added.

@@ -2138,6 +2138,37 @@ fn issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start() {
     }
 }
 
+/// ISSUES #629: each Generate Speech request keeps its own action. While an Add of text A is
+/// spoken, a Preview of A and an Add of other (here blank) text are pressed: A is still added,
+/// then previewed (from the finished result), then the other text's own Add runs in its turn.
+/// (Nothing is spoken for real: the running job is a stand-in channel, and blank text is refused
+/// before any speech engine starts.)
+#[test]
+fn issue629_speech_requests_keep_their_own_action() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let a = crate::dsp::gen_tone(16_000, 1, 0.5, 300.0, crate::dsp::Wave::Sine, -12.0);
+    let key = |t: &str| crate::extras::hash_of(&[t, "v", "0", "0.00"]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.extra.speech_job = Some((key("A"), rx));
+    h.app.extra.speech_then = 2; // Add A is being spoken
+    let files_before = h.app.files.len();
+    h.app.speech_start("A", "v", 0, 0.0, 1); // Preview A
+    h.app.speech_start("   ", "v", 0, 0.0, 2); // Add other text
+    tx.send(Ok(a.clone())).unwrap();
+    h.app.speech_poll();
+    assert_eq!(h.app.files.len(), files_before + 1, "A is added, as its own press asked");
+    assert_eq!(h.app.files.last().map(|f| f.data.frames()), Some(a.frames()));
+    assert!(h.app.engine.lock().files_preview.is_some(), "and then previewed");
+    // the other text's Add runs in its turn (refused here: blank)
+    let start = std::time::Instant::now();
+    while h.app.extra.speech_job.is_some() && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.app.speech_poll();
+    }
+    assert!(h.app.extra.speech_status.contains("Type the words"), "the next request ran: {}", h.app.extra.speech_status);
+    assert_eq!(h.app.files.len(), files_before + 1, "and added nothing else");
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

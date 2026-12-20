@@ -127,6 +127,10 @@ pub struct Extras {
     pub speech_result: Option<(u64, Arc<AudioData>)>,
     /// What to do when the running speech job finishes: 1 preview, 2 insert.
     pub speech_then: u8,
+    /// Requests made while a job ran (text, voice, rate, pitch, then), each with its own action,
+    /// started in turn: a new one only replaced the running job's action, so its text was used
+    /// for the newest press and an Add could be lost (ISSUES #629).
+    pub speech_queue: std::collections::VecDeque<(String, String, i32, f32, u8)>,
     pub speech_status: String,
     pub batch: Option<BatchRun>,
     pub batch_lines: Vec<String>,
@@ -291,6 +295,7 @@ impl Default for Extras {
             speech_job: None,
             speech_result: None,
             speech_then: 0,
+            speech_queue: Default::default(),
             speech_status: String::new(),
             batch: None,
             batch_lines: vec![],
@@ -387,6 +392,9 @@ pub fn input_channels(name: &str) -> [usize; 2] {
         [0, 1]
     }
 }
+
+/// Speech requests that may wait while one is spoken.
+const SPEECH_QUEUE_MAX: usize = 8;
 
 pub fn hash_of(parts: &[&str]) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -976,8 +984,16 @@ impl App {
                 self.speech_finish(d, then);
                 return;
             }
-        if self.extra.speech_job.is_some() {
-            self.extra.speech_then = then;
+        if let Some((running, _)) = &self.extra.speech_job {
+            // the same press again changes nothing; anything else waits its turn (the same text
+            // with another action then comes from the finished result at once)
+            if !(*running == key && self.extra.speech_then == then) {
+                if self.extra.speech_queue.len() >= SPEECH_QUEUE_MAX {
+                    self.extra.speech_queue.pop_back();
+                }
+                self.extra.speech_queue.push_back((text.to_string(), voice.to_string(), rate, pitch, then));
+                self.extra.speech_status = "Speaking... (the next one waits)".into();
+            }
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -1019,7 +1035,13 @@ impl App {
                 self.extra.speech_job = None;
                 self.extra.speech_status = "The speech engine stopped unexpectedly.".into();
             }
-            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Empty) => return,
+        }
+        // the requests that waited, in turn (one that finishes at once lets the next go)
+        while self.extra.speech_job.is_none()
+            && let Some((text, voice, rate, pitch, then)) = self.extra.speech_queue.pop_front()
+        {
+            self.speech_start(&text, &voice, rate, pitch, then);
         }
     }
 

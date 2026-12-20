@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.24 (2026-12-20)
+
+### Fixed
+- **Generate Speech**: pressing Add or Preview while speech is still being made no longer
+  changes what the running one does; each press is done in turn with its own text (ISSUES #629).
+
 ## 0.36.23 (2026-12-20)
 
 ### Fixed
