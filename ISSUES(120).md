@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 120 open issues** (0 High, 18 Medium, 102 Low; 70 open, 50 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-20: 120 open issues** (0 High, 18 Medium, 102 Low; 65 open, 46 fixed in part, 9 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -80,21 +80,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
-| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed in part | 2026-12-17 | 2026-12-18 |
-| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed in part | 2026-12-17 | 2026-12-18 |
-| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed in part | 2026-12-17 | 2026-12-18 |
-| 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed in part | 2026-12-08 | 2026-12-17 |
+| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-20 |
+| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-20 |
+| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed | 2026-12-17 | 2026-12-20 |
+| 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed | 2026-12-08 | 2026-12-20 |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Open | 2026-12-20 |  |
-| 739 | Interface | Low | A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) | Open | 2026-12-20 |  |
-| 742 | Interface | Medium | An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) | Open | 2026-12-20 |  |
-| 743 | Interface | Low | With Preferences open, a track-header drag writes the settings file on every frame | Open | 2026-12-20 |  |
-| 744 | Interface | Low | Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) | Open | 2026-12-20 |  |
+| 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Fixed | 2026-12-20 | 2026-12-20 |
+| 739 | Interface | Low | A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) | Fixed | 2026-12-20 | 2026-12-20 |
+| 742 | Interface | Medium | An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) | Fixed | 2026-12-20 | 2026-12-20 |
+| 743 | Interface | Low | With Preferences open, a track-header drag writes the settings file on every frame | Fixed | 2026-12-20 | 2026-12-20 |
+| 744 | Interface | Low | Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) | Fixed | 2026-12-20 | 2026-12-20 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -794,7 +794,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
 
-- **Status:** Fixed in part, see #742
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#742) is fixed. Tests: `issue731_an_escape_for_another_window_keeps_preferences`, `issue742_an_escape_with_focus_left_in_preferences_keeps_it`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #742
 - **Fixed:** 2026-12-18, 0.36.12: Preferences counts a raw Escape only when a field of it has the focus, craft closed it, or it is craft's top layer (`cw::tool_window_on_top`, from the id each tool window records). Test: `issue731_an_escape_for_another_window_keeps_preferences`
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the raw Escape counted again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
@@ -806,7 +808,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
 
-- **Status:** Fixed in part, see #744
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#744, and #743) is fixed; the test now goes through a real track-header drag instead of a hand-made save. Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the merge skipped → the test fails at "Preferences doesn't undo it"
 - **Fixed:** 2026-12-18, 0.36.12: each frame Preferences compares the live settings with what it left last frame (`extra.prefs_shown`); fields changed elsewhere (`prefs::changed_fields`) go into its copy and into `prefs_before` (`prefs::take_fields`), and the confirmed settings with them are saved. Test: `issue732_changes_made_elsewhere_survive_preferences` (also: idle frames save nothing)
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the merge skipped → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
@@ -818,7 +822,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
 
-- **Status:** Fixed in part, see #738
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#738) is fixed; the drag is now tested through the Multitrack view. Test: `issue738_trim_drags_keep_edits_made_during_them`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #738
 - **Fixed:** 2026-12-18, 0.36.12: `Session::restore_clips` puts back only what a trim changes (start, offset, length, fades and the shifted envelopes); `MultiDrag::trim_from` takes the snapshot again when the history moves or the group changes, and the snapshot is cleared when the drag ends. Test: `issue733_a_trim_drag_keeps_other_changes`
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the whole clip put back again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
@@ -830,7 +836,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: the drag itself is now tested (#737's point): a grouped clip's left trim out and back through the Multitrack view. Test: `issue738_trim_drags_keep_edits_made_during_them`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `s.restore_clips(..)` removed from `MultiDrag::trim_from` → the test fails at "out and back: the group is in step again"
 - **Fixed:** 2026-12-17, 0.36.10: a trim drag keeps its group as it was when it began (`MultiDrag::trim_origin`, `Session::group_snapshot`) and each frame works from there (`restore_clips`, then the group trim). Test: `issue344_a_trim_out_and_back_keeps_the_group`
 - **Note:** earlier check, 2026-12-17: mutation: `restore_clips` doing nothing → the test fails (the drag's use of it by code review)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `s.restore_clips(&self.multi_drag.trim_origin);` (and the snapshot at :4247, :4251): the drag is not exercised
@@ -884,9 +892,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `w.repair_weights();`: `Workspaces::load` returns the default under `cfg!(test)`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
-### - [ ] 738. A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) (Medium)
+### - [x] 738. A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: a trim drag no longer compares history positions: it remembers what it left after its own last frame (`MultiDrag::trim_left`) and takes its snapshot again when the clips' trim fields differ from that (`Session::trim_fields_match`), whatever the history did. Test: `issue738_trim_drags_keep_edits_made_during_them` (left and right trim drags through the Multitrack view, history full, an assistant move and gain mid-drag, an Undo mid-drag)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the difference check removed from `MultiDrag::trim_from` → the test fails at "the assistant's move and gain stay"
 - **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
 - **Note:** 2026-12-20: part 7 of the same review: `issue733_a_trim_drag_keeps_other_changes` calls `MultiDrag::trim_from` by hand with positions it picks (0, then 1); it never runs the drag in `ui_multi.rs` (the mouse-down snapshot, the per-frame calls passing `session_hist_pos`, the clear at the end) and never a right trim. This fix's test should drive left and right trim drags through the Multitrack harness with a real assistant edit and an Undo mid-drag
 
@@ -894,36 +904,44 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** Compare a counter that only goes up (bumped on every history push, Undo and Redo), or `s.hist_state()` / the session revision, instead of the position. **Test:** Fill the history to `history_limit()`, start a trim drag, push an assistant edit that moves a group peer, run one more drag frame: the move is kept.
 
-### - [ ] 739. A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) (Low)
+### - [x] 739. A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: `restore_clips` puts the envelopes back only for a left trim (`trim_from(.., left)`), and an envelope changed by anyone else is seen by #738's check, so the snapshot is taken again. Test: `issue738_trim_drags_keep_edits_made_during_them` (a keyframe added during a right-edge trim)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: #738's check removed and the envelopes always put back → the test fails at "the keyframe added mid-trim stays" (with only #738's check removed, it passes there and fails later, so each layer has its own assertion)
 - **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
 
 `src/session.rs:1465`: `Session::restore_clips` copies `env`, `pan_env`, `curves.env_h` and `curves.pan_h` from the snapshot on every frame of every trim, though only a left trim (`shift_env`) changes them; a right trim (`trim_end_to`) never does. An envelope edit made during a right trim (an MCP keyframe add) is undone on the next frame whenever the snapshot is not taken again, which today happens when #738's check misses (full history). Unconfirmed as a separate path: every edit that reaches the session during a drag also moves the history.
 
 **Fix:** Restore the envelopes only for a left trim, or re-apply the shift to the live envelopes instead of overwriting them. **Test:** With #738's setup, a right trim and a volume keyframe added mid-drag: the keyframe is kept.
 
-### - [ ] 742. An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) (Medium)
+### - [x] 742. An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: Preferences counts a raw Escape only when craft closed it or it is the layer on top (`cw::tool_window_on_top`); the focused widget's rectangle no longer counts. Test: `issue742_an_escape_with_focus_left_in_preferences_keeps_it` (the search field keeps the focus while the converter is on top)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the rectangle check (`focus_here`) put back into `esc` → the test fails
 - **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
 
 `src/prefs_ui.rs:463`: `focus_here` is true when last frame's focused widget's rect lies inside `prefs_window_rect`, whatever layer it belongs to. Case 1: Preferences open with the theme changed; the converter (opened from Preferences > Video, centred over it) or Help lies over Preferences; click into its folder or search field and press Escape: that window handles it, and Preferences takes the `escaped` path too, reverting the theme and closing. Case 2: the Video page's button that opens the converter keeps the focus; the Escape that closes the converter also cancels Preferences.
 
 **Fix:** Decide by layer, not geometry: the focused widget's `LayerId` must be Preferences' own, and when craft's top layer is another window ignore `focus_here` (only `!open` or `tool_window_on_top` count). **Test:** Open Preferences, open the converter from it, focus a converter field (and, separately, leave focus on the opening button), send one Escape: Preferences stays open with its edits.
 
-### - [ ] 743. With Preferences open, a track-header drag writes the settings file on every frame (Low)
+### - [x] 743. With Preferences open, a track-header drag writes the settings file on every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: Preferences' per-frame merge only folds outside changes into its copy and `prefs_before`; the file is written by the window that made the change. Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings` (a real track-header drag: nothing written while it runs)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the save put back into the merge → the test fails at "nothing is written while the drag runs"
 - **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
 
 `src/prefs_ui.rs:321`: #732's merge calls `prefs::save(before)` on every frame in which a setting differs from the last frame. The Multitrack track-header drag (`src/ui_multi.rs:3779`) changes `prefs.track_header_w` every frame and itself saves only on release, so a 2 s drag with Preferences open makes about 120 atomic writes on the UI thread (stutter on a slow or redirected profile folder).
 
 **Fix:** In the merge only fold the change into the copy and `prefs_before`; write `prefs_before` to disk where the other window saves (see #744). **Test:** With Preferences open, run several drag frames that change `track_header_w`: no save until release (count saves through a test hook).
 
-### - [ ] 744. Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) (Low)
+### - [x] 744. Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.13: every save of the settings outside Preferences (23 call sites: converter, snap popover, header drag, time format, console, export, MCP...) goes through `App::save_prefs`, which while Preferences is open writes the confirmed settings with that change (and puts the change into Preferences' copy). Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings` (the file is right in the release frame itself)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `save_prefs` writing the live settings → the test fails at "and not Preferences' unconfirmed edit"
 - **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
 
 `src/prefs_ui.rs:316`: the converter, the snap popover (`src/ui_multi.rs:1615`), the shortcut sets, the console and others still call `prefs::save(&self.prefs)` while the live settings hold Preferences' uncommitted values; #732's merge rewrites the file with the confirmed settings only on a later Preferences frame. If AudioCraft quits or crashes before that frame, the file keeps the unconfirmed edit (e.g. a theme), and Cancel can no longer undo it after a restart.
@@ -1107,6 +1125,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 ### - [ ] 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
 
 - **Status:** Open
+- **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13)
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: 25 of the 27 undos listed on 2026-12-18 left their item's test green, as did #730's drag call (#511 needed a static flag to compile); each item is back in this list as Fixed in part, see #737. #530 is proven after all (`issue665_a_played_fade_follows_the_smoothing_setting` fails). #523 could not be undone in a test (the file dialog can't run in one) and stays in FIXED.md, its call sites untested.
 

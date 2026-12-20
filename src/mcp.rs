@@ -969,7 +969,7 @@ impl App {
         let want = if self.prefs.mcp_enabled {
             if self.prefs.mcp_token.len() < 16 {
                 self.prefs.mcp_token = new_token();
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
             }
             Some((self.prefs.mcp_port, self.prefs.mcp_token.clone()))
         } else {

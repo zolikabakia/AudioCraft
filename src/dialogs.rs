@@ -2029,14 +2029,14 @@ impl App {
                                 self.prefs.vst_scan_folders.push(std::path::PathBuf::from(&s));
                                 crate::plugins::set_scan_folds(&self.prefs.vst_scan_folders);
                                 self.hosted = Some(crate::plugins::scan_hosted(true));
-                                crate::prefs::save(&self.prefs);
+                                self.save_prefs();
                             }
                         }
                     if let Some(i) = remove.filter(|i| *i < self.prefs.vst_scan_folders.len()) {
                         self.prefs.vst_scan_folders.remove(i);
                         crate::plugins::set_scan_folds(&self.prefs.vst_scan_folders);
                         self.hosted = Some(crate::plugins::scan_hosted(true));
-                        crate::prefs::save(&self.prefs);
+                        self.save_prefs();
                     }
                 }
                 Dialog::About => {
@@ -2526,7 +2526,7 @@ impl App {
                         .unwrap_or_else(|| crate::dialogs::default_session_folder().into());
                     self.prefs.default_save_mode = 0;
                     self.prefs.default_save_folder = dir.to_string_lossy().to_string();
-                    crate::prefs::save(&self.prefs);
+                    self.save_prefs();
                 }
             }
             Dialog::ConfirmReplaceSession { path, uid } => {
@@ -2597,7 +2597,7 @@ impl App {
                     // "Make this the default path": the folder shown in the popup becomes the default.
                     self.prefs.default_save_mode = 0;
                     self.prefs.default_save_folder = folder.clone();
-                    crate::prefs::save(&self.prefs);
+                    self.save_prefs();
                 }
             }
             Dialog::Effect { effect, .. } => {

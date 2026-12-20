@@ -296,6 +296,24 @@ impl App {
         // (ISSUES #347)
     }
 
+    /// Save the settings after a change made outside Preferences (the converter, the snap
+    /// popover, a track-header drag...). While Preferences is open the file gets the confirmed
+    /// settings (what Cancel goes back to) with that change, never Preferences' unconfirmed edits
+    /// (ISSUES #744); the change goes into Preferences' copy as well (#732).
+    pub fn save_prefs(&mut self) {
+        match (self.prefs_before.as_mut(), self.extra.prefs_shown.as_ref()) {
+            (Some(before), Some(shown)) => {
+                let changed = crate::prefs::changed_fields(shown, &self.prefs);
+                crate::prefs::take_fields(before, &self.prefs, &changed);
+                if let Some(e) = self.prefs_edit.as_mut() {
+                    crate::prefs::take_fields(&mut e.0, &self.prefs, &changed);
+                }
+                crate::prefs::save(before);
+            }
+            _ => crate::prefs::save(&self.prefs),
+        }
+    }
+
     pub fn prefs_window(&mut self, ctx: &egui::Context) {
         // the older single Preferences dialog (opened by "Audio Hardware..." buttons) is now the
         // Audio Hardware page of this window
@@ -311,14 +329,15 @@ impl App {
         // MCP token) go into the window's copy and into what Cancel goes back to, and the file
         // holds the confirmed settings with them: the window's copy undid them the next frame,
         // and their saves wrote Preferences' unconfirmed edits to disk (ISSUES #732)
-        if let Some(shown) = self.extra.prefs_shown.take()
-            && shown != self.prefs
+        // The file is written by the window that made the change (`save_prefs`), never here: a
+        // track-header drag changes its width on every frame (ISSUES #743).
+        if let Some(shown) = self.extra.prefs_shown.as_ref()
+            && *shown != self.prefs
         {
-            let changed = crate::prefs::changed_fields(&shown, &self.prefs);
+            let changed = crate::prefs::changed_fields(shown, &self.prefs);
             crate::prefs::take_fields(&mut p, &self.prefs, &changed);
             if let Some(before) = self.prefs_before.as_mut() {
                 crate::prefs::take_fields(before, &self.prefs, &changed);
-                crate::prefs::save(before);
             }
         }
         let (mut ok, mut cancel, mut reset) = (false, false, false);
@@ -457,11 +476,12 @@ impl App {
         self.extra.prefs_search_rect = search_rect;
         // taken once: a frame's second pass must not count the same Escape again
         let esc_raw = std::mem::take(&mut self.extra.escape_pressed) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) || craft_ui::runtime::keys::escape_mods(ctx).is_some();
-        // an Escape is Preferences' only when its keys are in Preferences (a field of it has the
-        // focus) or it is the window on top: one that closed the converter or cleared Help's
-        // search cancelled Preferences too (ISSUES #731)
-        let focus_here = focused.is_some_and(|f| self.extra.prefs_window_rect.is_some_and(|a| a.expand(2.0).contains_rect(f)));
-        let esc = esc_raw && (focus_here || !open || crate::cw::tool_window_on_top(ctx, "preferences"));
+        // an Escape is Preferences' only when craft closed it or it is the layer on top: one that
+        // closed the converter or cleared Help's search cancelled Preferences too (ISSUES #731).
+        // Decided by layer, not by where the focused widget lies: a field of a window over
+        // Preferences, or a Preferences button that kept the focus, lie inside its rectangle
+        // (ISSUES #742).
+        let esc = esc_raw && (!open || crate::cw::tool_window_on_top(ctx, "preferences"));
         // the craft window closes on an Escape with its footer; one that belonged to a field or a
         // list (the search's text, another field, an open list) keeps it open (ISSUES.md #451, #616)
         if !open && esc && esc_held {

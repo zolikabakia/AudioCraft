@@ -304,7 +304,7 @@ impl crate::app::App {
         if to_file != self.prefs.log_to_file {
             self.prefs.log_to_file = to_file;
             set_log_to_file(to_file);
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
             log(Level::Info, "console", if to_file { "Saving to a log file" } else { "No longer saving to a log file" });
         }
         // new lines show as they come

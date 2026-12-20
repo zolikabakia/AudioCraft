@@ -9,6 +9,17 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.13 (2026-12-20)
+
+### Fixed
+- **Trimming a grouped clip** keeps edits made during the drag (an assistant moving a clip of
+  the group, a keyframe added during a right-edge trim) even once the undo history is full
+  (ISSUES #738, #739); the drag is now tested as the mouse does it (#344, #733).
+- **Preferences** stays open when an Escape belongs to a window over it, even while one of its
+  own fields still has the focus (#742). While it is open, the settings file is written only by
+  the window that changed something, with the confirmed settings (never Preferences' unconfirmed
+  edits), and no longer on every frame of a track-header drag (#743, #744).
+
 ## 0.36.12 (2026-12-18)
 
 ### Fixed

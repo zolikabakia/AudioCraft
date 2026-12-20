@@ -885,7 +885,7 @@ impl App {
         }
         if let Some(exe) = chosen {
             self.prefs.converter_ffmpeg = exe.to_string_lossy().to_string();
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
         }
         if let Some(exe) = look_at {
             self.converter_look(Some(exe));
@@ -1100,7 +1100,7 @@ impl App {
             self.prefs.converter_sound_only = sound_only;
             self.prefs.converter_skip_taken = skip_taken;
             self.prefs.converter_folder = folder;
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
         }
         for a in act {
             self.converter_act(a);
@@ -1161,7 +1161,7 @@ impl App {
                         Ok(()) => {
                             if was.as_ref().is_some_and(|w| Path::new(self.prefs.converter_ffmpeg.trim()) == w.as_path()) {
                                 self.prefs.converter_ffmpeg.clear();
-                                crate::prefs::save(&self.prefs);
+                                self.save_prefs();
                             }
                             note(self, "The downloaded FFmpeg was removed.".into());
                         }
@@ -1189,7 +1189,7 @@ impl App {
             Act::ChooseFolder => {
                 if let Some(dir) = rfd::FileDialog::new().ask_folder() {
                     self.prefs.converter_folder = dir.to_string_lossy().to_string();
-                    crate::prefs::save(&self.prefs);
+                    self.save_prefs();
                 }
             }
             Act::Convert => {

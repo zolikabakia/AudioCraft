@@ -5894,7 +5894,7 @@ The take is still open; save it with File > Save As."
     pub fn set_time_format(&mut self, i: usize) {
         self.time_format = TimeFormat::from_index(i as u8);
         self.prefs.time_format = i.min(TimeFormat::ALL.len() - 1) as u8;
-        crate::prefs::save(&self.prefs);
+        self.save_prefs();
     }
 
     pub fn fmt(&self, t: f64) -> String {

@@ -4240,45 +4240,111 @@ fn issue344_a_trim_out_and_back_keeps_the_group() {
     // the drag, frame by frame: 2 s out, then back to where it began
     let origin = s.group_snapshot(1);
     for t in [4.5, 4.0, 3.5, 3.0, 3.5, 4.0, 4.5, 5.0] {
-        s.restore_clips(&origin);
+        s.restore_clips(&origin, true);
         s.trim_group_start(1, t);
     }
     let now = s.group_snapshot(1);
     assert_eq!(now, before, "the group is where it was");
 }
 
-/// ISSUES #733: a trim drag puts back only what a trim changes: a gain changed during the drag
-/// (by an assistant) stays, the envelope doesn't drift out and back, and after an Undo the
-/// drag works from the session as it is then.
+/// ISSUES #344, #733, #738, #739: trim drags of a grouped clip, run through the Multitrack view
+/// (mouse down on the clip's edge, frames with the button held, release). Out and back leaves the
+/// group where it was (#344); with the history full (the step position stays put) a group peer the
+/// assistant moves mid-drag stays moved (#738), as does its gain (#733); a keyframe added during a
+/// right-edge trim stays (#739); an Undo mid-drag ends the drag at the undone state.
 #[test]
-fn issue733_a_trim_drag_keeps_other_changes() {
-    let clip = |id: u64, start: f64, offset: f64| crate::session::Clip {
-        id, file_id: 1, name: format!("c{id}"), start, offset, len: 4.0, gain_db: 0.0, muted: false, fade_in: 0.0, fade_out: 0.0,
-        env: vec![(1.0, -3.0), (3.0, 0.0)], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+fn issue738_trim_drags_keep_edits_made_during_them() {
+    use egui::Pos2;
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.tool = crate::app::Tool::Move;
+    let (a, b) = {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[1].clips.truncate(1);
+        let a = s.tracks[0].clips[0].id;
+        let b = s.tracks[1].clips[0].id;
+        for (ti, off, len) in [(0, 2.0, 5.0), (1, 1.0, 2.5)] {
+            let c = &mut s.tracks[ti].clips[0];
+            (c.start, c.offset, c.len, c.fade_in, c.fade_out, c.auto_in, c.auto_out) = (2.0, off, len, 0.0, 0.0, false, false);
+        }
+        s.groups.insert(a, 7);
+        s.groups.insert(b, 7);
+        (a, b)
     };
-    let mut s = crate::session::Session::new("S", 48000, 2);
-    s.tracks[0].clips.push(clip(1, 5.0, 2.0));
-    s.tracks[1].clips.push(clip(2, 5.0, 1.0));
-    s.groups.insert(1, 7);
-    s.groups.insert(2, 7);
-    let env_before = s.group_snapshot(1).iter().map(|c| c.env.clone()).collect::<Vec<_>>();
-    let mut md = crate::ui_multi::MultiDrag::default();
-    md.trim_from(&mut s, 1, 0);
-    s.trim_group_start(1, 4.0);
-    // the assistant turns clip 2 down mid-drag
-    s.clip_mut(2).unwrap().gain_db = -6.0;
-    for t in [3.5, 3.0, 4.0, 5.0] {
-        md.trim_from(&mut s, 1, 0);
-        s.trim_group_start(1, t);
+    h.frames(2);
+    // a full history: from here a new step leaves the position where it was
+    for i in 0..crate::prefs::history_limit() + 2 {
+        h.app.session.as_mut().unwrap().tracks[3].name = format!("T{i}");
+        h.app.session_push("Edit");
     }
-    assert_eq!(s.clip_mut(2).unwrap().gain_db, -6.0, "the gain changed during the drag stays");
-    let now = s.group_snapshot(1);
-    assert_eq!(now.iter().map(|c| c.env.clone()).collect::<Vec<_>>(), env_before, "the envelopes are where they were");
-    assert!(now.iter().all(|c| (c.start - 5.0).abs() < 1e-9), "back where the drag began");
-    // an Undo during the drag (the history moved): the drag takes the clips as they are now
-    s.clip_mut(1).unwrap().start = 6.0;
-    md.trim_from(&mut s, 1, 1);
-    assert_eq!(s.clip_mut(1).unwrap().start, 6.0, "not put back to the old snapshot");
+    let clip = |h: &crate::tests_app::Harness, id: u64| {
+        let s = h.app.session.as_ref().unwrap();
+        let (ti, ci) = s.find_clip(id).unwrap();
+        s.tracks[ti].clips[ci].clone()
+    };
+    let x_at = |h: &crate::tests_app::Harness, t: f64| {
+        let (rect, _, view) = h.app.multi_drag.geom.clone().expect("layout");
+        rect.left() + ((t - view.0) / (view.1 - view.0)) as f32 * rect.width()
+    };
+    // a point on clip a's left or right edge, deep in its body (off its envelope lines)
+    let edge = |h: &crate::tests_app::Harness, right: bool| {
+        let c = clip(h, a);
+        let (_, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
+        let x = if right { x_at(h, c.end()) - 2.0 } else { x_at(h, c.start) + 2.0 };
+        Pos2::new(x, rows[0].center().y + 32.0)
+    };
+    let btn = |p: Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    // #344: out (clip b stops at its audio's start) and back to where it began
+    let p0 = edge(&h, false);
+    let p1 = Pos2::new(x_at(&h, 0.5), p0.y);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(p1)]);
+    assert!(clip(&h, a).start < 1.0 && (clip(&h, b).start - 1.0).abs() < 1e-6, "the drag trims the group out (b stops at its audio)");
+    h.frames_with(2, vec![egui::Event::PointerMoved(p0)]);
+    h.frames_with(2, vec![btn(p0, false)]);
+    assert!((clip(&h, a).start - clip(&h, b).start).abs() < 1e-6, "out and back: the group is in step again");
+    // #739: a keyframe added to clip a during a right-edge trim
+    let p0 = edge(&h, true);
+    let p1 = Pos2::new(p0.x - 40.0, p0.y);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(p1)]);
+    let key = (0.25, -12.0);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let c = s.clip_mut(a).unwrap();
+        let i = c.env.partition_point(|k| k.0 < key.0);
+        c.env.insert(i, key);
+    }
+    h.app.session_push("Assistant: Keyframe");
+    h.frames(2);
+    h.frames_with(2, vec![btn(p1, false)]);
+    assert!(clip(&h, a).env.contains(&key), "the keyframe added mid-trim stays");
+    // #738 and #733: the assistant moves and turns down group peer b mid-drag
+    let p0 = edge(&h, false);
+    let p1 = Pos2::new(x_at(&h, clip(&h, a).start - 0.3), p0.y);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(p1)]);
+    let pos = h.app.session_hist_pos;
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let c = s.clip_mut(b).unwrap();
+        (c.start, c.gain_db) = (6.0, -9.0);
+    }
+    h.app.session_push("Assistant: Clip");
+    assert_eq!(h.app.session_hist_pos, pos, "the history is full: the position stays put");
+    h.frames(2);
+    h.frames_with(2, vec![btn(p1, false)]);
+    assert_eq!((clip(&h, b).start, clip(&h, b).gain_db), (6.0, -9.0), "the assistant's move and gain stay");
+    // an Undo mid-drag ends the drag where the Undo put the clips
+    let p0 = edge(&h, false);
+    let p1 = Pos2::new(p0.x - 30.0, p0.y);
+    let start = clip(&h, a).start;
+    h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(p1)]);
+    assert!(clip(&h, a).start < start, "the drag trims");
+    h.app.undo();
+    h.frames_with(2, vec![egui::Event::PointerMoved(Pos2::new(p1.x - 30.0, p1.y))]);
+    h.frames_with(2, vec![btn(p1, false)]);
+    assert_eq!(clip(&h, a).start, start, "the Undo took the trim back and the drag stopped");
 }
 
 /// ISSUES #731: an Escape meant for a window over Preferences (the converter, which Preferences
@@ -4310,15 +4376,16 @@ fn issue731_an_escape_for_another_window_keeps_preferences() {
     assert!(h.app.prefs_edit.is_none(), "an Escape of its own closes it");
 }
 
-/// ISSUES #732: a setting another window changes while Preferences is open (the snap popover's
-/// Clip ends) stays, and what that window saves holds the confirmed settings, not Preferences'
-/// unconfirmed edits; Cancel keeps the outside change and undoes only Preferences' own. Idle
-/// frames save nothing.
+/// ISSUES #732, #743, #744: a track-header drag (the Multitrack's header edge) while Preferences
+/// is open with an unconfirmed edit: the width doesn't spring back, nothing is written while the
+/// drag runs, and the save at its release holds the confirmed settings with the new width, never
+/// Preferences' edit, in that same frame. Escape (Cancel) undoes only Preferences' own edit.
 #[test]
-fn issue732_changes_made_elsewhere_survive_preferences() {
-    let mut h = crate::tests_app::Harness::new(false, true);
+fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
+    use egui::Pos2;
+    let mut h = crate::tests_app::Harness::new(true, true).with_size(2800.0, 1000.0);
+    h.frames(2); // Preferences opens centred, clear of the headers' edge
     let zoom_before = h.app.prefs.zoom_factor;
-    let snap_before = h.app.prefs.snap_clip_ends;
     h.app.open_prefs("General");
     h.frames(2);
     if let Some(e) = h.app.prefs_edit.as_mut() {
@@ -4326,24 +4393,59 @@ fn issue732_changes_made_elsewhere_survive_preferences() {
     }
     h.frames(2);
     assert_eq!(h.app.prefs.zoom_factor, zoom_before + 1.0, "shown at once");
+    let w0 = h.app.prefs.track_header_w;
+    let (lanes, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
+    let p0 = Pos2::new(lanes.left() - 5.0, rows[0].center().y);
+    let btn = |p: Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
     crate::prefs::LAST_SAVED.with(|l| *l.borrow_mut() = None);
-    h.frames(3);
-    assert!(crate::prefs::LAST_SAVED.with(|l| l.borrow().is_none()), "idle frames save nothing");
-    // the snap popover ticks Clip ends, as it does: on the live settings, then a save
-    h.app.prefs.snap_clip_ends = !snap_before;
-    crate::prefs::save(&h.app.prefs);
-    h.frames(2);
-    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before, "the box doesn't spring back");
-    let saved = crate::prefs::LAST_SAVED.with(|l| l.borrow().clone()).expect("saved");
-    assert_eq!(saved.snap_clip_ends, !snap_before, "the file has the change");
-    assert_eq!(saved.zoom_factor, zoom_before, "and not Preferences' unconfirmed edit");
-    // Cancel: Preferences' own edit goes, the outside change stays
-    if let Some(before) = h.app.prefs_before.clone() {
-        h.app.prefs_edit = None;
-        h.app.apply_prefs_live(before);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
+    let mut p = p0;
+    for _ in 0..4 {
+        p.x += 10.0;
+        h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
     }
+    assert!(h.app.prefs.track_header_w > w0 + 20.0, "the drag widens the headers, and Preferences doesn't undo it");
+    assert!(crate::prefs::LAST_SAVED.with(|l| l.borrow().is_none()), "nothing is written while the drag runs");
+    h.frames_with(1, vec![btn(p, false)]);
+    let saved = crate::prefs::LAST_SAVED.with(|l| l.borrow().clone()).expect("the release saves");
+    assert_eq!(saved.track_header_w, h.app.prefs.track_header_w, "the file has the new width");
+    assert_eq!(saved.zoom_factor, zoom_before, "and not Preferences' unconfirmed edit");
+    h.frames(2);
+    assert_eq!(h.app.prefs.track_header_w, saved.track_header_w, "the width stays");
+    // Cancel (Escape, Preferences on top): Preferences' own edit goes, the width stays
+    h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+    let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![esc]);
+    h.frames(2);
+    assert!(h.app.prefs_edit.is_none(), "Escape cancelled Preferences");
     assert_eq!(h.app.prefs.zoom_factor, zoom_before);
-    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before);
+    assert_eq!(h.app.prefs.track_header_w, saved.track_header_w);
+}
+
+/// ISSUES #742: with the converter over Preferences, an Escape while a Preferences field still
+/// has the focus (its search field, clicked before the converter opened) is the converter's:
+/// Preferences stays open with its edit.
+#[test]
+fn issue742_an_escape_with_focus_left_in_preferences_keeps_it() {
+    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.open_prefs("General");
+    h.frames(3);
+    if let Some(e) = h.app.prefs_edit.as_mut() {
+        e.0.zoom_factor = 3.0;
+    }
+    h.frames(2);
+    let sr = h.app.extra.prefs_search_rect.expect("the search field is drawn");
+    h.click(sr.center());
+    let id = h.ctx.memory(|m| m.focused()).expect("the search field has the focus");
+    h.app.open_converter(Vec::new());
+    h.frames(3);
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.frames(1);
+    assert_eq!(h.ctx.memory(|m| m.focused()), Some(id), "the focus is in Preferences");
+    h.frames_with(1, vec![esc()]);
+    h.frames(2);
+    assert!(h.app.prefs_edit.as_ref().is_some_and(|e| e.0.zoom_factor == 3.0), "Preferences stays open with its change");
 }
 
 /// ISSUES #735: the Master's rack and automation take `clip: null` as a clip left out.

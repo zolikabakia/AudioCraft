@@ -212,17 +212,29 @@ impl MDrag {
 }
 
 impl MultiDrag {
+    /// A trim drag begins on clip `id`: its group as it is now is where each frame starts from.
+    pub fn trim_begin(&mut self, s: &crate::session::Session, id: u64) {
+        self.trim_origin = s.group_snapshot(id);
+        self.trim_left = self.trim_origin.clone();
+    }
+
     /// Before a trim drag's frame: what a trim changes in clip `id`'s group goes back to where the
-    /// drag began. After an Undo or Redo (the history moved to `hist_pos`) or a change of group,
-    /// the snapshot is taken again from the session as it is now (ISSUES #733).
-    pub fn trim_from(&mut self, s: &mut crate::session::Session, id: u64, hist_pos: usize) {
+    /// drag began. When anything else changed those clips since the drag's last frame (an
+    /// assistant's edit, an Undo, a change of group), the snapshot is taken again from the session
+    /// as it is now, so that change stays (ISSUES #733, #738: a history position can't tell, it
+    /// stays put once the history is full). `left` is a left-edge trim (it shifts the envelopes).
+    pub fn trim_from(&mut self, s: &mut crate::session::Session, id: u64, left: bool) {
         let members: Vec<u64> = std::iter::once(id).chain(s.group_peers(id)).collect();
         let same_group = self.trim_origin.len() == members.len() && self.trim_origin.iter().all(|c| members.contains(&c.id));
-        if hist_pos != self.trim_origin_at || !same_group {
+        if !same_group || self.trim_left.len() != members.len() || !s.trim_fields_match(&self.trim_left) {
             self.trim_origin = s.group_snapshot(id);
-            self.trim_origin_at = hist_pos;
         }
-        s.restore_clips(&self.trim_origin);
+        s.restore_clips(&self.trim_origin, left);
+    }
+
+    /// After a trim drag's frame: what the drag left, to tell its own changes from others' next frame.
+    pub fn trim_done(&mut self, s: &crate::session::Session, id: u64) {
+        self.trim_left = s.group_snapshot(id);
     }
 }
 
@@ -253,10 +265,10 @@ pub struct MultiDrag {
     pub fine: Option<(egui::Pos2, egui::Pos2)>,
     /// Where the pointer button went down this frame's drag (for precision dragging).
     pub press_origin: Option<egui::Pos2>,
-    /// The trimmed clip and its group as they were when a trim drag began (ISSUES #344), and the
-    /// session history step it was taken at (an Undo during the drag takes it again; #733).
+    /// The trimmed clip and its group as they were when a trim drag began (ISSUES #344), and as
+    /// the drag left them after its last frame (a difference is someone else's edit; #733, #738).
     pub trim_origin: Vec<crate::session::Clip>,
-    pub trim_origin_at: usize,
+    pub trim_left: Vec<crate::session::Clip>,
     /// Where each keyframe's curve handles were drawn last frame (target, index, in-side, pos).
     pub handle_spots: Vec<(crate::keys::EnvTarget, usize, bool, egui::Pos2)>,
     /// Where each Multitrack Tools button was drawn last frame (for tests and hit checks).
@@ -1612,7 +1624,7 @@ impl App {
                     }
                     // kept for the next start, as Preferences keeps them (ISSUES #555)
                     if snap_changed {
-                        crate::prefs::save(&self.prefs);
+                        self.save_prefs();
                     }
                     self.snap_menu_open = snap_open;
                     let auto = head_tool_sized(
@@ -3797,7 +3809,7 @@ impl App {
                 self.prefs.track_header_w = crate::prefs::Prefs::default().track_header_w;
             }
             if er.drag_stopped() || er.double_clicked() {
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
             }
             let _ = er.on_hover_text("Drag to make the track headers wider or narrower; double-click for the default width");
         }
@@ -4261,13 +4273,11 @@ impl App {
                         None => MDrag::None,
                     },
                     (Hit::LeftEdge(id), _) => {
-                        self.multi_drag.trim_origin = s.group_snapshot(id);
-                        self.multi_drag.trim_origin_at = self.session_hist_pos;
+                        self.multi_drag.trim_begin(s, id);
                         MDrag::TrimL { id }
                     }
                     (Hit::RightEdge(id), _) => {
-                        self.multi_drag.trim_origin = s.group_snapshot(id);
-                        self.multi_drag.trim_origin_at = self.session_hist_pos;
+                        self.multi_drag.trim_begin(s, id);
                         MDrag::TrimR { id }
                     }
                     (Hit::FadeIn(id), _) => {
@@ -4641,8 +4651,9 @@ impl App {
                     // (ISSUES.md #320)
                     MDrag::TrimL { id } => {
                         if s.find_clip(id).is_some() {
-                            self.multi_drag.trim_from(s, id, self.session_hist_pos);
+                            self.multi_drag.trim_from(s, id, true);
                             s.trim_group_start(id, t);
+                            self.multi_drag.trim_done(s, id);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4650,8 +4661,9 @@ impl App {
                     MDrag::TrimR { id } => {
                         if s.find_clip(id).is_some() {
                             let files = &self.files;
-                            self.multi_drag.trim_from(s, id, self.session_hist_pos);
+                            self.multi_drag.trim_from(s, id, false);
                             s.trim_group_end(id, t, |fid| files.iter().find(|f| f.id == fid).map(|f| f.data.duration()));
+                            self.multi_drag.trim_done(s, id);
                             s.touch();
                             self.multi_drag.changed = true;
                         }
@@ -4838,6 +4850,7 @@ impl App {
             self.multi_drag.crew.clear();
             self.multi_drag.new_track = None;
             self.multi_drag.trim_origin.clear();
+            self.multi_drag.trim_left.clear();
             self.multi_drag.drag = MDrag::None;
         }
         if resp.clicked()

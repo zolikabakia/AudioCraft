@@ -291,7 +291,7 @@ impl App {
         }
         if warn != self.prefs.warn_sesx_compat {
             self.prefs.warn_sesx_compat = warn;
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
         }
         if preview {
             if let Some(s) = self.session.as_mut() {

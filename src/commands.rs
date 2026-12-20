@@ -1437,7 +1437,7 @@ impl App {
                 if let Some(ctx) = self.engine.ctx.as_ref() {
                     crate::theme::setup(ctx);
                 }
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
             }
             "view.track_header_io" => self.header_view = 0,
             "view.track_header_fx" => self.header_view = 1,
@@ -1500,7 +1500,7 @@ impl App {
             }
             "view.spectral_log" => {
                 self.prefs.spec_log_scale = !self.prefs.spec_log_scale;
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
             }
             "view.spectral_pitch" => self.pitch_display = !self.pitch_display,
             "files.play" => {
@@ -1706,7 +1706,7 @@ impl App {
             "plugins.pop_out" => self.plug_toggle_pop()?,
             "plugins.toggle_dock" => {
                 self.prefs.dock_plugin_editors = !self.prefs.dock_plugin_editors;
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
                 self.status = if self.prefs.dock_plugin_editors {
                     "Plug-in windows now open in the Plug-ins panel (reopen an open one to move it)"
                         .into()

@@ -1324,7 +1324,7 @@ impl App {
             s.removed = cfg.removed.clone();
         }
         crate::shortcuts::configure(cfg);
-        crate::prefs::save(&self.prefs);
+        self.save_prefs();
     }
 
     /// Open the MIDI devices the preferences choose (closing any open first: on Windows a port
@@ -1370,7 +1370,7 @@ impl App {
     pub fn save_shortcut_set(&mut self, name: &str) -> Result<(), String> {
         let name = crate::shortcuts::store_set(&mut self.prefs.shortcut_sets, name, &crate::shortcuts::config())?;
         self.prefs.shortcut_set = name.clone();
-        crate::prefs::save(&self.prefs);
+        self.save_prefs();
         self.status = format!("Shortcuts kept as \u{201c}{name}\u{201d}");
         Ok(())
     }
@@ -1394,7 +1394,7 @@ impl App {
         if self.prefs.shortcut_set == name {
             self.prefs.shortcut_set.clear();
         }
-        crate::prefs::save(&self.prefs);
+        self.save_prefs();
     }
 
     /// Write the shortcuts in use, named `name`, to `p`.

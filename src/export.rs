@@ -839,7 +839,7 @@ impl App {
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .ok_or("The settings folder is unknown on this system.")?;
         if export {
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
             let Some(out) = rfd::FileDialog::new()
                 .add_filter("AudioCraft settings", &["json"])
                 .set_file_name("AudioCraft Settings.json")
@@ -873,7 +873,7 @@ impl App {
             self.prefs.converter_ffmpeg = mine.converter_ffmpeg;
             self.prefs.converter_folder = mine.converter_folder;
             crate::prefs::set_live(&self.prefs);
-            crate::prefs::save(&self.prefs);
+            self.save_prefs();
             self.ws = crate::workspace::Workspaces::load();
             self.recent = crate::app::load_recent();
             self.message("Import Application Settings", &format!("Imported {n} settings files. They apply now."));

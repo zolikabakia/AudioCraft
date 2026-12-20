@@ -1457,17 +1457,35 @@ impl Session {
     /// of the clips of `origin`, by id: a trim drag works from where its group was when it
     /// began, so a clip that stopped at its audio's edge doesn't drift when the drag goes back
     /// (ISSUES #344). Only those fields: a whole clip put back undid a gain or a name changed
-    /// during the drag (ISSUES #733).
-    pub fn restore_clips(&mut self, origin: &[Clip]) {
+    /// during the drag (ISSUES #733). The envelopes only when `envelopes` is set: only a left
+    /// trim shifts them, so a right trim leaves them as they are (ISSUES #739).
+    pub fn restore_clips(&mut self, origin: &[Clip], envelopes: bool) {
         for o in origin {
             if let Some(c) = self.clip_mut(o.id) {
                 (c.start, c.offset, c.len, c.fade_in, c.fade_out) = (o.start, o.offset, o.len, o.fade_in, o.fade_out);
-                c.env.clone_from(&o.env);
-                c.pan_env.clone_from(&o.pan_env);
-                c.curves.env_h.clone_from(&o.curves.env_h);
-                c.curves.pan_h.clone_from(&o.curves.pan_h);
+                if envelopes {
+                    c.env.clone_from(&o.env);
+                    c.pan_env.clone_from(&o.pan_env);
+                    c.curves.env_h.clone_from(&o.curves.env_h);
+                    c.curves.pan_h.clone_from(&o.curves.pan_h);
+                }
             }
         }
+    }
+
+    /// Whether every clip of `seen` is still there with the same trim fields (start, offset,
+    /// length, fades, envelopes): false once something other than the trim drag changed them.
+    pub fn trim_fields_match(&self, seen: &[Clip]) -> bool {
+        seen.iter().all(|o| {
+            self.find_clip(o.id).is_some_and(|(a, b)| {
+                let c = &self.tracks[a].clips[b];
+                (c.start, c.offset, c.len, c.fade_in, c.fade_out) == (o.start, o.offset, o.len, o.fade_in, o.fade_out)
+                    && c.env == o.env
+                    && c.pan_env == o.pan_env
+                    && c.curves.env_h == o.curves.env_h
+                    && c.curves.pan_h == o.curves.pan_h
+            })
+        })
     }
 
     /// Clip `id` and the clips of its group as they are now (for `restore_clips`).

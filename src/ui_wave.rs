@@ -1431,7 +1431,7 @@ impl App {
             });
             if log_choice != self.prefs.spec_log_scale {
                 self.prefs.spec_log_scale = log_choice;
-                crate::prefs::save(&self.prefs);
+                self.save_prefs();
             }
         }
 
