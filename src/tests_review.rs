@@ -4484,6 +4484,22 @@ fn issue735_master_tools_take_a_null_clip_as_left_out() {
     assert!(r.is_ok(), "set_automation: {r:?}");
     let r = h.app.mcp_call("get_effects", &serde_json::json!({"track": "master", "clip": 0}), &ctx);
     assert!(r.is_err(), "a real clip with the Master is still refused");
+    // the lane is opened for a null clip too, on a track and on the Master (ISSUES #740)
+    let mut s = crate::session::Session::new("S", 48000, 1);
+    s.tracks[0].auto.show_vol = false;
+    s.master.show_vol_env = false;
+    h.app.session = Some(s);
+    let keys = serde_json::json!([[0.0, 0.0], [1.0, -6.0]]);
+    h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "clip": null, "param": "volume", "keyframes": keys}), &ctx).expect("set on the track");
+    assert!(h.app.session.as_ref().unwrap().tracks[0].auto.show_vol, "the track's volume lane is shown");
+    h.app.mcp_call("set_automation", &serde_json::json!({"track": "master", "clip": null, "param": "volume", "keyframes": keys}), &ctx).expect("set on the Master");
+    assert!(h.app.session.as_ref().unwrap().master.show_vol_env, "the Master's volume lane is shown");
+    // and the open file's rack takes a null clip as left out
+    let d = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
+    let id = h.app.add_file("f.wav".into(), None, d, 16, false, "test");
+    h.app.current = Some(id);
+    let r = h.app.mcp_call("get_effects", &serde_json::json!({"track": "file", "clip": null}), &ctx);
+    assert!(r.is_ok(), "get_effects on the file: {r:?}");
 }
 
 /// ISSUES #736: a converted copy's name keeps the source name's own bytes, also ones that are
@@ -5803,6 +5819,25 @@ fn issue599_convert_for_audition_keeps_the_keyframe_limit() {
     assert!(env.len() > n, "(the curves were baked into more points: {})", env.len());
     assert_eq!(env.first().map(|k| k.0), Some(0.0), "from the start");
     assert_eq!(env.last().map(|k| k.0), Some((n - 1) as f64 * 0.5), "to the end");
+}
+
+/// ISSUES #491: converting 48 kHz to 8 kHz (the "process.convert_rate" step Batch Process and
+/// favorites run) leaves no 6 kHz tone folded back below the new Nyquist, and keeps a 1 kHz one.
+#[test]
+fn issue491_a_big_step_down_does_not_alias() {
+    let level = |hz: f32| {
+        let mut d = crate::dsp::gen_tone(48_000, 1, 1.0, hz, crate::dsp::Wave::Sine, 0.0);
+        let before = (d.ch[0].iter().map(|v| v * v).sum::<f32>() / d.ch[0].len() as f32).sqrt();
+        crate::commands::apply_step(&mut d, "process.convert_rate=8000").expect("converted");
+        assert_eq!(d.rate, 8000);
+        let n = d.ch[0].len();
+        let mid = &d.ch[0][n / 10..n * 9 / 10];
+        let after = (mid.iter().map(|v| v * v).sum::<f32>() / mid.len() as f32).sqrt();
+        20.0 * (after / before).max(1e-12).log10()
+    };
+    let (high, low) = (level(6000.0), level(1000.0));
+    assert!(high < -60.0, "a 6 kHz tone is filtered out, not folded back: {high:.1} dB");
+    assert!(low > -1.0, "a 1 kHz tone passes: {low:.1} dB");
 }
 
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).

@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.19 (2026-12-20)
+
+### Fixed
+- **Converting to a much lower sample rate** no longer folds high sounds back into the audible
+  range (48 to 8 kHz: a 6 kHz tone now ends 80 dB down instead of 31) (ISSUES #491).
+- The assistant tools' handling of a left-out clip is tested on tracks, the Master and the file
+  (#740), and a lost code comment is back (#741).
+
 ## 0.36.18 (2026-12-20)
 
 ### Fixed

@@ -905,7 +905,6 @@ impl App {
         true
     }
 
-    /// Floating "Rack Effect" window for one slot.
     /// What follows an effect of rack `t` dragged from slot `from` to `dest`: the selected slot,
     /// the picked effects (ISSUES #532) and an open Rack Effect window (#707) go with it.
     pub fn rack_slot_moved(&mut self, t: RackTarget, from: usize, dest: usize) {
@@ -917,6 +916,7 @@ impl App {
         self.rack_generic = window_after_move(self.rack_generic, t, from, dest);
     }
 
+    /// Floating "Rack Effect" window for one slot.
     pub fn rack_windows(&mut self, ctx: &egui::Context) {
         // a VST3/CLAP effect opens its own editor (in the Plug-ins panel), not the sliders;
         // the sliders stay for plug-ins without an editor or when they are asked for

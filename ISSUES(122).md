@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 16 fixed in part, 41 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 62 open, 13 fixed in part, 47 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -31,14 +31,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed | 2026-12-09 | 2026-12-20 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
-| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed in part | 2026-12-18 | 2026-12-18 |
+| 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed | 2026-12-09 | 2026-12-20 |
+| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed | 2026-12-18 | 2026-12-20 |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed | 2026-12-08 | 2026-12-20 |
 | 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed | 2026-12-09 | 2026-12-20 |
-| 740 | MCP | Low | No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) | Open | 2026-12-20 |  |
+| 740 | MCP | Low | No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) | Fixed | 2026-12-20 | 2026-12-20 |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed | 2026-12-08 | 2026-12-20 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
-| 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
+| 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Fixed | 2026-12-09 | 2026-12-20 |
 | 522 | Files: open, import, export | Medium | A session with millions of keyframes runs AudioCraft out of memory when opened | Fixed | 2026-12-09 | 2026-12-20 |
 | 599 | Files: open, import, export | Medium | Opening a session cuts automation past 20,000 keyframes | Fixed | 2026-12-09 | 2026-12-20 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
@@ -104,7 +104,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Open | 2026-12-08 |  |
 | 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Open | 2026-12-08 |  |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
-| 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed in part | 2026-12-09 | 2026-12-11 |
+| 622 | Tests and startup | Medium | Several tests for fixed items pass without their fix | Fixed | 2026-12-09 | 2026-12-20 |
 | 642 | Tests and startup | Medium | Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) | Fixed | 2026-12-12 | 2026-12-20 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
@@ -124,7 +124,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-20 |
-| 741 | Code quality | Low | `rack_windows` lost its doc comment to the new `rack_slot_moved` | Open | 2026-12-20 |  |
+| 741 | Code quality | Low | `rack_windows` lost its doc comment to the new `rack_slot_moved` | Fixed | 2026-12-20 | 2026-12-20 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -346,7 +346,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 596. `clip: null` and `to_track: null` are now refused (Low)
 
-- **Status:** Fixed in part, see #735
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19: the rest (#735, then #740) is done. Tests: `issue596_a_null_clip_is_left_out`, `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #740
 - **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
 - **Note:** earlier check, 2026-12-17: mutation: null refused again → the test fails
 - **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the shared check (`mcp.rs:1502`) treats `clip: null` as left out, but three tools still treat it as given; the rest is #735.
@@ -354,7 +356,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
 
-- **Status:** Fixed in part, see #740
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19: the rest (#740) is tested. Test: `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: see #740
 - **Fixed:** 2026-12-18, 0.36.12: `mcp_rack`, `env_target` (Master) and `show_lane` take `clip: null` as left out. Test: `issue735_master_tools_take_a_null_clip_as_left_out` (get_effects and set_automation on the Master; `show_lane` by reading)
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: `mcp_rack` refusing null again → the test fails
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
@@ -384,9 +388,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: insert `s.touch();` before `self.session_push("Assistant: Keyframe Curve")`: `set_curve` is untested
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
 
-### - [ ] 740. No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) (Low)
+### - [x] 740. No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19: the #735 test also runs set_automation with a null clip on a track (its hidden volume lane is shown) and on the Master, and get_effects on the open file's rack with a null clip. Test: `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `show_lane`'s null check undone → fails at "the track's volume lane is shown"; `mcp_rack`'s null check undone → fails ("clips belong to tracks")
 - **Found:** 2026-12-20, commit `9e2fbe88` (medium `/code-review` of 01e44090..d139ad76, part 3)
 
 `src/mcp.rs:2878` (`show_lane`) and `src/mcp.rs:2215` (`mcp_rack`): `issue735_master_tools_take_a_null_clip_as_left_out` (`src/tests_review.rs`) only calls get_effects and set_automation on the Master and never checks that a lane is shown, nor calls a tool with `"track": "file"`. Undoing `show_lane`'s null check (back to `args.get("clip").is_some()`) or refusing a null clip again for the File rack leaves the suite green: an assistant's set_automation with `"clip": null` writes keyframes but never opens the lane.
@@ -442,9 +448,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** take `bits`, `float` and the markers from the reload too, and decode through the import queue. **Test:** convert, revert: the file's type is the disk's.
 
-### - [ ] 491. Converting to a much lower sample rate aliases (Low)
+### - [x] 491. Converting to a much lower sample rate aliases (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19: `audio::resample`'s window spans 16 zero crossings of the sinc on each side (16 / cutoff input samples when going down), its table read at |x| x cutoff so its size never grows. Test: `issue491_a_big_step_down_does_not_alias` (through the `process.convert_rate` step: 6 kHz from 48 to 8 kHz is -80 dB, a 1 kHz tone passes)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old 16-sample window → the test fails (the 6 kHz tone folds back at -31 dB)
 - **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
 - **Re-checked:** 2026-12-14, still present (audio.rs:220, 16 taps) (max review of 78cddadd..de21ae5e)
 
@@ -1023,9 +1031,11 @@ not checked). Open With > AudioCraft opens an empty editor, and nothing happens 
 `instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
 into the open queue, plus a manual check on macOS.
 
-### - [ ] 622. Several tests for fixed items pass without their fix (Medium)
+### - [x] 622. Several tests for fixed items pass without their fix (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19 (bookkeeping): every item it still named (#401, #402, #447, #448, #481, #489, #526, #550, #551, #556) has since been proven and moved to FIXED.md, #369's part is #714 (in FIXED.md), and #528's test part is in #528 (0.36.17). Test: those items' own
+- **Note:** 2026-12-20: the fixer's own check, not a validation: none new: the items it names were validated separately
 - **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): #390's and #493's tests allow edits (`mcp_level` 3) and assert the exact reason ("usable range", "whole number"); #372's starts 24 frames before a zero-length loop's end, where the tone is not at zero, and asserts silence after it rather than a held sample. The other tests named here are not changed yet.. Test: the three tests named
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Re-checked:** 2026-12-14, still present: the #369 test was rewritten and still can't fail (#714) (max review of 78cddadd..de21ae5e)
@@ -1353,9 +1363,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `with_suffix(out, ..)` -> `out.with_extension(..)`: the bench run isn't exercised
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
-### - [ ] 741. `rack_windows` lost its doc comment to the new `rack_slot_moved` (Low)
+### - [x] 741. `rack_windows` lost its doc comment to the new `rack_slot_moved` (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.19: the comment "Floating Rack Effect window for one slot" is back on `rack_windows`, and `rack_slot_moved` keeps only its own. Test: none (a comment; checked by reading)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: read: `src/rack.rs`, the two functions' doc comments
 - **Found:** 2026-12-20, commit `68e1cd5d` (own read behind the medium `/code-review` of 01e44090..d139ad76, part 5)
 
 `src/rack.rs:908`: 0.36.11 put `rack_slot_moved` between `/// Floating "Rack Effect" window for one slot.` and `rack_windows`, so the new function's doc starts with that line and `rack_windows` has none.

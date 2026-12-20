@@ -237,25 +237,30 @@ pub fn resample(d: &AudioData, rate: u32) -> AudioData {
     let n_out = ((d.frames() as f64) * ratio).round() as usize;
     let taps: i64 = 16;
     let cutoff = ratio.min(1.0);
-    // the Hann-windowed sinc, tabled finely across its 2 x 16 taps and read with linear
-    // interpolation: computing a sine and a cosine for every tap of every sample made this the
-    // slow half of a pitch shift
+    // the window spans 16 zero crossings of the sinc on each side whatever the ratio: 16 input
+    // samples when going up, 16 / cutoff when going down. Kept at 16 input samples, a big step
+    // down (192 to 8 kHz) cut the sinc before its first zero and let what lies above the new
+    // Nyquist fold back (ISSUES #491).
+    let width = ((taps as f64 / cutoff).ceil() as i64).max(taps);
+    // the Hann-windowed sinc, tabled finely across its 16 crossings (read at |x| x cutoff, so
+    // its size never grows with the ratio) with linear interpolation: computing a sine and a
+    // cosine for every tap of every sample made this the slow half of a pitch shift
     const STEPS: usize = 1024;
     let table: Vec<f64> = (0..=(taps as usize * STEPS))
         .map(|j| {
-            let x = j as f64 / STEPS as f64;
-            let sinc = if x < 1e-9 {
+            let u = j as f64 / STEPS as f64;
+            let sinc = if u < 1e-9 {
                 1.0
             } else {
-                let px = std::f64::consts::PI * x * cutoff;
-                px.sin() / px
+                let pu = std::f64::consts::PI * u;
+                pu.sin() / pu
             };
-            sinc * (0.5 + 0.5 * (std::f64::consts::PI * x / taps as f64).cos())
+            sinc * (0.5 + 0.5 * (std::f64::consts::PI * u / taps as f64).cos())
         })
         .chain(std::iter::once(0.0))
         .collect();
     let kernel = |x: f64| {
-        let p = x.abs() * STEPS as f64;
+        let p = x.abs() * cutoff * STEPS as f64;
         let j = p as usize;
         if j >= taps as usize * STEPS {
             return 0.0;
@@ -277,7 +282,7 @@ pub fn resample(d: &AudioData, rate: u32) -> AudioData {
                     let center = t.floor() as i64;
                     let mut acc = 0.0f64;
                     let mut wsum = 0.0f64;
-                    for k in (center - taps + 1)..=(center + taps) {
+                    for k in (center - width + 1)..=(center + width) {
                         if k < 0 || k >= n {
                             continue;
                         }
