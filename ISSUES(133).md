@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-18: 131 open issues** (0 High, 32 Medium, 99 Low; 61 open, 44 fixed in part, 26 fixed and not verified yet).
+**On 2026-12-20: 133 open issues** (0 High, 33 Medium, 100 Low; 63 open, 45 fixed in part, 25 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -97,7 +97,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
 | 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-18 |
 | 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-18 |
-| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed | 2026-12-17 | 2026-12-18 |
+| 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed in part | 2026-12-17 | 2026-12-18 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed in part | 2026-12-08 | 2026-12-17 |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed in part | 2026-12-08 | 2026-12-12 |
@@ -105,6 +105,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-12 |
+| 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Open | 2026-12-20 |  |
+| 739 | Interface | Low | A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) | Open | 2026-12-20 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -837,7 +839,7 @@ The full write-up is in git history (`git log -p -S "### - [ ] 707." -- "ISSUES(
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `ch |= fit_phase_points(points, *range360);` -> `let _ = fit_phase_points(..);`: the dialog's drawing isn't run
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
-## Interface (23: 4 Medium, 19 Low)
+## Interface (25: 5 Medium, 20 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -985,10 +987,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #738
 - **Fixed:** 2026-12-18, 0.36.12: `Session::restore_clips` puts back only what a trim changes (start, offset, length, fades and the shifted envelopes); `MultiDrag::trim_from` takes the snapshot again when the history moves or the group changes, and the snapshot is cleared when the drag ends. Test: `issue733_a_trim_drag_keeps_other_changes`
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the whole clip put back again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Note:** 2026-12-20: medium `/code-review` of 01e44090..d139ad76 (part 1): the stale-snapshot check compares `session_hist_pos`, which stays put once the history is full or after Undo then a new edit, so the old snapshot can still be restored over newer changes (#738); envelope restore on a right trim in #739
 
 `src/ui_multi.rs:4625`: #344's fix (0.36.10) calls `restore_clips(&self.multi_drag.trim_origin)` each frame, writing a full `Clip` clone over each id. An MCP clip edit (gain, name), an Undo shortcut or a group change during the drag is overwritten, and on release Trim Clip is pushed over it. It also clones each clip every frame.
 
@@ -1049,6 +1052,24 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 - **Note:** earlier check, 2026-12-16: mutation: `Layout::repair_weights` keeping a damaged weight → `issue619_damaged_workspace_weights_are_repaired` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `w.repair_weights();`: `Workspaces::load` returns the default under `cfg!(test)`
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+
+### - [ ] 738. A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
+
+`src/ui_multi.rs:221`: `MultiDrag::trim_from` takes a new snapshot only when `hist_pos != trim_origin_at`. `session_hist_pos` is not a version number: once the history reaches `history_limit()`, `App::session_push` (`src/app.rs:3217`) drops the oldest entry and the position stays at limit-1; after an Undo followed by a new edit it also lands on the same position. Case: a long session with a full history; during a left trim of a grouped clip the assistant moves clip 2 of the group to 10 s (an "Assistant" step is pushed, the position does not change); on the next frame `restore_clips` puts clip 2's start back, and on release Trim Clip is pushed over it, so the move is lost.
+
+**Fix:** Compare a counter that only goes up (bumped on every history push, Undo and Redo), or `s.hist_state()` / the session revision, instead of the position. **Test:** Fill the history to `history_limit()`, start a trim drag, push an assistant edit that moves a group peer, run one more drag frame: the move is kept.
+
+### - [ ] 739. A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
+
+`src/session.rs:1465`: `Session::restore_clips` copies `env`, `pan_env`, `curves.env_h` and `curves.pan_h` from the snapshot on every frame of every trim, though only a left trim (`shift_env`) changes them; a right trim (`trim_end_to`) never does. An envelope edit made during a right trim (an MCP keyframe add) is undone on the next frame whenever the snapshot is not taken again, which today happens when #738's check misses (full history). Unconfirmed as a separate path: every edit that reaches the session during a drag also moves the history.
+
+**Fix:** Restore the envelopes only for a left trim, or re-apply the shift to the live envelopes instead of overwriting them. **Test:** With #738's setup, a right trim and a volume keyframe added mid-drag: the keyframe is kept.
 
 ## Tests and startup (21: 6 Medium, 15 Low)
 
