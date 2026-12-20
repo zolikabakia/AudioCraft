@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.36.30"
+version = "0.36.31"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"

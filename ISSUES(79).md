@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 58 open, 14 fixed in part, 6 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 56 open, 14 fixed in part, 9 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -66,9 +66,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Open | 2026-12-18 |  |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
-| 751 | Tests and startup | Low | #696's test never checks the run count goes back down, and reads a process-wide counter | Open | 2026-12-20 |  |
-| 752 | Tests and startup | Low | #745's cap check passes trivially if `decode_sound` takes its packet fallback | Open | 2026-12-20 |  |
-| 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Open | 2026-12-20 |  |
+| 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
+| 751 | Tests and startup | Low | #696's test never checks the run count goes back down, and reads a process-wide counter | Fixed | 2026-12-20 | 2026-12-20 |
+| 752 | Tests and startup | Low | #745's cap check passes trivially if `decode_sound` takes its packet fallback | Fixed | 2026-12-20 | 2026-12-20 |
+| 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Fixed | 2026-12-20 | 2026-12-20 |
 | 759 | Tests and startup | Low | #430's test checks only the lanes, not the clip and automation places the fix also trims | Open | 2026-12-20 |  |
 | 760 | Tests and startup | Low | #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect | Open | 2026-12-20 |  |
 | 761 | Tests and startup | Low | The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim | Open | 2026-12-20 |  |
@@ -491,7 +492,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** No limit when the file is importing, offline or has no frames (`file_len` returns None). **Test:** a clip whose file is still a placeholder: typing Duration keeps the typed value.
 
-## Tests and startup (23: 2 Medium, 21 Low)
+## Tests and startup (24: 2 Medium, 22 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -701,27 +702,42 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Find what can shift the pick (run it in a loop beside a full test run, log the pick and the slots each frame when it fails). **Test:** the test passes in 100 runs beside a full suite.
 
-### - [ ] 751. #696's test never checks the run count goes back down, and reads a process-wide counter (Low)
+### - [ ] 763. `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (Low, unconfirmed)
 
 - **Status:** Open
+- **Found:** 2026-12-21, the builder's full test run for 0.36.31 (Windows, `--test-threads=1`)
+
+`src/tests_review.rs` (`issue430_a_deleted_row_leaves_the_frames_layout`): one full run reported it FAILED (992 passed); its message was not kept. The next full run, two runs of every `tests_review` test and five runs of it alone all passed. Nothing in the 0.36.31 changes touches the Multitrack rows or the header menu, so something an earlier test leaves behind (a shared setting, the menu state) may change what it finds; like #747 and #748.
+
+**Fix:** Run the suite in a loop keeping the output, read the failing assertion, and make the test set what it depends on itself. **Test:** the test passes in 20 full runs.
+
+### - [x] 751. #696's test never checks the run count goes back down, and reads a process-wide counter (Low)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.31: `RunCount` also keeps a test-only count of the runs on its own thread (`RUNS_HERE`), which other tests' runs can't touch; the test reads it during the run (above where it was) and after (back where it was). Test: `converter::tests::issue696_699_a_run_copies_a_readable_picture_and_counts_itself` (its checks kept)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the guard forgotten (`std::mem::forget`) → fails at "no longer counted once the run is over"; the guard removed → fails at "counted while working: [0, 0]"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
 
 `src/converter.rs:1630`: `issue696_699_a_run_copies_a_readable_picture_and_counts_itself` checks `RUNS >= 1` during the run but not `RUNS == 0` after `convert_all` returns; a leaked count (`std::mem::forget(_running)`) passes and every later Convert is refused with "still stopping". Under a parallel `cargo test`, another test's `RunCount` (line 1602) can also make it pass without the fix.
 
 **Fix/Test:** compare with the count read before the run and assert it is back after `convert_all` returns; fails with the guard forgotten.
 
-### - [ ] 752. #745's cap check passes trivially if `decode_sound` takes its packet fallback (Low)
+### - [x] 752. #745's cap check passes trivially if `decode_sound` takes its packet fallback (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.31: the #745 test asserts that `decode_sound` read the sound through `load_limited` (`DECODED` above 0) before its cap checks. Test: `movie::tests::issue745_decode_sound_stops_at_the_claimed_length`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `decode_sound` sent to its packet fallback → fails at "decode_sound read the sound through load_limited"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
 
 `src/movie.rs:987`: `DECODED` is only set inside `load_limited`; if `decode_sound` falls back to the packet decoder, `DECODED` stays 0 and `decoded < most` always holds, and `duration < 30` passes even when all 40 s were decoded and then cut.
 
 **Fix/Test:** assert `decoded > 0` (that `load_limited` ran), or count the fallback's frames too.
 
-### - [ ] 753. #409's test never checks the same file under another spelling (disk identity) (Low)
+### - [x] 753. #409's test never checks the same file under another spelling (disk identity) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.31: the #409 test also exports onto the source under other spellings (a "." step; other letter case on Windows) and reads another output's half-written file under such a spelling, and checks the file being read (not only the source) is untouched. The `same_file` calls in `export_reads_its_target` can't be shown by a test: by rule P2 (docs/PATHS-AND-RECENT.md) `same_file` only says yes where `same_path` already does (a different normalized text, hard links included, is another file). Test: `video::tests::issue409_an_export_over_its_source_is_refused` (its checks kept)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: a plain text compare (`video == out || video == partial`) → the test fails (the export over ".\\Take.mp4" runs); removing only the `same_file` calls changes nothing a test can see, as written above
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
 
 `src/video.rs:1477`: `issue409_an_export_over_its_source_is_refused` uses identical path strings only, so removing `same_file(video, out) || same_file(video, &partial)` from `export_reads_its_target` passes; docs/PATHS-AND-RECENT.md asks for disk identity on writes. Its second case also checks `video` instead of the half-written file.

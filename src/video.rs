@@ -1474,13 +1474,27 @@ mod tests {
         let video = d.join("Take.mp4");
         std::fs::copy(fixture("h264-aac.mp4"), &video).unwrap();
         let before = std::fs::read(&video).unwrap();
-        for (src, out) in [(video.clone(), video.clone()), (partial_path(&video), video.clone())] {
-            if src != video {
-                std::fs::copy(&video, &src).unwrap();
-            }
+        std::fs::copy(&video, partial_path(&video)).unwrap();
+        // the same file under other spellings ("." in the path; other letter case on Windows),
+        // and the half-written file of another output read under such a spelling (ISSUES #753)
+        let out2 = d.join("Other.mp4");
+        std::fs::copy(&video, partial_path(&out2)).unwrap();
+        let dotted = |p: &Path| p.parent().unwrap().join(".").join(p.file_name().unwrap());
+        let mut cases = vec![
+            (video.clone(), video.clone()),
+            (partial_path(&video), video.clone()),
+            (video.clone(), dotted(&video)),
+            (dotted(&partial_path(&out2)), out2.clone()),
+        ];
+        if cfg!(windows) {
+            cases.push((video.clone(), d.join("TAKE.MP4")));
+        }
+        for (src, out) in cases {
+            let src_before = std::fs::read(&src).unwrap();
             let e = mux_audio_with(&src, &mix, &out, 0.0, 0.0, &|_| {}, &AtomicBool::new(false)).expect_err("refused");
-            assert!(e.contains("is the video being exported"), "{e}");
+            assert!(e.contains("is the video being exported"), "{} into {}: {e}", src.display(), out.display());
             assert_eq!(std::fs::read(&video).unwrap(), before, "the source is untouched");
+            assert_eq!(std::fs::read(&src).unwrap(), src_before, "the file being read ({}) is untouched", src.display());
         }
         let _ = std::fs::remove_dir_all(&d);
     }

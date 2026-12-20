@@ -1292,16 +1292,27 @@ pub fn summary(items: &[Item]) -> (usize, usize, usize) {
 /// holds only the process id; ISSUES #696).
 pub static RUNS: AtomicU32 = AtomicU32::new(0);
 
+// The runs working on this thread, for the tests: `RUNS` is shared by every test running at
+// once, so another test's run could make a check pass (ISSUES #751).
+#[cfg(test)]
+thread_local! {
+    static RUNS_HERE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 struct RunCount;
 impl RunCount {
     fn new() -> RunCount {
         RUNS.fetch_add(1, Ordering::SeqCst);
+        #[cfg(test)]
+        RUNS_HERE.with(|c| c.set(c.get() + 1));
         RunCount
     }
 }
 impl Drop for RunCount {
     fn drop(&mut self) {
         RUNS.fetch_sub(1, Ordering::SeqCst);
+        #[cfg(test)]
+        RUNS_HERE.with(|c| c.set(c.get().saturating_sub(1)));
     }
 }
 
@@ -1647,12 +1658,15 @@ mod tests {
         let item = Item { path: src, what: "WMA sound".into(), video: false, state: ItemState::Waiting };
         let seen = std::sync::Mutex::new(Vec::new());
         let sound = Plan { video: VideoTo::SoundOnly, ..plan };
+        // (this thread's runs: other tests' runs at the same moment don't count; ISSUES #751)
+        let before = RUNS_HERE.with(|c| c.get());
         convert_all(&fake_ffmpeg(&d, "ok"), &[(0, item)], &sound, &AtomicBool::new(false), &|_, s| {
             if matches!(s, ItemState::Running(_)) {
-                seen.lock().unwrap().push(RUNS.load(Ordering::SeqCst));
+                seen.lock().unwrap().push(RUNS_HERE.with(|c| c.get()));
             }
         });
-        assert!(seen.lock().unwrap().iter().all(|n| *n >= 1) && !seen.lock().unwrap().is_empty(), "counted while working: {:?}", seen.lock().unwrap());
+        assert!(seen.lock().unwrap().iter().all(|n| *n > before) && !seen.lock().unwrap().is_empty(), "counted while working: {:?}", seen.lock().unwrap());
+        assert_eq!(RUNS_HERE.with(|c| c.get()), before, "and no longer counted once the run is over");
         let _ = std::fs::remove_dir_all(&d);
     }
 

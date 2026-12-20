@@ -986,6 +986,9 @@ mod tests {
         crate::audio::DECODED.with(|c| c.set(0));
         let l = m.decode_sound(&out, &std::sync::atomic::AtomicBool::new(false)).expect("decodes").expect("has sound");
         let decoded = crate::audio::DECODED.with(|c| c.get());
+        // (the capped reader ran: the packet fallback counts nothing, so the checks below would
+        // pass however much it decoded; ISSUES #752)
+        assert!(decoded > 0, "decode_sound read the sound through load_limited");
         let most = (crate::video::audio_cap(m.duration, 0.0) + 1.0) * rate as f64;
         assert!((decoded as f64) < most, "decoded {decoded} frames, the cap is about {most}");
         assert!(l.data.duration() < 30.0, "kept {} s of the 40", l.data.duration());

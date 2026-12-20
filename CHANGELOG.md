@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.31 (2026-12-20)
+
+### Fixed
+- Three tests made stricter: the converter's run count is checked to go back down after a run
+  (and is no longer upset by other tests running at once), the video sound cap test checks the
+  capped reader really ran, and the export test also names the source under other spellings
+  (ISSUES #751, #752, #753).
+
 ## 0.36.30 (2026-12-20)
 
 ### Fixed
