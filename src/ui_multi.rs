@@ -2183,7 +2183,7 @@ impl App {
         let mut hist: Option<&'static str> = None;
         // a track header was clicked: the tracks are what Delete takes (no keyframe stays picked)
         let mut header_picked = false;
-        let mut track_removed = false;
+        let mut track_removed: Option<usize> = None;
         // a header menu action, run as its command once the rows are drawn (REVIEW item 157)
         let mut header_cmd: Option<(usize, &'static str)> = None;
         let (track_meters, in_peaks) = {
@@ -3048,7 +3048,7 @@ impl App {
                 if crate::cmenu::item(ui, true, "Delete Track", "", "").clicked() {
                     // as Edit > Delete Track does it (REVIEW item 153)
                     if s.delete_track(ti).is_some() {
-                        track_removed = true;
+                        track_removed = Some(ti);
                     }
                     hist = Some("Delete Track");
                     ui.close();
@@ -3078,8 +3078,20 @@ impl App {
         if header_picked {
             self.multi_drag.key_sel.clear();
         }
-        if track_removed {
+        if let Some(gone) = track_removed {
             self.forget_track_windows();
+            // the deleted row's places leave this frame's lists: kept, they sent a click or a
+            // drop there to the track that took its index (the rows after it are drawn next
+            // frame; ISSUES #430)
+            for v in [&mut lane_rects, &mut clip_rects] {
+                if gone < v.len() {
+                    v.remove(gone);
+                }
+            }
+            if gone < auto_rects.len() {
+                auto_rects.remove(gone);
+            }
+            ui.ctx().request_repaint();
         }
         if let Some((ti, id)) = header_cmd {
             if let Some(s) = self.session.as_mut() {

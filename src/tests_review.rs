@@ -2169,6 +2169,33 @@ fn issue629_speech_requests_keep_their_own_action() {
     assert_eq!(h.app.files.len(), files_before + 1, "and added nothing else");
 }
 
+/// ISSUES #430: Delete Track from a track header's menu: in that same frame, the layout that
+/// clicks and drops go by holds no place for the deleted row under the index of the track that
+/// took its place (a drop there went to the next track).
+#[test]
+fn issue430_a_deleted_row_leaves_the_frames_layout() {
+    use egui::Pos2;
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.clock = Some(10.0);
+    h.frames(2);
+    let (lanes, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
+    assert!(rows.len() >= 3, "(three or more tracks)");
+    let ids: Vec<u64> = h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect();
+    let header = Pos2::new(lanes.left() - 120.0, rows[1].center().y);
+    let btn = |p: Pos2, b: egui::PointerButton, down: bool| egui::Event::PointerButton { pos: p, button: b, pressed: down, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(header), btn(header, egui::PointerButton::Secondary, true)]);
+    h.frames_with(2, vec![btn(header, egui::PointerButton::Secondary, false)]);
+    let item = crate::tests_app::find_named(&mut h, "Delete Track").expect("the header's menu");
+    h.frames_with(1, vec![egui::Event::PointerMoved(item.center()), btn(item.center(), egui::PointerButton::Primary, true)]);
+    // the frame the item is let go in: the track is deleted halfway through the rows
+    h.frames_with(1, vec![btn(item.center(), egui::PointerButton::Primary, false)]);
+    let now: Vec<u64> = h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect();
+    assert_eq!(now.len(), ids.len() - 1, "(the track was deleted)");
+    assert!(!now.contains(&ids[1]), "(the second one)");
+    let (_, after, _) = h.app.multi_drag.geom.clone().expect("layout");
+    assert!(after.get(1) != Some(&rows[1]), "the deleted row's place is not the next track's this frame: {:?}", after);
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

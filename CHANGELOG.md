@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.25 (2026-12-20)
+
+### Fixed
+- **Delete Track from a track header's menu**: a click or a file drop in that same moment can
+  no longer land on the next track (ISSUES #430).
+
 ## 0.36.24 (2026-12-20)
 
 ### Fixed
