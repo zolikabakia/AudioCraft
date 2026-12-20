@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 59 open, 13 fixed in part, 50 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 58 open, 13 fixed in part, 51 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -74,7 +74,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 538 | Interface | Medium | On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Open | 2026-12-09 |  |
+| 561 | Interface | Low | A free-space query that hangs stops the disk readout for the rest of the session | Fixed | 2026-12-09 | 2026-12-20 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
@@ -793,9 +793,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** key by file id and an edit counter, or by the `Arc` itself. **Test:** a new file at a reused address gets its own analysis.
 
-### - [ ] 561. A free-space query that hangs stops the disk readout for the rest of the session (Low)
+### - [x] 561. A free-space query that hangs stops the disk readout for the rest of the session (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.23: the status bar's free-space question remembers when and for which folder it went out: one older than 10 s, or for another folder, is given up and asked again (at most 4 given-up questions may still be running, so a hung share can't pile up threads), and the free space shown is blanked when the folder changes until the new answer comes. Test: `sysinfo::tests::issue561_a_hung_free_space_question_is_asked_again` (through `Monitor::tick_with`, which `tick` runs with the real question)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the time limit removed → fails at "asked again after the hung one"; the other-folder drop removed → fails at "another folder asks at once"; the blanking removed → fails at "another drive's free space is not shown"
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
 `src/sysinfo.rs:258`: while a query is out, `self.disk` stays `Some`; if it never returns (a hung share), free space is never asked again and the status bar keeps an old value from another drive.

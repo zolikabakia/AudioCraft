@@ -2502,7 +2502,7 @@ fn item151_free_space_is_asked_on_the_side() {
     }
     let mut m = crate::sysinfo::Monitor::default();
     let start = std::time::Instant::now();
-    let snap = m.tick_with(Some(Path::new("x/y.wav")), slow);
+    let snap = m.tick_with(Some(Path::new("x/y.wav")), slow, std::time::Duration::from_secs(10));
     assert!(start.elapsed() < std::time::Duration::from_millis(500), "returned at once");
     assert_eq!(snap.disk_free, None, "the previous value (none yet)");
 }

@@ -19,24 +19,37 @@ pub struct Monitor {
     pub snap: Snapshot,
     at: Option<Instant>,
     /// The free-space question on its way (asked on a helper thread: on a network share that
-    /// dropped it can take seconds; REVIEW item 151).
-    disk: Option<std::sync::mpsc::Receiver<Option<u64>>>,
+    /// dropped it can take seconds; REVIEW item 151), when it went out and for which folder.
+    disk: Option<(std::sync::mpsc::Receiver<Option<u64>>, Instant, std::path::PathBuf)>,
+    /// The folder the shown free space is for.
+    disk_dir: Option<std::path::PathBuf>,
+    /// Questions still running, given up on included (a hung share never answers: at most
+    /// `MAX_DISK_QUESTIONS` are left waiting, so they can't pile up).
+    asking: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
+
+/// How long a free-space question may take before it is given up and asked again.
+const DISK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Free-space questions that may be out at once, given up ones included.
+const MAX_DISK_QUESTIONS: usize = 4;
 
 
 impl Monitor {
     /// Refresh about once a second.
     pub fn tick(&mut self, path: Option<&std::path::Path>) -> Snapshot {
-        self.tick_with(path, imp::disk_free)
+        self.tick_with(path, imp::disk_free, DISK_TIMEOUT)
     }
 
-    /// `tick` with the free-space question given (tests use a slow one). It is asked on a
-    /// helper thread and its answer shown when it comes; never asked again while one is out.
-    pub fn tick_with(&mut self, path: Option<&std::path::Path>, free: fn(&std::path::Path) -> Option<u64>) -> Snapshot {
-        if let Some(rx) = &self.disk {
+    /// `tick` with the free-space question and how long it may take given (tests use a slow
+    /// one). It is asked on a helper thread and its answer shown when it comes; not asked again
+    /// while one is out, unless that one is older than `timeout` or for another folder (a
+    /// question that hung stopped the readout for the rest of the session; ISSUES #561).
+    pub fn tick_with(&mut self, path: Option<&std::path::Path>, free: fn(&std::path::Path) -> Option<u64>, timeout: std::time::Duration) -> Snapshot {
+        if let Some((rx, _, d)) = &self.disk {
             match rx.try_recv() {
                 Ok(v) => {
                     self.snap.disk_free = v;
+                    self.disk_dir = Some(d.clone());
                     self.disk = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.disk = None,
@@ -54,15 +67,34 @@ impl Monitor {
         let dir = path
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .or_else(|| std::env::current_dir().ok());
+        // another folder: the free space shown is another drive's, and a question still out for
+        // the old folder is given up; one out too long is given up too
+        if self.disk.as_ref().is_some_and(|q| Some(&q.2) != dir.as_ref()) {
+            self.disk = None;
+        }
+        if dir != self.disk_dir {
+            self.snap.disk_free = None;
+        }
+        if self.disk.as_ref().is_some_and(|q| q.1.elapsed() > timeout) {
+            self.disk = None;
+        }
+        use std::sync::atomic::Ordering;
         if self.disk.is_none()
+            && self.asking.load(Ordering::Relaxed) < MAX_DISK_QUESTIONS
             && let Some(d) = dir
         {
             let (tx, rx) = std::sync::mpsc::channel();
+            let asking = self.asking.clone();
+            asking.fetch_add(1, Ordering::Relaxed);
+            let dd = d.clone();
             let asked = std::thread::Builder::new().name("disk-free".into()).spawn(move || {
-                let _ = tx.send(free(&d));
+                let _ = tx.send(free(&dd));
+                asking.fetch_sub(1, Ordering::Relaxed);
             });
             if asked.is_ok() {
-                self.disk = Some(rx);
+                self.disk = Some((rx, Instant::now(), d));
+            } else {
+                self.asking.fetch_sub(1, Ordering::Relaxed);
             }
         }
         self.snap.mem = imp::memory();
@@ -308,6 +340,68 @@ mod tests {
         let stat = "1234 (my (odd) name) S 1 2 3 4 5 6 7 8 9 10 20 5 0 0";
         assert_eq!(super::parse_cpu_ticks(stat, 100), Some(2_500_000));
         assert_eq!(super::parse_cpu_ticks(stat, 0), Some(250_000_000));
+    }
+
+    /// ISSUES #561: a free-space question that never answers is given up after its time and
+    /// asked again; another folder asks at once and never shows the old drive's free space.
+    #[test]
+    fn issue561_a_hung_free_space_question_is_asked_again() {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        static RELEASE: AtomicBool = AtomicBool::new(false);
+        fn hang(_: &Path) -> Option<u64> {
+            while !RELEASE.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None
+        }
+        fn answer(_: &Path) -> Option<u64> {
+            Some(42)
+        }
+        fn answer_later(_: &Path) -> Option<u64> {
+            Some(43)
+        }
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                RELEASE.store(true, Ordering::Relaxed);
+            }
+        }
+        let _release = Release;
+        let until = |m: &mut super::Monitor, path: &Path, free: fn(&Path) -> Option<u64>, timeout: Duration, want: Option<u64>| {
+            let start = std::time::Instant::now();
+            while start.elapsed() < Duration::from_secs(5) {
+                m.at = None; // past the once-a-second pace
+                if m.tick_with(Some(path), free, timeout).disk_free == want {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        let (a, b) = (Path::new("one/x.wav"), Path::new("two/y.wav"));
+        let mut m = super::Monitor::default();
+        // a question for folder one hangs; past its time it is asked again (and answered)
+        m.tick_with(Some(a), hang, Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(until(&mut m, a, answer, Duration::from_millis(50), Some(42)), "asked again after the hung one");
+        // (the answer to the question asked after that one is taken, within the pace: nothing
+        // is out when the folder changes)
+        let start = std::time::Instant::now();
+        while m.disk.is_some() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+            m.at = Some(std::time::Instant::now());
+            m.tick_with(Some(a), answer, Duration::from_millis(50));
+        }
+        // folder two while its question hangs (a long time allowed): folder one's 42 is not shown
+        m.at = None;
+        let snap = m.tick_with(Some(b), hang, Duration::from_secs(60));
+        assert_eq!(snap.disk_free, None, "another drive's free space is not shown");
+        assert_eq!(m.disk.as_ref().map(|q| q.2.clone()), Some(Path::new("two").to_path_buf()), "(folder two's question is out)");
+        // and back to folder one: asked at once (a new answer), though folder two's question is
+        // still out
+        assert!(until(&mut m, a, answer_later, Duration::from_secs(60), Some(43)), "another folder asks at once");
     }
 
     #[test]
