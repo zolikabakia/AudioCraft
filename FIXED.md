@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSUES(140).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(120).md](ISSUES(120).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-18: 623 fixed**: 595 numbered issues (26 High, 252 Medium, 317 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-20: 643 fixed**: 615 numbered issues (26 High, 268 Medium, 321 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 35 | 29 | 71 |
-| Security and network | 2 | 23 | 21 | 46 |
+| Audio engine | 7 | 36 | 29 | 72 |
+| Security and network | 2 | 24 | 22 | 48 |
 | MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 62 | 60 | 131 |
-| Effects and plug-ins | 5 | 34 | 42 | 81 |
+| Files: open, import, export | 9 | 73 | 61 | 143 |
+| Effects and plug-ins | 5 | 35 | 42 | 82 |
 | Interface | 1 | 46 | 54 | 101 |
-| Tests and startup | 0 | 5 | 39 | 44 |
+| Tests and startup | 0 | 7 | 41 | 48 |
 | Build and release | 0 | 12 | 16 | 28 |
 | CI | 1 | 3 | 4 | 8 |
 | Code quality | 0 | 0 | 18 | 18 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **252** | **317** | **595** |
+| **All numbered** | **26** | **268** | **321** | **615** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (71: 7 High, 35 Medium, 29 Low)
+## Audio engine (72: 7 High, 36 Medium, 29 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -462,7 +462,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 - **Fixed:** 2026-12-17, 0.36.9: `Peaks::range` uses a level only when its buckets are at most a sixteenth of the range or 16,384 frames (the old overview's largest). Test: `issue662_a_transient_stays_in_its_own_column`
 - **Verified:** 2026-12-17: mutation: the cap removed → the test fails
-## Security and network (46: 2 High, 23 Medium, 21 Low)
+
+### 651. A file with more than 256 channels gets no overview, and every repaint reads every sample (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: one overview part of every channel (no channel groups) → the test fails
+## Security and network (48: 2 High, 24 Medium, 22 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -746,6 +752,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
 - **Fixed:** 2026-12-17, 0.36.9: `offline_speech_command` starts espeak and flite by their full path through `programs::system_program`. Test: `speech::tests::speech_engine_arguments_are_expanded_in_order`
 - **Verified:** 2026-12-17: mutation: the bare name again → the test fails
+
+### 672. The one-hour download cap makes the Windows FFmpeg impossible to download on a slow line (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-15, 0.36.3: `fetch_args(size)` gives curl a total time of the size at 4 KB/s plus ten minutes, at least an hour. Test: `issue672_the_download_time_limit_fits_a_slow_line`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: a fixed hour again → the test fails
+
+### 674. On Unix, curl, tar and xdg-open come from the first PATH folder that has them, with no trust check (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP (pre-existing))
+- **Fixed:** 2026-12-17, 0.36.10: `programs::system_program_in` (what `system_program` uses on Unix) passes over a program `ffmpeg::trusted` refuses, for the next PATH folder's. Test: `programs::tests::issue674_an_open_path_folder_is_passed_over` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) on Linux (WSL Fedora, a clone of main at `ff96e275`, built and run under umask 002): mutation: `system_program_in` without the `trusted` check → the test fails
 ## MCP (60: 1 High, 31 Medium, 28 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1110,7 +1128,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Found:** 2026-12-17, while strengthening #465's test: the Allow button never appeared over Preferences
 - **Fixed:** 2026-12-17, 0.36.11: `apply_prefs_live` keeps the running token when the window's copy has none, and `prefs_window` gives its copy the token the server made. Test: `issue734_preferences_keep_the_mcp_token`; also `tests_app::the_assistant_request_window_draws_no_egui_warning`, whose request-over-Preferences part now presses the Allow button instead of skipping it (#465)
 - **Verified:** 2026-12-17: mutation: both token keeps removed → `issue734_preferences_keep_the_mcp_token` and the #465 test fail
-## Files: open, import, export (131: 9 High, 62 Medium, 60 Low)
+## Files: open, import, export (143: 9 High, 73 Medium, 61 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -1921,7 +1939,79 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Fixed:** 2026-12-17, 0.36.10: an empty Theora packet is no key frame (`movie::theora_key`). Test: `issue693_an_empty_theora_packet_is_no_key_frame`
 - **Verified:** 2026-12-17: mutation: the size check removed → the test fails
 
-## Effects and plug-ins (81: 5 High, 34 Medium, 42 Low)
+### 736. A converted file's new name loses the bytes of a non-UTF-8 source name (the rest of #700) (Low)
+
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+- **Fixed:** 2026-12-18, 0.36.12: `output_path` and `partial_path` build the names from `OsString`. Test: `issue736_a_converted_name_keeps_its_bytes`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: a lossy stem again → the test fails
+
+### 648. Saving a large AIFF needs two to four times its size in memory and can abort AudioCraft (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-16, 0.36.4: `aiff_bytes` writes craft's header and the quantized samples big-endian into one buffer reserved once with `try_reserve_exact` (no memory: a message, not an abort). Test: `issue648_an_aiff_is_built_in_one_buffer` (capacity equals length; the bytes equal craft's `pcm_aiff_file` of the WAV PCM)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: the two-step build through `pcm_le` and `pcm_aiff_file` → the test fails; the AIFF save (`audio.rs`, `SaveFormat::Aiff`) calls `aiff_bytes` (read)
+
+### 650. MP3 and AAC exports at rates the Export dialog offers fail, and only after the whole render (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: `lossy_buffer` resamples to the nearest rate the encoder takes (`nearest_rate` over craft's MP3 and AAC rate tables) instead of refusing after the render. Test: `issue650_lossy_saves_at_any_rate` (8 kHz and 96 kHz MP3, 192 kHz and 11.025 kHz M4A)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: no resampling to the encoder's nearest rate → the test fails (it saves through `save_with_meta`)
+
+### 652. Saving to a .aac path writes an MP4 container under the .aac name (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-15, 0.36.2: a `.aac` path is written as ADTS (`adts_bytes`: each AAC packet behind its 7-byte header); `.m4a` and `.mp4` stay MP4. Test: `issue652_a_dot_aac_file_is_adts`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: the `.aac` (ADTS) arm off → the test fails (through `save_with_meta`)
+
+### 669. Each unreadable file opened starts FFmpeg on the window thread, even with the converter already open (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also parts 4 and 6)
+- **Fixed:** 2026-12-15, 0.36.3: FFmpeg is looked up and probed on a worker (`converter_look`/`look_up`) once when the window opens and after a download, a removal or a choice; `offer_conversion` adds its file without a probe. Test: `issue669_the_converter_looks_things_up_off_the_window_thread`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `offer_conversion` starting a look-up again → the test fails
+
+### 670. The `-encoders` call that starts a conversion has no time limit, output cap or Cancel (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP; also part 4)
+- **Fixed:** 2026-12-15, 0.36.3: the `-encoders` call runs through `ffmpeg::run_bounded` (the version probe's runner, generalized): 30 s at most, 1 MB of output, stopped by Cancel. Test: `issue670_cancel_stops_the_encoders_question`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: the `-encoders` question through a plain `Command::output()` → the test fails (`convert_all`, the real call)
+
+### 671. The converter window looks up FFmpeg on the window thread every second, back to back when the lookup is slow (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-15, 0.36.3: the converter no longer looks on disk on a timer: the look-up runs on a worker when the window opens and after an action. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (no look-up starts over later frames)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: a look-up started from the converter window on each frame → the test fails
+
+### 684. A portrait phone video exported with the mix comes out sideways or upside down (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-16, 0.36.4: craft-media writes no track matrix, so `video::set_video_matrix` writes the source's into the exported video track's `tkhd` (36 bytes, version 0 and 1 headers) when it is not the identity. Test: `issue684_an_export_keeps_the_rotation` (a 90-degree source)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: the matrix not written at the export's call site in `mux_audio` → the test fails
+
+### 685. A crafted MP4 edit list overflows the time arithmetic and panics the everyday (dev) build (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.2: `movie::edit_shift` ignores a media edit past the media, and the edit-list arithmetic in `movie.rs` and `video.rs` saturates (`saturating_sub`/`saturating_add`). Test: `issue685_a_media_edit_past_the_media_moves_nothing`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: a media edit past the media used again → the test fails
+
+### 687. Add Files or Add Folder in Convert Unsupported Files freezes AudioCraft, possibly for minutes (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-15, 0.36.3: Add Files and Add Folder look through the files on a worker (`scan_with`), with a count of files looked at and a Stop button; `offer_conversion` adds its known file unopened. Test: `issue669_the_converter_looks_things_up_off_the_window_thread` (the scan runs on a worker and its files join the list)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `converter_add` looking through the files on the window thread → the test fails
+
+### 709. A video's sound rate is no longer bounded, and its padding can abort AudioCraft (FIXED #230 is back) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-15, 0.36.3: a video's sound rate must lie in `movie::SOUND_RATES` (1 kHz to 768 kHz) on both decode paths, and `prepare_timeline_audio` sizes its padding with the bounded rate and asks for the memory first (`ensure_room`, `try_reserve_exact`). Test: `issue709_a_huge_sound_rate_never_sizes_the_padding`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer), code review at `ff96e275` (a mutation would ask for 16 GB and abort the run): both decode paths refuse a rate outside `SOUND_RATES` (`decode_sound` through `sound_rate_checked`, and the packet path), and `prepare_timeline_audio` sizes its padding with the bounded rate after `ensure_room`, with `try_reserve_exact`
+
+### 727. Mixing 5.1 or 7.1 down to stereo keeps only channels 1 and 2 (Medium)
+
+- **Found:** 2026-12-15, 0.36.1 (while fixing #646, whose message points at Convert Sample Type)
+- **Fixed:** 2026-12-15, 0.36.2: `remap_channels` mixes 5.1 and 7.1 (WAV order) down to stereo with the centre and each surround at -3 dB into their side, the LFE left out, scaled so the mix can't pass full scale; it took channels 1 and 2 and dropped the dialogue and the surrounds. Test: `issue727_surround_to_stereo_mixes_every_speaker_down`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: 5.1 and 7.1 taking channels 1 and 2 again → the test fails
+
+## Effects and plug-ins (82: 5 High, 35 Medium, 42 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2416,6 +2506,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 - **Fixed:** 2026-12-17, 0.36.10: Generic Controls write a setting back only when its control reports a change (`r.changed()`; the slider reports one only when its value moved). Test: by reading (a plug-in's log-taper setting can't be drawn in a test without a hosted plug-in)
 - **Verified:** 2026-12-17: code review: `plugins::params_ui` and `cw::slider`'s change report
+
+### 707. After an effect is dragged to another slot, its open Rack Effect window edits whatever moved into the old slot (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `rack_slot_moved` leaving `rack_window` where it was → `issue730_the_drag_moves_the_open_window` fails (the drag's own call of `rack_slot_moved` is #737's)
 
 ## Interface (101: 1 High, 46 Medium, 54 Low)
 
@@ -3028,7 +3124,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Fixed:** 2026-12-17, 0.36.10: whether every keyframe has handles is worked out once per envelope, before the keyframe loop. Test: none (performance)
 - **Verified:** 2026-12-17: code review: `keys.rs`, `spline` computed before the loop
 
-## Tests and startup (44: 5 Medium, 39 Low)
+## Tests and startup (48: 7 Medium, 41 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3295,6 +3391,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(140).md](ISSU
 - **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
 - **Fixed:** 2026-12-17, 0.36.11: the window takes its presets from `rack::presets_for`. Test: `issue729_the_preset_list_holds_only_the_effects_own`
 - **Verified:** 2026-12-17: mutation: saved presets matched by name → the test fails
+
+### 710. `looks_runnable`, the guard against Windows' 16-bit box, lost its only test (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-15, 0.36.2: `looks_runnable` has its test back: a text file, a cut-off header and a missing PE signature named .exe are refused on Windows; `stand_in_program()`, the running program and a .cmd are accepted. Nothing is run. Test: `issue710_only_real_windows_programs_look_runnable`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `looks_runnable` always true → the test fails (Windows)
+
+### 716. A non-UTF-8 command-line argument crashes startup (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
+- **Fixed:** 2026-12-15, 0.36.2: `main` takes its arguments with `args_os` (`arg_pairs`: each with its text for the options), and file arguments keep their bytes; `app.rs` reads its own option names the same way. Test: `issue716_a_non_unicode_argument_is_kept`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `arg_pairs` keeping only the lossy text as the path → the test fails; `main` reads `args_os` through `arg_pairs` and no `std::env::args()` is left (read)
+
+### 679. #642's fix is partial: the decoder test folders still fail `trusted()` under umask 002, and the fallback can chmod `/tmp` (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-16, 0.36.5: `private_test_dir` makes its folder in the first place whose every folder up to the root passes `trusted`'s rules (beside the test program, then `XDG_RUNTIME_DIR`, then `~/.cache`) and changes the permissions only of the two folders it makes and names, never of the place they are in; `issue642_test_decoder_folders_are_trusted` sets its stand-in to 0700. Test: the two tests under `umask 002` on Linux (not run here: Windows; the Linux build of the tests type-checks)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) on Linux (WSL Fedora, a clone of main at `ff96e275`, built and run under umask 002): mutation: the first place taken without the chain check → `issue642_test_decoder_folders_are_trusted` fails
+
+### 713. item194's rewrite tests its own closure, not `converter::downloaded` (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** 2026-12-16, 0.36.7: `converter::downloaded` searches through `converter::found_in(folder)` (the trust filter on the found program), which item194 now calls. Test: `item194_a_world_writable_decoders_folder_lists_nothing` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) on Linux (WSL Fedora, a clone of main at `ff96e275`, built and run under umask 002): mutation: `found_in` without the `trusted` filter → `item194_a_world_writable_decoders_folder_lists_nothing` fails; `downloaded` is `found_in(&build_folder(b)?)` (read)
 
 ## Build and release (28: 12 Medium, 16 Low)
 
