@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 135 open issues** (0 High, 33 Medium, 102 Low; 65 open, 46 fixed in part, 24 fixed and not verified yet).
+**On 2026-12-20: 138 open issues** (0 High, 34 Medium, 104 Low; 68 open, 48 fixed in part, 22 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -96,8 +96,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
-| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-18 |
-| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-18 |
+| 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed in part | 2026-12-17 | 2026-12-18 |
+| 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed in part | 2026-12-17 | 2026-12-18 |
 | 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed in part | 2026-12-17 | 2026-12-18 |
 | 344 | Interface | Low | A grouped clip's trim drag that goes out and back leaves the group out of step | Fixed in part | 2026-12-08 | 2026-12-17 |
 | 356 | Interface | Low | Six new commands are on no menu and have no shortcut | Fixed in part | 2026-12-08 | 2026-12-12 |
@@ -108,6 +108,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-12 |
 | 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Open | 2026-12-20 |  |
 | 739 | Interface | Low | A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) | Open | 2026-12-20 |  |
+| 742 | Interface | Medium | An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) | Open | 2026-12-20 |  |
+| 743 | Interface | Low | With Preferences open, a track-header drag writes the settings file on every frame | Open | 2026-12-20 |  |
+| 744 | Interface | Low | Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) | Open | 2026-12-20 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -851,7 +854,7 @@ The full write-up is in git history (`git log -p -S "### - [ ] 707." -- "ISSUES(
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `ch |= fit_phase_points(points, *range360);` -> `let _ = fit_phase_points(..);`: the dialog's drawing isn't run
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 
-## Interface (25: 5 Medium, 20 Low)
+## Interface (28: 6 Medium, 22 Low)
 
 ### - [x] 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
 
@@ -977,10 +980,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #742
 - **Fixed:** 2026-12-18, 0.36.12: Preferences counts a raw Escape only when a field of it has the focus, craft closed it, or it is craft's top layer (`cw::tool_window_on_top`, from the id each tool window records). Test: `issue731_an_escape_for_another_window_keeps_preferences`
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the raw Escape counted again → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Note:** 2026-12-20: medium `/code-review` of 01e44090..d139ad76 (part 6): `focus_here` is decided by the focused widget's rectangle, so a field of a window lying over Preferences, or a Preferences button that kept the focus after opening the converter, still lets that window's Escape cancel Preferences (#742)
 
 `src/prefs_ui.rs:443`: `esc` comes from `extra.escape_pressed`, read from the raw input before craft-ui takes the key, and `esc_held` only looks inside Preferences. An Escape that closes another craft window (the converter, which Preferences > Video opens) or clears the Help search field also cancels Preferences: `apply_prefs_live(before)` undoes every change and Preferences closes in the same frame.
 
@@ -988,10 +992,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #744
 - **Fixed:** 2026-12-18, 0.36.12: each frame Preferences compares the live settings with what it left last frame (`extra.prefs_shown`); fields changed elsewhere (`prefs::changed_fields`) go into its copy and into `prefs_before` (`prefs::take_fields`), and the confirmed settings with them are saved. Test: `issue732_changes_made_elsewhere_survive_preferences` (also: idle frames save nothing)
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: the merge skipped → the test fails
 - **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Note:** 2026-12-20: medium `/code-review` of 01e44090..d139ad76 (part 6): other windows still save the live settings with Preferences' unconfirmed edits, corrected only on the next frame (#744); the merge also saves on every frame a setting changes, such as a track-header drag (#743)
 
 `src/prefs_ui.rs:470`: every frame Preferences runs `if live != self.prefs { apply_prefs_live(live) }` from its own copy. The converter (its settings and `converter_ffmpeg`, `converter.rs:880`, `:1090`) and the snap popover (`ui_multi.rs:1597`) write `self.prefs` and call `prefs::save(&self.prefs)`. Example: from the snap popover open Snapping Preferences, then tick Clip ends in the popover: the box springs back, and the save has written the unconfirmed theme and scale to disk, so Cancel no longer undoes them after a restart. A download in the converter while Preferences is open is forgotten (OK saves the empty path).
 
@@ -1082,6 +1087,33 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 `src/session.rs:1465`: `Session::restore_clips` copies `env`, `pan_env`, `curves.env_h` and `curves.pan_h` from the snapshot on every frame of every trim, though only a left trim (`shift_env`) changes them; a right trim (`trim_end_to`) never does. An envelope edit made during a right trim (an MCP keyframe add) is undone on the next frame whenever the snapshot is not taken again, which today happens when #738's check misses (full history). Unconfirmed as a separate path: every edit that reaches the session during a drag also moves the history.
 
 **Fix:** Restore the envelopes only for a left trim, or re-apply the shift to the live envelopes instead of overwriting them. **Test:** With #738's setup, a right trim and a volume keyframe added mid-drag: the keyframe is kept.
+
+### - [ ] 742. An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+
+`src/prefs_ui.rs:463`: `focus_here` is true when last frame's focused widget's rect lies inside `prefs_window_rect`, whatever layer it belongs to. Case 1: Preferences open with the theme changed; the converter (opened from Preferences > Video, centred over it) or Help lies over Preferences; click into its folder or search field and press Escape: that window handles it, and Preferences takes the `escaped` path too, reverting the theme and closing. Case 2: the Video page's button that opens the converter keeps the focus; the Escape that closes the converter also cancels Preferences.
+
+**Fix:** Decide by layer, not geometry: the focused widget's `LayerId` must be Preferences' own, and when craft's top layer is another window ignore `focus_here` (only `!open` or `tool_window_on_top` count). **Test:** Open Preferences, open the converter from it, focus a converter field (and, separately, leave focus on the opening button), send one Escape: Preferences stays open with its edits.
+
+### - [ ] 743. With Preferences open, a track-header drag writes the settings file on every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+
+`src/prefs_ui.rs:321`: #732's merge calls `prefs::save(before)` on every frame in which a setting differs from the last frame. The Multitrack track-header drag (`src/ui_multi.rs:3779`) changes `prefs.track_header_w` every frame and itself saves only on release, so a 2 s drag with Preferences open makes about 120 atomic writes on the UI thread (stutter on a slow or redirected profile folder).
+
+**Fix:** In the merge only fold the change into the copy and `prefs_before`; write `prefs_before` to disk where the other window saves (see #744). **Test:** With Preferences open, run several drag frames that change `track_header_w`: no save until release (count saves through a test hook).
+
+### - [ ] 744. Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+
+`src/prefs_ui.rs:316`: the converter, the snap popover (`src/ui_multi.rs:1615`), the shortcut sets, the console and others still call `prefs::save(&self.prefs)` while the live settings hold Preferences' uncommitted values; #732's merge rewrites the file with the confirmed settings only on a later Preferences frame. If AudioCraft quits or crashes before that frame, the file keeps the unconfirmed edit (e.g. a theme), and Cancel can no longer undo it after a restart.
+
+**Fix:** A `save_confirmed` helper the writers call: with `prefs_edit` open it saves `prefs_before` with their field, otherwise `self.prefs`. **Test:** Open Preferences, change the theme, tick a snap option (one frame, no Preferences frame after): the file on disk has the old theme.
 
 ## Tests and startup (21: 6 Medium, 15 Low)
 
