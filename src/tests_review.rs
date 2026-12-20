@@ -5840,6 +5840,54 @@ fn issue491_a_big_step_down_does_not_alias() {
     assert!(low > -1.0, "a 1 kHz tone passes: {low:.1} dB");
 }
 
+/// ISSUES #635: in the Properties panel, a Start typed for a grouped clip moves its whole group,
+/// and a Duration past what the source holds stops at the source's end.
+#[test]
+fn issue635_properties_clip_fields_keep_the_group_and_the_source() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.clock = Some(10.0);
+    let (a, b, src_len) = {
+        let s = h.app.session.as_mut().unwrap();
+        let (a, b) = (s.tracks[0].clips[0].id, s.tracks[1].clips[0].id);
+        s.groups.insert(a, 7);
+        s.groups.insert(b, 7);
+        s.selected_clip = Some(a);
+        let fid = s.tracks[0].clips[0].file_id;
+        (a, b, h.app.file(fid).map(|f| f.data.duration()).unwrap())
+    };
+    h.app.show_panel(crate::workspace::PanelId::Properties);
+    h.frames(3);
+    let clip = |h: &crate::tests_app::Harness, id: u64| {
+        let s = h.app.session.as_ref().unwrap();
+        let (t, i) = s.find_clip(id).unwrap();
+        s.tracks[t].clips[i].clone()
+    };
+    let (a0, b0) = (clip(&h, a).start, clip(&h, b).start);
+    let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+    let type_into = |h: &mut crate::tests_app::Harness, field: &str, text: &str| {
+        // the clip's own field: Start just above its Source Offset, Duration just below (other
+        // controls share the names: the Session section's Duration, list headings)
+        let offset = crate::tests_app::find_named(h, "Source Offset").expect("the clip's Source Offset field");
+        let all = crate::tests_app::find_all_named(h, field);
+        let near = |r: &egui::Rect| (r.center().y - offset.center().y).abs();
+        let f = all
+            .into_iter()
+            .filter(|r| (r.left() - offset.left()).abs() < 40.0 && near(r) > 1.0)
+            .min_by(|a, b| near(a).total_cmp(&near(b)))
+            .unwrap_or_else(|| panic!("the {field} field"));
+        h.click(f.center());
+        h.frames_with(1, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
+        h.frames_with(1, vec![egui::Event::Text(text.into())]);
+        h.frames_with(3, vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    };
+    type_into(&mut h, "Start", &format!("{:.3}", a0 + 1.5));
+    assert!((clip(&h, a).start - (a0 + 1.5)).abs() < 1e-3, "the clip moved: {}", clip(&h, a).start);
+    assert!((clip(&h, b).start - (b0 + 1.5)).abs() < 1e-3, "and its group with it: {} from {b0}", clip(&h, b).start);
+    type_into(&mut h, "Duration", "600");
+    let c = clip(&h, a);
+    assert!(c.len > 1.0 && c.offset + c.len * c.speed <= src_len + 1e-6, "Duration stops at the source's end: {} s of a {src_len} s source", c.len);
+}
+
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
 #[test]
 fn issue528_reverb_decay_and_predelay_glide() {

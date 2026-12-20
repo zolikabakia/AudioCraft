@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.20 (2026-12-20)
+
+### Fixed
+- **Properties' clip fields**: a Start typed for a grouped clip moves the whole group, and
+  Source Offset and Duration stop at the end of the clip's audio instead of leaving it silent
+  past it (ISSUES #635).
+
 ## 0.36.19 (2026-12-20)
 
 ### Fixed

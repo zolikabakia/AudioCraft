@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 62 open, 13 fixed in part, 47 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 61 open, 13 fixed in part, 48 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -79,7 +79,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 618 | Interface | Low | On Windows, rebuilt clipboard chords drop or replace modifiers | Open | 2026-12-09 |  |
 | 629 | Interface | Low | Generate Speech can add the wrong text as a file, or drop an Add | Open | 2026-12-09 |  |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
-| 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Open | 2026-12-09 |  |
+| 635 | Interface | Low | Properties' clip Start, Offset and Duration ignore groups and the source length | Fixed | 2026-12-09 | 2026-12-20 |
 | 731 | Interface | Medium | An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes | Fixed | 2026-12-17 | 2026-12-20 |
 | 732 | Interface | Medium | While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk | Fixed | 2026-12-17 | 2026-12-20 |
 | 733 | Interface | Medium | A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag | Fixed | 2026-12-17 | 2026-12-20 |
@@ -835,9 +835,11 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** render through the mix job worker, or on the video export worker. **Test:** none (timing); the mix runs on a worker.
 
-### - [ ] 635. Properties' clip Start, Offset and Duration ignore groups and the source length (Low)
+### - [x] 635. Properties' clip Start, Offset and Duration ignore groups and the source length (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.20: in Properties, a typed Start moves the clip's whole group by the same amount (never past 0 s), and Source Offset and Duration are limited to what the clip's file holds at its speed. Test: `issue635_properties_clip_fields_keep_the_group_and_the_source` (typed into the Properties panel's fields)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the group move skipped → fails at "and its group with it"; the source limit skipped → fails ("600 s of a 9 s source")
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 
 `src/panels.rs:908`: Start moves only the selected clip, leaving its group behind; Duration and Offset take any time up to `TIME_MAX`, past the end of the source (a 600 s clip silent after 5 s).

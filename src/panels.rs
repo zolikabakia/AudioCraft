@@ -905,6 +905,9 @@ impl App {
                 .labels(craft_ui::contract::LabelScheme::Inspector)
                 .show(ui, |ui, _| body(ui));
         };
+        // each file's length, for the clip fields' limits (read beside the session's borrow)
+        let lens: Vec<(u64, f64)> = self.files.iter().map(|f| (f.id, f.data.duration())).collect();
+        let file_len = |id: u64| lens.iter().find(|f| f.0 == id).map(|f| f.1);
         egui::ScrollArea::vertical()
             .id_salt("props")
             .auto_shrink([false, false])
@@ -926,6 +929,7 @@ impl App {
                     });
                     if let Some(id) = s.selected_clip
                         && let Some(c) = s.clip_mut(id) {
+                            let (start0, off0, len0) = (c.start, c.offset, c.len);
                             craft_ui::sections::Section::new("Clip").show(ui, |ui, _| {
                                 rows(ui, "Clip", &mut |ui| {
                                     craft_ui::form::Field::new("Name").show(ui, |ui, _| {
@@ -950,6 +954,33 @@ impl App {
                                     changed |= before != c.muted;
                                 });
                             });
+                            // Offset and Duration within what the source holds at the clip's
+                            // speed (a 600 s clip of a 5 s file was silent after 5 s; ISSUES #635)
+                            if (c.offset != off0 || c.len != len0)
+                                && let Some(total) = file_len(c.file_id)
+                            {
+                                let speed = c.speed.max(1e-6);
+                                c.offset = audio::fit(c.offset, 0.0, (total - 0.01 * speed).max(0.0));
+                                c.len = audio::fit(c.len, 0.01, ((total - c.offset) / speed).max(0.01));
+                                c.keep_fades_apart();
+                            }
+                            // a typed Start moves the clip's whole group, as a drag does, never
+                            // past the session's start (it moved the clip alone; ISSUES #635)
+                            let mut d = c.start - start0;
+                            if d != 0.0 {
+                                c.start = start0;
+                                let peers = s.group_peers(id);
+                                let lowest = peers
+                                    .iter()
+                                    .filter_map(|p| s.find_clip(*p).map(|(a, b)| s.tracks[a].clips[b].start))
+                                    .fold(start0, f64::min);
+                                d = d.max(-lowest);
+                                for p in std::iter::once(id).chain(peers) {
+                                    if let Some(pc) = s.clip_mut(p) {
+                                        pc.start += d;
+                                    }
+                                }
+                            }
                         }
                     if !s.tracks.is_empty() {
                         let i = s.selected_track.min(s.tracks.len() - 1);

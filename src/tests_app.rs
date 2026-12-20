@@ -7816,7 +7816,7 @@ fn every_effect_editor_draws_and_changes_nothing() {
 }
 
 /// Every control AccessKit names `name`, with where it sits on screen.
-fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
+pub(crate) fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
     h.ctx.enable_accesskit();
     let mut raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
