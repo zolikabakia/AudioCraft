@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(133).md](ISSUES(133).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(134).md](ISSUES(134).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -143,7 +143,7 @@ Reading check 2026-12-18 of the builder's other proofs since 2026-12-14 (147 Low
 
 Mutation check 2026-12-18 (copies of main at `8b54cac2` and `2d8b674e`): 17 of 18 Medium and latest-round fixes fail their test when undone; of #737's 27 suspects, 26 (with #730's drag call) pass with the fix undone and went back as Fixed in part, see #737; #530 proven by #665's test; #523 not testable.
 
-Review of `01e44090..d139ad76` (0.36.11-0.36.12), medium `/code-review` by parts as a diff, 2026-12-20: part 1 items 738-739 (#733 found partial).
+Review of `01e44090..d139ad76` (0.36.11-0.36.12), medium `/code-review` by parts as a diff, 2026-12-20: part 1 items 738-739 (#733 found partial); part 2 had no change; part 3 item 740 (#735 found partial: tests).
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

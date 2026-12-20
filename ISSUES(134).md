@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 133 open issues** (0 High, 33 Medium, 100 Low; 63 open, 45 fixed in part, 25 fixed and not verified yet).
+**On 2026-12-20: 134 open issues** (0 High, 33 Medium, 101 Low; 64 open, 46 fixed in part, 24 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -35,9 +35,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed in part | 2026-12-09 | 2026-12-17 |
 | 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed in part | 2026-12-09 | 2026-12-17 |
-| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed | 2026-12-18 | 2026-12-18 |
+| 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed in part | 2026-12-18 | 2026-12-18 |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 501 | MCP | Low | set_automation and set_curve mark the session changed when nothing changed | Fixed in part | 2026-12-09 | 2026-12-12 |
+| 740 | MCP | Low | No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) | Open | 2026-12-20 |  |
 | 369 | Files: open, import, export | Medium | Building waveform peaks for a long file can start hundreds of threads and crash | Fixed in part | 2026-12-08 | 2026-12-09 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 491 | Files: open, import, export | Low | Converting to a much lower sample rate aliases | Open | 2026-12-09 |  |
@@ -370,7 +371,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: pass `&AtomicBool::new(false)` instead of `cancel` to `install_verified`: the real download path isn't tested
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
-## MCP (5: 5 Low)
+## MCP (6: 6 Low)
 
 ### - [ ] 391. get_changes misses edits once a file's history is full (Low)
 
@@ -394,10 +395,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #740
 - **Fixed:** 2026-12-18, 0.36.12: `mcp_rack`, `env_target` (Master) and `show_lane` take `clip: null` as left out. Test: `issue735_master_tools_take_a_null_clip_as_left_out` (get_effects and set_automation on the Master; `show_lane` by reading)
 - **Note:** 2026-12-18: the fixer's own check, not a validation: mutation: `mcp_rack` refusing null again → the test fails
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+- **Note:** 2026-12-20: medium `/code-review` of 01e44090..d139ad76 (part 3): the code is in, but `issue735_master_tools_take_a_null_clip_as_left_out` would still pass with the `show_lane` line or the File rack's case undone (#740)
 
 `src/mcp.rs:2215` (`mcp_rack`): `{"track":"master"|"file","clip":null}` is still refused ("clips belong to tracks"); `:2727` (`env_target`, Master) the same; `:2877` (`show_lane`): a null clip means the new lane is not opened. Only the shared check at `:1502` treats null as left out.
 
@@ -418,6 +420,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** earlier check, 2026-12-16: mutation: set_automation marking the session changed again → `issue501_the_same_automation_again_leaves_the_session_saved` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: insert `s.touch();` before `self.session_push("Assistant: Keyframe Curve")`: `set_curve` is untested
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+
+### - [ ] 740. No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `9e2fbe88` (medium `/code-review` of 01e44090..d139ad76, part 3)
+
+`src/mcp.rs:2878` (`show_lane`) and `src/mcp.rs:2215` (`mcp_rack`): `issue735_master_tools_take_a_null_clip_as_left_out` (`src/tests_review.rs`) only calls get_effects and set_automation on the Master and never checks that a lane is shown, nor calls a tool with `"track": "file"`. Undoing `show_lane`'s null check (back to `args.get("clip").is_some()`) or refusing a null clip again for the File rack leaves the suite green: an assistant's set_automation with `"clip": null` writes keyframes but never opens the lane.
+
+**Fix:** Extend the test. **Test:** set_automation `{"track": 0, "clip": null, "param": "volume", ...}` on a one-track session asserts `tracks[0].auto.show_vol` (and `master.show_vol_env` for the Master); get_effects `{"track": "file", "clip": null}` with a file open succeeds. Each must fail with its line undone.
 
 ## Files: open, import, export (34: 16 Medium, 18 Low)
 
