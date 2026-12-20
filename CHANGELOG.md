@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.17 (2026-12-20)
+
+### Fixed
+- **Notch Filter, DeHummer and Guitar Suite** no longer restart (dropping their sound) when an
+  automated value moves a notch or a hum harmonic past the top of the file's range, or takes
+  Guitar Suite's Compression to 0; the automation menu's warning about effects that restart now
+  checks changed settings, not the same ones twice (ISSUES #528).
+
 ## 0.36.16 (2026-12-20)
 
 ### Fixed

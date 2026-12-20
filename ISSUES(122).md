@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 19 fixed in part, 38 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 65 open, 18 fixed in part, 39 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -60,7 +60,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Fixed | 2026-12-14 | 2026-12-20 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
-| 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
+| 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed | 2026-12-09 | 2026-12-20 |
 | 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed | 2026-12-14 | 2026-12-20 |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-20 |
 | 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed | 2026-12-09 | 2026-12-20 |
@@ -612,9 +612,11 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ## Effects and plug-ins (9: 2 Medium, 7 Low)
 
-### - [ ] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
+### - [x] 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.17: the rest: Notch Filter and DeHummer keep one filter per notch or harmonic (one out of range is a neutral 0 dB filter, not left out), and Guitar Suite keeps its compressor at Compression 0 (threshold out of reach, the sound passes as it is), so automating a value never changes the chain and the effect retunes; `glides_when_automated` now tests every automatable setting at its lowest and highest, at 48 and 8 kHz, not the same settings twice (no other effect's answer changed). Test: `issue528_filter_counts_never_restart_an_automated_effect`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: each of the three put back (out-of-range notches left out; harmonics left out; the compressor left out at 0) → the test fails at "<effect> glides when automated"
 - **Fixed:** 2026-12-09, commit `44676c6f`: Studio, Full and Surround Reverb size their pre-delay line for the longest pre-delay and decay at that rate, so a changed Decay or Pre-delay retunes and keeps the tail; still open: Notch Filter and DeHummer rebuild when their filter count changes, and `glides_when_automated` still tests only equal settings. Test: `tests_review::issue528_reverb_decay_and_predelay_glide`
 - **Note:** 2026-12-09: the fixed part verified: `tests_review::issue528_reverb_decay_and_predelay_glide` fails with it undone in a copy of main at `e197d021`; the rest is the Notch Filter and DeHummer part and `glides_when_automated`, in this item.
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)

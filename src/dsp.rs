@@ -787,9 +787,24 @@ impl Effect {
         if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).copied()) {
             return v;
         }
-        let mut a = self.make(48000.0);
-        let b = self.make(48000.0);
-        let v = a.retune(b.as_ref());
+        // a changed setting, not only the same one again: every automatable setting at its
+        // lowest and at its highest, at 48 kHz and at 8 kHz (a filter count that changed with a
+        // value restarted the effect; ISSUES #528)
+        let params = self.auto_params();
+        let at = |high: bool| {
+            let mut e = self.clone();
+            for (path, _, _, lo, hi) in &params {
+                if let Some(x) = e.num_mut(path) {
+                    *x = if high { *hi } else { *lo };
+                }
+            }
+            e
+        };
+        let variants = [self.clone(), at(false), at(true)];
+        let v = [48000.0f32, 8000.0].iter().all(|&rate| {
+            let mut a = self.make(rate);
+            variants.iter().all(|e| a.retune(e.make(rate).as_ref()))
+        });
         if let Ok(mut c) = cache.lock() {
             c.insert(key, v);
         }
@@ -3821,10 +3836,17 @@ impl Effect {
                 gain: 1.0,
             }),
             Effect::DeHum { freq, harmonics, q } => {
+                // one filter per harmonic, always: one past the top is a 0 dB (neutral) filter,
+                // so an automated frequency keeps the filter count and retunes (ISSUES #528)
                 let filters = (1..=harmonics)
                     .map(|h| h as f32 * freq)
-                    .filter(|f| *f < rate * 0.45)
-                    .map(|f| Biquad::new(FilterKind::Notch, rate, f, q, 0.0))
+                    .map(|f| {
+                        if f < rate * 0.45 {
+                            Biquad::new(FilterKind::Notch, rate, f, q, 0.0)
+                        } else {
+                            Biquad::new(FilterKind::Peak, rate, f, q, 0.0)
+                        }
+                    })
                     .collect();
                 Box::new(FilterChain {
                     filters,
@@ -4028,10 +4050,15 @@ impl Effect {
                 Box::new(crate::fx2::graphic_bank(rate, &gains, master_db))
             }
             Effect::NotchFilter { freqs, depth_db, q } => {
+                // one filter per notch, always: a notch out of range is a 0 dB (neutral) filter,
+                // not left out, so a frequency automated across the edge keeps the filter count
+                // and the effect retunes instead of restarting (ISSUES #528)
                 let f = freqs
                     .iter()
-                    .filter(|f| **f > 10.0 && **f < rate * 0.45)
-                    .map(|f| Biquad::new(FilterKind::Peak, rate, *f, q, depth_db.min(0.0)))
+                    .map(|f| {
+                        let gain = if *f > 10.0 && *f < rate * 0.45 { depth_db.min(0.0) } else { 0.0 };
+                        Biquad::new(FilterKind::Peak, rate, *f, q, gain)
+                    })
                     .collect();
                 Box::new(crate::fx2::Bank::new(f, 0.0))
             }
@@ -4073,17 +4100,18 @@ impl Effect {
                 mix,
             } => {
                 let mut chain: Vec<Box<dyn Processor>> = vec![];
-                if comp > 0.0 {
-                    chain.push(Box::new(crate::fx2::TubeComp::new(
-                        rate,
-                        -10.0 - comp * 25.0,
-                        1.5 + comp * 6.0,
-                        5.0,
-                        100.0,
-                        0.0,
-                        comp * 8.0,
-                    )));
-                }
+                // the compressor is always in the chain (at 0 its threshold is out of reach, so
+                // it passes the sound as it is): left out at 0, automating Compression down to 0
+                // changed the chain and restarted the effect (ISSUES #528)
+                chain.push(Box::new(crate::fx2::TubeComp::new(
+                    rate,
+                    if comp > 0.0 { -10.0 - comp * 25.0 } else { f32::INFINITY },
+                    1.5 + comp.max(0.0) * 6.0,
+                    5.0,
+                    100.0,
+                    0.0,
+                    comp.max(0.0) * 8.0,
+                )));
                 chain.push(Box::new(crate::fx2::Drive {
                     k: 1.0 + drive * 30.0,
                 }));

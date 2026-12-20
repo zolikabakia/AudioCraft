@@ -5757,6 +5757,32 @@ fn issue489_flush_to_zero_is_turned_on() {
     .unwrap();
 }
 
+/// ISSUES #528 (the rest): automating a setting never changes how many filters an effect runs,
+/// so it retunes instead of restarting (dropping its sound): a notch or a hum harmonic moved past
+/// the top of an 8 kHz file, and Guitar Suite's Compression moved to 0. The menu's check
+/// (`glides_when_automated`, now with changed settings, not the same ones twice) says so too.
+#[test]
+fn issue528_filter_counts_never_restart_an_automated_effect() {
+    use crate::dsp::Effect;
+    let find = |n: &str| Effect::all_defaults().into_iter().find(|e| e.name() == n).expect(n);
+    for n in ["Notch Filter", "DeHummer", "Guitar Suite"] {
+        assert!(find(n).glides_when_automated(), "{n} glides when automated");
+    }
+    let rate = 8000.0;
+    let Effect::NotchFilter { depth_db, q, .. } = find("Notch Filter") else { panic!("a Notch Filter") };
+    let notch = |f: f32| Effect::NotchFilter { freqs: vec![1000.0, f], depth_db, q };
+    let mut a = notch(2000.0).make(rate);
+    assert!(a.retune(notch(5000.0).make(rate).as_ref()), "a notch past the top retunes");
+    let Effect::DeHum { q, .. } = find("DeHummer") else { panic!("a DeHummer") };
+    let hum = |f: f32| Effect::DeHum { freq: f, harmonics: 10, q };
+    let mut a = hum(50.0).make(rate);
+    assert!(a.retune(hum(400.0).make(rate).as_ref()), "harmonics past the top retune");
+    let Effect::GuitarSuite { drive, tone_hz, cab_hz, mix, .. } = find("Guitar Suite") else { panic!("a Guitar Suite") };
+    let guitar = |comp: f32| Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix };
+    let mut a = guitar(0.5).make(48000.0);
+    assert!(a.retune(guitar(0.0).make(48000.0).as_ref()), "Compression down to 0 retunes");
+}
+
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
 #[test]
 fn issue528_reverb_decay_and_predelay_glide() {
