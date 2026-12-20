@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.15 (2026-12-20)
+
+### Fixed
+- Thirteen more earlier fixes now have tests that run them where they are used: the Relink
+  Media window, the FFT Filter curve, the Effects Rack's drag, Remove Effect and preset buttons,
+  the Phase Shifter panel, loading settings and workspaces, the bench files, Close Unused Media
+  and the converter's runs (ISSUES #737: #516, #529, #532, #533, #536, #562, #566, #604, #619,
+  #678, #696, #699, #730). Each fails with its fix undone.
+
 ## 0.36.14 (2026-12-20)
 
 ### Fixed

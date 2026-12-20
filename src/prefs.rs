@@ -718,11 +718,16 @@ pub fn load() -> Prefs {
         return Prefs::default();
     }
     let Some(p) = path() else { return Prefs::default() };
-    let Some(text) = read_settings_file(&p, &PREFS_UNREAD) else { return Prefs::default() };
+    load_from(&p, &PREFS_UNREAD)
+}
+
+/// `load` from the settings file `p` (the tests give their own).
+pub(crate) fn load_from(p: &Path, unread: &std::sync::atomic::AtomicBool) -> Prefs {
+    let Some(text) = read_settings_file(p, unread) else { return Prefs::default() };
     let (prefs, bad) = parse_lenient(&text);
     if !bad.is_empty() {
         // the file as it was is kept beside it before any save writes over the bad fields
-        keep_original(&p, &text);
+        keep_original(p, &text);
     }
     prefs
 }

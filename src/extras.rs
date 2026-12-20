@@ -156,6 +156,8 @@ pub struct Extras {
     /// Effects picked in the Effects Rack (Ctrl+click adds one, Shift+click a run), with the
     /// rack they are in: what Ctrl+C copies and Delete removes.
     pub rack_picked: (Option<crate::rack::RackTarget>, Vec<usize>),
+    /// Where the Effects Rack drew each slot row last frame (for tests and hit checks).
+    pub rack_rows: Vec<egui::Rect>,
     /// The track the Rack Effect window was opened on: (its place then, its `Track::id`), so
     /// the window follows the track, not the place (REVIEW item 141).
     pub rack_window_track: Option<(usize, u64)>,
@@ -319,6 +321,7 @@ impl Default for Extras {
             export_job: None,
             save_background: false,
             rack_picked: (None, Vec::new()),
+            rack_rows: Vec::new(),
             rack_window_track: None,
             session_media: Default::default(),
             session_brought: Default::default(),

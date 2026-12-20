@@ -137,8 +137,13 @@ pub fn run(out: Option<&std::path::Path>) -> Result<String, String> {
     let md = markdown(&e, &o);
     if let Some(out) = out {
         let tsv = format!("# {}\n{}{}", machine(), tsv(&e), tsv(&o));
-        crate::audio::write_atomic(&with_suffix(out, "md"), md.as_bytes())?;
-        crate::audio::write_atomic(&with_suffix(out, "tsv"), tsv.as_bytes())?;
+        write_results(out, &md, &tsv)?;
     }
     Ok(md)
+}
+
+/// Write a bench run's table as `OUT.md` and `OUT.tsv` (the name kept as given).
+pub(crate) fn write_results(out: &std::path::Path, md: &str, tsv: &str) -> Result<(), String> {
+    crate::audio::write_atomic(&with_suffix(out, "md"), md.as_bytes())?;
+    crate::audio::write_atomic(&with_suffix(out, "tsv"), tsv.as_bytes())
 }

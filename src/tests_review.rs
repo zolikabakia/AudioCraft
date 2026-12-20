@@ -4723,18 +4723,64 @@ fn issue729_the_preset_list_holds_only_the_effects_own() {
     assert_eq!(list.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Built-in 1"]);
 }
 
-/// ISSUES #730: an effect dragged to another slot takes its open Rack Effect window along,
-/// through what the drag's release runs (`rack_slot_moved`).
+/// ISSUES #730, #532: in the Effects Rack panel, the first of four effects is dragged with the
+/// mouse below the last; its open Rack Effect window and the two picked effects go with their
+/// effects. Then the arrow menu's Remove Effect takes out the first slot; the pick still names
+/// the same effect.
 #[test]
 fn issue730_the_drag_moves_the_open_window() {
-    let mut h = crate::tests_app::Harness::new(false, true);
-    let t = crate::rack::RackTarget::Track(0);
+    use egui::Pos2;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    // a steady clock: the clicks, the drag and the menu are told apart by their timing
+    h.clock = Some(10.0);
+    let id = b4_file_with_rack(&mut h);
+    let fx: Vec<crate::dsp::Effect> = crate::dsp::Effect::all_defaults().into_iter().take(4).collect();
+    let names: Vec<String> = fx.iter().map(|e| e.name().to_string()).collect();
+    h.app.file_mut(id).unwrap().rack = fx.into_iter().map(crate::dsp::EffectSlot::new).collect();
+    let t = crate::rack::RackTarget::File(id);
+    h.app.show_panel(crate::workspace::PanelId::EffectsRack);
+    h.frames(3);
+    let rows = h.app.extra.rack_rows.clone();
+    assert!(rows.len() >= 4, "the rows are drawn");
+    // pick the first two (click, Ctrl+click), open the first's window
+    h.click(rows[0].center());
+    h.click_mods(rows[1].center(), egui::Modifiers::CTRL);
+    assert_eq!(h.app.extra.rack_picked, (Some(t), vec![0, 1]), "(two picked)");
     h.app.rack_window = Some((t, 0));
-    h.app.rack_generic = Some((t, 2));
-    h.app.rack_slot_moved(t, 0, 2);
-    assert_eq!(h.app.rack_window, Some((t, 2)), "the window went with its effect");
-    assert_eq!(h.app.rack_generic, Some((t, 1)), "and the one below moved up with its effect");
-    assert_eq!(h.app.rack_selected, Some(2));
+    h.frames(30); // past the double-click time
+    let slot_names = |h: &crate::tests_app::Harness| h.app.file(id).unwrap().rack.iter().map(|s| s.effect.name().to_string()).collect::<Vec<_>>();
+    let picked = |h: &crate::tests_app::Harness| {
+        let r = slot_names(h);
+        let mut p: Vec<String> = h.app.extra.rack_picked.1.iter().filter_map(|&i| r.get(i).cloned()).collect();
+        p.sort();
+        p
+    };
+    let mut want = vec![names[0].clone(), names[1].clone()];
+    want.sort();
+    // the drag: the first row's body, below the fourth row
+    let (from, to) = (rows[0].center(), Pos2::new(rows[0].center().x, rows[3].bottom() - 2.0));
+    let btn = |p: Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), btn(from, true)]);
+    for k in 1..=6 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 6.0))]);
+    }
+    h.frames_with(2, vec![btn(to, false)]);
+    let now = slot_names(&h);
+    assert_eq!(now[3], names[0], "the effect moved to the last slot: {now:?}");
+    assert_eq!(h.app.rack_window, Some((t, 3)), "the window went with its effect");
+    assert_eq!(picked(&h), want, "the picks still name the same effects (#532)");
+    // Remove Effect from the first slot's arrow menu (that slot holds the second effect now; the
+    // effect window, which can lie over the arrow, is closed first)
+    h.app.rack_window = None;
+    h.frames(2);
+    let r0 = h.app.extra.rack_rows[0];
+    h.click(Pos2::new(r0.right() - 18.0, r0.center().y));
+    let item = crate::tests_app::find_named(&mut h, "Remove Effect").expect("the slot's menu");
+    h.click(item.center());
+    let now = slot_names(&h);
+    assert_eq!(now.len(), 3, "one effect removed: {now:?}");
+    assert!(!now.contains(&names[1]));
+    assert_eq!(picked(&h), vec![names[0].clone()], "the pick still names the first effect (#532)");
 }
 
 /// ISSUES #703: a CraftLibs effect's presets are its own: its (Default) is the CraftLibs effect at
@@ -8564,6 +8610,28 @@ fn issue533_a_new_preset_name_is_never_taken() {
     assert_eq!(free_preset_name("My Rack", ["My Rack 2"].into_iter()), "My Rack 1");
     assert_eq!(free_preset_name("Echo", ["Echo 1", "Echo 2"].into_iter()), "Echo 3");
     assert_eq!(free_preset_name("Echo", ["Echo 1", "Echo 3"].into_iter()), "Echo 2");
+    // through the two save buttons the person clicks: the Effects Rack's "Save the rack as a
+    // preset" and the Rack Effect window's "Save these settings as a preset", each with a saved
+    // "... 2" left after "... 1" was deleted
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.clock = Some(10.0);
+    let id = b4_file_with_rack(&mut h);
+    let slots = h.app.file(id).unwrap().rack.clone();
+    let ename = slots[0].effect.name().to_string();
+    h.app.user_presets = vec![("My Rack 2".into(), slots.clone())];
+    h.app.effect_presets = vec![(ename.clone(), format!("{ename} 2"), crate::dsp::Effect::Amplify { gain_db: 1.0 })];
+    h.app.show_panel(crate::workspace::PanelId::EffectsRack);
+    h.frames(3);
+    let at = crate::tests_app::find_named(&mut h, "Save the rack as a preset").expect("the rack's save button");
+    h.click(at.center());
+    let names: Vec<&str> = h.app.user_presets.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, vec!["My Rack 2", "My Rack 1"], "a free name, not a second My Rack 2");
+    h.app.rack_window = Some((crate::rack::RackTarget::File(id), 0));
+    h.frames(3);
+    let at = crate::tests_app::find_named(&mut h, "Save these settings as a preset").expect("the effect window's save button");
+    h.click(at.center());
+    let names: Vec<String> = h.app.effect_presets.iter().filter(|(e, _, _)| *e == ename).map(|(_, n, _)| n.clone()).collect();
+    assert_eq!(names, vec![format!("{ename} 2"), format!("{ename} 1")], "a free name for the effect's preset too");
 }
 
 /// ISSUES #535: Vocal Tract keeps the "ai" sound of "igh" (it became "ei": "night" said "neyt").
@@ -8739,6 +8807,37 @@ fn issue529_a_dragged_curve_point_never_passes_its_neighbour() {
     assert_eq!(pts[1], (5000.0, 9.0), "the dragged point stops at it, with its new value");
     crate::dsp::move_curve_point(&mut pts, 0, (10.0, 1.0));
     assert_eq!(pts[0], (10.0, 1.0), "the first point moves freely below its neighbour");
+    // through the curve editor itself (the FFT Filter's): the middle point grabbed with the
+    // mouse and dragged past its right neighbour
+    let ctx = egui::Context::default();
+    let mut pts = vec![(100.0f32, 0.0f32), (1000.0, 3.0), (5000.0, -6.0)];
+    let mut rect = egui::Rect::NOTHING;
+    let frame = |events: Vec<egui::Event>, pts: &mut Vec<(f32, f32)>, rect: &mut egui::Rect| {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 500.0))), events, ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                *rect = ui.scope(|ui| crate::dsp::curve_editor(ui, pts, (20.0, 20000.0), (-60.0, 20.0), true)).response.rect;
+            });
+        });
+        out.textures_delta.clear();
+    };
+    frame(vec![], &mut pts, &mut rect);
+    let px = |r: egui::Rect, x: f32, y: f32| {
+        let tx = (x.ln() - 20f32.ln()) / (20000f32.ln() - 20f32.ln());
+        egui::pos2(r.left() + tx * r.width(), r.bottom() - (y + 60.0) / 80.0 * r.height())
+    };
+    let (from, to) = (px(rect, 1000.0, 3.0), px(rect, 12000.0, 9.0));
+    let btn = |p: egui::Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    frame(vec![egui::Event::PointerMoved(from), btn(from, true)], &mut pts, &mut rect);
+    for k in 1..=8 {
+        frame(vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 8.0))], &mut pts, &mut rect);
+    }
+    frame(vec![btn(to, false)], &mut pts, &mut rect);
+    frame(vec![], &mut pts, &mut rect);
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(pts.iter().any(|p| *p == (5000.0, -6.0)), "the neighbour keeps its place and value: {pts:?}");
+    assert!(pts.iter().all(|p| p.0 <= 5000.0), "the dragged point stopped at it: {pts:?}");
+    assert!(pts.iter().any(|p| p.0 == 5000.0 && p.1 > 3.0), "and took its new value there: {pts:?}");
 }
 
 /// ISSUES #532: after a reorder or a removal, the picked slots follow their effects.

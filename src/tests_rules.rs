@@ -985,6 +985,51 @@ fn issue404_an_edit_during_a_relink_survives() {
 
 /// ISSUES #516: a relink whose path became another open file while it read moves its clips to
 /// that file, never a second open file for one disk file.
+/// ISSUES #516, through the Relink Media window's Relink: two missing files with the same name
+/// whose rows both pick one disk file: only the first is linked to it, the second row says why,
+/// and the disk file is one open file.
+#[test]
+fn issue516_two_rows_picking_one_file_link_only_one() {
+    let d = temp("relink-two-rows");
+    let found = d.join("found");
+    let _ = std::fs::create_dir_all(&found);
+    let mut h = crate::tests_app::Harness::new(false, true);
+    for (sub, hz) in [("a", 440.0), ("b", 660.0)] {
+        let dir = d.join(sub);
+        let _ = std::fs::create_dir_all(&dir);
+        let data = crate::dsp::gen_tone(8000, 1, 0.5, hz, crate::dsp::Wave::Sine, -12.0);
+        crate::audio::save_wav(&dir.join("rain.wav"), &data, 16, false).unwrap();
+        h.app.add_file("rain.wav".into(), Some(dir.join("rain.wav")), data, 16, false, "test");
+        let id = h.app.files.last().unwrap().id;
+        h.app.insert_into_multitrack(id);
+    }
+    let sess = d.join("s.acsession");
+    h.app.session.as_mut().unwrap().path = Some(sess.clone());
+    h.app.save_session(false);
+    let target = found.join("rain.wav");
+    std::fs::rename(d.join("a").join("rain.wav"), &target).unwrap();
+    std::fs::remove_file(d.join("b").join("rain.wav")).unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.load_session(&sess);
+    assert_eq!(h.app.offline.len(), 2, "(both files are missing)");
+    h.app.open_relink("");
+    {
+        let st = h.app.relink.as_mut().expect("the Relink Media window");
+        assert_eq!(st.rows.len(), 2);
+        for r in st.rows.iter_mut() {
+            (r.found, r.pick) = (vec![target.clone()], 0);
+        }
+    }
+    h.app.relink_apply();
+    let notes: Vec<String> = h.app.relink.as_ref().unwrap().rows.iter().map(|r| r.note.clone()).collect();
+    assert!(notes.iter().filter(|n| n.contains("another missing file is being linked")).count() == 1, "the second row waits: {notes:?}");
+    wait_relinks(&mut h);
+    let open_at = h.app.files.iter().filter(|f| f.path.as_deref().is_some_and(|p| same_file(p, &target))).count();
+    assert_eq!(open_at, 1, "one open file for the disk file");
+    assert_eq!(h.app.offline.len(), 1, "the other file is still missing");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file() {
     let (mut h, fid, d) = offline_session("relinktwice");

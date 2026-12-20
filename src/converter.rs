@@ -1305,6 +1305,15 @@ impl Drop for RunCount {
     }
 }
 
+/// FFmpeg's arguments for one file of a run, and its length when known (for the progress): a
+/// picture AudioCraft reads (H.264, HEVC) is copied, not encoded again (ISSUES #699).
+fn args_for(item: &Item, out: &Path, plan: &Plan, h264: &str) -> (Vec<std::ffi::OsString>, Option<f64>) {
+    let movie = crate::movie::Movie::open(&item.path).ok();
+    let seconds = movie.as_ref().map(|m| m.duration).filter(|d| *d > 0.0);
+    let copy_picture = movie.as_ref().and_then(|m| m.video.as_ref()).is_some_and(|v| picture_copies_into_mp4(v.params.codec));
+    (ffmpeg_args(&item.path, out, item.video, plan, h264, copy_picture), seconds)
+}
+
 pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &AtomicBool, tell: &dyn Fn(usize, ItemState)) {
     let _running = RunCount::new();
     // the H.264 encoder this FFmpeg has, asked once
@@ -1336,10 +1345,7 @@ pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &
             (_, e) => e.unwrap_or("libx264"),
         };
         tell(*k, ItemState::Running(0.0));
-        let movie = crate::movie::Movie::open(&item.path).ok();
-        let seconds = movie.as_ref().map(|m| m.duration).filter(|d| *d > 0.0);
-        let copy_picture = movie.as_ref().and_then(|m| m.video.as_ref()).is_some_and(|v| picture_copies_into_mp4(v.params.codec));
-        let args = ffmpeg_args(&item.path, &out, item.video, plan, enc, copy_picture);
+        let (args, seconds) = args_for(item, &out, plan, enc);
         let r = run_ffmpeg(ffmpeg, &args, &out, seconds, &|f| tell(*k, ItemState::Running(f)), cancel);
         tell(
             *k,
@@ -1373,6 +1379,11 @@ mod tests {
         #[cfg(windows)]
         {
             let p = dir.join(format!("fake-{mode}.cmd"));
+            if mode == "fail8" {
+                // an error line with a byte that is no UTF-8 (an ANSI file name)
+                std::fs::write(&p, b"@echo Invalid data found in caf\xe9.wma 1>&2\r\n@exit /b 1\r\n").unwrap();
+                return p;
+            }
             let body = match mode {
                 "wait" => "@ping -n 6 127.0.0.1 >nul\r\n@exit /b 0\r\n".to_string(),
                 "fail" => "@echo Invalid data found when processing input 1>&2\r\n@exit /b 1\r\n".to_string(),
@@ -1386,6 +1397,11 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt as _;
             let p = dir.join(format!("fake-{mode}"));
+            if mode == "fail8" {
+                std::fs::write(&p, b"#!/bin/sh\nprintf 'Invalid data found in caf\\351.wma\\n' >&2\nexit 1\n").unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+                return p;
+            }
             let body = match mode {
                 "wait" => "#!/bin/sh\nsleep 5\n".to_string(),
                 "fail" => "#!/bin/sh\necho 'Invalid data found when processing input' >&2\nexit 1\n".to_string(),
@@ -1608,6 +1624,53 @@ mod tests {
         let e = download_with(&b, &cancel, &progress, &local).expect_err("cancelled");
         assert_eq!(e, CANCELLED, "cancelled while unpacking");
         assert!(build_folder(&b).is_some_and(|f| !f.exists()), "nothing installed");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #699: a run's arguments for a video whose picture is H.264 copy the picture; for
+    /// one whose picture AudioCraft can't read they encode it. ISSUES #696: a run counts itself
+    /// while it works (so a new one waits for it), and not after.
+    #[test]
+    fn issue696_699_a_run_copies_a_readable_picture_and_counts_itself() {
+        let plan = Plan { sound: SoundTo::Flac, video: VideoTo::Mp4, folder: None, rename: true };
+        let video = |n: &str| Item { path: fixture(n), what: "video".into(), video: true, state: ItemState::Waiting };
+        let has = |a: &[std::ffi::OsString], pair: [&str; 2]| a.windows(2).any(|w| w[0] == pair[0] && w[1] == pair[1]);
+        let (a, seconds) = args_for(&video("h264-aac.mp4"), Path::new("out.mp4"), &plan, "libx264");
+        assert!(has(&a, ["-c:v", "copy"]), "an H.264 picture is copied: {a:?}");
+        assert!(seconds.is_some(), "(its length is known)");
+        let (a, _) = args_for(&video("wmv2-wmav2.wmv"), Path::new("out.mp4"), &plan, "libx264");
+        assert!(has(&a, ["-c:v", "libx264"]), "a WMV picture is encoded: {a:?}");
+        // the run counts itself while a file converts (Running is told from inside the run)
+        let d = temp("runs");
+        let src = d.join("tone.wma");
+        std::fs::copy(fixture("tone.wma"), &src).unwrap();
+        let item = Item { path: src, what: "WMA sound".into(), video: false, state: ItemState::Waiting };
+        let seen = std::sync::Mutex::new(Vec::new());
+        let sound = Plan { video: VideoTo::SoundOnly, ..plan };
+        convert_all(&fake_ffmpeg(&d, "ok"), &[(0, item)], &sound, &AtomicBool::new(false), &|_, s| {
+            if matches!(s, ItemState::Running(_)) {
+                seen.lock().unwrap().push(RUNS.load(Ordering::SeqCst));
+            }
+        });
+        assert!(seen.lock().unwrap().iter().all(|n| *n >= 1) && !seen.lock().unwrap().is_empty(), "counted while working: {:?}", seen.lock().unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #678: FFmpeg's error text with a byte that is no UTF-8 (an ANSI file name) still
+    /// reaches the failed file's line, through the run itself.
+    #[test]
+    fn issue678_an_error_with_a_latin1_byte_is_shown() {
+        let d = temp("fail8");
+        let src = d.join("tone.wma");
+        std::fs::copy(fixture("tone.wma"), &src).unwrap();
+        let item = Item { path: src, what: "WMA sound".into(), video: false, state: ItemState::Waiting };
+        let states = std::sync::Mutex::new(Vec::new());
+        let plan = Plan { sound: SoundTo::Flac, video: VideoTo::SoundOnly, folder: None, rename: true };
+        convert_all(&fake_ffmpeg(&d, "fail8"), &[(0, item)], &plan, &AtomicBool::new(false), &|k, s| states.lock().unwrap().push((k, s)));
+        match states.lock().unwrap().last() {
+            Some((_, ItemState::Failed(e))) => assert!(e.contains("Invalid data found in caf"), "the error is shown: {e}"),
+            other => panic!("failed expected: {other:?}"),
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

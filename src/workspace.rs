@@ -748,7 +748,12 @@ impl Workspaces {
             return Workspaces::default();
         }
         let Some(p) = store_path() else { return Workspaces::default() };
-        let Some(text) = crate::prefs::read_settings_file(&p, &WORKSPACES_UNREAD) else { return Workspaces::default() };
+        Workspaces::load_from(&p, &WORKSPACES_UNREAD)
+    }
+
+    /// `load` from the workspaces file `p` (the tests give their own).
+    pub(crate) fn load_from(p: &std::path::Path, unread: &std::sync::atomic::AtomicBool) -> Self {
+        let Some(text) = crate::prefs::read_settings_file(p, unread) else { return Workspaces::default() };
         let (mut w, dropped) = Workspaces::parse_lenient(&text);
         w.repair_weights();
         w.tidy_media_panels();

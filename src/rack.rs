@@ -1465,6 +1465,7 @@ impl App {
                 });
             }
         });
+        self.extra.rack_rows.clone_from(&row_rects);
         // drag: like moving a track by its colour strip, the effect's name follows the pointer,
         // a line shows where it will land, and it moves there when the button is let go
         // (Esc cancels)

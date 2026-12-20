@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 120 open issues** (0 High, 18 Medium, 102 Low; 65 open, 36 fixed in part, 19 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 67 open, 23 fixed in part, 32 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -52,21 +52,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed in part | 2026-12-14 | 2026-12-15 |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-20 |
 | 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-20 |
-| 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 516 | Files: open, import, export | Low | Relinking two missing files with the same name links both to one disk file | Fixed | 2026-12-09 | 2026-12-20 |
+| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed | 2026-12-09 | 2026-12-20 |
+| 678 | Files: open, import, export | Low | FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte | Fixed | 2026-12-14 | 2026-12-20 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 696 | Files: open, import, export | Low | Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-17 |
-| 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Fixed in part | 2026-12-14 | 2026-12-17 |
+| 696 | Files: open, import, export | Low | Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) | Fixed | 2026-12-14 | 2026-12-20 |
+| 699 | Files: open, import, export | Low | The converter re-encodes a picture AudioCraft already reads when only the sound needs converting | Fixed | 2026-12-14 | 2026-12-20 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 528 | Effects and plug-ins | Medium | Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail | Fixed in part | 2026-12-09 | 2026-12-09 |
 | 703 | Effects and plug-ins | Medium | A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 424 | Effects and plug-ins | Low | Vocal Tract's glottal phase runs away at very high pitch | Fixed | 2026-12-08 | 2026-12-20 |
-| 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed in part | 2026-12-09 | 2026-12-13 |
-| 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Fixed in part | 2026-12-09 | 2026-12-13 |
-| 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Fixed in part | 2026-12-09 | 2026-12-13 |
-| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 529 | Effects and plug-ins | Low | In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead | Fixed | 2026-12-09 | 2026-12-20 |
+| 532 | Effects and plug-ins | Low | After reordering or removing a rack slot, the multi-pick points at other effects | Fixed | 2026-12-09 | 2026-12-20 |
+| 533 | Effects and plug-ins | Low | A new preset can get the name of an existing one | Fixed | 2026-12-09 | 2026-12-20 |
+| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 430 | Interface | Low | Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
@@ -88,8 +88,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 432 | Interface | Low | Dragging keyframes past one another scrambles their curve handles | Fixed | 2026-12-08 | 2026-12-20 |
 | 458 | Interface | Low | The Windows title bar keeps its old colours after a Brightness or Saturation change | Fixed | 2026-12-08 | 2026-12-20 |
 | 544 | Interface | Low | Dragging a keyframe on a plug-in setting's lane can crash on a NaN range | Fixed | 2026-12-09 | 2026-12-20 |
-| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-12 |
+| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-20 |
+| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed | 2026-12-09 | 2026-12-20 |
 | 738 | Interface | Medium | A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) | Fixed | 2026-12-20 | 2026-12-20 |
 | 739 | Interface | Low | A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) | Fixed | 2026-12-20 | 2026-12-20 |
 | 742 | Interface | Medium | An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) | Fixed | 2026-12-20 | 2026-12-20 |
@@ -111,9 +111,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Open | 2026-12-18 |  |
-| 730 | Tests and startup | Low | No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) | Fixed in part | 2026-12-17 | 2026-12-17 |
+| 730 | Tests and startup | Low | No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) | Fixed | 2026-12-17 | 2026-12-20 |
 | 745 | Tests and startup | Low | No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) | Open | 2026-12-20 |  |
 | 746 | Tests and startup | Low | No test runs the Rack Effect window's own preset list (the rest of #703) | Open | 2026-12-20 |  |
+| 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
+| 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -121,7 +123,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
-| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-20 |
 | 741 | Code quality | Low | `rack_windows` lost its doc comment to the new `rack_slot_moved` | Open | 2026-12-20 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -548,7 +550,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 516. Relinking two missing files with the same name links both to one disk file (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): a test runs the Relink Media window's Relink (`relink_apply`) on two missing files of the same name whose rows both pick one disk file: the second row waits and says why, and the disk file is one open file. Test: `tests_rules::issue516_two_rows_picking_one_file_link_only_one`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `if taken.iter().any(..)` → `if false` → the test fails at "the second row waits"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Relink skips a row whose picked path another row (or a relink still reading) takes, with a note; `finish_relink` moves the clips to the open file (through `relink_file`) when the path became another open file meanwhile.. Test: `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file`
 - **Note:** earlier check, 2026-12-16: mutation: `finish_relink` without the opened-meanwhile branch → `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `if taken.iter().any(..same_path(t, &p)) {` -> `if false {`: only `finish_relink` is tested
@@ -556,7 +560,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 604. Close Unused Media keeps files that undo steps use without saying so (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test also deletes a clip whose file only an undo step then uses and runs Close Unused Media: the file is kept and named. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the `session_hist` source of `later` emptied → the test fails at "and is named: Closed 0 unused files"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
 - **Note:** earlier check, 2026-12-16: mutation: the status without `kept_for_undo`'s names → `issue602_604_a_copied_clips_file_is_kept_and_named` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: the `self.session_hist` source of `later` -> `std::iter::empty::<u64>()`: only the copied-clip half is tested
@@ -564,7 +570,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): a stand-in FFmpeg script writes an error line with a byte that is no UTF-8; `convert_all` shows it on the failed file. The second call site (`ffmpeg.rs:411`, tar's errors while unpacking) uses the same helper and is checked by reading: tar can't be made to print such a byte in a test. Test: `converter::tests::issue678_an_error_with_a_latin1_byte_is_shown`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: a plain `read_to_string` at the converter's call site → the test fails ("FFmpeg could not convert it.")
 - **Fixed:** 2026-12-16, 0.36.7: FFmpeg's stderr goes through `converter::error_tail` (`read_capped` up to 64 MB, the last 8 KB kept, decoded with `from_utf8_lossy`), handed over on a channel waited on for 2 s at most. Test: `issue678_ffmpeg_errors_keep_their_last_line`
 - **Note:** earlier check, 2026-12-16: mutation: a strict UTF-8 decode again → the test fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `error_tail(&mut e)` -> a plain `read_to_string`: the fake FFmpeg's error text is ASCII
@@ -580,7 +588,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 696. Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `convert_all` is run and `RUNS` is read while it tells Running. Test: `converter::tests::issue696_699_a_run_copies_a_readable_picture_and_counts_itself`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `let _running = RunCount::new();` removed → the test fails ("counted while working: [0, 0]")
 - **Fixed:** 2026-12-17, 0.36.8: `converter::RUNS` counts the runs still working (a closed window's), and Convert waits for them, so two runs never share a half-written file. Test: `issue696_a_new_run_waits_for_the_old_one`
 - **Note:** earlier check, 2026-12-17: mutation: the check removed → the test fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `let _running = RunCount::new();`: the test makes its own `RunCount`
@@ -588,7 +598,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 689." -- "ISSUES(
 
 ### - [x] 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the per-file decision moved from `convert_all` into `args_for` (which it calls); the test gives it an H.264 MP4 (copied) and a WMV (encoded). Test: `converter::tests::issue696_699_a_run_copies_a_readable_picture_and_counts_itself`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `let copy_picture = false;` in `args_for` → the test fails at "an H.264 picture is copied"
 - **Fixed:** 2026-12-17, 0.36.9: when the picture is H.264 or HEVC (`picture_copies_into_mp4`), the converter copies it (`-c:v copy`) and converts only the sound. Test: `converter::tests::ffmpeg_arguments_make_mp4_or_the_sound_alone`
 - **Note:** earlier check, 2026-12-17: mutation: the copy branch skipped → the test fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `let copy_picture = false;`: the test passes `copy_picture` into `ffmpeg_args` itself
@@ -650,7 +662,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test drives `dsp::curve_editor` (the FFT Filter's curve) with pointer events: the middle point grabbed and dragged past its neighbour. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `points[i] = from_px(q)` → the test fails (the neighbour moved: [(100, 0), (8796, 8.25), (12000, 9)])
 - **Fixed:** 2026-12-13, 0.32.13: A dragged point moves through `dsp::move_curve_point`, which keeps its frequency between its neighbours'. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
 - **Note:** earlier check, 2026-12-16: mutation: `move_curve_point` not kept between the neighbours → `issue529_a_dragged_curve_point_never_passes_its_neighbour` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `move_curve_point(points, i, from_px(q));` -> `points[i] = from_px(q);`: the drag handler is not exercised
@@ -658,7 +672,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): in the Effects Rack panel two effects are picked by click and Ctrl+click, the first is dragged below the last with the mouse, then the arrow menu's Remove Effect takes out a slot; the picks name the same effects after each (the panel records where it drew each row, `extra.rack_rows`). Test: `issue730_the_drag_moves_the_open_window`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `picks_after_move(..)` removed → fails at "the picks still name the same effects"; `picks_after_remove(..)` removed → fails at "the pick still names the first effect"
 - **Fixed:** 2026-12-13, 0.32.13: A drag reorder and the slot menu's Remove Effect renumber the picks (`rack::picks_after_move`, `picks_after_remove`) and the selected slot. Test: `issue532_rack_picks_follow_their_effects`
 - **Note:** earlier check, 2026-12-16: mutation: `picks_after_remove` doing nothing → `issue532_rack_picks_follow_their_effects` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `picks_after_move(..)` in `rack_slot_moved` or `picks_after_remove(..)` on Remove: the tests never set `rack_picked`
@@ -666,7 +682,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 533. A new preset can get the name of an existing one (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test clicks the Effects Rack's "Save the rack as a preset" and the Rack Effect window's "Save these settings as a preset" with a saved "... 2" left. Test: `issue533_a_new_preset_name_is_never_taken`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: a counted name at each call site → the test fails at each ("a free name, not a second My Rack 2", "a free name for the effect's preset too")
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): Rack and effect presets are named by `rack::free_preset_name` (the lowest free number). Test: `issue533_a_new_preset_name_is_never_taken`
 - **Note:** earlier check, 2026-12-16: mutation: a new preset named by the count again → `issue533_a_new_preset_name_is_never_taken` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `free_preset_name(..)` -> `format!("{ename} {}", n + 1)` at both call sites
@@ -674,7 +692,9 @@ The full write-up is in git history (`git log -p -S "### - [ ] 703." -- "ISSUES(
 
 ### - [x] 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test draws the effect's settings panel (`Effect::ui`) with the range switched to 180° and a point at +300°: it reports a change and fits the point. Test: `issue536_phase_range_switch_counts_as_a_change`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `let _ = fit_phase_points(..)` → the test fails at "the panel reports the change"
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Note:** earlier check, 2026-12-16: mutation: `fit_phase_points` never reporting a moved point → `issue536_phase_range_switch_counts_as_a_change` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `ch |= fit_phase_points(points, *range360);` -> `let _ = fit_phase_points(..);`: the dialog's drawing isn't run
@@ -898,7 +918,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 562. preferences.json.bad is overwritten with the lossy text (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `prefs::load`'s body is `load_from(path)` (load returns defaults in tests); the test loads a non-UTF-8 file with a field this build can't read. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old write of the lossy text in `load_from` → the test fails at "loading keeps the exact bytes"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The preferences load keeps the file's own bytes in `.json.bad` (`prefs::keep_original`), not the text read from them.. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
 - **Note:** earlier check, 2026-12-16: mutation: `keep_original` writing the text read → `issue562_the_bad_copy_keeps_the_original_bytes` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `keep_original(&p, &text);` -> the old write of `text`: `prefs::load` returns defaults under `cfg!(test)`
@@ -906,7 +928,9 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 ### - [x] 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `Workspaces::load`'s body is `load_from(path)`; the test loads a file with huge weights. Test: `issue619_damaged_workspace_weights_are_repaired`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `w.repair_weights();` removed → the test fails (loaded: [1e30, 1e30, 0.18])
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): When workspaces load, every kept layout's group weights that are not finite or past 100,000 become 1, and such column sizes 260 (`Workspaces::repair_weights`); fixed-size (negative) weights stay.. Test: `issue619_damaged_workspace_weights_are_repaired`
 - **Note:** earlier check, 2026-12-16: mutation: `Layout::repair_weights` keeping a damaged weight → `issue619_damaged_workspace_weights_are_repaired` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: delete `w.repair_weights();`: `Workspaces::load` returns the default under `cfg!(test)`
@@ -968,7 +992,7 @@ egui-winit sends Shift+Delete as `Event::Cut` and swallows the key press (`vendo
 
 **Fix:** A `save_confirmed` helper the writers call: with `prefs_edit` open it saves `prefs_before` with their field, otherwise `self.prefs`. **Test:** Open Preferences, change the theme, tick a snap option (one frame, no Preferences frame after): the file on disk has the old theme.
 
-## Tests and startup (19: 4 Medium, 15 Low)
+## Tests and startup (21: 4 Medium, 17 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1126,6 +1150,7 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 - **Status:** Fixed in part
 - **Fixed:** 2026-12-13, 0.36.1: a profile of the test frames (timers around `App::ui`'s parts) found the cost in open tool windows, not in the editors: craft's window ran a window's whole contents up to three times a frame (two measuring runs), the Help list laid out all of its ~400 rows, and the converter looked for FFmpeg on disk twice a frame. Now a measuring run answers with the last real run's size (`cw::tool_window_with`), the Help list draws only the rows in view (`show_rows`), and the converter looks on disk once a second or after a change. An idle frame with Help, the Console and the converter open went from 17 to 6 ms; back to back on one machine, `every_command_on_odd_audio` went from 34-37 s to 24-29 s and `every_command_with_a_file_open` from 7-10 s to 5-6 s. The suite took 107 s afterwards: still near the limit when the machine is busy. Test: none (timings, measured)
 - **Note:** 2026-12-16 00:41 UTC: the suite reached 127 s with 935 tests. The test harness's `settle()` ("close whatever the last command opened") now also closes Help, the Console, the analysis windows, the converter, Relink Media and the Track EQ, which later commands drew again: 96 s.
+- **Note:** 2026-12-20, the builder: 974 tests took 85-104 s in the test program alone (three runs, other programs busy on the machine), plus about 25 s of cargo before the tests start, so `cargo test` passed 120 s once.
 - **Found:** 2026-12-13, 0.36.0 (timing the suite with `--report-time`)
 
 Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads=1` (AGENTS.md: kill a run past 120 s). The "every command" tests take about 42 s of it: `every_command_on_odd_audio` 23 s (5 odd files x about 400 commands x 3 drawn frames of about 4 ms at 1600 x 1000), `every_command_with_a_file_open`, `..._in_a_multitrack_session` and `..._with_nothing_open` about 4.8 s each, `clicking_everywhere_never_panics` 5.4 s. Cutting their frames or files would weaken them.
@@ -1145,7 +1170,7 @@ Five runs of the same suite on 2026-12-13 took 104 to 123 s with `--test-threads
 ### - [ ] 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
 
 - **Status:** Open
-- **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13); #356, #373, #397, #409, #424, #432, #458, #501, #511, #544 (0.36.14)
+- **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13); #356, #373, #397, #409, #424, #432, #458, #501, #511, #544 (0.36.14); #516, #529, #532, #533, #536, #562, #566, #604, #619, #678, #696, #699, #730 (0.36.15). Left: #510 (needs a program that prints over 64 KB for `-version` and exits; tests may not start stand-in programs) and #680 (only differs on a non-x86_64 Linux)
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: 25 of the 27 undos listed on 2026-12-18 left their item's test green, as did #730's drag call (#511 needed a static flag to compile); each item is back in this list as Fixed in part, see #737. #530 is proven after all (`issue665_a_played_fade_follows_the_smoothing_setting` fails). #523 could not be undone in a test (the file dialog can't run in one) and stays in FIXED.md, its call sites untested.
 
@@ -1182,7 +1207,9 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ### - [x] 730. No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the drag's release is now run by the test through the panel (mouse down on the row, moves, release), with a steady clock. Test: `issue730_the_drag_moves_the_open_window`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the release's `self.rack_slot_moved(t, from, dest);` removed → the test fails at "the window went with its effect"
 - **Fixed:** 2026-12-17, 0.36.11: the drag's release runs `App::rack_slot_moved` (selected slot, picks, windows). Test: `issue730_the_drag_moves_the_open_window`
 - **Note:** earlier check, 2026-12-17: mutation: the window moves removed from `rack_slot_moved` → the test fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: removing the drag release's call `self.rack_slot_moved(t, from, dest);` (`rack.rs:1524`): the test calls `rack_slot_moved` itself
@@ -1205,6 +1232,24 @@ Each fix below is in the code, but its named test still passes with the undo giv
 `src/rack.rs:956`: `issue729_the_preset_list_holds_only_the_effects_own` calls `rack::presets_for` directly; the window (`rack_windows`) is never run, so its call could go back to filtering presets by name (#703) with the suite green.
 
 **Fix:** Drive the window, or move what it lists into a function the window and a test both call with the slot's effect. **Test:** a CraftLibs effect and a native one of the same name, a preset saved for each; the window offers only the slot's own; fails with the name filter back.
+
+### - [ ] 747. `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (Low, unconfirmed)
+
+- **Status:** Open
+- **Found:** 2026-12-20, the builder's full test runs for 0.36.15 (Windows, `--test-threads=1`)
+
+`src/tests_app.rs:4506`: in one of three full runs of the test program the test failed at "a deliberate clash is seen" (973 passed, 1 failed); the run before and after passed, and it passed alone five times out of five. egui's `check_for_id_clash` itself is deterministic, so something the process shares (fonts loaded on another thread, a test before it) may leave the warning's text out of the shapes. Not seen before 0.36.15; the tests added in that round don't touch egui's options or fonts.
+
+**Fix:** Find what the warning text depends on (run the suite in a loop, log the shapes when it fails) and make the test wait for it or set it itself. **Test:** the test passes in 20 full runs.
+
+### - [ ] 748. `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (Low, unconfirmed)
+
+- **Status:** Open
+- **Found:** 2026-12-20, the builder's mutation checks for 0.36.15 (Windows, the test alone)
+
+`src/tests_review.rs` (`issue730_the_drag_moves_the_open_window`): right after an interrupted session, while another test run may have been going on the same machine, the test failed three times in about 20 runs, each time with a rack pick naming another effect: after the drag ["Hard Limiter", "Single-band Compressor"] instead of ["Amplify", "Single-band Compressor"], once after Remove Effect ["Hard Limiter"] instead of ["Amplify"]. Afterwards it passed 80 times out of 80 (30 with a log of the pick after every step, 20 with every core busy). The harness gives egui made-up times, and nothing that changes `rack_picked` reads the clock, so the cause is not known; a pick on the wrong effect is what #532 was about, so it may be a real (rare) app bug.
+
+**Fix:** Find what can shift the pick (run it in a loop beside a full test run, log the pick and the slots each frame when it fails). **Test:** the test passes in 100 runs beside a full suite.
 
 ## Build and release (4: 4 Low)
 
@@ -1282,7 +1327,9 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ### - [x] 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `bench::run` writes through `write_results`, which the test runs with a dotted name (a real run measures for minutes). Test: `issue566_bench_names_keep_their_dotted_parts`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `out.with_extension("md")` in `write_results` → the test fails at "the version's own files"
 - **Fixed:** 2026-12-13, 0.32.13: `bench::with_suffix` adds `.md`/`.tsv` to the name as given; the docs no longer promise a mixdown row. Test: `issue566_bench_names_keep_their_dotted_parts`
 - **Note:** earlier check, 2026-12-16: mutation: `with_suffix` through `with_extension` again → `issue566_bench_names_keep_their_dotted_parts` fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `with_suffix(out, ..)` -> `out.with_extension(..)`: the bench run isn't exercised
