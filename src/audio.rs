@@ -536,7 +536,14 @@ pub struct Peaks {
     /// (frames, channels) the parts cover, worked out once when they are put together: `range`
     /// checked every part on every call (ISSUES #661). None when they don't fit together.
     covers: Option<(usize, usize)>,
+    /// Each channel's samples that are no finite number (frame, value), in frame order, at most
+    /// `NON_FINITE_KEPT` a channel: craft's buckets leave them out of their min and max, so an
+    /// infinite sample vanished once zoomed out though Save refuses the file for it (ISSUES #663).
+    odd: Vec<Vec<(usize, f32)>>,
 }
+
+/// The non-finite samples a channel's overview remembers.
+const NON_FINITE_KEPT: usize = 4096;
 
 #[derive(Clone)]
 struct PeakPart {
@@ -591,7 +598,26 @@ impl Peaks {
             })
         };
         let parts: Option<Vec<PeakPart>> = jobs.iter().zip(built).map(|(&(ch0, start, _), l)| Some(PeakPart { start, ch0, levels: l? })).collect();
-        Peaks::of_parts(parts.unwrap_or_default())
+        let mut p = Peaks::of_parts(parts.unwrap_or_default());
+        p.mark_non_finite(d);
+        p
+    }
+
+    /// Note where `d`'s non-finite samples are (an overview read from the media cache has its
+    /// buckets only).
+    pub fn mark_non_finite(&mut self, d: &AudioData) {
+        self.odd = crate::par::map(d.channels(), || (), |_, c| {
+            let mut v = Vec::new();
+            for (i, &x) in d.ch[c].iter().enumerate() {
+                if !x.is_finite() {
+                    v.push((i, x));
+                    if v.len() >= NON_FINITE_KEPT {
+                        break;
+                    }
+                }
+            }
+            v
+        });
     }
 
     /// The overview of `d`; a long one in parts of `PEAK_PART` frames.
@@ -615,7 +641,7 @@ impl Peaks {
 
     fn of_parts(parts: Vec<PeakPart>) -> Peaks {
         let covers = Self::extent(&parts);
-        Peaks { parts, covers }
+        Peaks { parts, covers, odd: Vec::new() }
     }
 
     /// The overview when it is one part (built by `build_whole`, 256 channels or fewer).
@@ -725,6 +751,15 @@ impl Peaks {
                 None => raw(pa, pb),
             };
             if let Some(g) = got {
+                acc = Some(acc.map_or(g, |m| merge(m, g)));
+            }
+        }
+        // the non-finite samples in the range, which the buckets left out: an infinity at its
+        // sign's full scale, a NaN both ways (ISSUES #663)
+        if let Some(list) = self.odd.get(c) {
+            let from = list.partition_point(|p| p.0 < a);
+            for &(_, v) in list[from..].iter().take_while(|p| p.0 < b) {
+                let g = if v.is_nan() { (-1.0, 1.0) } else { (v, v) };
                 acc = Some(acc.map_or(g, |m| merge(m, g)));
             }
         }

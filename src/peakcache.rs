@@ -62,7 +62,9 @@ pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
     let file = cache_file(path)?;
     // read through the file: craft's reader takes only what the header and its checks need
     let reader = std::io::BufReader::new(std::fs::File::open(&file).ok()?);
-    let peaks = decode(reader, &identity(path, data)?)?;
+    let mut peaks = decode(reader, &identity(path, data)?)?;
+    // the cache keeps the buckets only (ISSUES #663)
+    peaks.mark_non_finite(data);
     // touched: the least recently used files go first when the cache is full
     let _ = std::fs::OpenOptions::new()
         .append(true)
@@ -121,6 +123,34 @@ fn issue373_the_clip_setting_is_part_of_the_cache_key() {
     assert!(load(&f, &data).is_none(), "the setting turned on: the old peaks are not used");
     setting(false);
     assert!(load(&f, &data).is_some(), "and off again: they are");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #663: a sample that is no finite number shows at the whole-file zoom, in an overview
+/// just built and in one read back from the media cache (whose file holds the buckets only).
+#[test]
+fn issue663_a_non_finite_sample_shows_zoomed_out() {
+    let dir = std::env::temp_dir().join(format!("ac-issue663-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join("odd.wav");
+    let n = 48_000 * 10;
+    let quiet: Vec<f32> = (0..n).map(|i| (i as f32 * 0.05).sin() * 0.25).collect();
+    let mut d = AudioData { rate: 48_000, ch: vec![quiet.clone(), quiet.clone(), quiet] };
+    crate::audio::save_wav(&f, &d, 32, true).expect("written");
+    d.ch[0][123_457] = f32::INFINITY;
+    d.ch[1][300_001] = f32::NEG_INFINITY;
+    d.ch[2][77_777] = f32::NAN;
+    let built = Peaks::build(&d);
+    store(&f, &d, &built);
+    let cached = load(&f, &d).expect("read back from the cache");
+    for (what, p) in [("built", &built), ("cached", &cached)] {
+        assert!(p.covers(&d), "({what}: the overview is what range reads)");
+        let r = |c: usize| p.range(&d, c, 0, n).expect("a range");
+        assert!(r(0).1 >= 1.0, "{what}: +inf reaches the top: {:?}", r(0));
+        assert!(r(1).0 <= -1.0, "{what}: -inf reaches the bottom: {:?}", r(1));
+        assert!(r(2).0 <= -1.0 && r(2).1 >= 1.0, "{what}: a NaN shows full scale: {:?}", r(2));
+        assert!(p.range(&d, 0, 200_000, n).is_some_and(|(_, hi)| hi < 0.5), "{what}: not where it isn't");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 60 open, 13 fixed in part, 49 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 59 open, 13 fixed in part, 50 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,7 +15,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 593 | Audio engine | Low | A lost rebuild answer can freeze a list effect's automation (to confirm) | Open | 2026-12-09 |  |
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
-| 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Open | 2026-12-14 |  |
+| 663 | Audio engine | Low | An infinite sample vanishes from the zoomed-out waveform (unconfirmed) | Fixed | 2026-12-14 | 2026-12-20 |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 379 | Security and network | Low | A hand-over can drop some of its files without a word | Open | 2026-12-08 |  |
@@ -186,9 +186,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Lower the single-part threshold, count frames x channels, or rebuild off the UI thread. **Test:** A bench of `Peaks::build` on 170 s x 8 channels.
 
-### - [ ] 663. An infinite sample vanishes from the zoomed-out waveform (unconfirmed) (Low)
+### - [x] 663. An infinite sample vanishes from the zoomed-out waveform (unconfirmed) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.22: an overview notes each channel's non-finite samples (frame and value, at most 4,096 a channel) when it is built and when it is read from the media cache, and `Peaks::range` adds those in its span: an infinity at its sign's full scale, a NaN both ways. Test: `peakcache::issue663_a_non_finite_sample_shows_zoomed_out` (whole-file range of a built and of a cached overview)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `range` ignoring the list → fails at "built: +inf reaches the top"; the cache's `mark_non_finite` removed → fails at "cached: +inf reaches the top"
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 
 `src/audio.rs:578`: craft's buckets leave non-finite samples out of min/max, while `range`'s raw path (under 128 frames) draws them full scale; the base kept infinities at every level. Save then refuses the file with "invalid samples (NaN)" though nothing shows. Only recording from a float device seems to deliver one.

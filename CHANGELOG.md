@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.22 (2026-12-20)
+
+### Fixed
+- **A broken sample (infinite or not a number)** now shows full scale in the zoomed-out
+  waveform, so the spot that stops a Save can be found (ISSUES #663).
+
 ## 0.36.21 (2026-12-20)
 
 ### Fixed
