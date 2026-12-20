@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSUES(122).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(64).md](ISSUES(64).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-20: 643 fixed**: 615 numbered issues (26 High, 268 Medium, 321 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-20: 701 fixed**: 673 numbered issues (26 High, 283 Medium, 364 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 36 | 29 | 72 |
-| Security and network | 2 | 24 | 22 | 48 |
-| MCP | 1 | 31 | 28 | 60 |
-| Files: open, import, export | 9 | 73 | 61 | 143 |
-| Effects and plug-ins | 5 | 35 | 42 | 82 |
-| Interface | 1 | 46 | 54 | 101 |
-| Tests and startup | 0 | 7 | 41 | 48 |
+| Audio engine | 7 | 37 | 32 | 76 |
+| Security and network | 2 | 24 | 27 | 53 |
+| MCP | 1 | 31 | 34 | 66 |
+| Files: open, import, export | 9 | 77 | 69 | 155 |
+| Effects and plug-ins | 5 | 37 | 46 | 88 |
+| Interface | 1 | 52 | 67 | 120 |
+| Tests and startup | 0 | 9 | 44 | 53 |
 | Build and release | 0 | 12 | 16 | 28 |
 | CI | 1 | 3 | 4 | 8 |
-| Code quality | 0 | 0 | 18 | 18 |
+| Code quality | 0 | 0 | 19 | 19 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **26** | **268** | **321** | **615** |
+| **All numbered** | **26** | **283** | **364** | **673** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (72: 7 High, 36 Medium, 29 Low)
+## Audio engine (76: 7 High, 37 Medium, 32 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -468,7 +468,32 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 - **Fixed:** 2026-12-15, 0.36.2: `Peaks` holds parts by time and by channel group of up to 256 channels (`PeakPart { start, ch0, levels }`); `range` reads a channel from its group. Test: `issue651_more_than_256_channels_get_an_overview` (300 channels, both `build` and `build_whole`)
 - **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: one overview part of every channel (no channel groups) → the test fails
-## Security and network (48: 2 High, 24 Medium, 22 Low)
+
+### 352. Live automation of effects that hold lists still copies them on the audio thread (Medium)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-20, 0.36.26: its rest is done: #592 (in FIXED.md) and #593 (above). Tests: `issue352_waiting_rebuild_requests_copy_nothing`, `issue593_a_lost_rebuild_answer_is_asked_again`
+- **Fixed:** 2026-12-09, commit `44676c6f`: `request_rebuild` sends nothing while a list effect's build is out and its spare is away (asked again next block); `take_built` keeps an outdated answer's effect as the slot's spare.. Test: `issue352_waiting_rebuild_requests_copy_nothing`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #592 (FIXED.md) and #593 (proven today)
+
+### 483. On a loop, fader, pan and Mute automation in the read-ahead come from past the loop's end (Low)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.21: `render_mix`'s fader loop reads the track's volume and pan (`t.gains`), its volume automation and its Mute lane at the loop-wrapped time, as the audio and the effect lanes are. Test: `issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start` (a latent effect on the Master, a Mute lane and a volume drop from the loop's end, three passes of the loop through `render_mix`)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the fader, pan and Mute read-ahead's loop wrap removed → the test fails
+
+### 593. A lost rebuild answer can freeze a list effect's automation (to confirm) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-20, 0.36.26: a list effect's rebuild that has waited 64 blocks for its answer (lost from the queue) is asked again, with one copy of the effect; before that it waits copying nothing, as #352 has it. Test: `issue593_a_lost_rebuild_answer_is_asked_again` (through `Chain::request_rebuild`, which the mix calls every block)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the re-ask removed (the request waits forever) → the test fails
+
+### 663. An infinite sample vanishes from the zoomed-out waveform (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 2026-12-20, 0.36.22: an overview notes each channel's non-finite samples (frame and value, at most 4,096 a channel) when it is built and when it is read from the media cache, and `Peaks::range` adds those in its span: an infinity at its sign's full scale, a NaN both ways. Test: `peakcache::issue663_a_non_finite_sample_shows_zoomed_out` (whole-file range of a built and of a cached overview)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `range` ignoring the non-finite list, and separately the cache's `mark_non_finite` removed → the test fails
+## Security and network (53: 2 High, 24 Medium, 27 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -764,7 +789,38 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP (pre-existing))
 - **Fixed:** 2026-12-17, 0.36.10: `programs::system_program_in` (what `system_program` uses on Unix) passes over a program `ffmpeg::trusted` refuses, for the next PATH folder's. Test: `programs::tests::issue674_an_open_path_folder_is_passed_over` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
 - **Verified:** 2026-12-20, separate check (the review session, not the fixer) on Linux (WSL Fedora, a clone of main at `ff96e275`, built and run under umask 002): mutation: `system_program_in` without the `trusted` check → the test fails
-## MCP (60: 1 High, 31 Medium, 28 Low)
+
+### 379. A hand-over can drop some of its files without a word (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-20, 0.36.28: a hand-over request with any entry that is not an absolute path (blank, relative, not text) is refused whole, so the new start opens all its files itself, and the sender gives up when it can't make a path absolute. Test: `instance::tests::only_absolute_paths_and_never_too_many` (now also a real listener answering "no" to a request with a blank entry and to one with a relative path)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: entries that aren't absolute paths skipped instead of refusing the request → the test fails
+
+### 381. `instance.json` can name a listener that never answers (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-20, 0.36.28: when the serving thread can't be started the record is removed again and the start reports it failed (`start_at_with`, which `start_at` runs with the real thread start). Test: `instance::tests::a_listener_that_cannot_start_leaves_no_record`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the failed thread start ignored → the test fails
+
+### 382. A connection thread that panics never gives back its slot (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Fixed:** 2026-12-20, 0.36.28: each hand-over connection gives its place back from a drop guard made at the start of its thread, so a panic in it (the wake-up on a window being torn down) no longer keeps the place. Test: `instance::tests::a_panicking_connection_gives_back_its_place` (a real listener whose wake-up panics, six hand-overs in a row)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the connection's slot never given back (a forgotten guard) → the test fails
+
+### 508. instance.json (token and proof) can be written outside the private folder (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.28: the settings folder (and so `instance.json` with its token and proof) comes only from an absolute APPDATA or HOME (`prefs::config_dir_from`, which `config_dir` runs outside the tests); a relative one is ignored. Test: `instance::tests::the_record_never_goes_to_a_relative_folder`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the settings folder taking a relative APPDATA or HOME again → the test fails
+
+### 511. Cancel doesn't stop a decoder download while it unpacks (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): `converter::download` now runs `download_with` with curl's fetch split out (`fetch_with_curl`); the test runs `download_with` with a local copy and presses Cancel at the 0.92 step, before unpacking. Test: `converter::tests::issue511_a_cancelled_download_is_not_unpacked`
+- **Fixed:** 2026-12-17, 0.36.8: `install_checked` takes the download's cancel flag: checked before the unpack, and while tar runs (spawned, `try_wait` every 50 ms, killed and its staging folder removed on Cancel); tar's errors come through `error_tail`. Test: `issue511_a_cancelled_download_is_not_unpacked`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `install_verified` given a fresh cancel flag in the real download path → the test fails
+## MCP (66: 1 High, 31 Medium, 34 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1128,7 +1184,48 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Found:** 2026-12-17, while strengthening #465's test: the Allow button never appeared over Preferences
 - **Fixed:** 2026-12-17, 0.36.11: `apply_prefs_live` keeps the running token when the window's copy has none, and `prefs_window` gives its copy the token the server made. Test: `issue734_preferences_keep_the_mcp_token`; also `tests_app::the_assistant_request_window_draws_no_egui_warning`, whose request-over-Preferences part now presses the Allow button instead of skipping it (#465)
 - **Verified:** 2026-12-17: mutation: both token keeps removed → `issue734_preferences_keep_the_mcp_token` and the #465 test fail
-## Files: open, import, export (143: 9 High, 73 Medium, 61 Low)
+
+### 391. get_changes misses edits once a file's history is full (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-20, 0.36.27: the rest: the change snapshot's session side holds the session's revision at its last step, and `session_push` records it with each new step, so a step at a full history named as the one before is listed. Test: `issue391_an_edit_at_a_full_history_is_listed` (now also the session side, through `note_changes`)
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The change snapshot holds the open file's audio version, so an edit at a full history (step and count unchanged) is listed; the session side still compares the step, the count and the label (two same-named steps at a full session history can still be missed).. Test: `issue391_an_edit_at_a_full_history_is_listed`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `session_push` not recording the revision → the test fails
+
+### 397. The MCP server accepts `Origin: null` (Low)
+
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a test sends a real HTTP request with `Origin: null` to a running MCP server (403), and with a local origin (past the check). Test: `issue397_the_server_refuses_origin_null`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Origin check no longer lets `null` through: it must name this computer and AudioCraft's port like any other origin.. Test: `mcp::tests::only_this_computer_names_pass`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `Origin: null` let through again at the server's check → the test fails
+
+### 501. set_automation and set_curve mark the session changed when nothing changed (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 3, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test runs `set_curve` twice through `mcp_call`: the second leaves the session saved. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): set_automation and set_curve leave the touch to `session_push`, which marks the session changed only when it records a step.. Test: `issue501_the_same_automation_again_leaves_the_session_saved`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: a touch put back before set_curve's `session_push` → the test fails
+
+### 596. `clip: null` and `to_track: null` are now refused (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-20, 0.36.19: the rest (#735, then #740) is done. Tests: `issue596_a_null_clip_is_left_out`, `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Fixed:** 2026-12-17, 0.36.10: `clip` and `to_track` sent as null count as left out; another value that is no whole number is still refused. Test: `issue596_a_null_clip_is_left_out`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #735, whose rest #740 was proven today
+
+### 735. Three MCP tools still refuse or ignore `clip: null` (the rest of #596) (Low)
+
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+- **Fixed:** 2026-12-20, 0.36.19: the rest (#740) is tested. Test: `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Fixed:** 2026-12-18, 0.36.12: `mcp_rack`, `env_target` (Master) and `show_lane` take `clip: null` as left out. Test: `issue735_master_tools_take_a_null_clip_as_left_out` (get_effects and set_automation on the Master; `show_lane` by reading)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #740 (proven today)
+
+### 740. No test covers #735's `show_lane` change or a null clip on the File rack (the rest of #735) (Low)
+
+- **Found:** 2026-12-20, commit `9e2fbe88` (medium `/code-review` of 01e44090..d139ad76, part 3)
+- **Fixed:** 2026-12-20, 0.36.19: the #735 test also runs set_automation with a null clip on a track (its hidden volume lane is shown) and on the Master, and get_effects on the open file's rack with a null clip. Test: `issue735_master_tools_take_a_null_clip_as_left_out`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `show_lane`'s null check undone, and separately `mcp_rack`'s → the test fails
+## Files: open, import, export (155: 9 High, 77 Medium, 69 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2011,7 +2108,90 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Fixed:** 2026-12-15, 0.36.2: `remap_channels` mixes 5.1 and 7.1 (WAV order) down to stereo with the centre and each surround at -3 dB into their side, the LFE left out, scaled so the mix can't pass full scale; it took channels 1 and 2 and dropped the dialogue and the surrounds. Test: `issue727_surround_to_stereo_mixes_every_speaker_down`
 - **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: 5.1 and 7.1 taking channels 1 and 2 again → the test fails
 
-## Effects and plug-ins (82: 5 High, 35 Medium, 42 Low)
+### 369. Building waveform peaks for a long file can start hundreds of threads and crash (Medium)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-20, 0.36.16 (bookkeeping, no code change): its rest #594 and its test's rewrite #714 are both in FIXED.md, so nothing of it is left open. Test: `issue369_long_peaks_are_built_in_order`
+- **Fixed:** 2026-12-09, commit `44676c6f`: `Peaks::build` splits a long channel's first level over `par::map` (at most `par::threads()` threads, a worker's panic passed on rather than an empty part). Test: `tests_review::issue369_long_peaks_are_built_in_order` (a 3-minute channel's blocks against a plain pass)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #594 and #714 (both FIXED.md)
+
+### 373. Cached peaks ignore the "clip float files on open" setting (Low)
+
+- **Found:** 2026-12-08, commit `30e22cfb` (medium `/code-review` of part 1, audio engine)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test goes through `peakcache::store` and `load`, which read the setting themselves (a thread-local test override inside `prefs::clip_float_on_open`, so parallel tests are untouched). Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The peak cache key (`cache_file_with`) holds the "clip float files on open" setting with the path, size and modification time.. Test: `peakcache::issue373_the_clip_setting_is_part_of_the_cache_key`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the cache key built without the clip setting at its call site → the test fails
+
+### 409. A video export can write over the source video it is reading (Low)
+
+- **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a test runs `video::mux_audio_with` with the output named as the source and as its half-written name: refused, the source unchanged. Test: `video::tests::issue409_an_export_over_its_source_is_refused`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The half-written file carries the process id (`<stem>.partial-<pid>.<ext>`), and `mux_audio_with` refuses when the source video is the target or the half-written file (`export_reads_its_target`).. Test: `issue409_an_export_never_writes_over_its_source`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `mux_audio_with`'s refusal switched off → the test fails
+
+### 491. Converting to a much lower sample rate aliases (Low)
+
+- **Found:** 2026-12-09, commit `f18e88a3` (medium `/code-review` of part 1, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.19: `audio::resample`'s window spans 16 zero crossings of the sinc on each side (16 / cutoff input samples when going down), its table read at |x| x cutoff so its size never grows. Test: `issue491_a_big_step_down_does_not_alias` (through the `process.convert_rate` step: 6 kHz from 48 to 8 kHz is -80 dB, a 1 kHz tone passes)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the resampler's window back to 16 input samples → the test fails
+
+### 516. Relinking two missing files with the same name links both to one disk file (Low)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): a test runs the Relink Media window's Relink (`relink_apply`) on two missing files of the same name whose rows both pick one disk file: the second row waits and says why, and the disk file is one open file. Test: `tests_rules::issue516_two_rows_picking_one_file_link_only_one`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Relink skips a row whose picked path another row (or a relink still reading) takes, with a note; `finish_relink` moves the clips to the open file (through `relink_file`) when the path became another open file meanwhile.. Test: `tests_rules::issue516_a_relink_to_a_path_opened_meanwhile_uses_that_file`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the Relink rows' taken-path check switched off → the test fails
+
+### 522. A session with millions of keyframes runs AudioCraft out of memory when opened (Medium)
+
+- **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.18: its rest is done: #599 (above) and #600 (in FIXED.md). Test: `issue518_522_a_loaded_session_is_cut_to_the_limits`, `issue599_convert_for_audition_keeps_the_keyframe_limit`
+- **Fixed:** 2026-12-09, commit `44676c6f`: `sanitize_loaded` keeps at most `MAX_KEYFRAMES` (20,000) keyframes per envelope and their handles (clip volume, pan and fade shapes, track volume, pan and automation lanes, the Master's volume). Test: `tests_review::issue518_522_a_loaded_session_is_cut_to_the_limits`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #599 (proven today) and #600 (FIXED.md)
+
+### 599. Opening a session cuts automation past 20,000 keyframes (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-20, 0.36.18: the rest: keyframes made from curves (`curves::bake`, which Convert for Audition and splitting or trimming a curved envelope use) are thinned to `MAX_KEYFRAMES` over the whole length when baking makes more (AudioCraft records no automation while playing; the assistant's set_automation already takes at most 2,000). Test: `issue599_convert_for_audition_keeps_the_keyframe_limit` (through the `session.convert_for_audition` command)
+- **Fixed:** 2026-12-10, branch `review/verify-older` (not committed yet): `sanitize_loaded` thins an envelope past `MAX_KEYFRAMES` over its whole length (`curves::thin`, largest triangle three buckets; first and last keyframes kept, handles dropped) instead of cutting its end, returns how many were thinned, and opening a session says so in the status bar. Still open: the limit is not applied when keyframes are recorded.. Test: `issue599_long_automation_is_thinned_not_cut`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the keyframe cap in `bake` removed → the test fails
+
+### 678. FFmpeg's error output is read without a cap or deadline, and lost on one non-UTF-8 byte (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): a stand-in FFmpeg script writes an error line with a byte that is no UTF-8; `convert_all` shows it on the failed file. The second call site (`ffmpeg.rs:411`, tar's errors while unpacking) uses the same helper and is checked by reading: tar can't be made to print such a byte in a test. Test: `converter::tests::issue678_an_error_with_a_latin1_byte_is_shown`
+- **Fixed:** 2026-12-16, 0.36.7: FFmpeg's stderr goes through `converter::error_tail` (`read_capped` up to 64 MB, the last 8 KB kept, decoded with `from_utf8_lossy`), handed over on a channel waited on for 2 s at most. Test: `issue678_ffmpeg_errors_keep_their_last_line`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: FFmpeg's stderr read with a plain `read_to_string` → the test fails
+
+### 689. A video whose sound runs far past its claimed length fills memory again (#406 is back) (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-20, 0.36.16: the rest (#745) is fixed: the cap is tested at its call site. Test: `movie::tests::issue745_decode_sound_stops_at_the_claimed_length`
+- **Fixed:** 2026-12-15, 0.36.3: `decode_sound` reads MP4, MOV, MKV, WebM and Ogg sound through `audio::load_limited`, which stops decoding at the claimed length plus the margin (`video::audio_cap`); the packet path uses the same cap. Test: `issue689_a_sound_decode_stops_at_its_cap`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #745 (proven today)
+
+### 696. Two conversions to the same output in one AudioCraft share one temporary name (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `convert_all` is run and `RUNS` is read while it tells Running. Test: `converter::tests::issue696_699_a_run_copies_a_readable_picture_and_counts_itself`
+- **Fixed:** 2026-12-17, 0.36.8: `converter::RUNS` counts the runs still working (a closed window's), and Convert waits for them, so two runs never share a half-written file. Test: `issue696_a_new_run_waits_for_the_old_one`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the run's `RunCount` removed from `convert_all` → the test fails
+
+### 699. The converter re-encodes a picture AudioCraft already reads when only the sound needs converting (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the per-file decision moved from `convert_all` into `args_for` (which it calls); the test gives it an H.264 MP4 (copied) and a WMV (encoded). Test: `converter::tests::issue696_699_a_run_copies_a_readable_picture_and_counts_itself`
+- **Fixed:** 2026-12-17, 0.36.9: when the picture is H.264 or HEVC (`picture_copies_into_mp4`), the converter copies it (`-c:v copy`) and converts only the sound. Test: `converter::tests::ffmpeg_arguments_make_mp4_or_the_sound_alone`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `copy_picture` forced off in `convert_all` → the test fails
+
+### 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 2026-12-20, 0.36.27 (bookkeeping, no code change): its rest #736 is in FIXED.md. Test: `issue736_a_converted_name_keeps_its_bytes`
+- **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #736 (FIXED.md)
+
+## Effects and plug-ins (88: 5 High, 37 Medium, 46 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2513,7 +2693,49 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Fixed:** 2026-12-15, 0.36.2: the drag release moves `rack_window` and `rack_generic` with the effect (`rack::window_after_move`, the renumbering `picks_after_move` uses). Test: `issue707_the_effect_window_follows_its_effect`
 - **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `ff96e275`: mutation: `rack_slot_moved` leaving `rack_window` where it was → `issue730_the_drag_moves_the_open_window` fails (the drag's own call of `rack_slot_moved` is #737's)
 
-## Interface (101: 1 High, 46 Medium, 54 Low)
+### 424. Vocal Tract's glottal phase runs away at very high pitch (Low)
+
+- **Found:** 2026-12-08, commit `d2fba2ca` (medium `/code-review` of part 5, effects)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test renders through `tract::render` with an intonation rising past a cycle per sample and checks the voice still sounds at the top (tail against head energy: 0.98 with the fix, 0.04 without). Test: `issue424_the_glottal_phase_always_wraps`
+- **Fixed:** 2026-12-13, 0.32.12: The glottal phase moves through `tract::advance_phase`, which wraps with `rem_euclid` (a non-finite step restarts the cycle). Test: `issue424_the_glottal_phase_always_wraps`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the renderer's phase step back to a plain add-and-wrap-once → the test fails
+
+### 528. Automating a reverb's Decay or Pre-delay rebuilds it at every step, cutting its tail (Medium)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.17: the rest: Notch Filter and DeHummer keep one filter per notch or harmonic (one out of range is a neutral 0 dB filter, not left out), and Guitar Suite keeps its compressor at Compression 0 (threshold out of reach, the sound passes as it is), so automating a value never changes the chain and the effect retunes; `glides_when_automated` now tests every automatable setting at its lowest and highest, at 48 and 8 kHz, not the same settings twice (no other effect's answer changed). Test: `issue528_filter_counts_never_restart_an_automated_effect`
+- **Fixed:** 2026-12-09, commit `44676c6f`: Studio, Full and Surround Reverb size their pre-delay line for the longest pre-delay and decay at that rate, so a changed Decay or Pre-delay retunes and keeps the tail; still open: Notch Filter and DeHummer rebuild when their filter count changes, and `glides_when_automated` still tests only equal settings. Test: `tests_review::issue528_reverb_decay_and_predelay_glide`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: DeHummer's out-of-range harmonics dropped again (the filter count changes) → the test fails
+
+### 529. In the FFT Filter curve, dragging a point past its neighbour moves the neighbour instead (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test drives `dsp::curve_editor` (the FFT Filter's curve) with pointer events: the middle point grabbed and dragged past its neighbour. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
+- **Fixed:** 2026-12-13, 0.32.13: A dragged point moves through `dsp::move_curve_point`, which keeps its frequency between its neighbours'. Test: `issue529_a_dragged_curve_point_never_passes_its_neighbour`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the curve drag writing the point directly → the test fails
+
+### 532. After reordering or removing a rack slot, the multi-pick points at other effects (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): in the Effects Rack panel two effects are picked by click and Ctrl+click, the first is dragged below the last with the mouse, then the arrow menu's Remove Effect takes out a slot; the picks name the same effects after each (the panel records where it drew each row, `extra.rack_rows`). Test: `issue730_the_drag_moves_the_open_window`
+- **Fixed:** 2026-12-13, 0.32.13: A drag reorder and the slot menu's Remove Effect renumber the picks (`rack::picks_after_move`, `picks_after_remove`) and the selected slot. Test: `issue532_rack_picks_follow_their_effects`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `picks_after_move` and, separately, `picks_after_remove` removed at their call sites (`issue730_the_drag_moves_the_open_window` fails each time) → the test fails
+
+### 533. A new preset can get the name of an existing one (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test clicks the Effects Rack's "Save the rack as a preset" and the Rack Effect window's "Save these settings as a preset" with a saved "... 2" left. Test: `issue533_a_new_preset_name_is_never_taken`
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): Rack and effect presets are named by `rack::free_preset_name` (the lowest free number). Test: `issue533_a_new_preset_name_is_never_taken`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: both preset-naming call sites back to count + 1 → the test fails
+
+### 703. A CraftLibs effect's Rack Effect window offers the native effect of the same name as its (Default), and its presets (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 5, effects (pre-existing))
+- **Fixed:** 2026-12-20, 0.36.16: the rest (#746) is fixed: the window's own preset list is tested. Test: `issue729_the_preset_list_holds_only_the_effects_own`
+- **Fixed:** 2026-12-16, 0.36.4: the Rack Effect window takes the effect's default from `rack::default_of` (a plug-in's own parameters at their defaults; a hosted plug-in none) and its saved presets by `lane_kind` of each preset's effect, not by name. Test: `issue703_a_craft_effect_has_its_own_default_and_presets`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #746 (proven today)
+
+## Interface (120: 1 High, 52 Medium, 67 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3124,7 +3346,130 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Fixed:** 2026-12-17, 0.36.10: whether every keyframe has handles is worked out once per envelope, before the keyframe loop. Test: none (performance)
 - **Verified:** 2026-12-17: code review: `keys.rs`, `spline` computed before the loop
 
-## Tests and startup (48: 7 Medium, 41 Low)
+### 344. A grouped clip's trim drag that goes out and back leaves the group out of step (Low)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 2026-12-20, 0.36.13: the drag itself is now tested (#737's point): a grouped clip's left trim out and back through the Multitrack view. Test: `issue738_trim_drags_keep_edits_made_during_them`
+- **Fixed:** 2026-12-17, 0.36.10: a trim drag keeps its group as it was when it began (`MultiDrag::trim_origin`, `Session::group_snapshot`) and each frame works from there (`restore_clips`, then the group trim). Test: `issue344_a_trim_out_and_back_keeps_the_group`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `restore_clips` not called in the drag (`issue738_trim_drags_keep_edits_made_during_them` fails) → the test fails
+
+### 356. Six new commands are on no menu and have no shortcut (Low)
+
+- **Found:** 2026-12-08, commit `daa8dfc6` (medium `/code-review` of the fifth fix batch, 0.23.13-0.25.3)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): the test also opens the Diagnostics panel's menu from its tab and counts Scan and Repair All there (the panel has buttons of the same names). Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The Effects Rack panel menu has Copy, Cut, Paste and Remove Effects, and the Diagnostics panel menu Scan and Repair All, run as commands.. Test: `issue356_rack_and_diagnostics_commands_are_on_a_menu`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the Diagnostics menu's Repair All entry removed → the test fails
+
+### 430. Deleting a track from its header menu draws and hit-tests the rest of that frame against the wrong rows (Low)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-20, 0.36.25: when a track header's Delete Track removes the track halfway through drawing the rows, the deleted row's lane, clip and lane rectangles are taken out of that frame's lists (so no click or drop maps to the track that took its index) and the next frame is asked for at once. Test: `issue430_a_deleted_row_leaves_the_frames_layout` (right-click a header, Delete Track, the layout of that same frame)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the deleted row's rectangles kept → the test fails
+
+### 432. Dragging keyframes past one another scrambles their curve handles (Low)
+
+- **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a real keyframe drag in the Multitrack view on an envelope that came in out of order; each keyframe keeps its handles. (In a drag of a sorted envelope the clamps already keep the order, so only out-of-order input reaches the sort.) Test: `issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): After a keyframe drag the keyframes are sorted with their handles (`keys::sort_keys_with_handles`).. Test: `issue432_reordered_keyframes_keep_their_handles`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the keyframe drag sorting without the handles (`issue432_544_…` fails) → the test fails
+
+### 458. The Windows title bar keeps its old colours after a Brightness or Saturation change (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): `theme::sync_title_bar` (called every frame) returns whether it re-coloured; the test changes Brightness and Saturation (a thread-local test override inside `adjust_now`) and checks each re-colours. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The title bar's stored key is `theme::title_key` (theme, Brightness and Saturation bits), so a Brightness or Saturation change repaints it.. Test: `issue458_the_title_bar_follows_brightness_and_saturation`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the title-bar key built without Brightness and Saturation → the test fails
+
+### 538. On Windows, Shift+Delete now runs Cut instead of Ripple Delete (0.29.2) (Medium)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-20, 0.36.26: its rest is done: #613 (in FIXED.md) and #618 (above). Tests: `issue538_539_clipboard_events_keep_their_keys`, `issue618_clipboard_chords_keep_all_their_keys`
+- **Fixed:** 2026-12-09, commit `44676c6f`: `clipboard_events_as_keys` rebuilds the key from the modifiers held: a Cut with only Shift is Shift+Delete (Ripple Delete), Shift+Insert and Ctrl+Insert stay paste and copy. Test: `tests_review::issue538_539_clipboard_events_keep_their_keys`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #613 (FIXED.md) and #618 (proven today)
+
+### 544. Dragging a keyframe on a plug-in setting's lane can crash on a NaN range (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-20, 0.36.14: the rest (#737): a real drag of two picked keyframes up past the top (each moves by the change, so only `fit_key_value` limits the higher one). Test: `issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value`
+- **Fixed:** 2026-12-13, 0.32.12: A dragged keyframe's value is limited by `keys::fit_key_value` through `audio::fit`; `theme::knob_angle` refuses a NaN range too. Test: `issue544_a_nan_lane_range_never_panics`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the drag writing the keyframe value unfitted (`issue432_544_…` fails) → the test fails
+
+### 561. A free-space query that hangs stops the disk readout for the rest of the session (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** 2026-12-20, 0.36.23: the status bar's free-space question remembers when and for which folder it went out: one older than 10 s, or for another folder, is given up and asked again (at most 4 given-up questions may still be running, so a hung share can't pile up threads), and the free space shown is blanked when the folder changes until the new answer comes. Test: `sysinfo::tests::issue561_a_hung_free_space_question_is_asked_again` (through `Monitor::tick_with`, which `tick` runs with the real question)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the other-folder drop removed → the test fails
+
+### 618. On Windows, rebuilt clipboard chords drop or replace modifiers (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-20, 0.36.26: the window's clipboard events are turned back into the keys that made them with every modifier held: a Cut with Shift held is Delete with all held keys (Shift alone stays Ripple Delete), a Copy with Shift or Alt held and a Paste with Shift and another key held are Insert with all held keys. Test: `issue618_clipboard_chords_keep_all_their_keys` (through the input hook: Alt+Shift+Delete and Ctrl+Shift+Delete leave the selected clip, a shortcut on Ctrl+Shift+Delete runs, Shift+Delete still deletes)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: a shifted Cut rebuilt as Shift+Delete only → the test fails
+
+### 629. Generate Speech can add the wrong text as a file, or drop an Add (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-20, 0.36.24: a Generate Speech request made while one is spoken waits in a queue (at most 8) with its own action instead of replacing the running job's; when the job ends the waiting ones start in turn (the same text with another action comes from the finished result at once). Test: `issue629_speech_requests_keep_their_own_action` (through `speech_start` and `speech_poll`, which the dialog's buttons and the frame loop call)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: a request made while one is spoken overwriting the running job's action → the test fails
+
+### 635. Properties' clip Start, Offset and Duration ignore groups and the source length (Low)
+
+- **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
+- **Fixed:** 2026-12-20, 0.36.20: in Properties, a typed Start moves the clip's whole group by the same amount (never past 0 s), and Source Offset and Duration are limited to what the clip's file holds at its speed. Test: `issue635_properties_clip_fields_keep_the_group_and_the_source` (typed into the Properties panel's fields)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: Properties' Start moving only the clip, not its group → the test fails
+
+### 731. An Escape pressed in another window while Preferences is open cancels Preferences and reverts its changes (Medium)
+
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#742) is fixed. Tests: `issue731_an_escape_for_another_window_keeps_preferences`, `issue742_an_escape_with_focus_left_in_preferences_keeps_it`
+- **Fixed:** 2026-12-18, 0.36.12: Preferences counts a raw Escape only when a field of it has the focus, craft closed it, or it is craft's top layer (`cw::tool_window_on_top`, from the id each tool window records). Test: `issue731_an_escape_for_another_window_keeps_preferences`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #742 (proven today)
+
+### 732. While Preferences is open, settings other windows change are undone next frame, and their saves write Preferences' unconfirmed edits to disk (Medium)
+
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#744, and #743) is fixed; the test now goes through a real track-header drag instead of a hand-made save. Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings`
+- **Fixed:** 2026-12-18, 0.36.12: each frame Preferences compares the live settings with what it left last frame (`extra.prefs_shown`); fields changed elsewhere (`prefs::changed_fields`) go into its copy and into `prefs_before` (`prefs::take_fields`), and the confirmed settings with them are saved. Test: `issue732_changes_made_elsewhere_survive_preferences` (also: idle frames save nothing)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #743 and #744 (proven today)
+
+### 733. A trim drag puts back its mouse-down copy of the clip and its group every frame, undoing other changes made during the drag (Medium)
+
+- **Found:** 2026-12-17, commit `01e44090` (high `/code-review` of 78cddadd..01e44090, part 6, interface)
+- **Fixed:** 2026-12-20, 0.36.13: the rest (#738) is fixed; the drag is now tested through the Multitrack view. Test: `issue738_trim_drags_keep_edits_made_during_them`
+- **Fixed:** 2026-12-18, 0.36.12: `Session::restore_clips` puts back only what a trim changes (start, offset, length, fades and the shifted envelopes); `MultiDrag::trim_from` takes the snapshot again when the history moves or the group changes, and the snapshot is cleared when the drag ends. Test: `issue733_a_trim_drag_keeps_other_changes`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #738 (proven today) and #739
+
+### 738. A trim drag still restores its old snapshot over other edits once the history is full (the rest of #733) (Medium)
+
+- **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
+- **Fixed:** 2026-12-20, 0.36.13: a trim drag no longer compares history positions: it remembers what it left after its own last frame (`MultiDrag::trim_left`) and takes its snapshot again when the clips' trim fields differ from that (`Session::trim_fields_match`), whatever the history did. Test: `issue738_trim_drags_keep_edits_made_during_them` (left and right trim drags through the Multitrack view, history full, an assistant move and gain mid-drag, an Undo mid-drag)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the trim-fields check removed → the test fails
+
+### 739. A right-edge trim drag puts back the whole volume and pan envelopes every frame (unconfirmed) (Low)
+
+- **Found:** 2026-12-20, commit `d139ad76` (medium `/code-review` of 01e44090..d139ad76, part 1)
+- **Fixed:** 2026-12-20, 0.36.13: `restore_clips` puts the envelopes back only for a left trim (`trim_from(.., left)`), and an envelope changed by anyone else is seen by #738's check, so the snapshot is taken again. Test: `issue738_trim_drags_keep_edits_made_during_them` (a keyframe added during a right-edge trim)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: code review: the envelopes are put back only for a left trim; with #738's check a changed envelope makes a fresh snapshot, so always restoring would be harmless and no test can separate it (proven through #738)
+
+### 742. An Escape in a window over Preferences still cancels Preferences when the focus lies inside Preferences' rectangle (the rest of #731) (Medium)
+
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+- **Fixed:** 2026-12-20, 0.36.13: Preferences counts a raw Escape only when craft closed it or it is the layer on top (`cw::tool_window_on_top`); the focused widget's rectangle no longer counts. Test: `issue742_an_escape_with_focus_left_in_preferences_keeps_it` (the search field keeps the focus while the converter is on top)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: any raw Escape counted again → the test fails
+
+### 743. With Preferences open, a track-header drag writes the settings file on every frame (Low)
+
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+- **Fixed:** 2026-12-20, 0.36.13: Preferences' per-frame merge only folds outside changes into its copy and `prefs_before`; the file is written by the window that made the change. Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings` (a real track-header drag: nothing written while it runs)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the save put back into Preferences' per-frame merge (`issue744_…` fails) → the test fails
+
+### 744. Other windows still save Preferences' unconfirmed edits; the file is corrected only on the next frame (the rest of #732) (Low)
+
+- **Found:** 2026-12-20, commit `68e1cd5d` (medium `/code-review` of 01e44090..d139ad76, part 6)
+- **Fixed:** 2026-12-20, 0.36.13: every save of the settings outside Preferences (23 call sites: converter, snap popover, header drag, time format, console, export, MCP...) goes through `App::save_prefs`, which while Preferences is open writes the confirmed settings with that change (and puts the change into Preferences' copy). Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings` (the file is right in the release frame itself)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `save_prefs` writing the live settings → the test fails
+
+## Tests and startup (53: 9 Medium, 44 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -3416,6 +3761,39 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Fixed:** 2026-12-16, 0.36.7: `converter::downloaded` searches through `converter::found_in(folder)` (the trust filter on the found program), which item194 now calls. Test: `item194_a_world_writable_decoders_folder_lists_nothing` (Unix only: to be run on Linux; the Linux build of the tests type-checks)
 - **Verified:** 2026-12-20, separate check (the review session, not the fixer) on Linux (WSL Fedora, a clone of main at `ff96e275`, built and run under umask 002): mutation: `found_in` without the `trusted` filter → `item194_a_world_writable_decoders_folder_lists_nothing` fails; `downloaded` is `found_in(&build_folder(b)?)` (read)
 
+### 622. Several tests for fixed items pass without their fix (Medium)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** 2026-12-20, 0.36.19 (bookkeeping): every item it still named (#401, #402, #447, #448, #481, #489, #526, #550, #551, #556) has since been proven and moved to FIXED.md, #369's part is #714 (in FIXED.md), and #528's test part is in #528 (0.36.17). Test: those items' own
+- **Fixed:** 2026-12-11, branch `fix/deps-serde` (not committed yet): #390's and #493's tests allow edits (`mcp_level` 3) and assert the exact reason ("usable range", "whole number"); #372's starts 24 frames before a zero-length loop's end, where the tone is not at zero, and asserts silence after it rather than a held sample. The other tests named here are not changed yet.. Test: the three tests named
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; every item it named (FIXED.md) and #528 (proven today)
+
+### 642. Four decoder tests fail on Linux: their folders sit under the world-writable `/tmp`, which `trusted()` refuses (#376, #503) (Medium)
+
+- **Found:** 2026-12-12, commit `614d5152` (GitHub Build and Review runs on main, Linux tests job; checked while verifying fixes)
+- **Fixed:** 2026-12-20, 0.36.16 (bookkeeping, no code change): its rest #679 is in FIXED.md, so nothing of it is left open. Test: `issue642_test_decoder_folders_are_trusted` (and the four tests on Linux CI)
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The four tests make their decoder folders with `ffmpeg::private_test_dir`: beside the test program, owner-only, on Unix (not under `/tmp`). Test: `issue642_test_decoder_folders_are_trusted`; the four tests run on Linux (WSL Fedora)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: the fixed part was verified before; its rest #679 (FIXED.md)
+
+### 730. No test covers the drag that moves an open Rack Effect window with its effect (the rest of #707) (Low)
+
+- **Found:** 2026-12-17, mutation check of nine 0.36.2-0.36.4 fixes in a copy of main at `4e66f1e2`
+- **Fixed:** 2026-12-20, 0.36.15: the drag's release is now run by the test through the panel (mouse down on the row, moves, release), with a steady clock. Test: `issue730_the_drag_moves_the_open_window`
+- **Fixed:** 2026-12-17, 0.36.11: the drag's release runs `App::rack_slot_moved` (selected slot, picks, windows). Test: `issue730_the_drag_moves_the_open_window`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the drag release no longer calling `rack_slot_moved` → the test fails
+
+### 745. No test runs a video's sound decode through `decode_sound`'s cap (the rest of #689) (Low)
+
+- **Found:** 2026-12-20, commit `1f0828b8` (medium `/code-review` of 01e44090..d139ad76, part 7)
+- **Fixed:** 2026-12-20, 0.36.16: a test runs `Movie::decode_sound` on an MP4 whose header claims 2 s while its sound (AudioCraft's own M4A export) runs 40 s, and counts the frames decoded (`audio::DECODED`). Test: `movie::tests::issue745_decode_sound_stops_at_the_claimed_length`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: `decode_sound` calling `load_limited` without the cap → the test fails
+
+### 746. No test runs the Rack Effect window's own preset list (the rest of #703) (Low)
+
+- **Found:** 2026-12-20, commit `1f0828b8` (medium `/code-review` of 01e44090..d139ad76, part 7)
+- **Fixed:** 2026-12-20, 0.36.16: the test opens a CraftLibs Phaser's Rack Effect window with a preset saved for it and one for the built-in Phaser, opens its Presets list with the mouse: only its own is offered. Test: `issue729_the_preset_list_holds_only_the_effects_own`
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: mutation at the call site: the window listing every saved preset (no kind filter; `issue729_…` fails) → the test fails
+
 ## Build and release (28: 12 Medium, 16 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
@@ -3639,7 +4017,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 2026-12-13, 0.32.13: A failed clippy build counts as run only when one of its errors is in the project's own code. Test: the report script fed a vendor-only error says it did not run, an own-code error that it ran
 - **Verified:** 2026-12-16: code review: `.github/review-report.py` counts a failed clippy build as run only when an error is in the project's own code (`own_errors > 0`), vendor paths skipped
-## Code quality (18: 18 Low)
+## Code quality (19: 19 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -3751,6 +4129,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(122).md](ISSU
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 - **Fixed:** 2026-12-16, 0.36.7: ffmpeg.rs: `private_dir` has its own comment (no longer on `private_root`), `fetch_args` says 20 s to connect, `swap_in` no longer names the removed `builds_in`, `trusted` no longer mentions an own-folder exemption. Test: none (comments)
 - **Verified:** 2026-12-16: code review: ffmpeg.rs
+
+### 741. `rack_windows` lost its doc comment to the new `rack_slot_moved` (Low)
+
+- **Found:** 2026-12-20, commit `68e1cd5d` (own read behind the medium `/code-review` of 01e44090..d139ad76, part 5)
+- **Fixed:** 2026-12-20, 0.36.19: the comment "Floating Rack Effect window for one slot" is back on `rack_windows`, and `rack_slot_moved` keeps only its own. Test: none (a comment; checked by reading)
+- **Verified:** 2026-12-20, separate check (the review session, not the fixer) in a copy of main at `54b7dbb7`: read: `rack_windows` has its doc comment back and `rack_slot_moved` only its own
 ## Dependencies (1: 1 Low)
 
 ### 13. Dependencies: one advisory to fix, some to watch (Low)

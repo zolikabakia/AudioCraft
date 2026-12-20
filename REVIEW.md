@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(122).md](ISSUES(122).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(64).md](ISSUES(64).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -146,6 +146,8 @@ Mutation check 2026-12-18 (copies of main at `8b54cac2` and `2d8b674e`): 17 of 1
 Review of `01e44090..d139ad76` (0.36.11-0.36.12), medium `/code-review` by parts as a diff, 2026-12-20: part 1 items 738-739 (#733 found partial); part 2 had no change; part 3 item 740 (#735 found partial: tests); parts 4 and 5 nothing new; part 6 items 742-744 (#731, #732 found partial); part 7 items 745-746 (#689, #703 found partial: tests; #738 widened); an own read of parts 1 and 3-6 behind the reviewer added 741.
 
 Validation 2026-12-20 (this review session; none of these were its own fixes) in a copy of main at `ff96e275`: the 20 items still Fixed and not verified were proven and moved to FIXED.md: 648, 650-652, 669-672, 684, 685, 687, 707, 710, 716, 727, 736 by mutation on Windows (undone at the call site where the fix has one), 674, 679, 713 by mutation on Linux (WSL Fedora, under umask 002), 709 by code review (a mutation would ask for 16 GB).
+
+Cycle 1 of the builder loop, 2026-12-20: three builder sessions (0.36.13-0.36.28) marked 63 items Fixed; validated in a copy of main at `54b7dbb7` by the review session: 42 by a mutation at the real call site, 14 through their rests (proven or in FIXED.md), #739 and #741 by reading: 58 moved to FIXED.md. #536, #562, #566, #604 and #619 still pass the whole suite with the call site undone: back as Fixed in part, see #737, and left out of the next fix run.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
