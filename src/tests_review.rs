@@ -8393,6 +8393,27 @@ fn issue391_an_edit_at_a_full_history_is_listed() {
     let _ = ctx;
     assert!(h.app.mcp.activity.back().map(|a| a.seq) != before, "the edit is listed");
     assert!(h.app.mcp.activity.back().is_some_and(|a| a.what.contains("Amplify")), "as itself");
+    // the session side: at a full history, a new step named as the one before (step, count and
+    // name all stay the same) is listed too
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.frames(2);
+    for i in 0..crate::prefs::history_limit() + 2 {
+        h.app.session.as_mut().unwrap().tracks[0].volume_db = -(i as f32) * 0.01;
+        h.app.session_push("Track Volume");
+    }
+    h.app.note_changes("you");
+    let (pos, len) = (h.app.session_hist_pos, h.app.session_hist.len());
+    let before = h.app.mcp.activity.back().map(|a| a.seq);
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -6.0;
+    h.app.session_push("Track Volume");
+    assert_eq!((h.app.session_hist_pos, h.app.session_hist.len()), (pos, len), "(the history is full)");
+    h.app.note_changes("you");
+    assert!(h.app.mcp.activity.back().map(|a| a.seq) != before, "the session edit is listed");
+    assert!(h.app.mcp.activity.back().is_some_and(|a| a.what.contains("Track Volume")), "as itself");
+    // and nothing is listed when nothing changed
+    let quiet = h.app.mcp.activity.back().map(|a| a.seq);
+    h.app.note_changes("you");
+    assert_eq!(h.app.mcp.activity.back().map(|a| a.seq), quiet);
 }
 
 /// ISSUES #496: in the Waveform editor, marker and file-rack commands (which make no undo step

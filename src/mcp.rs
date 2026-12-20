@@ -701,7 +701,9 @@ pub struct Activity {
 /// this one.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
-    session: Option<(usize, usize, String, usize, u64)>,
+    /// (step, steps, label, markers, uid, the session's revision at its last step): the revision
+    /// tells a new step at a full history, named as the one before, from nothing (ISSUES #391)
+    session: Option<(usize, usize, String, usize, u64, u64)>,
     /// (id, step, steps, label, markers, audio version): the version tells an edit at a full
     /// history (the step and the count stay the same) from nothing (ISSUES #391).
     file: Option<(u64, usize, usize, String, usize, u64)>,
@@ -2256,19 +2258,19 @@ impl App {
         };
         let mut what = vec![];
         if now.session != was.session {
-            if let (Some((_, _, _, _, uid)), Some((_, _, _, _, puid))) = (&now.session, &was.session)
+            if let (Some((_, _, _, _, uid, _)), Some((_, _, _, _, puid, _))) = (&now.session, &was.session)
                 && uid != puid
             {
                 // another session (opened or made): its history starts afresh, which read as an
                 // Undo, and the assistant went on with the old one's indices (ISSUES.md #394)
                 let name = self.session.as_ref().map(|s| s.name.clone()).unwrap_or_default();
                 what.push(format!("Multitrack: another session was opened ({name}); list_tracks again"));
-            } else if let (Some((pos, len, label, marks, _)), Some((ppos, plen, _, pmarks, _))) = (&now.session, &was.session) {
+            } else if let (Some((pos, len, label, marks, _, rev)), Some((ppos, plen, _, pmarks, _, prev))) = (&now.session, &was.session) {
                 if pos < ppos {
                     what.push("Multitrack: Undo".to_string());
                 } else if pos > ppos && len == plen {
                     what.push(format!("Multitrack: Redo {label}"));
-                } else if pos != ppos || len != plen || now.session.as_ref().map(|s| &s.2) != was.session.as_ref().map(|s| &s.2) {
+                } else if pos != ppos || len != plen || rev != prev || now.session.as_ref().map(|s| &s.2) != was.session.as_ref().map(|s| &s.2) {
                     what.push(format!("Multitrack: {label}"));
                 }
                 if marks > pmarks && what.is_empty() {
@@ -2311,7 +2313,7 @@ impl App {
         Snapshot {
             session: self.session.as_ref().map(|s| {
                 let label = self.session_hist.get(self.session_hist_pos).map(|h| h.0.clone()).unwrap_or_default();
-                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len(), s.uid)
+                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len(), s.uid, self.session_hist_seen)
             }),
             file: self.cur().map(|f| {
                 let label = f.history.get(f.hist_pos).map(|h| h.0.clone()).unwrap_or_default();

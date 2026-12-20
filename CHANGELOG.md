@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.27 (2026-12-20)
+
+### Fixed
+- **The assistant's list of what changed** no longer misses a Multitrack edit once the undo
+  history is full and the edit has the same name as the one before (ISSUES #391).
+
 ## 0.36.26 (2026-12-20)
 
 ### Fixed

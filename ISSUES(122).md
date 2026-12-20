@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 54 open, 11 fixed in part, 57 fixed and not verified yet).
+**On 2026-12-20: 122 open issues** (0 High, 18 Medium, 104 Low; 54 open, 9 fixed in part, 59 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -30,7 +30,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 511 | Security and network | Low | Cancel doesn't stop a decoder download while it unpacks | Fixed | 2026-12-09 | 2026-12-20 |
-| 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed in part | 2026-12-08 | 2026-12-12 |
+| 391 | MCP | Low | get_changes misses edits once a file's history is full | Fixed | 2026-12-08 | 2026-12-20 |
 | 596 | MCP | Low | `clip: null` and `to_track: null` are now refused | Fixed | 2026-12-09 | 2026-12-20 |
 | 735 | MCP | Low | Three MCP tools still refuse or ignore `clip: null` (the rest of #596) | Fixed | 2026-12-18 | 2026-12-20 |
 | 397 | MCP | Low | The MCP server accepts `Origin: null` | Fixed | 2026-12-08 | 2026-12-20 |
@@ -48,7 +48,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Open | 2026-12-14 |  |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Open | 2026-12-14 |  |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
-| 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed in part | 2026-12-14 | 2026-12-17 |
+| 700 | Files: open, import, export | Low | On Linux a file whose path isn't valid UTF-8 can't be converted | Fixed | 2026-12-14 | 2026-12-20 |
 | 689 | Files: open, import, export | Medium | A video whose sound runs far past its claimed length fills memory again (#406 is back) | Fixed | 2026-12-14 | 2026-12-20 |
 | 373 | Files: open, import, export | Low | Cached peaks ignore the "clip float files on open" setting | Fixed | 2026-12-08 | 2026-12-20 |
 | 409 | Files: open, import, export | Low | A video export can write over the source video it is reading | Fixed | 2026-12-08 | 2026-12-20 |
@@ -340,9 +340,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (6: 6 Low)
 
-### - [ ] 391. get_changes misses edits once a file's history is full (Low)
+### - [x] 391. get_changes misses edits once a file's history is full (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.27: the rest: the change snapshot's session side holds the session's revision at its last step, and `session_push` records it with each new step, so a step at a full history named as the one before is listed. Test: `issue391_an_edit_at_a_full_history_is_listed` (now also the session side, through `note_changes`)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the snapshot without the revision (the HEAD mcp.rs) → fails at "the session edit is listed"; `session_push` not recording the revision (first run) → fails there too
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The change snapshot holds the open file's audio version, so an edit at a full history (step and count unchanged) is listed; the session side still compares the step, the count and the label (two same-named steps at a full session history can still be missed).. Test: `issue391_an_edit_at_a_full_history_is_listed`
 - **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 3, MCP)
 - **Re-checked:** 2026-12-14, still present (the session side has no revision counter) (max review of 78cddadd..de21ae5e)
@@ -534,7 +536,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 700. On Linux a file whose path isn't valid UTF-8 can't be converted (Low)
 
-- **Status:** Fixed in part, see #736
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.27 (bookkeeping, no code change): its rest #736 is in FIXED.md. Test: `issue736_a_converted_name_keeps_its_bytes`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: none new: the part it pointed to was validated separately
 - **Fixed:** 2026-12-17, 0.36.9: `ffmpeg_args` and `run_ffmpeg` pass the input, output and half-written paths as `OsString`, so a file name that isn't UTF-8 reaches FFmpeg unchanged. Test: by reading (the arguments test checks them as text)
 - **Note:** earlier check, 2026-12-17: code review: no `to_string_lossy` of a path left in `ffmpeg_args` or `run_ffmpeg`
 - **Note:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents): the input and output reach FFmpeg as `OsString`, but the new file's name is still built with `to_string_lossy`; the rest is #736.

@@ -3213,6 +3213,9 @@ impl App {
             self.session_hist.truncate(self.session_hist_pos + 1);
             self.session_hist.push((label.to_string(), s.hist_state()));
             self.session_hist_pos = self.session_hist.len() - 1;
+            // the state is recorded: the safety net has nothing to catch up, and the assistant's
+            // change list sees a new step even at a full history (ISSUES #391)
+            self.session_hist_seen = s.revision;
             // Preferences > Memory > History limit
             while self.session_hist.len() > crate::prefs::history_limit() && self.session_hist_pos > 0 {
                 self.session_hist.remove(0);
