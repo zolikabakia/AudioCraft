@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 64 open issues** (0 High, 3 Medium, 61 Low; 50 open, 14 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 64 open, 14 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,6 +13,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
+| 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Open | 2026-12-20 |  |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
@@ -21,6 +22,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 750 | MCP | Medium | get_changes reports a Multitrack edit that never happened when the session is touched without a new step | Open | 2026-12-20 |  |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
@@ -34,6 +36,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Open | 2026-12-20 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
@@ -43,6 +46,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 755 | Interface | Medium | Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert | Open | 2026-12-20 |  |
+| 756 | Interface | Medium | Pressing Add twice on the same text while another speech job runs inserts it twice | Open | 2026-12-20 |  |
+| 757 | Interface | Low | After four hung free-space questions the readout stays blank for every folder (#561 in part) | Open | 2026-12-20 |  |
+| 758 | Interface | Medium | Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline | Open | 2026-12-20 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -59,6 +66,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Open | 2026-12-18 |  |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
+| 751 | Tests and startup | Low | #696's test never checks the run count goes back down, and reads a process-wide counter | Open | 2026-12-20 |  |
+| 752 | Tests and startup | Low | #745's cap check passes trivially if `decode_sound` takes its packet fallback | Open | 2026-12-20 |  |
+| 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Open | 2026-12-20 |  |
+| 759 | Tests and startup | Low | #430's test checks only the lanes, not the clip and automation places the fix also trims | Open | 2026-12-20 |  |
+| 760 | Tests and startup | Low | #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect | Open | 2026-12-20 |  |
+| 761 | Tests and startup | Low | The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim | Open | 2026-12-20 |  |
+| 762 | Tests and startup | Low | #732's replaced test no longer checks that idle frames with Preferences open save nothing | Open | 2026-12-20 |  |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -75,7 +89,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (3: 3 Low)
+## Audio engine (4: 1 Medium, 3 Low)
 
 ### - [ ] 653. The peak cache can pair an old waveform with a file rewritten while it was opening (Low)
 
@@ -103,6 +117,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:470`: craft's buckets carry a mean square (12 bytes per channel instead of 8). A 2-hour stereo file's overview is about 138 MB instead of 92 MB, and the two states the history's `peaks_cache` keeps double that. craft's builder uses `try_reserve`, so a shortage means no overview, not a crash.
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
+
+### - [ ] 749. #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 1); brought in by #593's fix (0.36.26)
+
+`src/dsp.rs:5051`: `Chain::request_rebuild`'s `waits` counts calls (two lanes on one slot count twice a block; at 32-64 frame buffers 64 calls is 40-85 ms), so a build still queued behind other jobs on the single builder thread is taken as lost and asked again with `e.clone()` on the audio thread. When the first answer comes, `take_built` discards it as outdated and keeps it as the spare; the next block finds the spare and asks again at once, outdating the request in flight, so every later answer is outdated too. Case: 32-frame buffers, a Graphic EQ gain lane moving while the builder is busy: the EQ stays frozen until the lane stops.
+
+**Fix:** Measure the wait in time (frames or an `Instant`), count a slot once a block, and let the answer to the request a re-ask replaced still be taken (an answer arriving after a re-ask must not start another request); no allocation on the audio thread. **Test:** a chain whose builder answers late (more than 64 calls, less than the time limit) and a lane moving every block: an answer is taken, and the audio thread makes no copy (`MAKES`/allocation count).
 
 ## Security and network (8: 8 Low)
 
@@ -182,7 +205,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
-## MCP (6: 6 Low)
+## MCP (1: 1 Medium)
+
+### - [ ] 750. get_changes reports a Multitrack edit that never happened when the session is touched without a new step (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
+
+`src/mcp.rs:2316`: the change snapshot's sixth field is `session_hist_seen`, which `session_hist_catch_up` (`src/app.rs:3280`) sets to `s.revision` on every revision bump, even when the state is the same and no step is pushed, and `session_push`'s same-content branch updates too. `note_changes` then lists `Multitrack: <the current step's label>` though the step, count and label are unchanged. Case: a control that only touches the session; the next get_changes tells the assistant the person made a "Track Volume" edit again.
+
+**Fix:** Snapshot a counter that only `session_push` bumps when it really adds or renames a step. **Test:** touch the session without changing its state, run a frame: get_changes lists nothing; a real step at a full history (#391) is still listed.
 
 ## Files: open, import, export (10: 1 Medium, 9 Low)
 
@@ -279,7 +311,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
-## Effects and plug-ins (3: 3 Low)
+## Effects and plug-ins (4: 1 High, 3 Low)
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -312,7 +344,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-## Interface (9: 9 Low)
+### - [ ] 754. A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation (High)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 5); brought in by #528's fix (0.36.17)
+
+`src/dsp.rs:3841`: `Effect::make` turns `1..=harmonics` into one `Biquad` per harmonic with no cap (the old filter kept only harmonics below 0.45 x rate, about 180 at 60 Hz); `collect` reserves it all at once. Only `session.rs` sanitizes effects (1..10); saved presets, the effect clipboard and `.sesx` JSON (`sesx.rs:313`) read the `u32` as it is. Case: a preset with `"DeHum":{"freq":60,"harmonics":4000000000,"q":30}` loaded into a rack asks for about 80 GB and the process aborts (AGENTS.md: never crash).
+
+**Fix:** Cap the count in `make` itself (`harmonics.clamp(1, 10)`, as the panel at dsp.rs:1955 does), and sanitize DeHum where presets, the clipboard and `.sesx` are read. **Test:** `Effect::DeHum { harmonics: u32::MAX, .. }.make(48000.0)` returns at most 10 filters without a large allocation.
+
+## Interface (13: 3 Medium, 10 Low)
 
 ### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
 
@@ -402,7 +443,43 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-## Tests and startup (16: 2 Medium, 14 Low)
+### - [ ] 755. Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #629's fix (0.36.24)
+
+`src/extras.rs:1040`: neither `speech_preview_stop` nor the dialog's close clears `speech_queue`, and `speech_poll` runs every frame from `dialogs()` whether the window is open or not. Case: Preview A, then B, C, D while A is made, then Stop: B, C and D play one after another; with Add, files are inserted after the window closed.
+
+**Fix:** Clear the queue on Stop and when the dialog closes (at least the previews). **Test:** queue three previews, press Stop, let the job finish: nothing more plays.
+
+### - [ ] 756. Pressing Add twice on the same text while another speech job runs inserts it twice (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #629's fix (0.36.24)
+
+`src/extras.rs:990`: the duplicate check compares a new request only with the running job, not with `speech_queue`, so each repeated press is queued; when the queue drains the second copy comes from the cached result and `speech_finish(_, 2)` runs twice (two identical files or clips). Before #629 a repeated press changed nothing.
+
+**Fix:** Skip the push when the queue already holds the same text, voice, rate, pitch and action. **Test:** while a job runs, press Add twice for B: B is inserted once.
+
+### - [ ] 757. After four hung free-space questions the readout stays blank for every folder (#561 in part) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); the rest of #561 (0.36.23)
+
+`src/sysinfo.rs:83`: each 10 s timeout leaves its thread counted in `asking`; after 4 (about 40 s on a dead share) `asking >= MAX_DISK_QUESTIONS` blocks every new question, and moving to another folder clears `disk_free` with no question sent, so the status bar shows no free space for the rest of the session.
+
+**Fix:** Let a question for another folder through when the cap is reached (count hung questions per folder), and show "unknown" rather than a lasting blank. **Test:** four hung questions, then a folder change: the new folder's free space is asked and shown.
+
+### - [ ] 758. Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #635's fix (0.36.20)
+
+`src/panels.rs:910`: the new limits read the file's length from `self.files`, but a session's media opens as an empty placeholder (`load_session_media`) and missing files as Offline placeholders, so the length is 0: Offset is fitted to 0 and Duration to 0.01 s. Case: a 60 s clip at offset 12 s, media still "Importing...", Duration typed as 30 s: the clip becomes 10 ms long at the wrong place (only Undo brings it back).
+
+**Fix:** No limit when the file is importing, offline or has no frames (`file_len` returns None). **Test:** a clip whose file is still a placeholder: typing Duration keeps the typed value.
+
+## Tests and startup (23: 2 Medium, 21 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -611,6 +688,69 @@ Each fix below is in the code, but its named test still passes with the undo giv
 `src/tests_review.rs` (`issue730_the_drag_moves_the_open_window`): right after an interrupted session, while another test run may have been going on the same machine, the test failed three times in about 20 runs, each time with a rack pick naming another effect: after the drag ["Hard Limiter", "Single-band Compressor"] instead of ["Amplify", "Single-band Compressor"], once after Remove Effect ["Hard Limiter"] instead of ["Amplify"]. Afterwards it passed 80 times out of 80 (30 with a log of the pick after every step, 20 with every core busy). The harness gives egui made-up times, and nothing that changes `rack_picked` reads the clock, so the cause is not known; a pick on the wrong effect is what #532 was about, so it may be a real (rare) app bug.
 
 **Fix:** Find what can shift the pick (run it in a loop beside a full test run, log the pick and the slots each frame when it fails). **Test:** the test passes in 100 runs beside a full suite.
+
+### - [ ] 751. #696's test never checks the run count goes back down, and reads a process-wide counter (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
+
+`src/converter.rs:1630`: `issue696_699_a_run_copies_a_readable_picture_and_counts_itself` checks `RUNS >= 1` during the run but not `RUNS == 0` after `convert_all` returns; a leaked count (`std::mem::forget(_running)`) passes and every later Convert is refused with "still stopping". Under a parallel `cargo test`, another test's `RunCount` (line 1602) can also make it pass without the fix.
+
+**Fix/Test:** compare with the count read before the run and assert it is back after `convert_all` returns; fails with the guard forgotten.
+
+### - [ ] 752. #745's cap check passes trivially if `decode_sound` takes its packet fallback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
+
+`src/movie.rs:987`: `DECODED` is only set inside `load_limited`; if `decode_sound` falls back to the packet decoder, `DECODED` stays 0 and `decoded < most` always holds, and `duration < 30` passes even when all 40 s were decoded and then cut.
+
+**Fix/Test:** assert `decoded > 0` (that `load_limited` ran), or count the fallback's frames too.
+
+### - [ ] 753. #409's test never checks the same file under another spelling (disk identity) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
+
+`src/video.rs:1477`: `issue409_an_export_over_its_source_is_refused` uses identical path strings only, so removing `same_file(video, out) || same_file(video, &partial)` from `export_reads_its_target` passes; docs/PATHS-AND-RECENT.md asks for disk identity on writes. Its second case also checks `video` instead of the half-written file.
+
+**Fix/Test:** add the output as the same file under another spelling (a `.\\` prefix, other case on Windows, a hard link) and check the source in each case; fails with the `same_file` calls removed.
+
+### - [ ] 759. #430's test checks only the lanes, not the clip and automation places the fix also trims (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
+
+`src/tests_review.rs:2196`: the fix (`src/ui_multi.rs:3086-3093`) removes the deleted row from `lane_rects`, `clip_rects` and `auto_rects`; `issue430_a_deleted_row_leaves_the_frames_layout` reads only `multi_drag.geom` (the lanes). Undoing the `clip_rects` or `auto_rects` removal passes, though a drop on the deleted row then goes to the next track again.
+
+**Fix/Test:** in the release frame, drop or click at the old row's spot and assert nothing lands on the next track; fails with either removal undone.
+
+### - [ ] 760. #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
+
+`src/tests_review.rs:4877`: the mouse-driven rewrite of `issue730_the_drag_moves_the_open_window` dropped its `rack_generic` and `rack_selected` checks; deleting `self.rack_generic = window_after_move(..)` (`src/rack.rs:916`) passes every test, and a plug-in's generic window then edits another effect after a drag (#707's other window).
+
+**Fix/Test:** put the generic window on another slot and assert it and `rack_selected` after the drag; fails with that line removed.
+
+### - [ ] 761. The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
+
+`src/tests_review.rs:4382`: `issue738_trim_drags_keep_edits_made_during_them` replaced `issue733_a_trim_drag_keeps_other_changes` but never gives the clips an envelope before the out-and-back drag, and checks only that both starts are equal, not that they are back where they began. Undoing the envelope restore of #733 passes.
+
+**Fix/Test:** give the clips a volume envelope first; after out-and-back assert it is unchanged and both starts are back at their first value.
+
+### - [ ] 762. #732's replaced test no longer checks that idle frames with Preferences open save nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
+
+`src/tests_review.rs:4510`: replacing `issue732_changes_made_elsewhere_survive_preferences` dropped its idle-frames check and the snap-popover path (another window's change survives Cancel and is saved without Preferences' edit); a regression saving every frame while Preferences is open is caught by no test.
+
+**Fix/Test:** keep the idle-frames assertion (`LAST_SAVED` stays None over several frames with an unconfirmed edit) and the snap-popover case beside the header-drag test.
 
 ## Build and release (4: 4 Low)
 
