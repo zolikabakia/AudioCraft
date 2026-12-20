@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.32 (2026-12-21)
+
+### Fixed
+- Four tests got back checks they had lost: a deleted track's clip area and automation lane in
+  the frame it goes, the generic effect window and the selected slot after an effect is dragged,
+  envelopes that must not drift in an out-and-back trim, and idle frames and the snap popover
+  with Preferences open (ISSUES #759, #760, #761, #762).
+
 ## 0.36.31 (2026-12-20)
 
 ### Fixed

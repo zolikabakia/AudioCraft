@@ -245,6 +245,10 @@ pub struct MultiDrag {
     pub changed: bool,
     /// Last frame's layout (clip area, track rows, view): where files from outside land.
     pub geom: Option<(Rect, Vec<Rect>, (f64, f64))>,
+    /// Last frame's clip area and open automation lane of each track row, which clicks on clips
+    /// and lanes go by (for tests and hit checks; ISSUES #759).
+    pub clip_places: Vec<Rect>,
+    pub lane_places: Vec<Option<Rect>>,
     /// Selected keyframes, a keyframe or handle drag, and whether a keyframe is under the pointer.
     pub key_sel: crate::keys::KeySel,
     /// The keyframe selection at the end of the last frame (to see when keyframes are picked).
@@ -5022,6 +5026,8 @@ impl App {
                 }
             }
         self.multi_drag.geom = Some((lanes.intersect(tracks_rect), lane_rects.clone(), view));
+        self.multi_drag.clip_places.clone_from(&clip_rects);
+        self.multi_drag.lane_places.clone_from(&auto_rects);
         // drop from Files panel: the clip's start snaps to the session start, the playhead and the
         // edges of the clips already on that track when it comes within a few pixels of them
         let drop_start =

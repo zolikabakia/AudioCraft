@@ -2178,10 +2178,16 @@ fn issue430_a_deleted_row_leaves_the_frames_layout() {
     let mut h = crate::tests_app::Harness::new(true, true);
     h.clock = Some(10.0);
     h.frames(2);
+    // the second track's automation lane is open, so its row has a lane place too (ISSUES #759)
+    h.app.session.as_mut().unwrap().tracks[1].show_vol_env = true;
+    h.frames(2);
     let (lanes, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
     assert!(rows.len() >= 3, "(three or more tracks)");
+    let (clips, lanes_open) = (h.app.multi_drag.clip_places.clone(), h.app.multi_drag.lane_places.clone());
+    assert!(lanes_open.get(1).is_some_and(|p| p.is_some()), "(the second row has an open lane)");
     let ids: Vec<u64> = h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect();
-    let header = Pos2::new(lanes.left() - 120.0, rows[1].center().y);
+    // (near the row's top: its open lane has a header of its own below the track's)
+    let header = Pos2::new(lanes.left() - 120.0, rows[1].top() + 20.0);
     let btn = |p: Pos2, b: egui::PointerButton, down: bool| egui::Event::PointerButton { pos: p, button: b, pressed: down, modifiers: Default::default() };
     h.frames_with(1, vec![egui::Event::PointerMoved(header), btn(header, egui::PointerButton::Secondary, true)]);
     h.frames_with(2, vec![btn(header, egui::PointerButton::Secondary, false)]);
@@ -2194,6 +2200,10 @@ fn issue430_a_deleted_row_leaves_the_frames_layout() {
     assert!(!now.contains(&ids[1]), "(the second one)");
     let (_, after, _) = h.app.multi_drag.geom.clone().expect("layout");
     assert!(after.get(1) != Some(&rows[1]), "the deleted row's place is not the next track's this frame: {:?}", after);
+    // nor its clip area or its open automation lane, which clicks on clips and lanes go by
+    let (clips_after, lanes_after) = (h.app.multi_drag.clip_places.clone(), h.app.multi_drag.lane_places.clone());
+    assert!(clips_after.get(1) != Some(&clips[1]), "the deleted row's clip area is not the next track's: {clips_after:?}");
+    assert!(lanes_after.get(1).copied().flatten() != lanes_open[1], "nor its automation lane: {lanes_after:?}");
 }
 
 /// ISSUES #755: Stop (the dialog's Stop Preview, and closing it, both run `speech_preview_stop`)
@@ -4428,6 +4438,10 @@ fn issue738_trim_drags_keep_edits_made_during_them() {
         for (ti, off, len) in [(0, 2.0, 5.0), (1, 1.0, 2.5)] {
             let c = &mut s.tracks[ti].clips[0];
             (c.start, c.offset, c.len, c.fade_in, c.fade_out, c.auto_in, c.auto_out) = (2.0, off, len, 0.0, 0.0, false, false);
+            // a volume envelope each: a left trim shifts it, and out and back it must be as it
+            // was (#733's envelope check; ISSUES #761)
+            c.env = vec![(0.5, -2.0), (1.5, 0.0), (2.0, -1.0)];
+            c.curves.env_h.clear();
         }
         s.groups.insert(a, 7);
         s.groups.insert(b, 7);
@@ -4457,6 +4471,7 @@ fn issue738_trim_drags_keep_edits_made_during_them() {
     };
     let btn = |p: Pos2, down: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
     // #344: out (clip b stops at its audio's start) and back to where it began
+    let (env_a, env_b) = (clip(&h, a).env, clip(&h, b).env);
     let p0 = edge(&h, false);
     let p1 = Pos2::new(x_at(&h, 0.5), p0.y);
     h.frames_with(1, vec![egui::Event::PointerMoved(p0), btn(p0, true)]);
@@ -4465,6 +4480,8 @@ fn issue738_trim_drags_keep_edits_made_during_them() {
     h.frames_with(2, vec![egui::Event::PointerMoved(p0)]);
     h.frames_with(2, vec![btn(p0, false)]);
     assert!((clip(&h, a).start - clip(&h, b).start).abs() < 1e-6, "out and back: the group is in step again");
+    assert!((clip(&h, a).start - 2.0).abs() < 1e-6 && (clip(&h, b).start - 2.0).abs() < 1e-6, "both are back at their first start: {} {}", clip(&h, a).start, clip(&h, b).start);
+    assert_eq!((clip(&h, a).env, clip(&h, b).env), (env_a, env_b), "their envelopes did not drift (#733, #761)");
     // #739: a keyframe added to clip a during a right-edge trim
     let p0 = edge(&h, true);
     let p1 = Pos2::new(p0.x - 40.0, p0.y);
@@ -4556,6 +4573,10 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
     }
     h.frames(2);
     assert_eq!(h.app.prefs.zoom_factor, zoom_before + 1.0, "shown at once");
+    // idle frames with an unconfirmed edit write nothing (#732's check; ISSUES #762)
+    crate::prefs::LAST_SAVED.with(|l| *l.borrow_mut() = None);
+    h.frames(3);
+    assert!(crate::prefs::LAST_SAVED.with(|l| l.borrow().is_none()), "idle frames save nothing");
     let w0 = h.app.prefs.track_header_w;
     let (lanes, rows, _) = h.app.multi_drag.geom.clone().expect("layout");
     let p0 = Pos2::new(lanes.left() - 5.0, rows[0].center().y);
@@ -4575,6 +4596,20 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
     assert_eq!(saved.zoom_factor, zoom_before, "and not Preferences' unconfirmed edit");
     h.frames(2);
     assert_eq!(h.app.prefs.track_header_w, saved.track_header_w, "the width stays");
+    // the snap popover's Clip ends, ticked with the mouse: the box doesn't spring back, and the
+    // file gets it without Preferences' edit (#732's other window; ISSUES #762)
+    let snap_before = h.app.prefs.snap_clip_ends;
+    h.app.snap_menu_open = true;
+    h.frames(2);
+    let tick = crate::tests_app::find_named(&mut h, "Clip ends").expect("the snap popover's Clip ends");
+    crate::prefs::LAST_SAVED.with(|l| *l.borrow_mut() = None);
+    h.click(tick.center());
+    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before, "the box doesn't spring back");
+    let snapped = crate::prefs::LAST_SAVED.with(|l| l.borrow().clone()).expect("the popover saves");
+    assert_eq!(snapped.snap_clip_ends, !snap_before, "the file has the change");
+    assert_eq!(snapped.zoom_factor, zoom_before, "and not Preferences' unconfirmed edit");
+    h.app.snap_menu_open = false;
+    h.frames(2);
     // Cancel (Escape, Preferences on top): Preferences' own edit goes, the width stays
     h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
     let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
@@ -4583,6 +4618,7 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
     assert!(h.app.prefs_edit.is_none(), "Escape cancelled Preferences");
     assert_eq!(h.app.prefs.zoom_factor, zoom_before);
     assert_eq!(h.app.prefs.track_header_w, saved.track_header_w);
+    assert_eq!(h.app.prefs.snap_clip_ends, !snap_before, "and the popover's change stays");
 }
 
 /// ISSUES #742: with the converter over Preferences, an Escape while a Preferences field still
@@ -4930,6 +4966,8 @@ fn issue730_the_drag_moves_the_open_window() {
     h.click_mods(rows[1].center(), egui::Modifiers::CTRL);
     assert_eq!(h.app.extra.rack_picked, (Some(t), vec![0, 1]), "(two picked)");
     h.app.rack_window = Some((t, 0));
+    // and the generic (sliders) window on the third effect (ISSUES #760)
+    h.app.rack_generic = Some((t, 2));
     h.frames(30); // past the double-click time
     let slot_names = |h: &crate::tests_app::Harness| h.app.file(id).unwrap().rack.iter().map(|s| s.effect.name().to_string()).collect::<Vec<_>>();
     let picked = |h: &crate::tests_app::Harness| {
@@ -4951,6 +4989,8 @@ fn issue730_the_drag_moves_the_open_window() {
     let now = slot_names(&h);
     assert_eq!(now[3], names[0], "the effect moved to the last slot: {now:?}");
     assert_eq!(h.app.rack_window, Some((t, 3)), "the window went with its effect");
+    assert_eq!(h.app.rack_generic, Some((t, 1)), "and the generic window moved up with its effect (#760)");
+    assert_eq!(h.app.rack_selected, Some(3), "the dragged effect is the selected slot (#760)");
     assert_eq!(picked(&h), want, "the picks still name the same effects (#532)");
     // Remove Effect from the first slot's arrow menu (that slot holds the second effect now; the
     // effect window, which can lie over the arrow, is closed first)

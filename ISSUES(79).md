@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 56 open, 14 fixed in part, 9 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 52 open, 14 fixed in part, 13 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -70,10 +70,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 751 | Tests and startup | Low | #696's test never checks the run count goes back down, and reads a process-wide counter | Fixed | 2026-12-20 | 2026-12-20 |
 | 752 | Tests and startup | Low | #745's cap check passes trivially if `decode_sound` takes its packet fallback | Fixed | 2026-12-20 | 2026-12-20 |
 | 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Fixed | 2026-12-20 | 2026-12-20 |
-| 759 | Tests and startup | Low | #430's test checks only the lanes, not the clip and automation places the fix also trims | Open | 2026-12-20 |  |
-| 760 | Tests and startup | Low | #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect | Open | 2026-12-20 |  |
-| 761 | Tests and startup | Low | The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim | Open | 2026-12-20 |  |
-| 762 | Tests and startup | Low | #732's replaced test no longer checks that idle frames with Preferences open save nothing | Open | 2026-12-20 |  |
+| 759 | Tests and startup | Low | #430's test checks only the lanes, not the clip and automation places the fix also trims | Fixed | 2026-12-20 | 2026-12-21 |
+| 760 | Tests and startup | Low | #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect | Fixed | 2026-12-20 | 2026-12-21 |
+| 761 | Tests and startup | Low | The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim | Fixed | 2026-12-20 | 2026-12-21 |
+| 762 | Tests and startup | Low | #732's replaced test no longer checks that idle frames with Preferences open save nothing | Fixed | 2026-12-20 | 2026-12-21 |
 | 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
 | 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
@@ -744,36 +744,44 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix/Test:** add the output as the same file under another spelling (a `.\\` prefix, other case on Windows, a hard link) and check the source in each case; fails with the `same_file` calls removed.
 
-### - [ ] 759. #430's test checks only the lanes, not the clip and automation places the fix also trims (Low)
+### - [x] 759. #430's test checks only the lanes, not the clip and automation places the fix also trims (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.32: the Multitrack keeps each frame's clip areas and open automation lanes (`multi_drag.clip_places`, `lane_places`, for tests and hit checks), and the #430 test, with the deleted track's lane open, checks in the deleting frame that neither the deleted row's clip area nor its lane is the next track's. Test: `issue430_a_deleted_row_leaves_the_frames_layout` (its checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the clip-area removal undone → fails at "the deleted row's clip area is not the next track's"; the lane removal undone → fails at "nor its automation lane"; the lane-rect removal undone → fails at its old check
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
 
 `src/tests_review.rs:2196`: the fix (`src/ui_multi.rs:3086-3093`) removes the deleted row from `lane_rects`, `clip_rects` and `auto_rects`; `issue430_a_deleted_row_leaves_the_frames_layout` reads only `multi_drag.geom` (the lanes). Undoing the `clip_rects` or `auto_rects` removal passes, though a drop on the deleted row then goes to the next track again.
 
 **Fix/Test:** in the release frame, drop or click at the old row's spot and assert nothing lands on the next track; fails with either removal undone.
 
-### - [ ] 760. #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect (Low)
+### - [x] 760. #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.32: the #730 test puts the generic window on the third effect and checks after the mouse drag that it moved with its effect and that the dragged effect is the selected slot. Test: `issue730_the_drag_moves_the_open_window` (its checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the `rack_generic = window_after_move(..)` line removed → fails at "the generic window moved up with its effect"; `rack_selected = Some(dest)` removed → fails at "the dragged effect is the selected slot"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
 
 `src/tests_review.rs:4877`: the mouse-driven rewrite of `issue730_the_drag_moves_the_open_window` dropped its `rack_generic` and `rack_selected` checks; deleting `self.rack_generic = window_after_move(..)` (`src/rack.rs:916`) passes every test, and a plug-in's generic window then edits another effect after a drag (#707's other window).
 
 **Fix/Test:** put the generic window on another slot and assert it and `rack_selected` after the drag; fails with that line removed.
 
-### - [ ] 761. The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim (Low)
+### - [x] 761. The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.32: the trim-drag test gives both grouped clips a volume envelope and checks after the out-and-back drag that both starts are back at 2 s and both envelopes are as they were. Test: `issue738_trim_drags_keep_edits_made_during_them` (its checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the left trim's envelope restore undone (`restore_clips(.., false)`) → fails at "their envelopes did not drift"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
 
 `src/tests_review.rs:4382`: `issue738_trim_drags_keep_edits_made_during_them` replaced `issue733_a_trim_drag_keeps_other_changes` but never gives the clips an envelope before the out-and-back drag, and checks only that both starts are equal, not that they are back where they began. Undoing the envelope restore of #733 passes.
 
 **Fix/Test:** give the clips a volume envelope first; after out-and-back assert it is unchanged and both starts are back at their first value.
 
-### - [ ] 762. #732's replaced test no longer checks that idle frames with Preferences open save nothing (Low)
+### - [x] 762. #732's replaced test no longer checks that idle frames with Preferences open save nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.32: the #744 test also checks that idle frames with an unconfirmed Preferences edit save nothing, and ticks the snap popover's Clip ends with the mouse: the box stays, the file has it without Preferences' edit, and Cancel keeps it. Test: `issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings` (its checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: a save on every Preferences frame → fails at "idle frames save nothing"; the per-frame merge removed → fails (the width springs back)
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 7)
 
 `src/tests_review.rs:4510`: replacing `issue732_changes_made_elsewhere_survive_preferences` dropped its idle-frames check and the snap-popover path (another window's change survives Cancel and is saved without Preferences' edit); a regression saving every frame while Preferences is open is caught by no test.
