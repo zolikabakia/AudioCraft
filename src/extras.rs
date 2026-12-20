@@ -987,7 +987,10 @@ impl App {
         if let Some((running, _)) = &self.extra.speech_job {
             // the same press again changes nothing; anything else waits its turn (the same text
             // with another action then comes from the finished result at once)
-            if !(*running == key && self.extra.speech_then == then) {
+            // (a press already waiting changes nothing either: a second Add of the same text
+            // inserted it twice; ISSUES #756)
+            let waiting = self.extra.speech_queue.iter().any(|q| q.0 == text && q.1 == voice && q.2 == rate && q.3 == pitch && q.4 == then);
+            if !(*running == key && self.extra.speech_then == then) && !waiting {
                 if self.extra.speech_queue.len() >= SPEECH_QUEUE_MAX {
                     self.extra.speech_queue.pop_back();
                 }
@@ -1069,6 +1072,9 @@ impl App {
     }
 
     pub fn speech_preview_stop(&mut self) {
+        // Stop (and closing the window) stops the previews still waiting too: they played one
+        // after another afterwards (ISSUES #755); a waiting Add still adds, as it was asked
+        self.extra.speech_queue.retain(|q| q.4 != 1);
         if self.extra.speech_previewing {
             self.extra.speech_previewing = false;
             self.engine.lock().files_preview = None;

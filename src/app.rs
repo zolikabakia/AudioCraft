@@ -1071,6 +1071,10 @@ pub struct App {
     pub session_hist: Vec<(String, crate::session::HistState)>,
     /// The session revision last compared with the undo history (see `session_hist_catch_up`).
     pub session_hist_seen: u64,
+    /// Steps the session history really took (one added, or the current one renamed): the
+    /// assistant's change list watches it. `session_hist_seen` also moves when the session is
+    /// only touched, which listed an edit that never happened (ISSUES #750).
+    pub session_steps: u64,
     pub session_hist_pos: usize,
     pub clipboard: Option<AudioData>,
     /// Edit > Set Current Clipboard: the four clipboards not in use.
@@ -1316,6 +1320,7 @@ impl App {
             session_hist: vec![],
             session_hist_pos: 0,
             session_hist_seen: 0,
+            session_steps: 0,
             clipboard: None,
             clipboards: Default::default(),
             clip_clipboard: None,
@@ -3204,8 +3209,11 @@ impl App {
                     .is_some_and(|(_, h)| *h == state)
                 && self.session_hist_pos > 0
             {
-                if let Some(e) = self.session_hist.get_mut(self.session_hist_pos) {
+                if let Some(e) = self.session_hist.get_mut(self.session_hist_pos)
+                    && e.0 != label
+                {
                     e.0 = label.to_string();
+                    self.session_steps += 1;
                 }
                 self.session_hist_seen = s.revision;
                 return;
@@ -3214,8 +3222,9 @@ impl App {
             self.session_hist.push((label.to_string(), s.hist_state()));
             self.session_hist_pos = self.session_hist.len() - 1;
             // the state is recorded: the safety net has nothing to catch up, and the assistant's
-            // change list sees a new step even at a full history (ISSUES #391)
+            // change list sees a new step even at a full history (ISSUES #391, #750)
             self.session_hist_seen = s.revision;
+            self.session_steps += 1;
             // Preferences > Memory > History limit
             while self.session_hist.len() > crate::prefs::history_limit() && self.session_hist_pos > 0 {
                 self.session_hist.remove(0);

@@ -701,8 +701,9 @@ pub struct Activity {
 /// this one.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
-    /// (step, steps, label, markers, uid, the session's revision at its last step): the revision
-    /// tells a new step at a full history, named as the one before, from nothing (ISSUES #391)
+    /// (step, steps, label, markers, uid, steps taken): the steps taken tell a new step at a full
+    /// history, named as the one before, from nothing (ISSUES #391), and only a real step counts
+    /// (the session's revision moved when it was only touched; ISSUES #750)
     session: Option<(usize, usize, String, usize, u64, u64)>,
     /// (id, step, steps, label, markers, audio version): the version tells an edit at a full
     /// history (the step and the count stay the same) from nothing (ISSUES #391).
@@ -2313,7 +2314,7 @@ impl App {
         Snapshot {
             session: self.session.as_ref().map(|s| {
                 let label = self.session_hist.get(self.session_hist_pos).map(|h| h.0.clone()).unwrap_or_default();
-                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len(), s.uid, self.session_hist_seen)
+                (self.session_hist_pos, self.session_hist.len(), label, s.markers.len(), s.uid, self.session_steps)
             }),
             file: self.cur().map(|f| {
                 let label = f.history.get(f.hist_pos).map(|h| h.0.clone()).unwrap_or_default();

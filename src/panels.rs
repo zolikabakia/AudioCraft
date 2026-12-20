@@ -906,7 +906,14 @@ impl App {
                 .show(ui, |ui, _| body(ui));
         };
         // each file's length, for the clip fields' limits (read beside the session's borrow)
-        let lens: Vec<(u64, f64)> = self.files.iter().map(|f| (f.id, f.data.duration())).collect();
+        // (only files whose audio is there: a session's media still importing, or offline, is a
+        // placeholder with no frames, which cut a typed Duration to 10 ms; ISSUES #758)
+        let lens: Vec<(u64, f64)> = self
+            .files
+            .iter()
+            .filter(|f| f.data.frames() > 0 && !self.offline.contains_key(&f.id))
+            .map(|f| (f.id, f.data.duration()))
+            .collect();
         let file_len = |id: u64| lens.iter().find(|f| f.0 == id).map(|f| f.1);
         egui::ScrollArea::vertical()
             .id_salt("props")

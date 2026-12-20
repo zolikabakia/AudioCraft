@@ -2196,6 +2196,43 @@ fn issue430_a_deleted_row_leaves_the_frames_layout() {
     assert!(after.get(1) != Some(&rows[1]), "the deleted row's place is not the next track's this frame: {:?}", after);
 }
 
+/// ISSUES #755: Stop (the dialog's Stop Preview, and closing it, both run `speech_preview_stop`)
+/// drops the previews still waiting: once the running job ends nothing more is spoken or
+/// played. (Blank texts: refused before any speech engine would start.)
+#[test]
+fn issue755_stop_drops_the_waiting_previews() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let a = crate::dsp::gen_tone(16_000, 1, 0.5, 300.0, crate::dsp::Wave::Sine, -12.0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.extra.speech_job = Some((crate::extras::hash_of(&["A", "v", "0", "0.00"]), rx));
+    h.app.extra.speech_then = 2; // an Add of A is being spoken
+    for blank in [" ", "  ", "   "] {
+        h.app.speech_start(blank, "v", 0, 0.0, 1); // three previews wait
+    }
+    h.app.speech_preview_stop();
+    tx.send(Ok(a.clone())).unwrap();
+    h.app.speech_poll();
+    assert!(h.app.extra.speech_job.is_none(), "no waiting preview started after Stop");
+    assert!(h.app.extra.speech_queue.is_empty());
+    assert!(!h.app.extra.speech_status.contains("Type the words"), "{}", h.app.extra.speech_status);
+}
+
+/// ISSUES #756: pressing Add twice for the same text while another job runs inserts it once.
+#[test]
+fn issue756_a_repeated_add_inserts_once() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let a = crate::dsp::gen_tone(16_000, 1, 0.5, 300.0, crate::dsp::Wave::Sine, -12.0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.extra.speech_job = Some((crate::extras::hash_of(&["A", "v", "0", "0.00"]), rx));
+    h.app.extra.speech_then = 1; // a Preview of A is being spoken
+    let files_before = h.app.files.len();
+    h.app.speech_start("A", "v", 0, 0.0, 2);
+    h.app.speech_start("A", "v", 0, 0.0, 2); // Add pressed twice
+    tx.send(Ok(a.clone())).unwrap();
+    h.app.speech_poll();
+    assert_eq!(h.app.files.len(), files_before + 1, "A is added once");
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]
@@ -6145,6 +6182,16 @@ fn issue635_properties_clip_fields_keep_the_group_and_the_source() {
     type_into(&mut h, "Duration", "600");
     let c = clip(&h, a);
     assert!(c.len > 1.0 && c.offset + c.len * c.speed <= src_len + 1e-6, "Duration stops at the source's end: {} s of a {src_len} s source", c.len);
+    // a clip whose media is still importing (a placeholder with no audio yet): the typed
+    // Duration is kept, not cut to 10 ms (ISSUES #758)
+    let fid = c.file_id;
+    if let Some(f) = h.app.file_mut(fid) {
+        f.data = std::sync::Arc::new(crate::audio::AudioData::new(48_000, 1, 0));
+    }
+    h.frames(2);
+    type_into(&mut h, "Duration", "30");
+    let c = clip(&h, a);
+    assert!((c.len - 30.0).abs() < 1e-3, "the typed Duration is kept while the media imports: {}", c.len);
 }
 
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
@@ -8480,6 +8527,12 @@ fn issue391_an_edit_at_a_full_history_is_listed() {
     let quiet = h.app.mcp.activity.back().map(|a| a.seq);
     h.app.note_changes("you");
     assert_eq!(h.app.mcp.activity.back().map(|a| a.seq), quiet);
+    // nor when the session is only touched (its state the same, no new step) and a frame runs
+    // its safety net (ISSUES #750)
+    h.app.session.as_mut().unwrap().touch();
+    h.frames(2);
+    h.app.note_changes("you");
+    assert_eq!(h.app.mcp.activity.back().map(|a| a.seq), quiet, "a touch is no edit: {:?}", h.app.mcp.activity.back().map(|a| &a.what));
 }
 
 /// ISSUES #496: in the Waveform editor, marker and file-rack commands (which make no undo step

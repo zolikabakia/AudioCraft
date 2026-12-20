@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 62 open, 14 fixed in part, 2 fixed and not verified yet).
+**On 2026-12-20: 78 open issues** (1 High, 8 Medium, 69 Low; 58 open, 14 fixed in part, 6 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -22,7 +22,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
-| 750 | MCP | Medium | get_changes reports a Multitrack edit that never happened when the session is touched without a new step | Open | 2026-12-20 |  |
+| 750 | MCP | Medium | get_changes reports a Multitrack edit that never happened when the session is touched without a new step | Fixed | 2026-12-20 | 2026-12-20 |
 | 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
@@ -46,10 +46,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
-| 755 | Interface | Medium | Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert | Open | 2026-12-20 |  |
-| 756 | Interface | Medium | Pressing Add twice on the same text while another speech job runs inserts it twice | Open | 2026-12-20 |  |
+| 755 | Interface | Medium | Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert | Fixed | 2026-12-20 | 2026-12-20 |
+| 756 | Interface | Medium | Pressing Add twice on the same text while another speech job runs inserts it twice | Fixed | 2026-12-20 | 2026-12-20 |
 | 757 | Interface | Low | After four hung free-space questions the readout stays blank for every folder (#561 in part) | Open | 2026-12-20 |  |
-| 758 | Interface | Medium | Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline | Open | 2026-12-20 |  |
+| 758 | Interface | Medium | Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline | Fixed | 2026-12-20 | 2026-12-20 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -209,9 +209,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (1: 1 Medium)
 
-### - [ ] 750. get_changes reports a Multitrack edit that never happened when the session is touched without a new step (Medium)
+### - [x] 750. get_changes reports a Multitrack edit that never happened when the session is touched without a new step (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the snapshot at HEAD (session_hist_seen) → fails at "a touch is no edit" ("Multitrack: Track Volume"); the bump in session_push removed → fails at "the session edit is listed"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 
 `src/mcp.rs:2316`: the change snapshot's sixth field is `session_hist_seen`, which `session_hist_catch_up` (`src/app.rs:3280`) sets to `s.revision` on every revision bump, even when the state is the same and no step is pushed, and `session_push`'s same-content branch updates too. `note_changes` then lists `Multitrack: <the current step's label>` though the step, count and label are unchanged. Case: a control that only touches the session; the next get_changes tells the assistant the person made a "Track Volume" edit again.
@@ -447,18 +449,22 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-### - [ ] 755. Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert (Medium)
+### - [x] 755. Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.30: `speech_preview_stop` (the dialog's Stop Preview, and closing it) drops the previews still waiting; waiting Adds still add. Test: `issue755_stop_drops_the_waiting_previews`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the queue not cleared → fails at "no waiting preview started after Stop"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #629's fix (0.36.24)
 
 `src/extras.rs:1040`: neither `speech_preview_stop` nor the dialog's close clears `speech_queue`, and `speech_poll` runs every frame from `dialogs()` whether the window is open or not. Case: Preview A, then B, C, D while A is made, then Stop: B, C and D play one after another; with Add, files are inserted after the window closed.
 
 **Fix:** Clear the queue on Stop and when the dialog closes (at least the previews). **Test:** queue three previews, press Stop, let the job finish: nothing more plays.
 
-### - [ ] 756. Pressing Add twice on the same text while another speech job runs inserts it twice (Medium)
+### - [x] 756. Pressing Add twice on the same text while another speech job runs inserts it twice (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.30: a speech request identical to one already waiting (text, voice, rate, pitch, action) is not queued again. Test: `issue756_a_repeated_add_inserts_once`
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the check skipped → fails at "A is added once"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #629's fix (0.36.24)
 
 `src/extras.rs:990`: the duplicate check compares a new request only with the running job, not with `speech_queue`, so each repeated press is queued; when the queue drains the second copy comes from the cached result and `speech_finish(_, 2)` runs twice (two identical files or clips). Before #629 a repeated press changed nothing.
@@ -474,9 +480,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Let a question for another folder through when the cap is reached (count hung questions per folder), and show "unknown" rather than a lasting blank. **Test:** four hung questions, then a folder change: the new folder's free space is asked and shown.
 
-### - [ ] 758. Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline (Medium)
+### - [x] 758. Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-20, 0.36.30: Properties' Offset and Duration limits use only files whose audio is there (frames, not offline): a placeholder still importing or offline gives no limit. Test: `issue635_properties_clip_fields_keep_the_group_and_the_source` (extended, its checks kept: a placeholder clip's typed Duration of 30 s stays)
+- **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the filter removed → fails ("0.01")
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); brought in by #635's fix (0.36.20)
 
 `src/panels.rs:910`: the new limits read the file's length from `self.files`, but a session's media opens as an empty placeholder (`load_session_media`) and missing files as Offline placeholders, so the length is 0: Offset is fitted to 0 and Duration to 0.01 s. Case: a 60 s clip at offset 12 s, media still "Importing...", Duration typed as 30 s: the clip becomes 10 ms long at the wrong place (only Undo brings it back).

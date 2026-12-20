@@ -9,6 +9,16 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.30 (2026-12-20)
+
+### Fixed
+- **The assistant's list of what changed** no longer reports a Multitrack edit when the session
+  was only touched (ISSUES #750).
+- **Generate Speech**: Stop Preview and closing the window also stop the previews still waiting
+  (#755), and pressing Add twice on the same text adds it once (#756).
+- **Properties**: typing Source Offset or Duration for a clip whose media is still importing or
+  offline keeps the typed value instead of cutting the clip to 10 ms (#758).
+
 ## 0.36.29 (2026-12-20)
 
 ### Fixed
