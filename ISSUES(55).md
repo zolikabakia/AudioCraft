@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 38 open, 6 fixed in part, 11 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 34 open, 6 fixed in part, 15 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -51,10 +51,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
-| 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Open | 2026-12-21 |  |
-| 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Open | 2026-12-21 |  |
-| 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Open | 2026-12-21 |  |
-| 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
+| 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Fixed | 2026-12-21 | 2026-12-21 |
+| 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Fixed | 2026-12-21 | 2026-12-21 |
+| 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Fixed | 2026-12-21 | 2026-12-21 |
+| 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Fixed | 2026-12-21 | 2026-12-21 |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-21 |
@@ -560,9 +560,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Run the suite in a loop keeping the output, read the failing assertion, and make the test set what it depends on itself. **Test:** the test passes in 20 full runs.
 
-### - [ ] 776. #440's relink race test can still check before the older import lands (Low)
+### - [x] 776. #440's relink race test can still check before the older import lands (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.59: the older import is held (test-only `ImportQueue::start_after`, the real `start` with a gate before its decode) until the relink has landed, so it always comes last; the test then waits until two events for the file have been drained (test-only `ImportQueue::drained`, counted in `drain`) and the queue is empty. Test: `an_older_import_never_overwrites_a_newer_relink` (src/tests_rules.rs), its checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the path guard in `tick_imports` ("pointed at another path since this import began") removed, the test failed 10 runs of 10 at "and the relink's audio"; with it, it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #440
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -570,9 +572,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Wait on something only the older import's event changes (a per-path counter or a drained-event count for the id, expect 2). **Test:** with the guard removed the test fails every run.
 
-### - [ ] 777. `take_built_for` allocates and makes the zero-allocation tests fail at random (Low)
+### - [x] 777. `take_built_for` allocates and makes the zero-allocation tests fail at random (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.59: the answers stored for other tests (`KEPT`, #623) are gone, with their drain in the real `dsp::take_built`; `take_built_for` frees another instance's answer off the thread (`drop_later`/`drop_effect_later`), allocating nothing. Every test that takes builder answers uses a builder of its own thread (`use_own_builder`: item295, item310, #352, #592, #342, `live_automation_builds_nothing_on_the_audio_thread`, besides #593, #749, #765), so no other test's answer is in its queue. Test: `item295_rebuilt_list_effects_allocate_nothing` gained a case: another instance's answer waiting, taking this one's allocates nothing; its checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `take_built_for` storing the other answer in a list again (as it did), the test fails at "taking with another instance's answer waiting allocated 2 times"; with the fix, the builder tests passed 50 runs of 50 beside `played_automation_stays_in_its_range` and `issue412_revert_brings_back_the_sample_type` (4 test threads).
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #623
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -580,9 +584,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Send other instances' answers to `drop_later` again, or use a preallocated buffer, and keep the drain out of the production path and counted regions. **Test:** item295 passes 50 runs after a Harness test leaves an answer queued.
 
-### - [ ] 779. item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) (Low)
+### - [x] 779. item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.59: `tests_dsp_golden::writes_golden` reads the variable and asks `writes_golden_with(value, name)`; `item181_golden_switch_names_its_file` gives the value there and sets no environment (no EnvGuard), so the golden tests on other threads always compare. No test sets AUDIOCRAFT_WRITE_GOLDEN now. Test: item181, with a list in any letter case and the unset case added.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: by reading, as the issue gives: `grep AUDIOCRAFT_WRITE_GOLDEN src` finds it only in `writes_golden` and the doc comments.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #467
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -590,9 +596,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Test `writes_golden` through a function taking the value, so item181 touches no environment. **Test:** item181 no longer sets the variable (read).
 
-### - [ ] 780. The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) (Low)
+### - [x] 780. The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.59: `prefs::sweep_test_folders_in` takes a folder as this run's only when one of its name's digit groups equals the process id (the id at the end or in the middle, as `ac-lib-<pid>-<name>`), not when the name contains it. Test: `issue466_left_test_folders_are_swept` gained a case: run 40000 sweeps `ac-rules-x-4000000001` and keeps `ac-rules-x-40000` and `ac-lib-40000-take`; its checks kept (its ids, 4000000001, can't be a Windows or Linux process id).
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the old `!name.contains(me)` the test fails at "ac-rules-x-4000000001 was swept by run 40000"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #466
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 

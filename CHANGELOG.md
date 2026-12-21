@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.59 (2026-12-21)
+
+### Fixed
+- **Tests**: the relink race test makes the older import land last every run; the effect-rebuild tests each use their own builder and no longer allocate while taking answers; the golden-file switch test changes no environment; the sweep of old test folders no longer keeps another run's folder whose number contains this run's (ISSUES #776, #777, #779, #780).
+
 ## 0.36.58 (2026-12-21)
 
 ### Fixed

@@ -694,7 +694,10 @@ pub fn sweep_test_folders_in(base: &Path, me: &str, older: std::time::Duration) 
             .ok()
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age >= older);
-        if ours && old && !name.contains(me) && e.file_type().is_ok_and(|t| t.is_dir()) {
+        // this run's: one of the name's digit groups is its process id, whole (a name that only
+        // contained it, as `-4000000001` contains 40000, was kept for ever; ISSUES #780)
+        let mine = name.split(|c: char| !c.is_ascii_digit()).any(|g| g == me);
+        if ours && old && !mine && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }

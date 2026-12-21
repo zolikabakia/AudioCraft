@@ -60,6 +60,10 @@ pub struct ImportQueue {
     tx: Sender<ImportEvent>,
     rx: Receiver<ImportEvent>,
     pending: HashMap<u64, PathBuf>,
+    /// For tests: the events drained for each file (an import replaced by a relink leaves the
+    /// pending list at once, so the tests count its event instead; ISSUES #776).
+    #[cfg(test)]
+    drained: HashMap<u64, usize>,
 }
 
 impl Default for ImportQueue {
@@ -69,6 +73,8 @@ impl Default for ImportQueue {
             tx,
             rx,
             pending: HashMap::new(),
+            #[cfg(test)]
+            drained: HashMap::new(),
         }
     }
 }
@@ -83,7 +89,16 @@ impl ImportQueue {
     }
 
     pub fn start(&mut self, id: u64, path: PathBuf, ctx: Option<egui::Context>) {
+        self.start_gated(id, path, ctx, None);
+    }
+
+    /// `start`, whose worker first waits for `gate` (tests: an import made to land after
+    /// something else, ISSUES #776; None: at once).
+    fn start_gated(&mut self, id: u64, path: PathBuf, ctx: Option<egui::Context>, gate: Option<mpsc::Receiver<()>>) {
         self.start_with(id, path.clone(), ctx, move || {
+            if let Some(g) = gate {
+                let _ = g.recv();
+            }
             // the file as it is before the decode: an overview built for it is kept only if the
             // file is still that one afterwards (ISSUES #653)
             let before = crate::peakcache::stamp(&path);
@@ -176,6 +191,12 @@ impl ImportQueue {
         }
     }
 
+    /// For tests: `start`, held until `gate` gets a message (or is dropped).
+    #[cfg(test)]
+    pub fn start_after(&mut self, id: u64, path: PathBuf, gate: mpsc::Receiver<()>) {
+        self.start_gated(id, path, None, Some(gate));
+    }
+
     /// For tests: an import whose decoder panics (REVIEW item 102).
     #[cfg(test)]
     pub fn start_test(&mut self, id: u64, path: PathBuf) {
@@ -186,9 +207,19 @@ impl ImportQueue {
         let mut events = Vec::new();
         while let Ok(event) = self.rx.try_recv() {
             self.pending.remove(&event.id);
+            #[cfg(test)]
+            {
+                *self.drained.entry(event.id).or_default() += 1;
+            }
             events.push(event);
         }
         events
+    }
+
+    /// For tests: how many events have been drained for file `id`.
+    #[cfg(test)]
+    pub fn drained(&self, id: u64) -> usize {
+        self.drained.get(&id).copied().unwrap_or(0)
     }
 }
 

@@ -94,6 +94,8 @@ fn hold_and_interpolation_choices() {
 fn live_automation_builds_nothing_on_the_audio_thread() {
     use crate::session::{ChainCache, render_mix};
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     let data = dc(4.0);
     let mut s = Session::new("auto", 48000, 1);
     s.tracks[0].clips.push(clip(4.0));

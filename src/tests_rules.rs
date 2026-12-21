@@ -823,12 +823,18 @@ fn an_older_import_never_overwrites_a_newer_relink() {
     let other = d.join("other.wav");
     let long = crate::dsp::gen_tone(8000, 2, 1.0, 220.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&other, &long, 16, false).unwrap();
-    h.app.imports.start(fid, d.join("moved.wav"), None);
+    // the older import lands after the relink, every run: it waits until the relink is in
+    // (ISSUES #776: it could land first, and the guard it tests went unchecked)
+    let (go, gate) = std::sync::mpsc::channel();
+    h.app.imports.start_after(fid, d.join("moved.wav"), gate);
     h.app.relink_file(fid, &other, false).unwrap();
     wait_relinks(&mut h);
-    // until the older import has come back too (a fixed wait let it land after the checks on a
-    // loaded machine, so a regression could pass; ISSUES #440)
-    crate::tests_app::wait_for(&mut h, &|h| h.app.imports.is_empty());
+    assert!(same_file(h.app.file(fid).unwrap().path.as_ref().unwrap(), &other), "(the relink is in)");
+    let _ = go.send(());
+    // until the older import has come back too: its event counted, as the pending list forgot
+    // it when the relink started (a fixed wait let it land after the checks on a loaded machine,
+    // so a regression could pass; ISSUES #440, #776)
+    crate::tests_app::wait_for(&mut h, &|h| h.app.imports.drained(fid) >= 2 && h.app.imports.is_empty());
     let f = h.app.file(fid).unwrap();
     assert!(same_file(f.path.as_ref().unwrap(), &other), "the relink's path");
     assert_eq!(f.data.channels(), 2, "and the relink's audio");

@@ -4753,11 +4753,6 @@ pub fn drop_later(p: Box<dyn Processor>) {
 
 /// Every processor built since the last call, with its instance and settings.
 pub fn take_built(mut f: impl FnMut(BuildTag, Effect, Box<dyn Processor>)) {
-    // (the answers a test kept for others first; ISSUES #623)
-    #[cfg(test)]
-    for (tag, e, p) in std::mem::take(&mut *KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
-        f(tag, e, p);
-    }
     if let Some(b) = effect_builder()
         && let Ok(rx) = b.done.try_lock()
     {
@@ -4767,20 +4762,21 @@ pub fn take_built(mut f: impl FnMut(BuildTag, Effect, Box<dyn Processor>)) {
     }
 }
 
-// Answers a test took off the queue that were for other instances: kept for the next taker, not
-// dropped (several tests running at once share the one queue; ISSUES #623).
-#[cfg(test)]
-type Answer = (BuildTag, Effect, Box<dyn Processor>);
-#[cfg(test)]
-static KEPT: std::sync::Mutex<Vec<Answer>> = std::sync::Mutex::new(Vec::new());
-
-/// For tests: `take_built`, handing over only the answers for instance `uid` (the others wait for
-/// whoever takes them next).
+/// For tests: `take_built`, handing over only the answers for instance `uid`; any other is freed
+/// off this thread, allocating nothing. The tests that take answers each use a builder of their
+/// own (`use_own_builder`), so no other test's answer is in their queue: the answers kept for
+/// others (ISSUES #623) were stored and drained with allocations, also inside the real
+/// `take_built` and the zero-allocation tests' counted calls (ISSUES #777).
 #[cfg(test)]
 pub fn take_built_for(uid: u64, mut f: impl FnMut(BuildTag, Effect, Box<dyn Processor>)) {
-    let mut others = Vec::new();
-    take_built(|tag, e, p| if tag.uid == uid { f(tag, e, p) } else { others.push((tag, e, p)) });
-    KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(others);
+    take_built(|tag, e, p| {
+        if tag.uid == uid {
+            f(tag, e, p)
+        } else {
+            drop_later(p);
+            drop_effect_later(e);
+        }
+    });
 }
 
 #[cfg(test)]

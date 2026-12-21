@@ -14,7 +14,14 @@ use serde_json::{Value, json};
 /// Whether `AUDIOCRAFT_WRITE_GOLDEN` names this golden file (`dsp`, `sesx`, or both with a
 /// comma): one variable left in the shell never rewrites every reference (REVIEW item 181).
 pub(crate) fn writes_golden(name: &str) -> bool {
-    std::env::var("AUDIOCRAFT_WRITE_GOLDEN").is_ok_and(|v| v.split(',').any(|x| x.trim().eq_ignore_ascii_case(name)))
+    writes_golden_with(std::env::var("AUDIOCRAFT_WRITE_GOLDEN").ok().as_deref(), name)
+}
+
+/// `writes_golden` for the variable's value `v` (None: not set). The test of the switch gives
+/// the value here and changes no environment: set, it made the golden tests on other threads
+/// rewrite their files instead of comparing (ISSUES #779).
+pub(crate) fn writes_golden_with(v: Option<&str>, name: &str) -> bool {
+    v.is_some_and(|v| v.split(',').any(|x| x.trim().eq_ignore_ascii_case(name)))
 }
 use std::path::PathBuf;
 

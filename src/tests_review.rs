@@ -1723,6 +1723,8 @@ fn item292_fft_filter_points_stay_in_range() {
 fn item295_rebuilt_list_effects_allocate_nothing() {
     use crate::dsp::{Chain, Effect, EffectSlot};
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
     let slot = EffectSlot::new(ge);
     let uid = slot.uid;
@@ -1763,6 +1765,19 @@ fn item295_rebuilt_list_effects_allocate_nothing() {
         }
         assert!(got, "round {round}: the builder answered");
     }
+    // another instance's answer waiting in the queue: taking this one's frees it off this thread
+    // and allocates nothing (ISSUES #777: it was stored for its taker, with allocations)
+    let other = EffectSlot::new(slot.effect.clone());
+    let mut chain2 = Chain::new(std::slice::from_ref(&other), 48000.0);
+    let mut e2 = other.effect.clone();
+    e2.set_auto_param("gains.2", 9.0);
+    assert!(chain2.request_rebuild(other.uid, &e2, 48000.0), "(the other instance asks)");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let ((), n) = crate::alloc_count::count(|| crate::dsp::take_built_for(uid, |_, eff, p| {
+        crate::dsp::drop_later(p);
+        crate::dsp::drop_effect_later(eff);
+    }));
+    assert_eq!(n, 0, "taking with another instance's answer waiting allocated {n} times");
 }
 
 /// REVIEW item 303: an output block waits most of its length for the engine's lock: a hold of
@@ -2264,6 +2279,18 @@ fn issue466_left_test_folders_are_swept() {
         assert!(base.join(d).exists(), "{d} was left");
     }
     assert!(base.join("ac-rules-file-4000000001").exists(), "a file is left");
+    // ISSUES #780: a run whose id only appears inside another run's (40000 in 4000000001)
+    // sweeps that one, and keeps its own, the id at the end or in the middle
+    let gone = "ac-rules-x-4000000001";
+    let kept = ["ac-rules-x-40000", "ac-lib-40000-take"];
+    for d in kept.iter().chain([&gone]) {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    crate::prefs::sweep_test_folders_in(&base, "40000", std::time::Duration::ZERO);
+    assert!(!base.join(gone).exists(), "{gone} was swept by run 40000");
+    for d in kept {
+        assert!(base.join(d).exists(), "{d} was left (run 40000's own)");
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -2422,6 +2449,8 @@ fn item310_stale_builds_are_not_taken() {
     assert!(chain.take_built(BuildTag { uid, rate: 44100.0, seq: 7, refill: false }, slot.effect.clone(), p).is_err());
     // asked for, then the rack changed on the interface: the answer is old
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     let mut e = slot.effect.clone();
     e.set_auto_param("gains.1", 3.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0));
@@ -3039,9 +3068,13 @@ fn item249_graphic_eq_through_0_db_is_retuned() {
 /// REVIEW item 181: the golden-file switch names which file it rewrites.
 #[test]
 fn item181_golden_switch_names_its_file() {
-    let _env = crate::tests_app::EnvGuard::set(&[("AUDIOCRAFT_WRITE_GOLDEN", "dsp")]);
-    assert!(crate::tests_dsp_golden::writes_golden("dsp"));
-    assert!(!crate::tests_dsp_golden::writes_golden("sesx"), "the sesx golden still compares");
+    // the value given, never set in the environment: the golden tests on other threads read it
+    // (ISSUES #779)
+    use crate::tests_dsp_golden::writes_golden_with;
+    assert!(writes_golden_with(Some("dsp"), "dsp"));
+    assert!(!writes_golden_with(Some("dsp"), "sesx"), "the sesx golden still compares");
+    assert!(writes_golden_with(Some("sesx, DSP"), "dsp"), "(a list, any letter case)");
+    assert!(!writes_golden_with(None, "dsp"), "(not set: compares)");
 }
 
 /// REVIEW item 16: an AIFF past its 4 GB sizes is refused, never written wrapped.
@@ -6649,6 +6682,8 @@ fn issue487_preroll_with_direct_outputs_allocates_nothing() {
 fn issue352_waiting_rebuild_requests_copy_nothing() {
     use crate::dsp::{BuildTag, Chain, Effect, EffectSlot};
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
     let slot = EffectSlot::new(ge.clone());
     let uid = slot.uid;
@@ -6959,6 +6994,8 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     // the slot's spare goes out with a request (the builder may be off: then it comes back)
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     assert!(chain.request_rebuild(uid, &wider, 48000.0), "sent");
     // an outdated answer of the old shape comes back
     let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX, refill: false };
@@ -7090,6 +7127,8 @@ fn issue599_long_automation_is_thinned_not_cut() {
 fn issue342_the_swap_raises_the_plugin_era() {
     use crate::dsp::{Chain, Effect, EffectSlot};
     crate::dsp::start_effect_builder();
+    // a builder of this test's own: no other test takes its answers (ISSUES #777)
+    crate::dsp::use_own_builder();
     let e = Effect::Plugin { id: "vst3:00000000000000000000000000000000".into(), name: "P".into(), params: vec![("gain".into(), 0.5)], state: None };
     let slot = EffectSlot::new(e.clone());
     let uid = slot.uid;
