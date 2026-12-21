@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.53 (2026-12-21)
+
+### Fixed
+- **Tests**: a new test checks that the still frame under a stopped playhead comes from a video
+  re-rendered in place, not from the old file's index (ISSUES #694; the behaviour itself was
+  fixed in 0.36.4).
+
 ## 0.36.52 (2026-12-21)
 
 ### Fixed

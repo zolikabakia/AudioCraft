@@ -1416,6 +1416,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ISSUES #694: the stopped-playhead frame of a video re-rendered in place (another size on
+    /// disk) comes from the new file, not the old one's index: through the seeker itself.
+    #[test]
+    fn issue694_the_seeker_reads_a_video_rerendered_in_place() {
+        let d = temp("seeker-rerender");
+        let p = d.join("clip.mp4");
+        let (old, new) = (fixture("h264-aac.mp4"), fixture("av1-opus.mp4"));
+        std::fs::copy(&old, &p).unwrap();
+        let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
+        let direct = |f: &Path| decode_one(&Movie::open(f).expect("opens"), 0.4, &info, false).expect("a frame").rgba;
+        let (was, now) = (direct(&old), direct(&new));
+        assert_ne!(was, now, "(the two renders' pictures differ)");
+        let mut seeker = FrameSeeker::new(None);
+        let shown = |seeker: &FrameSeeker, not: Option<&Vec<u8>>| {
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_secs(10) {
+                if let Some(f) = seeker.frame_for(&p, 0.4, info.fps)
+                    && not != Some(&f.rgba)
+                {
+                    return Some(f.rgba);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            None
+        };
+        seeker.request(&p, 0.4, &info, false);
+        assert_eq!(shown(&seeker, None).as_ref(), Some(&was), "(the first render's frame)");
+        // re-rendered in place, then imported again: asked again
+        std::fs::copy(&new, &p).unwrap();
+        assert_ne!(std::fs::metadata(&p).unwrap().len(), std::fs::metadata(&old).unwrap().len(), "(another size)");
+        seeker.asked = None;
+        seeker.request(&p, 0.4, &info, false);
+        assert_eq!(shown(&seeker, Some(&was)).as_ref(), Some(&now), "the new render's frame, from its own index");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// ISSUES #683: a cut that starts after the first key-frame interval (key frames each second:
     /// 1.2 to 1.7 s copies from the key frame at 1.0 s) points its edit 0.2 s into the copied
     /// pictures, not 1.2 s (past them).
