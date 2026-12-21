@@ -156,7 +156,18 @@ impl Monitor {
 
 /// Memory the program can still allocate (None where it can't be asked).
 pub fn available_memory() -> Option<u64> {
+    #[cfg(test)]
+    if let Some(free) = FREE_MEMORY_TEST.with(|c| c.get()) {
+        return Some(free);
+    }
     imp::available()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the free memory `available_memory` reports on this thread (a computer short
+    /// of memory, without using it up).
+    pub static FREE_MEMORY_TEST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(windows)]

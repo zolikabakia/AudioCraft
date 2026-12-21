@@ -2364,6 +2364,16 @@ fn issue431_a_folder_that_failed_is_read_again() {
     crate::tests_app::wait_for(&mut h, &|h| h.app.extra.media_listing.is_none() && h.app.media_dir.as_ref() == Some(&dir));
     h.frames(2);
     assert!(h.app.media_entries.iter().any(|(p, _)| p.ends_with("take.wav")), "back up, the folder is listed again: {:?}", h.app.media_entries);
+    // ISSUES #774: back up after a single frame in a readable subfolder, before its listing
+    // could be taken: the folder is listed again, not shown as empty
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    h.app.media_dir = Some(dir.join("sub"));
+    h.frames(1);
+    assert!(h.app.media_entries.is_empty(), "(the list was emptied for the subfolder)");
+    h.app.media_dir = Some(dir.clone());
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.media_listing.is_none());
+    h.frames(2);
+    assert!(h.app.media_entries.iter().any(|(p, _)| p.ends_with("take.wav")), "back before the subfolder's listing came: listed again: {:?}", h.app.media_entries);
     let _ = std::fs::remove_dir_all(&base);
 }
 

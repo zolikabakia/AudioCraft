@@ -688,9 +688,9 @@ impl App {
                                 self.extra.media_error = None;
                             }
                             Err(e) => {
+                                // (the folder listed before was forgotten when this listing
+                                // started: see below)
                                 self.media_entries.clear();
-                                // the list no longer holds the folder listed before (ISSUES #774)
-                                self.media_loaded = None;
                                 self.extra.media_error = Some((d, e));
                             }
                         }

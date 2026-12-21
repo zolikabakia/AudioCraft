@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.68 (2026-12-21)
+
+### Fixed
+- **Tests**: a video's sample tables and picture times are checked against the free memory in tests too (ISSUES #691), and going back in the Media Browser before a listing arrives is tested (ISSUES #774); a video too short of memory for its rate estimate still knows its picture size.
+
 ## 0.36.67 (2026-12-21)
 
 ### Fixed

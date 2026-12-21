@@ -439,7 +439,13 @@ impl Movie {
         // tens of millions of pictures; ISSUES #691); without the room the rate stays 25
         let n = self.video.as_ref().map_or(0, |v| v.samples.len());
         let room = crate::audio::ensure_room((n as u64).saturating_mul(16)).is_ok();
+        if let Some(v) = &self.video {
+            self.width = v.params.width.unwrap_or(0);
+            self.height = v.params.height.unwrap_or(0);
+        }
         if let Some(v) = self.video.as_ref().filter(|_| room) {
+            #[cfg(test)]
+            RATE_ESTIMATES.with(|c| c.set(c.get() + 1));
             let mut pts: Vec<f64> = v.samples.iter().map(|s| s.pts).filter(|p| p.is_finite()).collect();
             pts.sort_by(f64::total_cmp);
             let mut steps: Vec<f64> = pts.windows(2).map(|w| w[1] - w[0]).filter(|d| *d > 1e-4).collect();
@@ -450,8 +456,6 @@ impl Movie {
             if self.duration.is_nan() || self.duration <= 0.0 || (self.duration - end).abs() > 2.0 && end > 0.0 {
                 self.duration = self.duration.max(end);
             }
-            self.width = v.params.width.unwrap_or(0);
-            self.height = v.params.height.unwrap_or(0);
         }
         if !self.duration.is_finite() || self.duration < 0.0 {
             self.duration = 0.0;
@@ -629,6 +633,12 @@ impl SoundPackets {
             SoundPackets::Samples(_, n) => *n,
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: picture rates worked out from the picture times on this thread (`finish`).
+    static RATE_ESTIMATES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Room for `n` sample entries copied from a file's tables, asked for before they are copied:
@@ -1035,6 +1045,39 @@ mod tests {
             assert!(n <= cap, "{name}: {n} allocations for {} packets", packets.len());
             assert!(m.read_sound(&packets, packets.len() - 1).is_ok_and(|p| !p.is_empty()), "{name}: the last packet reads");
         }
+    }
+
+    /// ISSUES #691: on a computer short of memory (the free memory reported as none, for this
+    /// thread), an MP4 or Matroska file's sample tables are not copied (the file is refused with
+    /// a message), and an AVI's picture times are not sorted for a rate estimate (it opens, its
+    /// size known); with room, all three open as before.
+    #[test]
+    fn issue691_a_file_is_refused_or_kept_small_without_room() {
+        struct Restore;
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(None));
+            }
+        }
+        let _restore = Restore;
+        let estimates = || RATE_ESTIMATES.with(|c| c.get());
+        let open = |name: &str, free: Option<u64>| {
+            crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(free));
+            let before = estimates();
+            let m = Movie::open(&fixture(name));
+            (m, estimates() - before)
+        };
+        for name in ["h264-aac.mp4", "h264-flac.mkv"] {
+            assert!(open(name, None).0.is_ok(), "(with room, {name} opens)");
+            let (m, _) = open(name, Some(0));
+            assert!(matches!(&m, Err(MovieError::Failed(e)) if e.contains("memory")), "{name}: refused without room");
+        }
+        let (m, rated) = open("mjpeg-pcm.avi", None);
+        assert!(m.is_ok() && rated == 1, "(with room, the AVI's rate is worked out)");
+        let (m, rated) = open("mjpeg-pcm.avi", Some(0));
+        let m = m.expect("without room the AVI still opens");
+        assert_eq!(rated, 0, "its picture times are not sorted without room");
+        assert!(m.width > 0 && m.height > 0, "and its size is known");
     }
 
     /// ISSUES #692: a track whose packets decode without ever giving a picture is given up after
