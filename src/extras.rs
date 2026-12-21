@@ -1175,10 +1175,14 @@ impl App {
             m.converted = true;
         }
         self.video_tex = None;
+        // only the pictures when the video's sound is open; before it has arrived (the dialog
+        // opens with the clip's size) the whole import again: restarted pictures-only, its
+        // sound was dropped with the replaced import and never decoded (ISSUES #695)
+        let sound_here = self.file_at(&path).is_some_and(|id| !self.offline.contains_key(&id));
         let opts = crate::video::ImportOpts {
             quality,
             convert_color: true,
-            frames_only: true,
+            frames_only: sound_here,
         };
         self.video_queue
             .start(path, opts, self.engine.ctx.clone());

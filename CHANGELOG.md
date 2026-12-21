@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.52 (2026-12-21)
+
+### Fixed
+- **Convert Preview to Rec.709** pressed while a video is still importing, before its sound has
+  arrived, no longer loses the sound: the import starts again with the conversion and brings
+  the sound to the Files panel (ISSUES #695).
+
 ## 0.36.51 (2026-12-21)
 
 ### Fixed

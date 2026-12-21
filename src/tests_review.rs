@@ -6046,6 +6046,36 @@ fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
     assert_eq!(take(&mut chain, 1, 1).0, 1, "the second loss's request is answered and taken");
 }
 
+/// ISSUES #695: Convert Preview to Rec.709 pressed once the clip's size is known but before its
+/// sound has arrived: the sound still arrives (in the Files panel, as "Video"), and the preview's
+/// pictures come converted. Pressed again with the sound open: no second copy of the sound.
+#[test]
+fn issue695_converting_the_preview_early_keeps_the_sound() {
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let dir = temp("issue695");
+    let path = dir.join("clip.mp4");
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
+    h.app.start_video_import(path.clone(), "clip.mp4");
+    // its size has arrived (the colour dialog opens then), its sound not yet
+    h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 })));
+    assert!(h.app.file_at(&path).is_none(), "(no sound yet)");
+    h.app.exec("video.convert_color", &ctx).expect("converting");
+    let done = |h: &crate::tests_app::Harness| matches!(&h.app.video, VideoState::Ready(m) if m.complete);
+    crate::tests_app::wait_for(&mut h, &done);
+    let id = h.app.file_at(&path).expect("the sound arrived");
+    assert_eq!(h.app.file(id).and_then(|f| f.history.first()).map(|s| s.0.as_str()), Some("Video"), "the video's sound, not silence");
+    assert!(matches!(&h.app.video, VideoState::Ready(m) if m.converted && !m.frames.is_empty()), "the converted pictures came");
+    // again, the sound open: only the pictures, no second copy
+    let files = h.app.files.len();
+    h.app.exec("video.convert_color", &ctx).expect("converting again");
+    crate::tests_app::wait_for(&mut h, &done);
+    assert_eq!(h.app.files.len(), files, "the sound is not added again");
+    assert!(matches!(&h.app.video, VideoState::Ready(m) if m.converted && !m.frames.is_empty()), "the converted pictures came again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
 #[test]
 fn issue540_the_rack_menu_acts_on_the_rack() {
