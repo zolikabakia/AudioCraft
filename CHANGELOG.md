@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.66 (2026-12-21)
+
+### Fixed
+- **Importing a video that states an enormous number of samples** no longer risks ending AudioCraft for lack of memory: its sound packets are read one by one, and the room for its tables is asked for first (ISSUES #691).
+
 ## 0.36.65 (2026-12-21)
 
 ### Fixed

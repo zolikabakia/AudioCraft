@@ -270,6 +270,7 @@ impl Movie {
     fn open_mp4(src: Arc<FileReader>, container: &'static str) -> Result<Movie, MovieError> {
         use craft_media::isobmff::{self, TrackKind};
         let file = isobmff::open(&*src).map_err(|e| MovieError::Failed(format!("The {container} file could not be read: {e}")))?;
+        room_for_samples(file.tracks.iter().map(|t| t.samples.len()).sum())?;
         let duration = secs(file.duration as i64, file.timescale as f64);
         // enabled tracks first, as `mp4_picture_track` (the export) takes them (ISSUES #701)
         let tracks: Vec<(bool, Track, String)> = mp4_track_order(&file)
@@ -295,6 +296,7 @@ impl Movie {
     fn open_mkv(src: Arc<FileReader>, container: &'static str) -> Result<Movie, MovieError> {
         use craft_media::matroska::{self, TrackKind};
         let file = matroska::open(&*src).map_err(|e| MovieError::Failed(format!("The {container} file could not be read: {e}")))?;
+        room_for_samples(file.tracks.iter().map(|t| t.samples.len()).sum())?;
         let duration = file.duration_ns().map(|ns| ns as f64 / 1e9).unwrap_or(0.0);
         let tracks: Vec<(bool, Track, String)> = file
             .tracks
@@ -433,7 +435,11 @@ impl Movie {
 
     /// Length, picture size and frame rate from what was read.
     fn finish(&mut self) {
-        if let Some(v) = &self.video {
+        // the picture times sorted, and the steps between them: asked for first (a file stating
+        // tens of millions of pictures; ISSUES #691); without the room the rate stays 25
+        let n = self.video.as_ref().map_or(0, |v| v.samples.len());
+        let room = crate::audio::ensure_room((n as u64).saturating_mul(16)).is_ok();
+        if let Some(v) = self.video.as_ref().filter(|_| room) {
             let mut pts: Vec<f64> = v.samples.iter().map(|s| s.pts).filter(|p| p.is_finite()).collect();
             pts.sort_by(f64::total_cmp);
             let mut steps: Vec<f64> = pts.windows(2).map(|w| w[1] - w[0]).filter(|d| *d > 1e-4).collect();
@@ -497,7 +503,7 @@ impl Movie {
             }
         }
         let packets = self.sound_packets(t)?;
-        let first: Vec<Vec<u8>> = packets.iter().take(8).filter_map(|p| p().ok()).collect();
+        let first: Vec<Vec<u8>> = (0..packets.len().min(8)).filter_map(|i| self.read_sound(&packets, i).ok()).collect();
         let look: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
         let mut dec = craft_audio::TrackDecoder::new(&t.params, &look).map_err(|e| e.to_string())?;
         let rate = dec.sample_rate();
@@ -514,11 +520,11 @@ impl Movie {
             v.try_reserve_exact(cap as usize + 8192).map_err(|_| "Not enough memory to read this video's sound.".to_string())?;
         }
         let mut failed = 0usize;
-        for read in &packets {
+        for i in 0..packets.len() {
             if cancel.load(Ordering::Relaxed) {
                 return Err("cancelled".into());
             }
-            let Ok(p) = read() else {
+            let Ok(p) = self.read_sound(&packets, i) else {
                 failed += 1;
                 continue;
             };
@@ -570,10 +576,11 @@ fn sound_rate_checked(l: crate::audio::LoadedFile) -> Result<crate::audio::Loade
 
 impl Movie {
 
-    /// Readers for every sound packet of `t`: AVI MPEG audio and AC-3 framed across its chunks
-    /// (a chunk need not hold whole frames), everything else sample by sample.
-    #[allow(clippy::type_complexity)]
-    fn sound_packets<'a>(&'a self, t: &Track) -> Result<Vec<Box<dyn Fn() -> Result<Vec<u8>, String> + 'a>>, String> {
+    /// The sound packets of `t`: AVI MPEG audio and AC-3 framed across its chunks (a chunk need
+    /// not hold whole frames), everything else sample by sample, read by number
+    /// (`read_sound`). One boxed reader a packet took gigabytes for a file stating tens of
+    /// millions of samples (ISSUES #691).
+    fn sound_packets(&self, t: &Track) -> Result<SoundPackets, String> {
         if let Store::Avi(f) = &self.store
             && let Some(s) = f.streams.get(t.index)
         {
@@ -585,20 +592,50 @@ impl Movie {
                 _ => None,
             };
             if let Some(codec) = codec {
-                let chunks = &s.chunks;
-                let found: Vec<craft_media::avi::FramedAudioPacket> = craft_media::avi::framed_audio_packets(&*self.src, chunks, &codec)
+                let found: Vec<craft_media::avi::FramedAudioPacket> = craft_media::avi::framed_audio_packets(&*self.src, &s.chunks, &codec)
                     .map_err(|e| e.to_string())?
                     .filter_map(Result::ok)
                     .collect();
-                return Ok(found
-                    .into_iter()
-                    .map(|p| Box::new(move || p.read(&*self.src, chunks).map_err(|e| e.to_string())) as Box<dyn Fn() -> Result<Vec<u8>, String>>)
-                    .collect());
+                return Ok(SoundPackets::Framed(t.index, found));
             }
         }
-        let index = t.index;
-        Ok((0..t.samples.len()).map(|i| Box::new(move || self.read_raw(false, index, i)) as Box<dyn Fn() -> Result<Vec<u8>, String>>).collect())
+        Ok(SoundPackets::Samples(t.index, t.samples.len()))
     }
+
+    /// Sound packet `i` of `p`.
+    fn read_sound(&self, p: &SoundPackets, i: usize) -> Result<Vec<u8>, String> {
+        match p {
+            SoundPackets::Framed(stream, found) => {
+                let Store::Avi(f) = &self.store else { return Err("no AVI stream".into()) };
+                let chunks = &f.streams.get(*stream).ok_or("no AVI stream")?.chunks;
+                found.get(i).ok_or("no such packet")?.read(&*self.src, chunks).map_err(|e| e.to_string())
+            }
+            SoundPackets::Samples(index, _) => self.read_raw(false, *index, i),
+        }
+    }
+}
+
+/// A sound track's packets, read by number: AVI frames found across its chunks (stream, frames),
+/// or the track's own samples (track, how many).
+enum SoundPackets {
+    Framed(usize, Vec<craft_media::avi::FramedAudioPacket>),
+    Samples(usize, usize),
+}
+
+impl SoundPackets {
+    fn len(&self) -> usize {
+        match self {
+            SoundPackets::Framed(_, f) => f.len(),
+            SoundPackets::Samples(_, n) => *n,
+        }
+    }
+}
+
+/// Room for `n` sample entries copied from a file's tables, asked for before they are copied:
+/// a file can state tens of millions (ISSUES #691).
+fn room_for_samples(n: usize) -> Result<(), MovieError> {
+    crate::audio::ensure_room((n as u64).saturating_mul(std::mem::size_of::<Sample>() as u64))
+        .map_err(|_| MovieError::Failed(format!("The file lists {n} samples, more than there is memory to hold.")))
 }
 
 /// A Theora identification header's frame rate.
@@ -985,6 +1022,21 @@ mod tests {
 
     /// ISSUES #690: a video's sound decode stops at Cancel (set here before it starts), for the
     /// containers read through `audio::load_limited` (MP4).
+    /// ISSUES #691: the sound packets are listed without one allocation each (a boxed reader a
+    /// packet took gigabytes for a file stating tens of millions), and still read: MP4 and AVI.
+    #[test]
+    fn issue691_sound_packets_cost_nothing_a_packet() {
+        for name in ["h264-aac.mp4", "mpeg4-mp3.avi"] {
+            let m = Movie::open(&fixture(name)).expect("opens");
+            let t = m.audio.as_ref().expect("a sound track");
+            let (packets, n) = crate::alloc_count::count(|| m.sound_packets(t).expect("listed"));
+            assert!(packets.len() > 40, "{name}: (enough packets: {})", packets.len());
+            let cap = if matches!(packets, SoundPackets::Framed(..)) { 64 } else { 2 };
+            assert!(n <= cap, "{name}: {n} allocations for {} packets", packets.len());
+            assert!(m.read_sound(&packets, packets.len() - 1).is_ok_and(|p| !p.is_empty()), "{name}: the last packet reads");
+        }
+    }
+
     /// ISSUES #692: a track whose packets decode without ever giving a picture is given up after
     /// `MAX_DRY` packets in a row (here 8, for this thread), not read to its end; a real track
     /// still gives every picture.
