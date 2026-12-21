@@ -405,6 +405,23 @@ pub fn input_channels(name: &str) -> [usize; 2] {
     }
 }
 
+/// The sound of an export: ready (a file's audio), or a session snapshot still to be mixed from
+/// `a` to `b` seconds at its rate (on the export's worker; ISSUES #631).
+pub enum ExportSound {
+    Ready(crate::audio::AudioData),
+    Mix(Box<crate::session::Mix>, u32, f64, f64),
+}
+
+impl ExportSound {
+    /// The sound itself (a session's is mixed now).
+    pub fn render(self) -> crate::audio::AudioData {
+        match self {
+            ExportSound::Ready(d) => d,
+            ExportSound::Mix(mix, rate, a, b) => crate::session::mixdown(&mix, rate, a, b),
+        }
+    }
+}
+
 /// A Revert to Saved on its way: file id, audio version at the start, the saved markers, answer.
 pub type RevertJob = (u64, u64, Option<Vec<crate::session::Marker>>, std::sync::mpsc::Receiver<Result<crate::audio::LoadedFile, String>>);
 
@@ -1158,7 +1175,15 @@ impl App {
 
     /// The sound from `a` to `b` seconds: the multitrack mixdown of that range, or that part of
     /// the open file.
+    #[cfg(test)]
     pub fn export_mix_audio_range(&mut self, a: f64, b: f64) -> Option<crate::audio::AudioData> {
+        self.export_sound(a, b).map(ExportSound::render)
+    }
+
+    /// What `export_mix_audio_range` would make, without making it: the file's audio there, or a
+    /// snapshot of the session to mix (cheap: the clips' audio is shared, not copied), so the
+    /// mixdown itself can run on a worker (ISSUES #631). None when there is no sound to export.
+    pub fn export_sound(&mut self, a: f64, b: f64) -> Option<ExportSound> {
         let (a, b) = (a.max(0.0), b.max(0.0));
         if (b - a).partial_cmp(&0.0005) != Some(std::cmp::Ordering::Greater) {
             return None;
@@ -1175,14 +1200,14 @@ impl App {
                 let files = &self.files;
                 let mut mix = s.snapshot(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
                 mix.metronome = None;
-                Some(crate::session::mixdown(&mix, s.rate, a, b))
+                Some(ExportSound::Mix(Box::new(mix), s.rate, a, b))
             }
             crate::app::Mode::Waveform => {
                 let d = &self.cur()?.data;
                 let n = d.frames();
                 let i0 = ((a * d.rate as f64).round() as usize).min(n);
                 let i1 = ((b * d.rate as f64).round() as usize).min(n).max(i0);
-                (i1 > i0).then(|| crate::audio::AudioData { rate: d.rate, ch: d.ch.iter().map(|c| c[i0..i1].to_vec()).collect() })
+                (i1 > i0).then(|| ExportSound::Ready(crate::audio::AudioData { rate: d.rate, ch: d.ch.iter().map(|c| c[i0..i1].to_vec()).collect() }))
             }
         }
     }
@@ -1235,8 +1260,10 @@ impl App {
         if (v1 - v0).partial_cmp(&0.001) != Some(std::cmp::Ordering::Greater) {
             return Err("The picture's To must come after its From.".into());
         }
+        // the sound is mixed by the export's worker: mixed here, a long session froze the window
+        // before the save dialog (ISSUES #631)
         let audio = self
-            .export_mix_audio_range(a0, a1)
+            .export_sound(a0, a1)
             .ok_or("There is no sound in that range: the sound's To must come after its From.")?;
         // MP4 or MOV, as the source when it is one (the picture is copied as it is)
         let ext = src
@@ -1276,7 +1303,7 @@ impl App {
 
     /// Writes the video on its own thread, with a progress window and Cancel; a message says
     /// where it went when it is done.
-    pub fn start_video_export(&mut self, src: std::path::PathBuf, audio: crate::audio::AudioData, out: std::path::PathBuf, start: f64, len: f64) {
+    pub fn start_video_export(&mut self, src: std::path::PathBuf, sound: ExportSound, out: std::path::PathBuf, start: f64, len: f64) {
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         let (tx, rx) = std::sync::mpsc::channel();
         let progress = std::sync::Arc::new(AtomicU32::new(0));
@@ -1284,6 +1311,11 @@ impl App {
         let (p, c, path) = (progress.clone(), cancel.clone(), out.clone());
         let spawned = std::thread::Builder::new().name("video-export".into()).spawn(move || {
             let set = |f: f64| p.store((f.clamp(0.0, 1.0) * 10_000.0) as u32, Ordering::Relaxed);
+            let audio = sound.render();
+            if c.load(Ordering::Relaxed) {
+                let _ = tx.send(Err(crate::video::MUX_CANCELLED.to_string()));
+                return;
+            }
             let r = crate::video::mux_audio_with(&src, &audio, &path, start, len, &set, &c).map(|_| path);
             let _ = tx.send(r);
         });

@@ -3324,6 +3324,8 @@ pub fn match_clip_loudness(
 }
 
 pub fn mixdown(mix: &Mix, rate: u32, a: f64, b: f64) -> AudioData {
+    #[cfg(test)]
+    MIXDOWNS.with(|c| c.set(c.get() + 1));
     let mut r = MixRender::new(mix, rate, a, b);
     while !r.step(mix, usize::MAX) {}
     r.finish()
@@ -3479,4 +3481,11 @@ mod binary_lane_tests {
         let m = track_mix_auto(&t, 0);
         assert!(m.rack_in.len() > env.len());
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whole mixdowns made on this thread (the tests check the window's thread makes none for an
+    /// export that has a worker; ISSUES #631).
+    pub static MIXDOWNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

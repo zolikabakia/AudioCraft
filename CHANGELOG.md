@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.45 (2026-12-21)
+
+### Fixed
+- **Export Video with Mix** mixes the session in the background with its progress window, so a
+  long session no longer freezes AudioCraft before the export starts (ISSUES #631).
+
 ## 0.36.44 (2026-12-21)
 
 ### Fixed

@@ -878,8 +878,11 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     let _ = std::fs::remove_file(dir.join("my video.mp4"));
     h.app.extra.test_save_path = Some(out);
     let r = find_all_named(&mut h, "Export...").into_iter().next().expect("the Export button");
+    // the session is mixed by the export's worker, not on the window's thread (ISSUES #631)
+    let mixed_before = crate::session::MIXDOWNS.with(|c| c.get());
     h.click(r.center());
     h.frames(2);
+    assert_eq!(crate::session::MIXDOWNS.with(|c| c.get()), mixed_before, "no mixdown on the window's thread");
     assert!(h.app.extra.video_export.is_some() || matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "the export started");
     let mut saw_progress = false;
     let start = std::time::Instant::now();

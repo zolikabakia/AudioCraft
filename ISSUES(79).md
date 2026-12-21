@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 32 open, 11 fixed in part, 36 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 31 open, 11 fixed in part, 37 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -43,7 +43,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed | 2026-12-09 | 2026-12-21 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Fixed | 2026-12-09 | 2026-12-21 |
-| 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
+| 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Fixed | 2026-12-09 | 2026-12-21 |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 755 | Interface | Medium | Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert | Fixed | 2026-12-20 | 2026-12-20 |
@@ -440,9 +440,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** set the note only for Copy/Cut from the keyboard or the Edit menu. **Test:** Copy to New leaves the system clipboard unchanged.
 
-### - [ ] 631. Export Video with Mix freezes the window while it mixes the session (Low)
+### - [x] 631. Export Video with Mix freezes the window while it mixes the session (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.45: Export Video with Mix takes only a snapshot of the session on the window's thread (`export_sound`: the clips' audio shared, not copied; the range and loading media checked) and its worker mixes it (`ExportSound::render`) before writing the video (a Cancel during the mix stops it). Test: `a_video_export_from_its_window_writes_the_file_and_says_where` (its checks kept; also: a test-only count of mixdowns on the window's thread doesn't move while Export is clicked)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the sound mixed in `export_video_range` again → the test fails at "no mixdown on the window's thread"
 - **Found:** 2026-12-09, commit `84fa68f5` (medium `/code-review` of part 6: app.rs, dialogs.rs, panels.rs, menus.rs, extras.rs, keys.rs in full)
 - **Re-checked:** 2026-12-17, still present (`export_mix_audio_range` on the UI thread) (high review of part 6)
 
