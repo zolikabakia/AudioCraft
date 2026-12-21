@@ -161,6 +161,34 @@ fn secs(v: i64, scale: f64) -> f64 {
     if scale > 0.0 { v as f64 / scale } else { 0.0 }
 }
 
+/// The order an MP4's tracks are looked at: the enabled ones first (a disabled track, such as
+/// chapter pictures before the main one, was shown and exported instead; ISSUES #701).
+fn mp4_track_order(file: &craft_media::isobmff::Mp4File) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..file.tracks.len()).collect();
+    order.sort_by_key(|i| !file.tracks[*i].enabled);
+    order
+}
+
+/// An MP4 track's codec parameters, with the picture size from its header when they lack one.
+fn mp4_params(t: &craft_media::isobmff::Track) -> CodecParams {
+    let params = t.codec_params();
+    if t.kind == craft_media::isobmff::TrackKind::Video && params.width.is_none() {
+        params.with_size(t.width, t.height)
+    } else {
+        params
+    }
+}
+
+/// The picture track of an MP4 that the preview shows and Export Video with Mix copies: the
+/// first one CraftLibs decodes, enabled tracks first, or else the first picture track in that
+/// order (a picture copied needs no decoding). The export took the first picture track there
+/// was (ISSUES #701).
+pub fn mp4_picture_track(file: &craft_media::isobmff::Mp4File) -> Option<usize> {
+    let pictures: Vec<usize> =
+        mp4_track_order(file).into_iter().filter(|i| file.tracks[*i].kind == craft_media::isobmff::TrackKind::Video).collect();
+    pictures.iter().copied().find(|i| picture_decodable(&mp4_params(&file.tracks[*i]))).or(pictures.first().copied())
+}
+
 /// Whether CraftLibs can decode these pictures: Theora through its own decoder, the rest
 /// through craft-video's `TrackDecoder`.
 fn picture_decodable(p: &CodecParams) -> bool {
@@ -243,21 +271,17 @@ impl Movie {
         use craft_media::isobmff::{self, TrackKind};
         let file = isobmff::open(&*src).map_err(|e| MovieError::Failed(format!("The {container} file could not be read: {e}")))?;
         let duration = secs(file.duration as i64, file.timescale as f64);
-        let tracks: Vec<(bool, Track, String)> = file
-            .tracks
-            .iter()
-            .enumerate()
+        // enabled tracks first, as `mp4_picture_track` (the export) takes them (ISSUES #701)
+        let tracks: Vec<(bool, Track, String)> = mp4_track_order(&file)
+            .into_iter()
+            .map(|i| (i, &file.tracks[i]))
             .filter(|(_, t)| matches!(t.kind, TrackKind::Video | TrackKind::Audio))
             .map(|(i, t)| {
                 // a leading media edit (the encoder's delay) moves the pictures back to 0
                 let shift = edit_shift(t.edits.iter().map(|e| e.media_time), t.samples.iter().map(|s| s.pts));
                 let scale = t.timescale as f64;
                 let samples = t.samples.iter().map(|s| Sample { pts: secs(s.pts.saturating_sub(shift), scale), key: s.is_sync }).collect();
-                let mut params = t.codec_params();
-                if t.kind == TrackKind::Video && params.width.is_none() {
-                    params = params.with_size(t.width, t.height);
-                }
-                (t.kind == TrackKind::Video, Track { index: i, params, samples }, String::new())
+                (t.kind == TrackKind::Video, Track { index: i, params: mp4_params(t), samples }, String::new())
             })
             .collect();
         let mut m = Self::empty(src, Store::Mp4(Box::new(file)));

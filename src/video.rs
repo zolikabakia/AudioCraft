@@ -620,7 +620,7 @@ pub const MUX_CANCELLED: &str = "cancelled";
 /// 36). `progress` hears 0..1; `cancel` stops it with the half-written file removed.
 #[allow(clippy::too_many_arguments)]
 pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, len: f64, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
-    use craft_media::isobmff::{self, TrackKind};
+    use craft_media::isobmff;
     if audio.frames() == 0 {
         return Err("There is no sound to put under the video.".into());
     }
@@ -635,7 +635,9 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
     let file = isobmff::open(&src).map_err(|_| {
         "Export Video with Mix copies the picture of an MP4 or MOV video; this video is in another container. Convert it to MP4 first (File > Convert Unsupported Files), or export the mix as audio.".to_string()
     })?;
-    let (vi, vt) = file.tracks.iter().enumerate().find(|(_, t)| t.kind == TrackKind::Video).ok_or("The video has no picture track to copy.")?;
+    // the picture track the preview shows (ISSUES #701: the first one there was)
+    let vi = crate::movie::mp4_picture_track(&file).ok_or("The video has no picture track to copy.")?;
+    let vt = &file.tracks[vi];
     if vt.samples.is_empty() || vt.entries.is_empty() {
         return Err("The video's picture track is empty.".into());
     }
@@ -1413,6 +1415,56 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         let _ = shared_movie(&p);
         assert_eq!(MOVIE_OPENS.load(Ordering::Relaxed) - before, 2, "a changed file is opened again");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #701: a video whose first picture track is disabled (a short one here, as chapter
+    /// pictures are) and whose second is the main one: the preview shows the second, and Export
+    /// Video with Mix copies that same one (it copied the first there was).
+    #[test]
+    fn issue701_the_export_copies_the_track_the_preview_shows() {
+        use craft_media::isobmff;
+        let d = temp("two-pictures");
+        let srcf = craft_media::FileReader::open(&fixture("h264-aac.mp4")).unwrap();
+        let file = isobmff::open(&srcf).unwrap();
+        let vi = file.tracks.iter().position(|t| t.kind == isobmff::TrackKind::Video).unwrap();
+        let vt = &file.tracks[vi];
+        let all = vt.samples.len();
+        assert!(all > 20, "(enough pictures: {all})");
+        // two picture tracks of the same pictures: the first holds 10, the second all of them
+        let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), isobmff::WriterOptions::new(isobmff::Brand::Mp4)).unwrap();
+        let mut ids = vec![];
+        for n in [10, all] {
+            ids.push((w.add_track(isobmff::TrackConfig::new(vt.entries[0].clone(), vt.timescale)).unwrap(), n));
+        }
+        for (id, n) in &ids {
+            for i in 0..*n {
+                let s = &vt.samples[i];
+                let data = file.read_sample(&srcf, vi, i).unwrap();
+                let cto = i32::try_from(s.pts.saturating_sub(s.dts)).unwrap_or(0);
+                w.write_sample(*id, isobmff::WriteSample { data: &data, duration: s.duration, composition_offset: cto, is_sync: s.is_sync }).unwrap();
+            }
+        }
+        let mut bytes = w.finish_faststart().unwrap().into_inner();
+        // the first track disabled: its `tkhd` flags (version byte, then three flag bytes)
+        let at = bytes.windows(4).position(|x| x == b"tkhd").expect("a track header");
+        bytes[at + 7] &= !1;
+        let video = d.join("chapters-first.mp4");
+        std::fs::write(&video, &bytes).unwrap();
+        let back = craft_media::FileReader::open(&video).unwrap();
+        let parsed = isobmff::open(&back).unwrap();
+        assert!(!parsed.tracks[0].enabled && parsed.tracks[1].enabled, "(the first is disabled)");
+        // the preview's track
+        let m = Movie::open(&video).expect("opens");
+        assert_eq!(m.video.as_ref().map(|t| t.samples.len()), Some(all), "the preview shows the enabled track");
+        // the export's
+        let out = d.join("out.mp4");
+        let mix = AudioData::new(48000, 2, 48000);
+        mux_audio_with(&video, &mix, &out, 0.0, 0.0, &|_| {}, &AtomicBool::new(false)).expect("exported");
+        let o = craft_media::FileReader::open(&out).unwrap();
+        let of = isobmff::open(&o).unwrap();
+        let pic = of.tracks.iter().find(|t| t.kind == isobmff::TrackKind::Video).expect("a picture track");
+        assert_eq!(pic.samples.len(), all, "the export copies the track the preview shows");
         let _ = std::fs::remove_dir_all(&d);
     }
 

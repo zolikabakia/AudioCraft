@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.63 (2026-12-21)
+
+### Fixed
+- **Videos with more than one picture track**: the preview shows, and Export Video with Mix copies, the same one, skipping a disabled track such as chapter pictures (ISSUES #701).
+
 ## 0.36.62 (2026-12-21)
 
 ### Fixed
