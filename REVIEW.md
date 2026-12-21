@@ -159,6 +159,10 @@ Cycle 3, 2026-12-21 (the last): one builder session (0.36.47-0.36.55) marked 11 
 
 Review of the builder's cycle-3 changes (`680bc0a0..f304581c`), medium `/code-review` by parts as a diff, 2026-12-21: part 1 (audio engine and effects, `dsp.rs`) item 781; part 2 (files: `filecmds`, `extras`, `peakcache`, `video`, `movie`, `converter`, `ffmpeg`) items 782-784; part 3 (tests and CI) nothing important; network and MCP had no changes. All four came back after a fix (the rests of #765, #695, #766 and #694, which are now Fixed in part): marked and left out of the next fix run.
 
+Fix run 4, 2026-12-21: one builder session (started by another review session, 0.36.56-0.36.66) marked 29 items Fixed; validated in two copies of main at `1c9eeaaa` by this review session (two helpers, one undo at a time): 18 by a mutation at the real call site, #509 with its Windows call by reading, #779 and #726 by reading, #589 by its new CI job (tests-windows passed, 1020 tests): 21 moved to FIXED.md. #691 and #774 fall short (a case with no test): Fixed in part.
+
+Review of the fix run (`3f47dda1..1c9eeaaa`), medium `/code-review` by parts, by the other review session, 2026-12-21: network and startup 785-789, files 790, interface 791-794, tests, CI and scripts 795. All came back after a fix (the rests of #767, #769, #768, #701, #461 and #510, now Fixed in part): marked and left out of the next fix run. #795 leaves GitHub's Linux tests job red (one test), which skips the release.
+
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
 
