@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 49 open, 14 fixed in part, 16 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 47 open, 14 fixed in part, 18 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -16,10 +16,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Fixed | 2026-12-20 | 2026-12-20 |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Fixed | 2026-12-08 | 2026-12-21 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
+| 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Fixed | 2026-12-09 | 2026-12-21 |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Fixed | 2026-12-09 | 2026-12-21 |
-| 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
+| 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Fixed | 2026-12-14 | 2026-12-21 |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 750 | MCP | Medium | get_changes reports a Multitrack edit that never happened when the session is touched without a new step | Fixed | 2026-12-20 | 2026-12-20 |
@@ -154,9 +154,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-### - [ ] 506. A file double-clicked while AudioCraft closes can be lost (Low)
+### - [x] 506. A file double-clicked while AudioCraft closes can be lost (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.35: the listener has a closing flag (`serve_with`), which `instance::forget` sets as AudioCraft closes; from then on every hand-over and ping is answered "no", so the new start opens its files itself. Test: `instance::tests::a_closing_listener_takes_no_files`
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the flag ignored → the test fails at "refused while closing"
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
@@ -186,9 +188,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** skip `is_dir()` and `set_directory` when `library::foreign_share` is true. **Test:** none (a file dialog; code review).
 
-### - [ ] 675. A program that answers one byte at a time can hold a new start for minutes (the rest of #354) (Low)
+### - [x] 675. A program that answers one byte at a time can hold a new start for minutes (the rest of #354) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.35: a new start reads the running AudioCraft's answers against a deadline (`short_line`, as the listener's `read_line_by` does), not with a timeout per read. Test: `instance::tests::a_trickling_answer_is_given_up_in_time` (a listener answering one byte every 400 ms: `alive()` gives up in about half a second)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the HEAD code (a timeout per read) → the test fails ("given up in time: 102.11 s")
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
 `src/instance.rs:154` (`short_line`) reads up to 256 bytes with a timeout per read, not a deadline (the listener got one in REVIEW item 28). A program on the recorded port that sends a byte every 1.4 s holds `hand_over` about 6 minutes and `alive()` in `claim` about 2. #354 as written is gone since #505's challenge.

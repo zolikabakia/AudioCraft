@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.35 (2026-12-21)
+
+### Fixed
+- **Opening a file while AudioCraft runs**: a program answering one byte at a time on the
+  recorded port can no longer hold the new start for minutes (ISSUES #675), and a file
+  double-clicked while AudioCraft is closing opens in a new window instead of being lost (#506).
+
 ## 0.36.34 (2026-12-21)
 
 ### Fixed

@@ -9,7 +9,7 @@
 //! that fails (no AudioCraft running, an old one that does not listen, a stale file) simply
 //! starts AudioCraft as before.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -120,10 +120,31 @@ fn hello_of(line: &str) -> Option<String> {
 }
 
 /// One short answer line from `s` (at most `max` bytes, before its read timeout).
-fn short_line(s: &TcpStream, max: usize) -> String {
-    let mut answer = String::new();
-    let _ = BufReader::new(s.take(max as u64)).read_line(&mut answer);
-    answer
+fn short_line(s: &TcpStream, max: usize, deadline: Instant) -> String {
+    // read against a deadline, not a timeout per read: a program answering one byte at a time
+    // held a new start for minutes (ISSUES #675)
+    let mut buf: Vec<u8> = Vec::new();
+    let mut piece = [0u8; 256];
+    let mut r = s;
+    while buf.len() < max {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        let _ = s.set_read_timeout(Some(left));
+        let want = (max - buf.len()).min(piece.len());
+        match r.read(&mut piece[..want]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&piece[..n]);
+                if let Some(i) = buf.iter().position(|b| *b == b'\n') {
+                    buf.truncate(i + 1);
+                    break;
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
 /// The answer that proves the listener is the AudioCraft that wrote `instance.json`: "ok" and
@@ -153,15 +174,13 @@ fn ask(info: &serde_json::Value, line: &str, wait: Duration) -> bool {
     if s.write_all(hello_line(&nonce).as_bytes()).is_err() {
         return false;
     }
-    let _ = s.set_read_timeout(Some(wait.max(Duration::from_millis(500))));
-    if short_line(&s, 256) != proof_line(proof, &nonce) {
+    if short_line(&s, 256, Instant::now() + wait.max(Duration::from_millis(500))) != proof_line(proof, &nonce) {
         return false;
     }
-    let _ = s.set_read_timeout(Some(ANSWER));
     if s.write_all(line.as_bytes()).is_err() {
         return false;
     }
-    short_line(&s, 256) == ok_line(proof)
+    short_line(&s, 256, Instant::now() + ANSWER) == ok_line(proof)
 }
 
 /// Hand `files` to the AudioCraft already running. True when it took them (this start can
@@ -213,7 +232,25 @@ fn alive(info: &serde_json::Value) -> bool {
 /// its request, at most `MAX_CONNECTIONS` at once (more are told "no", and their start opens on
 /// its own). Paths go to `tx` only once "ok" was written: a start that gave up never has its
 /// files opened here too (REVIEW item 74). `wake` is called for each.
+#[cfg(test)]
 fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<PathBuf>>, wake: Arc<dyn Fn() + Send + Sync>) {
+    serve_with(listener, token, proof, tx, wake, Arc::new(std::sync::atomic::AtomicBool::new(false)));
+}
+
+/// This AudioCraft's listener's closing flag: `forget` sets it, and from then on every hand-over
+/// is answered "no" (ISSUES #506).
+static CLOSING: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> = std::sync::Mutex::new(None);
+
+/// `serve`, answering "no" to everything once `closing` is set: a start that read the record just
+/// before AudioCraft closed was told "ok", and its files went where nobody reads (ISSUES #506).
+fn serve_with(
+    listener: TcpListener,
+    token: String,
+    proof: String,
+    tx: Sender<Vec<PathBuf>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    closing: Arc<std::sync::atomic::AtomicBool>,
+) {
     let active = Arc::new(AtomicUsize::new(0));
     let (token, proof) = (Arc::new(token), Arc::new(proof));
     let mut errors = 0u32;
@@ -234,7 +271,7 @@ fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<Pat
             continue;
         }
         active.fetch_add(1, Ordering::Relaxed);
-        let (tx, wake, mine, token, proof) = (tx.clone(), wake.clone(), active.clone(), token.clone(), proof.clone());
+        let (tx, wake, mine, token, proof, closing) = (tx.clone(), wake.clone(), active.clone(), token.clone(), proof.clone(), closing.clone());
         let spawned = std::thread::Builder::new().name("open-files-conn".into()).spawn(move || {
             // the slot comes back however this ends: a panic in here (the wake-up on a window
             // being torn down) kept it, and after four every hand-over was told "no" (ISSUES #382)
@@ -256,6 +293,8 @@ fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<Pat
                     None
                 };
             }
+            // closing: nothing is taken any more, not even a ping (the new start opens its files)
+            let line = line.filter(|_| !closing.load(Ordering::Relaxed));
             match line.as_deref().and_then(|l| parse(l, &token)) {
                 Some(Request::Open(paths)) => {
                     if s.write_all(ok_line(&proof).as_bytes()).is_ok() && tx.send(paths).is_ok() {
@@ -436,7 +475,9 @@ fn start_at_with(
     }
     // no thread to serve: the record goes again (it named a listener that never answers, so
     // every later start waited for it; ISSUES #381)
-    if spawn(Box::new(move || serve(listener, token, proof, tx, wake))).is_err() {
+    let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(closing.clone());
+    if spawn(Box::new(move || serve_with(listener, token, proof, tx, wake, closing))).is_err() {
         forget_at(path);
         return Err(Claimed::Failed);
     }
@@ -469,6 +510,10 @@ pub fn undelivered() -> Vec<PathBuf> {
 
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
 pub fn forget() {
+    // the listener answers "no" from now on: this AudioCraft takes no more files (ISSUES #506)
+    if let Some(c) = CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+        c.store(true, Ordering::Relaxed);
+    }
     if let Some(p) = info_path() {
         forget_at(&p);
     }
@@ -490,6 +535,7 @@ fn forget_at(p: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader};
 
     #[test]
     fn listening_before_the_window_takes_files_and_wakes_it_later() {
@@ -582,6 +628,49 @@ mod tests {
         assert_eq!(crate::prefs::config_dir_from(&env(&[("APPDATA", "rel")])), None, "nor a relative APPDATA");
         let leaked: &'static [(&'static str, &'static str)] = Box::leak(vec![("APPDATA", "rel"), ("HOME", home)].into_boxed_slice());
         assert_eq!(crate::prefs::config_dir_from(&env(leaked)), Some(PathBuf::from(home).join(".config").join("AudioCraft")), "a relative APPDATA gives way to an absolute HOME");
+    }
+
+    /// ISSUES #675: a program on the recorded port that answers one byte at a time can't hold a
+    /// new start: the answer is read against a deadline, not a timeout per read.
+    #[test]
+    fn a_trickling_answer_is_given_up_in_time() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let _ = read_line_by(&s, Instant::now() + Duration::from_secs(2));
+                for _ in 0..300 {
+                    if s.write_all(b"p").is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+            }
+        });
+        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-3" });
+        let start = Instant::now();
+        assert!(!alive(&info), "a trickle is no AudioCraft");
+        assert!(start.elapsed() < Duration::from_secs(2), "given up in time: {:?}", start.elapsed());
+    }
+
+    /// ISSUES #506: once this AudioCraft is closing (its listener's flag set, as `forget` does), a
+    /// hand-over is refused, so the new start opens its files itself.
+    #[test]
+    fn a_closing_listener_takes_no_files() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let c = closing.clone();
+        std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-4".into(), tx, Arc::new(|| {}), c));
+        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-4" });
+        let f = std::env::temp_dir().join("w.sesx");
+        assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open)");
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        closing.store(true, Ordering::Relaxed);
+        assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "refused while closing");
+        assert!(!alive(&info), "and not counted as running");
+        assert!(rx.try_recv().is_err(), "nothing was taken");
     }
 
     /// The listener and the hand-over talk over this computer only.
