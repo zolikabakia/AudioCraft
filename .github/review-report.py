@@ -2,7 +2,10 @@
 """Turn `cargo clippy --message-format=json` and `cargo audit --json` output into a Markdown
 fix list for this project's own code (vendor/ is skipped).
 
-    python review-report.py clippy.json [audit.json] > report.md
+    python review-report.py clippy.json [audit.json [full.md]] > report.md
+
+The report printed is cut to fit a GitHub issue; `full.md`, when given, gets the whole list (the
+workflow uploads it as the run's `review-report` artifact; ISSUES #583).
 """
 import collections
 import glob
@@ -130,22 +133,35 @@ def main():
     order = {c: k for k, c in enumerate(rank)}
     items.sort(key=lambda i: (i["level"] != "error", order[i["code"]], i["file"], i["line"]))
     url = f"https://github.com/{repo}/blob/{os.environ.get('GITHUB_SHA', 'main')}" if repo else ""
-    cur, body, cut = None, [], 0
-    for i in items:
-        if i["code"] != cur:
+    full = sys.argv[3] if len(sys.argv) > 3 else None
+
+    def listed(limit):
+        """The items under their lint's heading, and how many did not fit `limit` characters
+        (None: all). A heading comes only with an item under it: one added before a cut item
+        stayed empty (ISSUES #583)."""
+        cur, body, cut = None, [], 0
+        for i in items:
+            loc = f"{i['file']}:{i['line']}"
+            link = f"[{loc}]({url}/{i['file']}#L{i['line']})" if url else f"`{loc}`"
+            line = f"- [ ] {link}: {i['msg']}" + (f" (fix: {i['fix']})" if i["fix"] else "")
+            add = ([f"\n### `{i['code']}`\n"] if i["code"] != cur else []) + [line]
+            if limit is not None and sum(map(len, out)) + sum(map(len, body)) + sum(map(len, add)) > limit:
+                cut += 1
+                continue
             cur = i["code"]
-            body.append(f"\n### `{cur}`\n")
-        loc = f"{i['file']}:{i['line']}"
-        link = f"[{loc}]({url}/{i['file']}#L{i['line']})" if url else f"`{loc}`"
-        line = f"- [ ] {link}: {i['msg']}" + (f" (fix: {i['fix']})" if i["fix"] else "")
-        if sum(map(len, out)) + sum(map(len, body)) + len(line) > LIMIT:
-            cut += 1
-            continue
-        body.append(line)
-    out += body
+            body += add
+        return body, cut
+
+    body, cut = listed(LIMIT)
+    if full:
+        with open(full, "w", encoding="utf-8") as f:
+            f.write("\n".join(out + listed(None)[0]) + "\n")
     if cut:
-        out += ["", f"... and {cut} more (full list in the run's `review-report` artifact)."]
-    print("\n".join(out))
+        where = f"the run's `review-report` artifact, `{os.path.basename(full)}`" if full else "the Review workflow's run"
+        out_cut = out + body + ["", f"... and {cut} more (full list in {where})."]
+    else:
+        out_cut = out + body
+    print("\n".join(out_cut))
 
 
 if __name__ == "__main__":

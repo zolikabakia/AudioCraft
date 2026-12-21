@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 37 open, 12 fixed in part, 10 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 36 open, 12 fixed in part, 11 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -59,7 +59,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Open | 2026-12-21 |  |
 | 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
-| 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
+| 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Fixed | 2026-12-09 | 2026-12-21 |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
@@ -633,9 +633,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ## CI (2: 2 Low)
 
-### - [ ] 583. The cut fix list points to an artifact that holds the same cut list (Low)
+### - [x] 583. The cut fix list points to an artifact that holds the same cut list (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.55: `.github/review-report.py` takes a third argument, a file it writes the whole uncut list to; the Review workflow passes `review-report-full.md` and uploads it with `review-report.md` as the `review-report` artifact, and the cut note names that file. In the cut list a lint's heading is added only together with an item under it that fits, so no empty sections are left after the cut.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: no CI test (as the issue says). Checked locally with 455 made-up findings of three kinds: the script before the change printed an empty `clippy::too_many_lines` section and pointed at the artifact holding the same cut list; after it the cut list has no empty section, ends "... and 282 more (full list in the run's `review-report` artifact, `full.md`)", and the full file holds all 455 items under all three headings.
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 

@@ -52,12 +52,15 @@ jobs:
         run: cargo audit --json > audit.json || true
       - name: Write the report
         run: |
-          python3 .github/review-report.py clippy.json audit.json > review-report.md
+          python3 .github/review-report.py clippy.json audit.json review-report-full.md > review-report.md
           cat review-report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: review-report
-          path: review-report.md
+          # the report as the issue shows it (cut to fit), and the whole list (ISSUES #583)
+          path: |
+            review-report.md
+            review-report-full.md
       - name: Fail when clippy did not run
         run: |
           if grep -q "clippy did not run" review-report.md; then

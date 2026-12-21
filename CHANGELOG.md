@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.55 (2026-12-21)
+
+### Fixed
+- **Automated review on GitHub**: the fix list cut to fit its issue now points to the whole list,
+  uploaded with the run, and no longer shows empty sections after the cut (ISSUES #583).
+
 ## 0.36.54 (2026-12-21)
 
 ### Fixed
