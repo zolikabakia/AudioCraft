@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.56 (2026-12-21)
+
+### Fixed
+- **Tests**: the save-format half of Revert to Saved's "edited meanwhile" check, the decoder version probe's size cap, the Graphic Phase Shifter's range switch, the preferences and workspaces loading, the speed benchmark's file names and Close Unused Media's undo-step files are now each tested where AudioCraft uses them (ISSUES #737, #771, #510, #536, #562, #566, #604, #619).
+
 ## 0.36.55 (2026-12-21)
 
 ### Fixed

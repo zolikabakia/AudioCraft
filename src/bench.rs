@@ -132,18 +132,18 @@ pub fn with_suffix(out: &std::path::Path, ext: &str) -> std::path::PathBuf {
 
 /// `audiocraft --bench OUT`: measure, print the table, write `OUT.md` and `OUT.tsv`.
 pub fn run(out: Option<&std::path::Path>) -> Result<String, String> {
-    let e = effects();
-    let o = offline();
+    run_with(out, || (effects(), offline()))
+}
+
+/// `run` with the measuring given (the tests give rows made up, measuring takes minutes): the
+/// table, and `OUT.md` and `OUT.tsv` written with the name kept as given (ISSUES #566).
+pub(crate) fn run_with(out: Option<&std::path::Path>, measure: impl FnOnce() -> (Vec<Row>, Vec<Row>)) -> Result<String, String> {
+    let (e, o) = measure();
     let md = markdown(&e, &o);
     if let Some(out) = out {
         let tsv = format!("# {}\n{}{}", machine(), tsv(&e), tsv(&o));
-        write_results(out, &md, &tsv)?;
+        crate::audio::write_atomic(&with_suffix(out, "md"), md.as_bytes())?;
+        crate::audio::write_atomic(&with_suffix(out, "tsv"), tsv.as_bytes())?;
     }
     Ok(md)
-}
-
-/// Write a bench run's table as `OUT.md` and `OUT.tsv` (the name kept as given).
-pub(crate) fn write_results(out: &std::path::Path, md: &str, tsv: &str) -> Result<(), String> {
-    crate::audio::write_atomic(&with_suffix(out, "md"), md.as_bytes())?;
-    crate::audio::write_atomic(&with_suffix(out, "tsv"), tsv.as_bytes())
 }

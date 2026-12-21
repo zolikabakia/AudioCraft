@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 40 open, 15 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 39 open, 8 fixed in part, 8 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -17,7 +17,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-21 |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Open | 2026-12-21 |  |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
 | 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Open | 2026-12-21 |  |
@@ -28,17 +28,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
-| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed | 2026-12-09 | 2026-12-21 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Fixed | 2026-12-21 | 2026-12-21 |
 | 782 | Files: open, import, export | Low | Convert Preview after Save As (or closing) the video's sound imports the sound a second time | Open | 2026-12-21 |  |
 | 784 | Files: open, import, export | Low | A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker | Open | 2026-12-21 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
-| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-21 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
-| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
-| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-21 |
+| 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed | 2026-12-09 | 2026-12-21 |
 | 772 | Interface | Low | Stop or closing Generate Speech still lets the preview being made play (the rest of #755) | Open | 2026-12-21 |  |
 | 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Open | 2026-12-21 |  |
 | 775 | Interface | Low | #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) | Open | 2026-12-21 |  |
@@ -47,7 +47,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Open | 2026-12-18 |  |
+| 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Fixed | 2026-12-18 | 2026-12-21 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
@@ -57,7 +57,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
-| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-21 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -145,7 +145,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 510. A decoder probed for its version can fill memory (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: the test also runs the version probe itself (`ffmpeg::probe_version`) on a decoder script (`.cmd` on Windows, `sh` on Unix, as #378's test does; never a fake program) that prints about 121 KB for `-version` and exits: the answer is at most `VERSION_OUTPUT_CAP`. Test: `issue510_version_output_is_read_up_to_a_cap`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `VERSION_OUTPUT_CAP` -> `usize::MAX` at the call in `probe_version` (ffmpeg.rs:177) the test fails at "read up to the cap: 121200 bytes"; with the fix it passes.
 - **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
 - **Note:** earlier check, 2026-12-16: mutation: `read_capped` without its cap → `issue510_version_output_is_read_up_to_a_cap` never ends (killed after 30 s)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
@@ -258,7 +260,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 604. Close Unused Media keeps files that undo steps use without saying so (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed, so it is written again: the test also adds a clip of another file, records an undo step (`session_push`), deletes the clip, records again and runs Close Unused Media with no copied clip: the file is kept and the status names it. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the `self.session_hist` source of `later` in `kept_for_undo` -> `std::iter::empty::<u64>()` the test fails at "and is named: Closed 0 unused files"; with the fix it passes.
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test also deletes a clip whose file only an undo step then uses and runs Close Unused Media: the file is kept and named. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
 - **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the `session_hist` source of `later` emptied → the test fails at "and is named: Closed 0 unused files"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
@@ -277,7 +281,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** the rest, 0.36.56: the save-format half now has its test: `issue412_revert_brings_back_the_sample_type` gained a case that chooses a save format (`AudioFile::choose_format(24, false)`, as Properties' Save Format does) while the revert reads: the format stays 24-bit, the audio is not reverted and the status says dropped; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `|| (f.bits, f.float) != job.format` removed from `poll_revert` the test fails at "the format chosen meanwhile stays"; with the fix it passes.
 - **Fixed:** 0.36.47: the revert snapshot also holds the markers and the save format (bits, float); when either changed during the read, the result is dropped and the status line says so ("Revert to Saved was dropped: the file was edited meanwhile") instead of throwing the change away quietly. Test: `issue412_revert_brings_back_the_sample_type` gained a case that adds a marker while the revert reads and checks the marker stays, the edit stays and the status says dropped.
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with the markers compare taken out of `poll_revert` the test fails at "the marker added meanwhile stays"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
@@ -321,7 +327,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 panel test was never committed (the commit holds no #536 change), so it is written again: the test draws the effect's settings panel (`Effect::ui`) headless with the range at 180° and a point at +300°: it reports a change and fits the point, and drawn again reports none. Test: `issue536_phase_range_switch_counts_as_a_change`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `ch |= fit_phase_points(points, *range360);` -> `let _ = fit_phase_points(..);` (dsp.rs:3729) the test fails at "the panel reports the change"; with the fix it passes.
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test draws the effect's settings panel (`Effect::ui`) with the range switched to 180° and a point at +300°: it reports a change and fits the point. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `let _ = fit_phase_points(..)` → the test fails at "the panel reports the change"
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
@@ -353,7 +361,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 562. preferences.json.bad is overwritten with the lossy text (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed (only `load_from` was), so it is written again: the test loads a preferences file that is no UTF-8 and has a field this build can't read through `prefs::load_from` (what `prefs::load` runs on the real file): the `.json.bad` copy holds the file's exact bytes. Test: `issue562_the_bad_copy_keeps_the_original_bytes`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `keep_original(p, &text);` in `load_from` replaced by the old write of `text` the test fails at "loading keeps the exact bytes"; with the fix it passes.
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `prefs::load`'s body is `load_from(path)` (load returns defaults in tests); the test loads a non-UTF-8 file with a field this build can't read. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
 - **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: the old write of the lossy text in `load_from` → the test fails at "loading keeps the exact bytes"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The preferences load keeps the file's own bytes in `.json.bad` (`prefs::keep_original`), not the text read from them.. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
@@ -364,7 +374,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed (only `load_from` was), so it is written again: the test writes a workspaces file with a weight of 1e30 and loads it through `Workspaces::load_from` (what `Workspaces::load` runs on the real file): the weight is repaired to 1 and a fixed-size weight kept. Test: `issue619_damaged_workspace_weights_are_repaired`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `w.repair_weights();` deleted from `load_from` the test fails at "repaired as it loads"; with the fix it passes.
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `Workspaces::load`'s body is `load_from(path)`; the test loads a file with huge weights. Test: `issue619_damaged_workspace_weights_are_repaired`
 - **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `w.repair_weights();` removed → the test fails (loaded: [1e30, 1e30, 0.18])
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): When workspaces load, every kept layout's group weights that are not finite or past 100,000 become 1, and such column sizes 260 (`Workspaces::repair_weights`); fixed-size (negative) weights stay.. Test: `issue619_damaged_workspace_weights_are_repaired`
@@ -474,9 +486,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** Refuse any word starting with `-`; move main's option loop into a pure `parse_args` and test that. **Test:** `optional_value(Some("-V"))` is None; `parse_args(["--bench", "--demo"])` keeps `--demo` a flag.
 
-### - [ ] 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
+### - [x] 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.56: the items left here get tests through their real call sites: #510 (the version probe on a decoder script), #536 (the effect's panel drawn), #562 and #619 (loading through `load_from`), #566 (the bench run with its measuring given), #604 (an undo step's file). The 0.36.15 round's tests for #536, #562, #566, #604 and #619 were never committed (that commit holds only the code side), which is why they still passed with their call sites undone; they are written again. Each now fails with the undo this item lists. Not done: #680, whose undo (`ARCH` -> "x86_64") can't be told apart on an x86_64 machine; it stays in its own item.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: each undo as listed above fails its item's test (see each item's note); the whole suite passes with the fixes.
 - **Note:** 2026-12-20, the fixer (not validated): items given a test through their real call site: #344 (0.36.13); #356, #373, #397, #409, #424, #432, #458, #501, #511, #544 (0.36.14); #516, #529, #532, #533, #536, #562, #566, #604, #619, #678, #696, #699, #730 (0.36.15). Left: #510 (needs a program that prints over 64 KB for `-version` and exits; tests may not start stand-in programs) and #680 (only differs on a non-x86_64 Linux)
 - **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: 25 of the 27 undos listed on 2026-12-18 left their item's test green, as did #730's drag call (#511 needed a static flag to compile); each item is back in this list as Fixed in part, see #737. #530 is proven after all (`issue665_a_played_fade_follows_the_smoothing_setting` fails). #523 could not be undone in a test (the file dialog can't run in one) and stays in FIXED.md, its call sites untested.
@@ -607,7 +621,9 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ### - [x] 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
 
-- **Status:** Fixed in part, see #737
+- **Status:** Fixed
+- **Fixed:** the rest (#737), 0.36.56: `bench::run` is `run_with(out, measure)` with the real measuring; the test runs `run_with` with made-up rows (measuring takes minutes) and the name `results-0.29.2`: both `results-0.29.2.md` and `.tsv` are written with the table and nothing under `results-0.29.*`. The writes are back inline in `run_with` (no `write_results`). Test: `issue566_bench_names_keep_their_dotted_parts`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with either `with_suffix(out, ..)` in `run_with` -> `out.with_extension(..)` the test fails at "results-0.29.2.md written" / "results-0.29.2.tsv written"; with the fix it passes.
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `bench::run` writes through `write_results`, which the test runs with a dotted name (a real run measures for minutes). Test: `issue566_bench_names_keep_their_dotted_parts`
 - **Note:** 2026-12-20: the fixer's own check, not a validation: mutation: `out.with_extension("md")` in `write_results` → the test fails at "the version's own files"
 - **Fixed:** 2026-12-13, 0.32.13: `bench::with_suffix` adds `.md`/`.tsv` to the name as given; the docs no longer promise a mixdown row. Test: `issue566_bench_names_keep_their_dotted_parts`

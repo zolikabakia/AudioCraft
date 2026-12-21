@@ -8759,6 +8759,17 @@ fn issue412_revert_brings_back_the_sample_type() {
     assert_eq!(f.markers.len(), markers + 1, "the marker added meanwhile stays");
     assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Amplify"), "and the audio is not reverted");
     assert!(h.app.status.contains("dropped"), "{}", h.app.status);
+    // a save format chosen while it reads (Properties' Save Format): kept, and the revert
+    // dropped with a message (the format half of ISSUES #771)
+    h.app.file_mut(id).unwrap().push("Normalize", data.clone());
+    h.app.exec("file.revert", &ctx).expect("reverting");
+    h.app.status.clear();
+    h.app.file_mut(id).unwrap().choose_format(24, false);
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.revert_job.is_none());
+    let f = h.app.file(id).unwrap();
+    assert_eq!((f.bits, f.float), (24, false), "the format chosen meanwhile stays");
+    assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Normalize"), "and the audio is not reverted");
+    assert!(h.app.status.contains("dropped"), "{}", h.app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -9019,6 +9030,17 @@ fn issue619_damaged_workspace_weights_are_repaired() {
     assert!(back.layout.left.iter().all(|g| g.weight.is_finite() && g.weight.abs() <= 100_000.0), "{:?}", back.layout.left.iter().map(|g| g.weight).collect::<Vec<_>>());
     assert_eq!(back.layout.left[0].weight, 1.0);
     assert_eq!(back.layout.bottom.last().map(|g| g.weight), Some(keep), "a fixed-size weight (negative points) is kept");
+    // through the workspaces' own load (`Workspaces::load` is `load_from` on the real file): a
+    // weight damaged in the file is repaired as it loads (ISSUES #737)
+    let dir = temp("issue619");
+    let p = dir.join("workspaces.json");
+    let mut w = crate::workspace::Workspaces::default();
+    w.layout.left[0].weight = 1e30;
+    std::fs::write(&p, serde_json::to_string(&w).unwrap()).unwrap();
+    let back = crate::workspace::Workspaces::load_from(&p, &std::sync::atomic::AtomicBool::new(false));
+    assert_eq!(back.layout.left[0].weight, 1.0, "repaired as it loads");
+    assert_eq!(back.layout.bottom.last().map(|g| g.weight), Some(keep), "and the fixed-size weight kept");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// ISSUES #620: Match Loudness measures again after an edit even if the new audio sits at the
@@ -9201,6 +9223,18 @@ fn issue602_604_a_copied_clips_file_is_kept_and_named() {
     h.app.paste(false);
     assert!(h.app.session.as_ref().unwrap().tracks[0].clips.is_empty(), "no silent clip");
     assert!(h.app.status.contains("no longer open"), "{}", h.app.status);
+    // a file only an undo step's clip plays (no copied clip): kept, and named (ISSUES #737:
+    // only the copied-clip half was reached)
+    h.app.clip_clipboard = None;
+    let d = AudioData { rate: 48000, ch: vec![vec![0.2; 4800]] };
+    let undo_fid = h.app.add_file("undo-only.wav".into(), None, d, 16, false, "Open");
+    h.app.session.as_mut().unwrap().tracks[0].clips.push(crate::session::Clip { id: 6, file_id: undo_fid, name: "undo-only".into(), ..clip.clone() });
+    h.app.session_push("Add Clip");
+    h.app.session.as_mut().unwrap().tracks[0].clips.clear();
+    h.app.session_push("Delete Clip");
+    h.app.finish_close_after(crate::filecmds::CloseAfter::Unused);
+    assert!(h.app.file(undo_fid).is_some(), "the file an undo step plays stays open");
+    assert!(h.app.status.contains("undo-only.wav"), "and is named: {}", h.app.status);
 }
 
 /// ISSUES #456: a time display picked from the Selection/View panel menu is kept in the
@@ -9333,6 +9367,14 @@ fn issue562_the_bad_copy_keeps_the_original_bytes() {
     let lossy = String::from_utf8_lossy(&bytes).into_owned();
     crate::prefs::keep_original(&p, &lossy);
     assert_eq!(std::fs::read(p.with_extension("json.bad")).unwrap(), bytes, "the exact bytes");
+    // through the preferences' own load (`prefs::load` is `load_from` on the real file): a file
+    // that is no UTF-8 with a field this build can't read keeps its exact bytes (ISSUES #737)
+    let q = dir.join("loaded.json");
+    let bytes = b"{\"show_tooltips\": false, \"zoom_factor\": \"\xff\xfe big\"}".to_vec();
+    std::fs::write(&q, &bytes).unwrap();
+    let prefs = crate::prefs::load_from(&q, &std::sync::atomic::AtomicBool::new(false));
+    assert!(!prefs.show_tooltips, "(the fields it can read are kept)");
+    assert_eq!(std::fs::read(q.with_extension("json.bad")).unwrap(), bytes, "loading keeps the exact bytes");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -9568,6 +9610,25 @@ fn issue536_phase_range_switch_counts_as_a_change() {
     assert!(fit_phase_points(&mut p, false), "a point at +300° is a change");
     assert_eq!(p, vec![(100.0, 180.0), (1000.0, -10.0)]);
     assert!(!fit_phase_points(&mut p, false), "already in range: no change");
+    // through the effect's own settings panel (`Effect::ui`), as the Effects Rack draws it: the
+    // range just switched to 180° with a point at +300° reports a change and fits the point
+    // (ISSUES #737: the panel was never drawn)
+    let mut e = crate::dsp::Effect::PhaseShifter {
+        left_deg: 0.0, right_deg: 0.0, freq: 1000.0, points: vec![(100.0, 300.0), (1000.0, -10.0)],
+        log: true, range360: false, channel: 0, fft: 4096,
+    };
+    let ctx = egui::Context::default();
+    let mut changed = vec![];
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| changed.push(e.ui(ui, 48000.0)));
+        });
+        out.textures_delta.clear();
+    }
+    assert_eq!(changed.first(), Some(&true), "the panel reports the change");
+    let crate::dsp::Effect::PhaseShifter { points, .. } = &e else { unreachable!() };
+    assert_eq!(points, &vec![(100.0, 180.0), (1000.0, -10.0)], "and fits the point");
+    assert_eq!(changed.get(1), Some(&false), "drawn again: no change");
 }
 
 /// ISSUES #418: after a feedback tail fades, the Flanger, Analog Delay and Phaser give no
@@ -9874,6 +9935,30 @@ fn issue510_version_output_is_read_up_to_a_cap() {
         true
     });
     assert_eq!(got, b"ffmpeg version 7.1\n", "a short answer is read whole");
+    // through the version probe itself: a decoder script that prints about 100 KB for
+    // `-version` and exits is read up to the cap, not whole (ISSUES #737: only `read_capped`
+    // was tested). A script, as #378's test uses; never a fake program
+    let base = temp("issue510");
+    let line = "ffmpeg version 9.9 ".to_string() + &"x".repeat(80);
+    #[cfg(windows)]
+    let exe = {
+        let p = base.join("chatty-ffmpeg.cmd");
+        std::fs::write(&p, format!("@for /l %%i in (1,1,1200) do @echo {line}\r\n@exit /b 0\r\n")).unwrap();
+        p
+    };
+    #[cfg(unix)]
+    let exe = {
+        use std::os::unix::fs::PermissionsExt as _;
+        let p = base.join("chatty-ffmpeg");
+        std::fs::write(&p, format!("#!/bin/sh\ni=0\nwhile [ $i -lt 1200 ]; do echo '{line}'; i=$((i+1)); done\nexit 0\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let v = crate::ffmpeg::probe_version(&exe, std::time::Duration::from_secs(20)).expect("it answered");
+    assert!(v.starts_with("ffmpeg version 9.9"), "(its answer: {:?})", &v[..v.len().min(40)]);
+    assert!(v.len() <= crate::ffmpeg::VERSION_OUTPUT_CAP, "read up to the cap: {} bytes", v.len());
+    assert!(v.len() > crate::ffmpeg::VERSION_OUTPUT_CAP / 2, "(the cap's worth came: {} bytes)", v.len());
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// ISSUES #566: `--bench results-0.29.2` writes `results-0.29.2.md`, not `results-0.29.md`.
@@ -9882,6 +9967,18 @@ fn issue566_bench_names_keep_their_dotted_parts() {
     let p = std::path::Path::new("bench/results-0.29.2");
     assert_eq!(crate::bench::with_suffix(p, "md"), std::path::PathBuf::from("bench/results-0.29.2.md"));
     assert_eq!(crate::bench::with_suffix(p, "tsv"), std::path::PathBuf::from("bench/results-0.29.2.tsv"));
+    // through the bench run itself (its measuring given: it takes minutes): both files keep the
+    // whole name as given, and nothing is written under the shortened one (ISSUES #737)
+    let dir = temp("issue566");
+    let row = |n: &str| crate::bench::Row { name: n.into(), from: "AudioCraft".into(), ran_ms: 1.0, built_ms: 0.5 };
+    let md = crate::bench::run_with(Some(&dir.join("results-0.29.2")), || (vec![row("Amplify")], vec![row("Normalize")])).expect("written");
+    assert!(md.contains("Amplify") && md.contains("Normalize"), "(the table)");
+    for ext in ["md", "tsv"] {
+        let f = dir.join(format!("results-0.29.2.{ext}"));
+        assert!(std::fs::read_to_string(&f).is_ok_and(|t| t.contains("Normalize")), "{} written", f.display());
+        assert!(!dir.join(format!("results-0.29.{ext}")).exists(), "not under the shortened name (.{ext})");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// ISSUES #568: an icon path with an exponent or compact arc flags reads as written.
