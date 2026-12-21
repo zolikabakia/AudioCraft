@@ -525,27 +525,7 @@ fn fetch_with_curl(b: &Build, archive: &Path, cancel: &AtomicBool, progress: &dy
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start the download (curl): {e}"))?;
-    let status = loop {
-        if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(CANCELLED.into());
-        }
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {}
-            // the status can't be read (on Unix, reaped elsewhere): an error, not a loop for
-            // ever (ISSUES #673)
-            Err(e) => {
-                let _ = child.kill();
-                return Err(format!("The download could not be followed (curl): {e}"));
-            }
-        }
-        let have = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
-        progress((have as f64 / b.size.max(1) as f64).min(0.99) as f32 * 0.9);
-        std::thread::sleep(std::time::Duration::from_millis(150));
-    };
-    if !status.success() {
+    if !follow_fetch(&mut child, b.size, archive, cancel, progress)? {
         let mut err = String::new();
         if let Some(mut e) = child.stderr.take() {
             let _ = std::io::Read::read_to_string(&mut e, &mut err);
@@ -554,6 +534,61 @@ fn fetch_with_curl(b: &Build, archive: &Path, cancel: &AtomicBool, progress: &dy
         return Err(if err.is_empty() { "The download failed (no internet connection, or the site did not answer).".into() } else { format!("The download failed: {err}") });
     }
     Ok(())
+}
+
+/// A running fetch as `follow_fetch` sees it: curl's process (the tests give a stand-in that
+/// writes the file, starting no program).
+trait FetchProcess {
+    /// Some(whether it succeeded) once it has ended.
+    fn poll(&mut self) -> std::io::Result<Option<bool>>;
+    fn kill(&mut self);
+    /// Waits for it to end after `kill`.
+    fn reap(&mut self);
+}
+
+impl FetchProcess for std::process::Child {
+    fn poll(&mut self) -> std::io::Result<Option<bool>> {
+        self.try_wait().map(|s| s.map(|s| s.success()))
+    }
+    fn kill(&mut self) {
+        let _ = std::process::Child::kill(self);
+    }
+    fn reap(&mut self) {
+        let _ = self.wait();
+    }
+}
+
+/// Follow a fetch writing `archive` until it ends (Ok(whether it succeeded)), telling `progress`
+/// of the bytes arrived. Stopped when cancelled, and once the file passes `size`, the build's
+/// pinned size: curl before 8.4 (Ubuntu 22.04, Debian 12) applies `--max-filesize` only when the
+/// server announces a length, and a stream without one wrote on until the time limit (ISSUES
+/// #677).
+fn follow_fetch(p: &mut dyn FetchProcess, size: u64, archive: &Path, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<bool, String> {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            p.kill();
+            p.reap();
+            return Err(CANCELLED.into());
+        }
+        match p.poll() {
+            Ok(Some(ok)) => return Ok(ok),
+            Ok(None) => {}
+            // the status can't be read (on Unix, reaped elsewhere): an error, not a loop for
+            // ever (ISSUES #673)
+            Err(e) => {
+                p.kill();
+                return Err(format!("The download could not be followed (curl): {e}"));
+            }
+        }
+        let have = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+        if size > 0 && have > size {
+            p.kill();
+            p.reap();
+            return Err(format!("The download was larger than the published size ({size} bytes) and was stopped: nothing was installed. Try again later, or use your own FFmpeg."));
+        }
+        progress((have as f64 / size.max(1) as f64).min(0.99) as f32 * 0.9);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
 }
 
 /// Check an FFmpeg the person chose: a full path to a file AudioCraft trusts (REVIEW 191: on
@@ -1635,6 +1670,61 @@ mod tests {
         let e = download_with(&b, &cancel, &progress, &local).expect_err("cancelled");
         assert_eq!(e, CANCELLED, "cancelled while unpacking");
         assert!(build_folder(&b).is_some_and(|f| !f.exists()), "nothing installed");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #677: a fetch that writes past the build's pinned size (a stream without a length,
+    /// which curl before 8.4 doesn't cap) is stopped, and nothing is installed; one that stays
+    /// within it is followed to its end. The stand-in writes the file; no program is started.
+    #[test]
+    fn issue677_a_download_past_its_pinned_size_is_stopped() {
+        struct Stream<'a> {
+            to: &'a Path,
+            polls: usize,
+            ends_after: usize,
+            killed: &'a std::cell::Cell<bool>,
+        }
+        impl FetchProcess for Stream<'_> {
+            fn poll(&mut self) -> std::io::Result<Option<bool>> {
+                use std::io::Write as _;
+                self.polls += 1;
+                if self.polls > self.ends_after {
+                    return Ok(Some(true));
+                }
+                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.to)?;
+                f.write_all(&[b'x'; 64 * 1024])?;
+                Ok(None)
+            }
+            fn kill(&mut self) {
+                self.killed.set(true);
+            }
+            fn reap(&mut self) {}
+        }
+        let d = temp("oversize");
+        // through `download` itself: the pinned size is 100 000 bytes, the stream goes on (it
+        // would end after 20 chunks, 1.3 MB, if nothing stopped it)
+        let b = Build { id: "test-issue677", name: "test", version: "0", licence: "", source: "", url: "https://example.invalid/ffmpeg.zip", sha256: "0000000000000000000000000000000000000000000000000000000000000000", size: 100_000 };
+        let killed = std::cell::Cell::new(false);
+        let seen = std::cell::RefCell::new(None);
+        let fetch = |b: &Build, to: &Path, cancel: &AtomicBool, progress: &dyn Fn(f32)| {
+            let mut s = Stream { to, polls: 0, ends_after: 20, killed: &killed };
+            let r = follow_fetch(&mut s, b.size, to, cancel, progress).map(|_| ());
+            *seen.borrow_mut() = Some((s.polls, to.to_path_buf()));
+            r
+        };
+        let e = download_with(&b, &AtomicBool::new(false), &|_| {}, &fetch).expect_err("stopped");
+        assert!(e.contains("larger than the published size"), "stopped for its size: {e}");
+        assert!(killed.get(), "the fetch is stopped");
+        let (polls, archive) = seen.borrow().clone().expect("(fetched)");
+        assert!(polls <= 3, "stopped once past the size, not at its end: {polls} chunks");
+        assert!(!archive.exists(), "the part downloaded is removed");
+        assert!(build_folder(&b).is_some_and(|f| !f.exists()), "nothing installed");
+        // one within its size is followed to its end
+        let small = d.join("small.download");
+        killed.set(false);
+        let mut s = Stream { to: &small, polls: 0, ends_after: 1, killed: &killed };
+        assert_eq!(follow_fetch(&mut s, 100_000, &small, &AtomicBool::new(false), &|_| {}), Ok(true));
+        assert!(!killed.get(), "(not stopped)");
         let _ = std::fs::remove_dir_all(&d);
     }
 

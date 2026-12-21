@@ -335,19 +335,24 @@ pub fn read_capped(r: &mut impl std::io::Read, cap: usize, mut each: impl FnMut(
 }
 
 /// curl's arguments for downloading `size` bytes: https only (redirects too), 20 s to
-/// connect, stopped below 1 KB/s for a minute, at most 1 GB, and in all at most the time `size`
-/// takes at 4 KB/s plus ten minutes (an hour at least), so a redirect or a misbehaving proxy can
-/// never stream into the data folder until the disk is full (REVIEW item 69, ISSUES #384). A
-/// fixed hour cut the 119 MB Windows build off on every line under about 33 KB/s (#672). The
-/// output file and the URL follow.
+/// connect, stopped below 1 KB/s for a minute, at most `size` (1 GB when it isn't known; the
+/// converter also stops a stream without a length there, which curl before 8.4 doesn't cap,
+/// ISSUES #677), and in all at most the time `size` takes at 4 KB/s plus ten minutes (an hour
+/// at least), so a redirect or a misbehaving proxy can never stream into the data folder until
+/// the disk is full (REVIEW item 69, ISSUES #384). A fixed hour cut the 119 MB Windows build off
+/// on every line under about 33 KB/s (#672). The output file and the URL follow.
 pub fn fetch_args(size: u64) -> Vec<String> {
     let max_time = (size / 4096 + 600).max(3600);
+    let max_size = if size > 0 { size.min(1 << 30) } else { 1 << 30 };
     let fixed = [
         "-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https",
         "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60",
-        "--max-filesize", "1073741824", "--max-time",
     ];
-    fixed.iter().map(|a| a.to_string()).chain([max_time.to_string()]).collect()
+    fixed
+        .iter()
+        .map(|a| a.to_string())
+        .chain(["--max-filesize".to_string(), max_size.to_string(), "--max-time".to_string(), max_time.to_string()])
+        .collect()
 }
 
 /// The SHA-256 a checksum list gives for `name`: a `<hash>  <name>` line (BtbN's list), or a

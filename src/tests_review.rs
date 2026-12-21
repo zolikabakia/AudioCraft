@@ -9792,8 +9792,13 @@ fn issue384_downloads_have_size_and_time_limits() {
     let a = crate::ffmpeg::fetch_args(41_164_188);
     let after = |flag: &str| a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).map(|v| v.parse::<u64>().unwrap_or(0));
     assert!(after("--max-filesize").is_some_and(|v| v > 0 && v <= 2 << 30), "{a:?}");
+    // the pinned size itself (ISSUES #677)
+    assert_eq!(after("--max-filesize"), Some(41_164_188), "capped at the pinned size: {a:?}");
     assert!(after("--max-time").is_some_and(|v| v > 0), "{a:?}");
     assert!(a.iter().any(|x| x == "=https"), "still https only");
+    // and 1 GB when the size isn't known (ISSUES #677)
+    let unknown = crate::ffmpeg::fetch_args(0);
+    assert!(unknown.windows(2).any(|w| w[0] == "--max-filesize" && w[1] == "1073741824"), "{unknown:?}");
 }
 
 /// ISSUES #702: under test, the downloaded-FFmpeg folder is a temporary one of this run, never

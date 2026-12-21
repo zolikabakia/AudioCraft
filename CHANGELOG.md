@@ -9,6 +9,21 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.51 (2026-12-21)
+
+### Fixed
+- **Converter: downloading FFmpeg** stops as soon as the download grows past the build's
+  published size, also with older curl versions (Ubuntu 22.04, Debian 12) that don't cap a
+  download without a stated length; nothing is installed and the part downloaded is removed
+  (ISSUES #677).
+
+## 0.36.51 (2026-12-21)
+
+### Fixed
+- **Downloading FFmpeg for the converter** stops as soon as the download grows past the build's
+  published size, also on systems with an older curl (Ubuntu 22.04, Debian 12), and installs
+  nothing (ISSUES #677).
+
 ## 0.36.50 (2026-12-21)
 
 ### Fixed

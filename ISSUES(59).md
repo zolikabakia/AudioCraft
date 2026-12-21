@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 41 open, 12 fixed in part, 6 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 40 open, 12 fixed in part, 7 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,7 +15,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed | 2026-12-21 | 2026-12-21 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
+| 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Fixed | 2026-12-14 | 2026-12-21 |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Open | 2026-12-21 |  |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
@@ -125,9 +125,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
 
-### - [ ] 677. The download's size cap doesn't stop a stream without a length on curl before 8.4 (Low)
+### - [x] 677. The download's size cap doesn't stop a stream without a length on curl before 8.4 (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.51: the converter's download is followed by `follow_fetch` (src/converter.rs), which stops curl and fails with "The download was larger than the published size ... nothing was installed" once the file passes the build's pinned size, so a stream without a length (which curl before 8.4 doesn't cap) can't write on until the time limit; the part downloaded is removed by its `TempFile`. `ffmpeg::fetch_args` passes the pinned size as `--max-filesize` (1 GB when it isn't known). Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs) runs `download_with` with a stand-in fetch process that writes 64 KB on every poll (no program started): stopped after at most 3 chunks, the fetch killed, the part removed, nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size and 1 GB for an unknown size; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the size stop removed from `follow_fetch` the #677 test fails at "stopped for its size" (the whole stream arrived and only the checksum refused it); with `fetch_args` back to a fixed 1 GB the #384 test fails at "capped at the pinned size"; with the fix both pass.
+- **Fixed:** 0.36.51: the converter's download loop is now `follow_fetch` (src/converter.rs), which stops the fetch (kill, then wait) once the file passes the build's pinned size and returns "The download was larger than the published size ... nothing was installed"; the half-download is removed by its temporary file. curl's `--max-filesize` is the pinned size (1 GB when unknown; `ffmpeg::fetch_args`). `follow_fetch` takes a `FetchProcess` (curl's `Child` for real), so the test starts no program. Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs): through `download_with`, a stand-in that writes 64 KB per poll against a pinned 100 000 bytes is stopped within 3 chunks, killed, its file removed and nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size; its checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the size stop taken out of `follow_fetch` the test fails at "stopped for its size" (the stream ran to its end and failed the checksum instead); with `fetch_args` back at a fixed 1 GB, #384's test fails at "capped at the pinned size"; with the fix both pass.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
 `src/converter.rs:443`: on curl older than 8.4 (Ubuntu 22.04 has 7.81, Debian 12 7.88) `--max-filesize` acts only when the server announces a length. The loop reads the file's size every 150 ms and knows the pinned size but never stops at it; a chunked redirect target can write until the hour is up.
