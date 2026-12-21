@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 39 open, 8 fixed in part, 8 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 38 open, 8 fixed in part, 9 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -22,7 +22,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
 | 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Open | 2026-12-21 |  |
 | 773 | Security and network | Low | Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) | Open | 2026-12-21 |  |
-| 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
+| 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Fixed | 2026-12-14 | 2026-12-21 |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
@@ -197,9 +197,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Files: open, import, export (11: 2 Medium, 9 Low)
 
-### - [ ] 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
+### - [x] 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.57, written in AudioCraft (src/audio.rs), not waiting for craft-media: `m4a_bytes` muxes without craft-media's QuickTime text atoms, then `with_ilst` adds `moov/udta/meta` (an `mdir` handler) holding `ilst` items, each a box named by its key with a UTF-8 `data` box, and the Track number as iTunes' binary `trkn` (track and total, 16 bits each; a Track that is no number is left out). The media behind the grown `moov` moves, so every `stco`/`co64` chunk offset moves by the same bytes (`shift_chunk_offsets`); if one would pass what its table holds, the file falls back to the old text atoms. With the 16-bit text atom gone, a long value is no longer cut. docs/CRAFT-LIBS.md says so. Test: `issue649_m4a_tags_are_itunes_items_with_the_track` (src/audio.rs): Title, Artist and Track 3/12 exported: an `mdir` handler, `ilst/©nam`, `©ART` and `trkn` = 3 of 12, no QuickTime `©nam` text atom, the structure opens, and the audio reads back at 1 s and 440 Hz. `issue658_a_long_m4a_tag_keeps_the_file_whole` rewritten for the item layout, each check kept (the structure opens; the comment's sizes agree with its text; it plays); `mp3_and_aac_exports_are_written_through_craftlibs` passes unchanged.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the text atoms written instead (the old code) the test fails at "a meta handler"; with the chunk offsets not moved, at "0 Hz" (the audio reads wrong); with `trkn` left out, at "track 3 of 12"; with the fix it passes.
 - **Note:** 2026-12-16 00:32 UTC: needs CraftLibs: its MP4 writer (`Mp4Writer`) writes only QuickTime `udta` text atoms; writing `meta/ilst` here would mean moving the media data and rewriting chunk offsets after the writer has finished. To be raised in storytold/craft-libs (an `ilst` option for `WriterOptions.metadata`).
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 

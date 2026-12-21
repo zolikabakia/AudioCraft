@@ -1635,27 +1635,44 @@ pub fn mp3_info_frame(body: &[u8], frames: u64) -> Option<Vec<u8>> {
 
 /// An M4A file of `d` at `kbps`: AAC packets from craft-audio's encoder in craft-media's MP4
 /// muxer, with the encoder's delay in an edit list (so the file starts on the first sample)
-/// and the metadata as the file's text tags.
+/// and the metadata as iTunes tags (`moov/udta/meta/ilst`, where iTunes, TagLib and FFmpeg look;
+/// craft-media writes QuickTime text atoms only, and had no place for the Track number: ISSUES
+/// #649).
 fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
-    use craft_media::isobmff;
     let a = aac_encode(d, kbps)?;
+    let tags: Vec<(&str, &str)> = LOSSY_TAGS
+        .iter()
+        .filter_map(|(key, _, mp4)| meta.get(*key).map(|v| v.trim()).filter(|v| !v.is_empty()).map(|v| (*mp4, v)))
+        .collect();
+    let plain = m4a_mux(&a, &[])?;
+    if tags.is_empty() {
+        return Ok(plain);
+    }
+    match with_ilst(plain, &ilst_items(&tags)) {
+        Some(f) => Ok(f),
+        // the tags would push a chunk offset past 4 GB: craft-media's text atoms instead
+        None => m4a_mux(&a, &tags),
+    }
+}
+
+/// The AAC packets `a` in craft-media's MP4 muxer (index in front), with `text_tags` as its
+/// QuickTime text atoms.
+fn m4a_mux(a: &AacEncoded, text_tags: &[(&str, &str)]) -> Result<Vec<u8>, String> {
+    use craft_media::isobmff;
     let (enc, packets, chans, rate, frames) = (&a.enc, &a.packets, a.chans, a.rate, a.frames);
     let mut wopts = isobmff::WriterOptions::new(isobmff::Brand::Mp4);
     wopts.compatible_brands.push(*b"M4A ");
     // the movie counts in samples, so the edit list holds the exact length (in milliseconds
     // a file read back up to half a millisecond off; ISSUES #656)
     wopts.movie_timescale = rate;
-    for (key, _, mp4) in LOSSY_TAGS {
-        if let Some(v) = meta.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
-            // craft-media writes a text atom's length in 16 bits: a longer value (a comment up
-            // to 1 MiB) got a wrapped length and a broken file; it is cut at 65,535 bytes
-            // (ISSUES #658)
-            let mut end = v.len().min(u16::MAX as usize);
-            while !v.is_char_boundary(end) {
-                end -= 1;
-            }
-            wopts.metadata.push((mp4.to_string(), v[..end].to_string()));
+    for (mp4, v) in text_tags.iter().filter(|(k, _)| k.starts_with('\u{a9}')) {
+        // craft-media writes a text atom's length in 16 bits: a longer value (a comment up to
+        // 1 MiB) got a wrapped length and a broken file; it is cut at 65,535 bytes (ISSUES #658)
+        let mut end = v.len().min(u16::MAX as usize);
+        while !v.is_char_boundary(end) {
+            end -= 1;
         }
+        wopts.metadata.push((mp4.to_string(), v[..end].to_string()));
     }
     let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), wopts).map_err(|e| e.to_string())?;
     let mut cfg = isobmff::TrackConfig::new(isobmff::SampleEntry::aac(enc.extradata(), u32::from(chans), rate), rate);
@@ -1666,6 +1683,148 @@ fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String,
         w.write_sample(track, isobmff::WriteSample { data: &p.data, duration: p.duration, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
     }
     Ok(w.finish_faststart().map_err(|e| e.to_string())?.into_inner())
+}
+
+/// An MP4 box: its size field, type and payload.
+fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(8 + payload.len());
+    b.extend_from_slice(&u32::try_from(8 + payload.len()).unwrap_or(u32::MAX).to_be_bytes());
+    b.extend_from_slice(kind);
+    b.extend_from_slice(payload);
+    b
+}
+
+/// The `ilst` items of `tags` (MP4 key, value): each a box named by its key holding a `data`
+/// box (UTF-8 text; the Track number as iTunes' binary `trkn`: track and total, 16 bits each).
+/// A Track that is no number is left out.
+fn ilst_items(tags: &[(&str, &str)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (key, v) in tags {
+        // the keys are Latin-1: "\u{a9}nam" is the bytes A9 6E 61 6D
+        let k: Vec<u8> = key.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')).collect();
+        let Ok(kind) = <[u8; 4]>::try_from(k.as_slice()) else { continue };
+        let (class, value) = if &kind == b"trkn" {
+            let mut nums = v.split('/').map(|n| n.trim().parse::<u16>().ok());
+            let (Some(Some(n)), total) = (nums.next(), nums.next().flatten().unwrap_or(0)) else { continue };
+            let mut b = vec![0, 0];
+            b.extend_from_slice(&n.to_be_bytes());
+            b.extend_from_slice(&total.to_be_bytes());
+            b.extend_from_slice(&[0, 0]);
+            (0u32, b)
+        } else {
+            (1u32, v.as_bytes().to_vec())
+        };
+        let mut data = Vec::with_capacity(8 + value.len());
+        data.extend_from_slice(&class.to_be_bytes());
+        data.extend_from_slice(&0u32.to_be_bytes());
+        data.extend_from_slice(&value);
+        out.extend(mp4_box(&kind, &mp4_box(b"data", &data)));
+    }
+    out
+}
+
+/// A box found in an MP4: (start, header length, end, type).
+type Mp4Box = (usize, usize, usize, [u8; 4]);
+
+/// The boxes in `b[from..to]`. None when a size doesn't fit.
+fn mp4_children(b: &[u8], from: usize, to: usize) -> Option<Vec<Mp4Box>> {
+    let mut out = Vec::new();
+    let mut at = from;
+    while at + 8 <= to {
+        let size = u32::from_be_bytes(b[at..at + 4].try_into().ok()?) as u64;
+        let kind: [u8; 4] = b[at + 4..at + 8].try_into().ok()?;
+        let (size, head) = match size {
+            0 => ((to - at) as u64, 8),
+            1 => (u64::from_be_bytes(b.get(at + 8..at + 16)?.try_into().ok()?), 16),
+            n => (n, 8),
+        };
+        let end = at.checked_add(usize::try_from(size).ok()?)?;
+        if size < head as u64 || end > to {
+            return None;
+        }
+        out.push((at, head, end, kind));
+        at = end;
+    }
+    Some(out)
+}
+
+/// Add `delta` to every chunk offset (`stco`, `co64`) under the box `b[from..to]`'s children
+/// (moov, its tracks and their tables). False when one would pass what its table holds.
+fn shift_chunk_offsets(b: &mut [u8], from: usize, to: usize, delta: u64) -> bool {
+    let Some(kids) = mp4_children(b, from, to) else { return false };
+    for (at, head, end, kind) in kids {
+        let body = at + head;
+        match &kind {
+            b"trak" | b"mdia" | b"minf" | b"stbl" => {
+                if !shift_chunk_offsets(b, body, end, delta) {
+                    return false;
+                }
+            }
+            b"stco" | b"co64" => {
+                let wide = &kind == b"co64";
+                let Some(n) = b.get(body + 4..body + 8).and_then(|x| x.try_into().ok()).map(u32::from_be_bytes) else { return false };
+                let w = if wide { 8 } else { 4 };
+                if body + 8 + n as usize * w > end {
+                    return false;
+                }
+                for i in 0..n as usize {
+                    let p = body + 8 + i * w;
+                    if wide {
+                        let v = u64::from_be_bytes(b[p..p + 8].try_into().unwrap_or_default());
+                        let Some(v) = v.checked_add(delta) else { return false };
+                        b[p..p + 8].copy_from_slice(&v.to_be_bytes());
+                    } else {
+                        let v = u32::from_be_bytes(b[p..p + 4].try_into().unwrap_or_default());
+                        let Some(v) = u32::try_from(u64::from(v) + delta).ok() else { return false };
+                        b[p..p + 4].copy_from_slice(&v.to_be_bytes());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// `file` (an MP4 with one `moov`) with `items` as its iTunes tags: `moov/udta/meta` (an `mdir`
+/// handler) holding `ilst`. The media after `moov` moves by the bytes added, so the chunk
+/// offsets move with it. None when the file can't be read as boxes or an offset would pass
+/// what its table holds.
+fn with_ilst(mut file: Vec<u8>, items: &[u8]) -> Option<Vec<u8>> {
+    let top = mp4_children(&file, 0, file.len())?;
+    let &(moov_at, moov_head, moov_end, _) = top.iter().find(|x| &x.3 == b"moov")?;
+    let media_after = top.iter().any(|x| &x.3 == b"mdat" && x.0 > moov_at);
+    let mut hdlr = vec![0u8; 8];
+    hdlr.extend_from_slice(b"mdirappl");
+    hdlr.extend_from_slice(&[0u8; 9]);
+    let mut meta = 0u32.to_be_bytes().to_vec();
+    meta.extend(mp4_box(b"hdlr", &hdlr));
+    meta.extend(mp4_box(b"ilst", items));
+    let meta = mp4_box(b"meta", &meta);
+    let udta = mp4_children(&file, moov_at + moov_head, moov_end)?.into_iter().find(|x| &x.3 == b"udta");
+    let (insert_at, added, grow): (usize, Vec<u8>, Vec<(usize, usize)>) = match udta {
+        // into the udta there is (its size and moov's grow)
+        Some((at, 8, end, _)) => (end, meta, vec![(at, 8), (moov_at, moov_head)]),
+        Some(_) => return None,
+        None => (moov_end, mp4_box(b"udta", &meta), vec![(moov_at, moov_head)]),
+    };
+    let delta = added.len() as u64;
+    if media_after && !shift_chunk_offsets(&mut file, moov_at + moov_head, moov_end, delta) {
+        return None;
+    }
+    for (at, head) in grow {
+        if head == 16 {
+            let v = u64::from_be_bytes(file[at + 8..at + 16].try_into().ok()?).checked_add(delta)?;
+            file[at + 8..at + 16].copy_from_slice(&v.to_be_bytes());
+        } else {
+            // a size of 0 ("to the end of the file") is not grown here
+            let v = u32::from_be_bytes(file[at..at + 4].try_into().ok()?);
+            let v = u32::try_from(u64::from(v) + delta).ok().filter(|_| v != 0)?;
+            file[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        }
+    }
+    file.splice(insert_at..insert_at, added);
+    Some(file)
 }
 
 /// `d` through craft-audio's AAC encoder: the encoder (for its set-up bytes and delay), the
@@ -1850,8 +2009,22 @@ mod codec_tests {
         assert_eq!(frame(&tag, b"TDAT"), None);
     }
 
-    /// ISSUES #658: a tag value longer than an M4A text atom holds is cut, and the file reads
-    /// back whole.
+    /// The boxes along `path` in an MP4's bytes: the payload of the last one (a `meta` box's
+    /// version and flags skipped), or None.
+    fn mp4_path<'a>(b: &'a [u8], path: &[&[u8]]) -> Option<&'a [u8]> {
+        let (mut from, mut to) = (0, b.len());
+        for (i, want) in path.iter().enumerate() {
+            let (at, head, end, _) = mp4_children(b, from, to)?.into_iter().find(|x| x.3.as_slice() == *want)?;
+            (from, to) = (at + head + if *want == b"meta" { 4 } else { 0 }, end);
+            if i + 1 == path.len() {
+                return b.get(from..to);
+            }
+        }
+        None
+    }
+
+    /// ISSUES #658: a long tag value keeps the file whole. In the iTunes item (ISSUES #649) the
+    /// value is kept whole: the item's size is its `data` box's, and that one's its text's.
     #[test]
     fn issue658_a_long_m4a_tag_keeps_the_file_whole() {
         let mut meta = std::collections::BTreeMap::new();
@@ -1862,14 +2035,49 @@ mod codec_tests {
         save_with_meta(&p, &d, 16, false, false, &meta).expect("saved");
         let src = craft_media::FileReader::open(&p).expect("opens");
         assert!(craft_media::isobmff::open(&src).is_ok(), "the MP4 structure is whole");
-        // the comment atom's own text length agrees with its size (8 bytes of header, then a
-        // 16-bit length and a language, then the text): a wrapped length broke that
+        // the comment item's sizes agree with each other and with its text: a wrapped length
+        // broke that
         let bytes = std::fs::read(&p).unwrap();
-        let at = bytes.windows(4).position(|w| w == b"\xa9cmt").expect("a comment atom");
-        let size = u32::from_be_bytes([bytes[at - 4], bytes[at - 3], bytes[at - 2], bytes[at - 1]]) as usize;
-        let len = u16::from_be_bytes([bytes[at + 4], bytes[at + 5]]) as usize;
-        assert_eq!(size, 8 + 4 + len, "the comment's length is its size");
+        let ilst = mp4_path(&bytes, &[b"moov", b"udta", b"meta", b"ilst"]).expect("an ilst");
+        let (at, _, end, _) = mp4_children(ilst, 0, ilst.len()).unwrap().into_iter().find(|x| &x.3 == b"\xa9cmt").expect("a comment item");
+        let data = &ilst[at + 8..end];
+        let size = u32::from_be_bytes(data[0..4].try_into().unwrap()) as usize;
+        assert_eq!(end - at, 8 + size, "the comment's item size is its data box's");
+        assert_eq!(size, 16 + 70_000, "the comment's length is its size, kept whole");
         assert!(load(&p).is_ok_and(|l| l.data.frames() > 0), "and it plays");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// ISSUES #649: an M4A export carries its tags as iTunes items (`moov/udta/meta/ilst`, an
+    /// `mdir` handler), the Track number as a binary `trkn`; the audio still reads back right
+    /// (the media moved behind the larger index, and its chunk offsets with it).
+    #[test]
+    fn issue649_m4a_tags_are_itunes_items_with_the_track() {
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("Title".to_string(), "Z\u{f6}rg\u{151} tone".to_string());
+        meta.insert("Artist".to_string(), "AudioCraft".to_string());
+        meta.insert("Track".to_string(), "3/12".to_string());
+        let d = crate::dsp::gen_tone(44100, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+        let p = tmp("itunes-tags.m4a");
+        save_with_meta(&p, &d, 16, false, false, &meta).expect("saved");
+        let bytes = std::fs::read(&p).unwrap();
+        let hdlr = mp4_path(&bytes, &[b"moov", b"udta", b"meta", b"hdlr"]).expect("a meta handler");
+        assert_eq!(&hdlr[8..12], b"mdir", "an iTunes (mdir) handler");
+        let item = |key: &[u8]| mp4_path(&bytes, &[b"moov", b"udta", b"meta", b"ilst", key, b"data"]).map(|d| d[8..].to_vec());
+        assert_eq!(item(b"\xa9nam"), Some("Z\u{f6}rg\u{151} tone".as_bytes().to_vec()), "the title");
+        assert_eq!(item(b"\xa9ART"), Some(b"AudioCraft".to_vec()), "the artist");
+        assert_eq!(item(b"trkn"), Some(vec![0, 0, 0, 3, 0, 12, 0, 0]), "track 3 of 12");
+        assert!(mp4_path(&bytes, &[b"moov", b"udta", b"\xa9nam"]).is_none(), "no QuickTime text atom besides");
+        // the audio reads back: the same length and pitch
+        let src = craft_media::FileReader::open(&p).expect("opens");
+        assert!(craft_media::isobmff::open(&src).is_ok(), "the MP4 structure is whole");
+        let back = load(&p).expect("reads back");
+        let secs = back.data.frames() as f64 / back.data.rate as f64;
+        assert!((secs - 1.0).abs() < 0.03, "{secs} s");
+        let ch = &back.data.ch[0];
+        let (s, e) = (ch.len() / 10, ch.len() * 9 / 10);
+        let f = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64 / ((e - s) as f64 / back.data.rate as f64);
+        assert!((f - 440.0).abs() < 6.0, "{f} Hz");
         let _ = std::fs::remove_file(&p);
     }
 

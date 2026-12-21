@@ -322,7 +322,7 @@ and why); the look may become craft-libs'.
     it, and writes Export Video with Mix with craft-media's MP4 muxer (the picture copied, an edit
     list for an exact cut, the mix as AAC). MP3 and AAC export use craft-audio's encoders (the
     MP3 gets an Info/LAME frame with the encoder delay and padding, so it plays exactly its
-    length, as LAME's did; the tags are written as ID3v2 and MP4 text tags). `vendor/ffmpeg`, the
+    length, as LAME's did; the tags are written as ID3v2 and, in M4A files, as iTunes items (`moov/udta/meta/ilst`, added by AudioCraft after craft-media's muxer, which writes QuickTime text atoms only; ISSUES #649)). `vendor/ffmpeg`, the
     bundled-decoder search, its Preferences page, the build copy (`build.rs`, `src/buildcopy.rs`),
     the CI download and the installer payload are gone. Tested on 31 fixtures in
     `tests/fixtures/video/` (colours, size, pitch and length checked for each container and codec).

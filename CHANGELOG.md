@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.57 (2026-12-21)
+
+### Fixed
+- **M4A exports** carry their tags where iTunes, TagLib and most players look (iTunes items), now including the Track number; long tag values are no longer cut (ISSUES #649).
+
 ## 0.36.56 (2026-12-21)
 
 ### Fixed
