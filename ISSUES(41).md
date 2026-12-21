@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 45 open issues** (0 High, 3 Medium, 42 Low; 30 open, 11 fixed in part, 4 fixed and not verified yet).
+**On 2026-12-21: 41 open issues** (0 High, 3 Medium, 38 Low; 30 open, 11 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -16,7 +16,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 781 | Audio engine | Medium | A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again | Open | 2026-12-21 |  |
 | 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-21 |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Fixed in part | 2026-12-21 | 2026-12-21 |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Fixed in part | 2026-12-21 | 2026-12-21 |
 | 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Fixed in part | 2026-12-21 | 2026-12-21 |
@@ -24,7 +23,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 787 | Security and network | Low | Files told "ok" at close are lost without a word when the new start can't be spawned | Open | 2026-12-21 |  |
 | 788 | Security and network | Low | The new start at close inherits the old program's stdio, so an early message can panic it | Open | 2026-12-21 |  |
 | 789 | Security and network | Low | Any event-loop error is reported as "could not open its window", listing the start's own files as not opened | Open | 2026-12-21 |  |
-| 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
@@ -35,7 +33,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Fixed in part | 2026-12-08 | 2026-12-21 |
-| 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Fixed | 2026-12-21 | 2026-12-21 |
 | 791 | Interface | Low | Clicking tab B in a group A|B makes A the current panel, so Close and Float Panel act on A | Open | 2026-12-21 |  |
 | 792 | Interface | Low | After Close Panel (or a workspace switch or Reset) the panel commands bring the closed panel back | Open | 2026-12-21 |  |
 | 793 | Interface | Low | Maximize (`) can never reach the editor again once a panel was clicked | Open | 2026-12-21 |  |
@@ -47,7 +44,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 785 | Tests and startup | Low | #767's test `a_close_during_a_hand_over_answers_no` races | Open | 2026-12-21 |  |
-| 795 | Tests and startup | Low | #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) | Fixed | 2026-12-21 | 2026-12-21 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -111,7 +107,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Also hash a few blocks spread through the file (or the whole file when it is small). **Test:** rewrite only the middle at the same length and change time: nothing is saved.
 
-## Security and network (9: 9 Low)
+## Security and network (8: 8 Low)
 
 ### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
 
@@ -122,19 +118,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/instance.rs:191` refuses a connection when `MAX_CONNECTIONS` (4) are active; connecting needs no token, so any local program (another account's too) can hold four connections that trickle a byte and reconnect after the 2 s deadline. Every double-click then gets "no" and opens a full second AudioCraft.
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
-
-### - [x] 510. A decoder probed for its version can fill memory (Low)
-
-- **Status:** Fixed
-- **Fixed:** the rest (#795), 0.36.67: the test's Unix decoder script ignores SIGPIPE, so the test passes on Linux and macOS too (see #795).
-- **Note:** 2026-12-21: the fixer's own check, not a validation: as #795's.
-- **Fixed:** the rest (#737), 0.36.56: the test also runs the version probe itself (`ffmpeg::probe_version`) on a decoder script (`.cmd` on Windows, `sh` on Unix, as #378's test does; never a fake program) that prints about 121 KB for `-version` and exits: the answer is at most `VERSION_OUTPUT_CAP`. Test: `issue510_version_output_is_read_up_to_a_cap`, its earlier checks kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with `VERSION_OUTPUT_CAP` -> `usize::MAX` at the call in `probe_version` (ffmpeg.rs:177) the test fails at "read up to the cap: 121200 bytes"; with the fix it passes.
-- **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
-- **Note:** earlier check, 2026-12-16: mutation: `read_capped` without its cap → `issue510_version_output_is_read_up_to_a_cap` never ends (killed after 30 s)
-- **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
-- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
-- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: with `usize::MAX` passed in `probe_version` the test fails on Windows; but its unix script dies of SIGPIPE at the cap, so the test fails on Linux and macOS (CI red): #795
 
 ### - [x] 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
 
@@ -217,21 +200,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (0)
 
-## Files: open, import, export (8: 8 Low)
-
-### - [x] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
-
-- **Status:** Fixed
-- **Fixed:** the rest, 0.36.68: the room checks have a test. `sysinfo::available_memory` takes a test-only value for its thread (`FREE_MEMORY_TEST`), and `finish` counts its rate estimates in tests (`RATE_ESTIMATES`); `finish` now sets the picture size whether or not there is room for the estimate (it was skipped with it). Test: `movie::tests::issue691_a_file_is_refused_or_kept_small_without_room`: with no free memory reported, an MP4 and a Matroska file are refused with a memory message (their tables not copied), and an AVI (no table check) opens without sorting its picture times, its size known; with room all three open.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with `room_for_samples` taken out of `open_mp4` the test fails at "h264-aac.mp4: refused without room"; out of `open_mkv`, at "h264-flac.mkv: refused without room"; with `finish` ignoring the room, at "its picture times are not sorted without room"; with the fix it passes.
-- **Fixed:** 0.36.66 (src/movie.rs): the sound packets are no longer one boxed reader each: `sound_packets` returns `SoundPackets` (an AVI stream's frames found across its chunks, or a track and its sample count) and `read_sound` reads packet i; MP4 and Matroska files ask for the room of their sample tables (`room_for_samples`, through `audio::ensure_room`) before copying them, and refuse a file that states more than memory holds; `finish` asks for the room of the picture times before sorting them (without it the rate stays 25). The store's tables are still copied once (reading them in place would mean another `Movie` design). Test: `movie::tests::issue691_sound_packets_cost_nothing_a_packet`: for an MP4 (95 packets) listing the packets allocates at most 2 times, and the last packet reads; an AVI's framed MP3 too. The room checks by reading.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with one allocation a packet again (as the boxed readers made) the test fails at "h264-aac.mp4: 96 allocations for 95 packets"; with the fix it passes, and the movie and video tests (31) pass.
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: one boxed reader a packet again fails the test; but the room checks in `open_mp4`, `open_mkv` and `finish` (what the title is about) have no test: removing them passes
-
-`src/movie.rs:546`, `:539`-`:542`: `Movie::open` copies every sample into `Track::samples`, `finish()` builds two more vectors of picture times, and `sound_packets` boxes one closure per packet, none checked against free memory, on top of craft-media's own tables (up to 2^26 samples). The boxes alone need 1-4 GB before `ensure_room` (`:478`) runs.
-
-**Fix:** Read times and key flags from the store's tables instead of copying, iterate packets by index without boxing, call `audio::ensure_room` before large copies. **Test:** By reading, plus a count of allocations for a file of N samples.
+## Files: open, import, export (7: 7 Low)
 
 ### - [x] 694. After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) (Low)
 
@@ -319,7 +288,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
 
-## Interface (7: 7 Low)
+## Interface (6: 6 Low)
 
 ### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
 
@@ -342,21 +311,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/theme.rs:2784`: Undock Panel, Undock Panel Group, Move Panel To, Float Panel, Dock Panel, Close Panel, Close Other Panels in Group and Maximize Panel Group exist only as `panel.*` strings in `handle_panel_request`, missing from `commands.rs`, docs/COMMANDS.md and the palette (AGENTS.md: every feature is a command), and the ` shown for Maximize is bound to nothing.
 
 **Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
-
-### - [x] 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
-
-- **Status:** Fixed
-- **Fixed:** the rest, 0.36.68: the case of going back before the new listing arrives has its test, and the `media_loaded = None` in the failed-listing branch is gone: the one where a listing starts (src/panels.rs) already forgets the folder for every listing, failed ones included. Test: `issue431_a_folder_that_failed_is_read_again` gained a case: a readable subfolder opened for one frame, then back up before its listing could be taken: the folder is listed again; its earlier checks kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with the remaining `media_loaded = None` (where a listing starts) taken out the test fails at "back up, the folder is listed again: []" (and the new case too); with it, it passes.
-- **Fixed:** 0.36.60: the Media Browser (src/panels.rs) forgets which folder its list holds (`media_loaded = None`) whenever it empties the list for a new listing and when a listing fails, so a folder opened again is listed again instead of showing "No folders or audio files here.". Test: `issue431_a_folder_that_failed_is_read_again` gained a case: the folder listed, a subfolder that can't be read opened, back up: the folder's file is listed again. Its earlier checks kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with both `media_loaded = None` lines taken out the test fails at "back up, the folder is listed again: []"; with the fix it passes.
-- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #431
-- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: each `media_loaded = None` line alone passes the test, only both together fail; going back before the new listing arrives (only `panels.rs:709` fixes it) has no test
-- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
-
-`src/panels.rs:704`: a new listing empties `media_entries` but leaves `media_loaded` on the old folder; back on that folder (`media_loaded == dir`) nothing is listed again and the empty list shows "No folders or audio files here." Case: A listed, open unreadable subfolder B, click Up: A looks empty.
-
-**Fix:** Clear `media_loaded` wherever `media_entries` is cleared (and in the Err branch), or keep the old entries until the answer comes. **Test:** list A, open a failing B, go Up: A is listed again.
 
 ### - [ ] 791. Clicking tab B in a group A|B makes A the current panel, so Close and Float Panel act on A (Low)
 
@@ -398,7 +352,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Return a real message (nothing to move, or no other group). **Test:** the command's message in both cases.
 
-## Tests and startup (8: 1 Medium, 7 Low)
+## Tests and startup (7: 1 Medium, 6 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -484,18 +438,6 @@ test hold the file the way the save looks at it, or make the save fail the same 
 `src/instance.rs:751`: the server writes "ok" before `tx.send`, and `taken_after_close` uses `try_iter`, which doesn't wait, so the test can check before the file arrives.
 
 **Fix:** Wait for the file (a bounded `recv_timeout`) before checking. **Test:** the test passes 50 runs in a row under load.
-
-### - [x] 795. #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.67: the Unix decoder script in `issue510_version_output_is_read_up_to_a_cap` (src/tests_review.rs) ignores SIGPIPE (`trap '' PIPE`, its failed writes' messages discarded) and so still exits 0 after the probe stops reading at the cap and closes the pipe, as cmd's script does on Windows; killed by SIGPIPE it was a failed run, and `probe_version` rightly answered None. `read_capped` keeps stopping at the cap (draining past it would undo the cap for a decoder that writes without end). The test's checks are unchanged: the answer is at most the cap and at least half of it.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: on Linux (Fedora in WSL), the script as it was, read through a pipe closed after 64 KB, ends with status 141 (SIGPIPE); with the trap, 0. The whole test can't be run on Linux here (the app's audio and window libraries are not installed there); on Windows it passes, and with the cap undone at the call (`usize::MAX` in `probe_version`) it fails at "read up to the cap: 121200 bytes", as it will on Linux, where nothing then closes the pipe early.
-- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #510
-- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
-
-`src/tests_review.rs:10074` (`issue510_version_output_is_read_up_to_a_cap`): the unix script prints about 120 KB; `read_capped` stops at 64 KB and drops the pipe, `sh` dies of SIGPIPE, `run_bounded` needs success, `probe_version` returns None and `.expect` panics. GitHub's Linux tests job is red on it (runs 50831819009, 50825236664), which blocks the release.
-
-**Fix:** Accept a version line read before the cap even when the program ends by a broken pipe (or have the script ignore SIGPIPE), so a long version output still gives the version. **Test:** the same test passes on Linux and macOS in CI.
 
 ## Build and release (0)
 

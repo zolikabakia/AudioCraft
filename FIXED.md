@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUES(45).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(41).md](ISSUES(41).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-21: 767 fixed**: 739 numbered issues (27 High, 292 Medium, 420 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-21: 771 fixed**: 743 numbered issues (27 High, 292 Medium, 424 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 38 | 34 | 79 |
-| Security and network | 2 | 24 | 34 | 60 |
+| Security and network | 2 | 24 | 35 | 61 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 80 | 73 | 162 |
+| Files: open, import, export | 9 | 80 | 74 | 163 |
 | Effects and plug-ins | 6 | 37 | 48 | 91 |
-| Interface | 1 | 55 | 77 | 133 |
-| Tests and startup | 0 | 10 | 67 | 77 |
+| Interface | 1 | 55 | 78 | 134 |
+| Tests and startup | 0 | 10 | 68 | 78 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **292** | **420** | **739** |
+| **All numbered** | **27** | **292** | **424** | **743** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -511,7 +511,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 1); brought in by #593's fix (0.36.26)
 - **Fixed:** 2026-12-20, 0.36.29: a list effect's rebuild waits for its answer by time (`LOST_AFTER`, 500 ms), not by calls; a request made again after that carries a reserve copy made on the interface thread (`fill_spares`), so nothing is copied on the audio thread; and the answer to the request a newer one replaced is still taken (unless the newer one's came first), so a moving lane no longer freezes the effect. Tests: `issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied`, `issue593_a_lost_rebuild_answer_is_asked_again` (rewritten for time, keeping its checks: first request out, asked again after a while and not never, answers freed; now also no allocation per call)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the time limit set to 0, and separately the reserve copy thrown away (a copy on the audio thread) → the test fails
-## Security and network (60: 2 High, 24 Medium, 34 Low)
+## Security and network (61: 2 High, 24 Medium, 35 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -881,6 +881,14 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #515 (pre-existing)
 - **Fixed:** 0.36.61: `library::relink_start` never picks a folder on another server than the session's own (`foreign_share`), so Relink Media's window never starts in it and Browse and Search never connect there; a share of the session's own server is still used. docs/PATHS-AND-RECENT.md says so. Test: `relink_never_starts_on_a_server_the_session_names` (src/tests_rules.rs, Windows): a session at E:\ with an offline file on \\host.invalid\share opened in Relink Media (`open_relink`): its folder is not on that server; `relink_start` gives E:\ (root only); a session on \\nas\music keeps \\nas\music\drums.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation at the call site: the foreign-share filter removed from `relink_start` → the test fails (reached through `App::open_relink`)
+
+### 510. A decoder probed for its version can fill memory (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** the rest (#795), 0.36.67: the test's Unix decoder script ignores SIGPIPE, so the test passes on Linux and macOS too (see #795).
+- **Fixed:** the rest (#737), 0.36.56: the test also runs the version probe itself (`ffmpeg::probe_version`) on a decoder script (`.cmd` on Windows, `sh` on Unix, as #378's test does; never a fake program) that prints about 121 KB for `-version` and exits: the answer is at most `VERSION_OUTPUT_CAP`. Test: `issue510_version_output_is_read_up_to_a_cap`, its earlier checks kept.
+- **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutation at the call site earlier (`usize::MAX` in `probe_version` → the test fails, at `1c9eeaaa`); with #795 the same test now passes on Linux in CI (run for `31b5363a`), so the cap holds on every platform
 ## MCP (67: 1 High, 32 Medium, 34 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1292,7 +1300,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (162: 9 High, 80 Medium, 73 Low)
+## Files: open, import, export (163: 9 High, 80 Medium, 74 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2304,6 +2312,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Fixed:** 0.36.47: the revert snapshot also holds the markers and the save format (bits, float); when either changed during the read, the result is dropped and the status line says so ("Revert to Saved was dropped: the file was edited meanwhile") instead of throwing the change away quietly. Test: `issue412_revert_brings_back_the_sample_type` gained a case that adds a marker while the revert reads and checks the marker stays, the edit stays and the status says dropped.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations in `poll_revert`: the marker compare removed, and separately the save-format compare removed → the #412 test fails each time
 
+### 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** the rest, 0.36.68: the room checks have a test. `sysinfo::available_memory` takes a test-only value for its thread (`FREE_MEMORY_TEST`), and `finish` counts its rate estimates in tests (`RATE_ESTIMATES`); `finish` now sets the picture size whether or not there is room for the estimate (it was skipped with it). Test: `movie::tests::issue691_a_file_is_refused_or_kept_small_without_room`: with no free memory reported, an MP4 and a Matroska file are refused with a memory message (their tables not copied), and an AVI (no table check) opens without sorting its picture times, its size known; with room all three open.
+- **Fixed:** 0.36.66 (src/movie.rs): the sound packets are no longer one boxed reader each: `sound_packets` returns `SoundPackets` (an AVI stream's frames found across its chunks, or a track and its sample count) and `read_sound` reads packet i; MP4 and Matroska files ask for the room of their sample tables (`room_for_samples`, through `audio::ensure_room`) before copying them, and refuse a file that states more than memory holds; `finish` asks for the room of the picture times before sorting them (without it the rate stays 25). The store's tables are still copied once (reading them in place would mean another `Movie` design). Test: `movie::tests::issue691_sound_packets_cost_nothing_a_packet`: for an MP4 (95 packets) listing the packets allocates at most 2 times, and the last packet reads; an AVI's framed MP3 too. The room checks by reading.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutations: `room_for_samples` removed from `open_mp4`, then from `open_mkv`, then `finish`'s room check forced true → the new test fails each time; the one-reader-a-packet half was proven at `1c9eeaaa`
+
 ## Effects and plug-ins (91: 6 High, 37 Medium, 48 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
@@ -2868,7 +2883,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation at the call site: `Effect::ui` ignoring `fit_phase_points`'s change → the test fails
 
-## Interface (133: 1 High, 55 Medium, 77 Low)
+## Interface (134: 1 High, 55 Medium, 78 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3685,7 +3700,14 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Fixed:** 0.36.60: `fit_end` (src/ui_multi.rs) looks its answer up in place (`data_mut` + `get_temp_mut_or_default`), never through `get_temp`, which copied the whole map on every call. `FitCache`'s Clone (egui's store needs one) counts copies in tests (`FIT_CACHE_COPIES`). Test: `issue479_a_shortened_name_is_remembered` gained a case: the cache filled with 500 widths, 50 lookups make no copy. Its earlier checks kept.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `fit_end`'s lookup through a cloned map again → the test fails (50 copies)
 
-## Tests and startup (77: 10 Medium, 67 Low)
+### 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #431
+- **Fixed:** the rest, 0.36.68: the case of going back before the new listing arrives has its test, and the `media_loaded = None` in the failed-listing branch is gone: the one where a listing starts (src/panels.rs) already forgets the folder for every listing, failed ones included. Test: `issue431_a_folder_that_failed_is_read_again` gained a case: a readable subfolder opened for one frame, then back up before its listing could be taken: the folder is listed again; its earlier checks kept.
+- **Fixed:** 0.36.60: the Media Browser (src/panels.rs) forgets which folder its list holds (`media_loaded = None`) whenever it empties the list for a new listing and when a listing fails, so a folder opened again is listed again instead of showing "No folders or audio files here.". Test: `issue431_a_folder_that_failed_is_read_again` gained a case: the folder listed, a subfolder that can't be read opened, back up: the folder's file is listed again. Its earlier checks kept.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutation: the remaining `media_loaded = None` (where a listing starts, `panels.rs:709`) removed → `issue431_a_folder_that_failed_is_read_again` fails, including the new back-before-the-listing case
+
+## Tests and startup (78: 10 Medium, 68 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4155,6 +4177,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUE
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #467
 - **Fixed:** 0.36.59: `tests_dsp_golden::writes_golden` reads the variable and asks `writes_golden_with(value, name)`; `item181_golden_switch_names_its_file` gives the value there and sets no environment (no EnvGuard), so the golden tests on other threads always compare. No test sets AUDIOCRAFT_WRITE_GOLDEN now. Test: item181, with a list in any letter case and the unset case added.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: read check: `AUDIOCRAFT_WRITE_GOLDEN` is now only read (`writes_golden`); no test sets it, no EnvGuard or `set_var` touches it (the race itself can't be forced)
+
+### 795. #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #510
+- **Fixed:** 0.36.67: the Unix decoder script in `issue510_version_output_is_read_up_to_a_cap` (src/tests_review.rs) ignores SIGPIPE (`trap '' PIPE`, its failed writes' messages discarded) and so still exits 0 after the probe stops reading at the cap and closes the pipe, as cmd's script does on Windows; killed by SIGPIPE it was a failed run, and `probe_version` rightly answered None. `read_capped` keeps stopping at the cap (draining past it would undo the cap for a decoder that writes without end). The test's checks are unchanged: the answer is at most the cap and at least half of it.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer): GitHub's Linux tests job failed on `issue510_version_output_is_read_up_to_a_cap` at `1c9eeaaa` (run 50831819009) and passes with the fix at `31b5363a`
 
 ## Build and release (32: 12 Medium, 20 Low)
 
