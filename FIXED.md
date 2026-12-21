@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUES(55).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(45).md](ISSUES(45).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-21: 746 fixed**: 718 numbered issues (27 High, 289 Medium, 402 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-21: 767 fixed**: 739 numbered issues (27 High, 292 Medium, 420 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 7 | 38 | 34 | 79 |
-| Security and network | 2 | 24 | 32 | 58 |
+| Security and network | 2 | 24 | 34 | 60 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 78 | 71 | 158 |
-| Effects and plug-ins | 6 | 37 | 47 | 90 |
-| Interface | 1 | 55 | 73 | 129 |
-| Tests and startup | 0 | 9 | 61 | 70 |
-| Build and release | 0 | 12 | 19 | 31 |
-| CI | 1 | 3 | 5 | 9 |
-| Code quality | 0 | 0 | 20 | 20 |
+| Files: open, import, export | 9 | 80 | 73 | 162 |
+| Effects and plug-ins | 6 | 37 | 48 | 91 |
+| Interface | 1 | 55 | 77 | 133 |
+| Tests and startup | 0 | 10 | 67 | 77 |
+| Build and release | 0 | 12 | 20 | 32 |
+| CI | 1 | 3 | 6 | 10 |
+| Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **289** | **402** | **718** |
+| **All numbered** | **27** | **292** | **420** | **739** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -511,7 +511,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 1); brought in by #593's fix (0.36.26)
 - **Fixed:** 2026-12-20, 0.36.29: a list effect's rebuild waits for its answer by time (`LOST_AFTER`, 500 ms), not by calls; a request made again after that carries a reserve copy made on the interface thread (`fill_spares`), so nothing is copied on the audio thread; and the answer to the request a newer one replaced is still taken (unless the newer one's came first), so a moving lane no longer freezes the effect. Tests: `issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied`, `issue593_a_lost_rebuild_answer_is_asked_again` (rewritten for time, keeping its checks: first request out, asked again after a while and not never, answers freed; now also no allocation per call)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the time limit set to 0, and separately the reserve copy thrown away (a copy on the audio thread) → the test fails
-## Security and network (58: 2 High, 24 Medium, 32 Low)
+## Security and network (60: 2 High, 24 Medium, 34 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -869,6 +869,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Fixed:** 0.36.51: the converter's download is followed by `follow_fetch` (src/converter.rs), which stops curl and fails with "The download was larger than the published size ... nothing was installed" once the file passes the build's pinned size, so a stream without a length (which curl before 8.4 doesn't cap) can't write on until the time limit; the part downloaded is removed by its `TempFile`. `ffmpeg::fetch_args` passes the pinned size as `--max-filesize` (1 GB when it isn't known). Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs) runs `download_with` with a stand-in fetch process that writes 64 KB on every poll (no program started): stopped after at most 3 chunks, the fetch killed, the part removed, nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size and 1 GB for an unknown size; every earlier check kept.
 - **Fixed:** 0.36.51: the converter's download loop is now `follow_fetch` (src/converter.rs), which stops the fetch (kill, then wait) once the file passes the build's pinned size and returns "The download was larger than the published size ... nothing was installed"; the half-download is removed by its temporary file. curl's `--max-filesize` is the pinned size (1 GB when unknown; `ffmpeg::fetch_args`). `follow_fetch` takes a `FetchProcess` (curl's `Child` for real), so the test starts no program. Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs): through `download_with`, a stand-in that writes 64 KB per poll against a pinned 100 000 bytes is stopped within 3 chunks, killed, its file removed and nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size; its checks kept.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `f304581c`: mutation at the call site: the size stop in `follow_fetch` switched off → the test fails
+
+### 509. A new start lets an unchecked process take the foreground (Low)
+
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Fixed:** 0.36.62: `hand_over_to` (src/instance.rs) gives the foreground right only to the process `foreground_pid` returns: the recorded id, once the AudioCraft there answered a ping with its proof (`alive`); a record left by a crash (nothing listening, the id perhaps another program's now) names nobody. Test: `instance::tests::the_foreground_right_waits_for_the_proof`: a running listener answering as itself gives its id; a stale record (port closed) and a wrong proof give none.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `foreground_pid` returning the record's id without asking → `the_foreground_right_waits_for_the_proof` fails; that `hand_over_to` gives the right only to what `foreground_pid` returns is checked by reading (a Windows call no test runs)
+
+### 773. Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #515 (pre-existing)
+- **Fixed:** 0.36.61: `library::relink_start` never picks a folder on another server than the session's own (`foreign_share`), so Relink Media's window never starts in it and Browse and Search never connect there; a share of the session's own server is still used. docs/PATHS-AND-RECENT.md says so. Test: `relink_never_starts_on_a_server_the_session_names` (src/tests_rules.rs, Windows): a session at E:\ with an offline file on \\host.invalid\share opened in Relink Media (`open_relink`): its folder is not on that server; `relink_start` gives E:\ (root only); a session on \\nas\music keeps \\nas\music\drums.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation at the call site: the foreign-share filter removed from `relink_start` → the test fails (reached through `App::open_relink`)
 ## MCP (67: 1 High, 32 Medium, 34 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1280,7 +1292,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (158: 9 High, 78 Medium, 71 Low)
+## Files: open, import, export (162: 9 High, 80 Medium, 73 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2265,7 +2277,34 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Fixed:** 0.36.54: `Pictures::next_frame` (src/movie.rs) counts packets in a row that decode without giving a picture (`dry`, reset by a picture and by `seek_index`) and stops after `MAX_DRY` (256), so the probe and the thumbnails no longer read a whole track of frames never shown. A failed decode still counts as an error (64 in a row stop, as before). Cancel is not checked inside `next_frame`: the 256-packet stop bounds the loop instead. Test: `issue692_packets_without_pictures_are_given_up` (src/movie.rs): a stand-in decoder that takes every packet and gives no picture (test-only `Dec::Never`), with the limit at 8 for the test's thread: `next_frame` gives up after at most 10 of the fixture's 50 packets; a real H.264 track still gives every picture.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `f304581c`: mutation at the call site: the no-picture limit removed from `Pictures::next_frame` → the test fails
 
-## Effects and plug-ins (90: 6 High, 37 Medium, 47 Low)
+### 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 0.36.57, written in AudioCraft (src/audio.rs), not waiting for craft-media: `m4a_bytes` muxes without craft-media's QuickTime text atoms, then `with_ilst` adds `moov/udta/meta` (an `mdir` handler) holding `ilst` items, each a box named by its key with a UTF-8 `data` box, and the Track number as iTunes' binary `trkn` (track and total, 16 bits each; a Track that is no number is left out). The media behind the grown `moov` moves, so every `stco`/`co64` chunk offset moves by the same bytes (`shift_chunk_offsets`); if one would pass what its table holds, the file falls back to the old text atoms. With the 16-bit text atom gone, a long value is no longer cut. docs/CRAFT-LIBS.md says so. Test: `issue649_m4a_tags_are_itunes_items_with_the_track` (src/audio.rs): Title, Artist and Track 3/12 exported: an `mdir` handler, `ilst/©nam`, `©ART` and `trkn` = 3 of 12, no QuickTime `©nam` text atom, the structure opens, and the audio reads back at 1 s and 440 Hz. `issue658_a_long_m4a_tag_keeps_the_file_whole` rewritten for the item layout, each check kept (the structure opens; the comment's sizes agree with its text; it plays); `mp3_and_aac_exports_are_written_through_craftlibs` passes unchanged.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations in `m4a_bytes`/`ilst_items`/`with_ilst` (text atoms back; `trkn` left out; chunk offsets not moved) → each fails the test, which goes through `save_with_meta`
+
+### 659. The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+- **Fixed:** 0.36.64: `mp3_info_frame` (src/audio.rs) writes LAME's own Info layout whenever the frame holds it (every bit rate but the lowest): flags 0x0F with the frame count, the byte count, a 100-entry seek table (a straight line, the stream being constant bit rate) and a quality, so the LAME tag sits at 0x9C for MPEG-1 stereo; the tag carries revision 0 / constant bit rate, the bit rate, the delay and padding, the music length, the music CRC (CRC-16/ARC of the audio frames) and the tag CRC (CRC-16/ARC of the frame's first 190 bytes, `crc16_arc`). A frame too small for it keeps the frame-count-only layout. Written from the public description of LAME's Info tag. Test: `audio::codec_tests::issue659_the_mp3_info_frame_has_lames_layout_and_crcs`: an exported MP3 (with an ID3 tag) has "LAME" at 0x9C of its Info frame, both CRCs check, and it reads back at exactly its length; `crc16_arc` gives CRC-16/ARC's check value 0xBB3D.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations in `mp3_info_frame` (compact layout; tag CRC 0; music CRC 0) → each fails the test
+
+### 604. Close Unused Media keeps files that undo steps use without saying so (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed, so it is written again: the test also adds a clip of another file, records an undo step (`session_push`), deletes the clip, records again and runs Close Unused Media with no copied clip: the file is kept and the status names it. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`, its earlier checks kept.
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test also deletes a clip whose file only an undo step then uses and runs Close Unused Media: the file is kept and named. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Close Unused Media's status names the files kept open because an undo step or the copied clip uses them (`kept_for_undo`).. Test: `issue602_604_a_copied_clips_file_is_kept_and_named`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations: `kept_for_undo` without the session history, and `finish_close_after` naming no kept files → each fails the test (through `close_with_prompt`'s path)
+
+### 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
+- **Fixed:** the rest, 0.36.56: the save-format half now has its test: `issue412_revert_brings_back_the_sample_type` gained a case that chooses a save format (`AudioFile::choose_format(24, false)`, as Properties' Save Format does) while the revert reads: the format stays 24-bit, the audio is not reverted and the status says dropped; every earlier check kept.
+- **Fixed:** 0.36.47: the revert snapshot also holds the markers and the save format (bits, float); when either changed during the read, the result is dropped and the status line says so ("Revert to Saved was dropped: the file was edited meanwhile") instead of throwing the change away quietly. Test: `issue412_revert_brings_back_the_sample_type` gained a case that adds a marker while the revert reads and checks the marker stays, the edit stays and the status says dropped.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations in `poll_revert`: the marker compare removed, and separately the save-format compare removed → the #412 test fails each time
+
+## Effects and plug-ins (91: 6 High, 37 Medium, 48 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2821,7 +2860,15 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Fixed:** 2026-12-20, 0.36.29: `Effect::make` builds at most `DEHUM_MAX_HARMONICS` (10, the panel's range) DeHummer filters whatever Harmonics a preset, the clipboard or a .sesx holds, so it never asks for gigabytes at once. Test: `dsp::dehum_tests::issue754_a_huge_harmonics_value_is_capped`
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the harmonics cap removed (the test program aborts on an 85 GB allocation) → the test fails
 
-## Interface (129: 1 High, 55 Medium, 73 Low)
+### 536. Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change (Low)
+
+- **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 panel test was never committed (the commit holds no #536 change), so it is written again: the test draws the effect's settings panel (`Effect::ui`) headless with the range at 180° and a point at +300°: it reports a change and fits the point, and drawn again reports none. Test: `issue536_phase_range_switch_counts_as_a_change`, its earlier checks kept.
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test draws the effect's settings panel (`Effect::ui`) with the range switched to 180° and a point at +300°: it reports a change and fits the point. Test: `issue536_phase_range_switch_counts_as_a_change`
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation at the call site: `Effect::ui` ignoring `fit_phase_points`'s change → the test fails
+
+## Interface (133: 1 High, 55 Medium, 77 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3610,7 +3657,35 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Fixed:** 2026-12-20, 0.36.30: Properties' Offset and Duration limits use only files whose audio is there (frames, not offline): a placeholder still importing or offline gives no limit. Test: `issue635_properties_clip_fields_keep_the_group_and_the_source` (extended, its checks kept: a placeholder clip's typed Duration of 30 s stays)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the limit taken from placeholder files again → the test fails
 
-## Tests and startup (70: 9 Medium, 61 Low)
+### 562. preferences.json.bad is overwritten with the lossy text (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed (only `load_from` was), so it is written again: the test loads a preferences file that is no UTF-8 and has a field this build can't read through `prefs::load_from` (what `prefs::load` runs on the real file): the `.json.bad` copy holds the file's exact bytes. Test: `issue562_the_bad_copy_keeps_the_original_bytes`, its earlier checks kept.
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `prefs::load`'s body is `load_from(path)` (load returns defaults in tests); the test loads a non-UTF-8 file with a field this build can't read. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The preferences load keeps the file's own bytes in `.json.bad` (`prefs::keep_original`), not the text read from them.. Test: `issue562_the_bad_copy_keeps_the_original_bytes`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation in `prefs::load_from`: the bad copy written from the lossy text again → the test fails (EF BF BD written)
+
+### 619. A damaged workspace weight no longer crashes but is never repaired (#449 in part) (Low)
+
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Fixed:** the rest (#737), 0.36.56: the 0.36.15 test part was never committed (only `load_from` was), so it is written again: the test writes a workspaces file with a weight of 1e30 and loads it through `Workspaces::load_from` (what `Workspaces::load` runs on the real file): the weight is repaired to 1 and a fixed-size weight kept. Test: `issue619_damaged_workspace_weights_are_repaired`, its earlier checks kept.
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `Workspaces::load`'s body is `load_from(path)`; the test loads a file with huge weights. Test: `issue619_damaged_workspace_weights_are_repaired`
+- **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): When workspaces load, every kept layout's group weights that are not finite or past 100,000 become 1, and such column sizes 260 (`Workspaces::repair_weights`); fixed-size (negative) weights stay.. Test: `issue619_damaged_workspace_weights_are_repaired`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `repair_weights` removed from `Workspaces::load_from` → the test fails
+
+### 772. Stop or closing Generate Speech still lets the preview being made play (the rest of #755) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #755
+- **Fixed:** 0.36.60: `speech_preview_stop` (src/extras.rs) also turns the preview being spoken now (`speech_then == 1` with a job running) into keep-only (0): when it is ready its speech is kept as the result but not played; a running Add still adds. Test: `issue755_stop_drops_the_waiting_previews` gained two cases: a Preview being spoken, Stop, the job finishes: nothing plays and the speech is kept; an Add being spoken, Stop: it still adds. Its earlier checks kept.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `speech_then = 0` removed from `speech_preview_stop` (what Stop and closing run) → the test fails
+
+### 775. #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #479
+- **Fixed:** 0.36.60: `fit_end` (src/ui_multi.rs) looks its answer up in place (`data_mut` + `get_temp_mut_or_default`), never through `get_temp`, which copied the whole map on every call. `FitCache`'s Clone (egui's store needs one) counts copies in tests (`FIT_CACHE_COPIES`). Test: `issue479_a_shortened_name_is_remembered` gained a case: the cache filled with 500 widths, 50 lookups make no copy. Its earlier checks kept.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `fit_end`'s lookup through a cloned map again → the test fails (50 copies)
+
+## Tests and startup (77: 10 Medium, 67 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4037,7 +4112,51 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Fixed:** 2026-12-13, 0.36.1: a profile of the test frames (timers around `App::ui`'s parts) found the cost in open tool windows, not in the editors: craft's window ran a window's whole contents up to three times a frame (two measuring runs), the Help list laid out all of its ~400 rows, and the converter looked for FFmpeg on disk twice a frame. Now a measuring run answers with the last real run's size (`cw::tool_window_with`), the Help list draws only the rows in view (`show_rows`), and the converter looks on disk once a second or after a change. An idle frame with Help, the Console and the converter open went from 17 to 6 ms; back to back on one machine, `every_command_on_odd_audio` went from 34-37 s to 24-29 s and `every_command_with_a_file_open` from 7-10 s to 5-6 s. The suite took 107 s afterwards: still near the limit when the machine is busy. Test: none (timings, measured)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `3f47dda1`, tests built beforehand: the full suite `cargo test -- --test-threads=1` ran 1,010 tests in 92.7 s, 94 s with cargo, under the 120 s limit
 
-## Build and release (31: 12 Medium, 19 Low)
+### 435. `--bench` takes the next option as its output name (Low)
+
+- **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
+- **Fixed:** the rest (#719), 0.36.58: `main` takes `--bench`'s output name from `parse_args`, which the test runs: see #719.
+- **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` and `main` both take `--bench`'s file only through `optional_value` (not an option). Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `parse_args`'s --bench arm back to `args.next()` → the test fails
+
+### 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
+- **Fixed:** the rest, 0.36.58: main's option loop is now a pure `parse_args` (src/main.rs), which returns `Parsed` (the first `Action`: probe a plug-in, the MCP bridge, the craft theme, list commands, `Bench(output name)`, version, help, inspect a session; and the options of a normal start: screenshot, demo, multitrack, files, batch, steps, out). `main` only does what it returns. `--bench` takes the next word only through `optional_value`. Checked by hand: `--version`, `--inspect-session` with no file (error, exit 2), `--list-commands` and a `--screenshot --demo` start behave as before. Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file` also parses through `parse_args`: `--bench --demo` and `--bench -V` give no output name, `--bench b` gives b, options before an action are read, a normal start and a batch keep all their options, and the first action is the one run; its earlier checks kept.
+- **Fixed:** 2026-12-16, 0.36.6: `optional_value` refuses any word starting with `-`, so `--bench -V` prints the version. Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file` (now with `-V`; it fails with the old check). Still open: main's option loop is not a pure `parse_args` yet, so a revert of the loop itself (to `args.next()`) is not caught
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations: `parse_args` back to `args.next()`, and separately `optional_value` refusing only `--` → each fails the test
+
+### 776. #440's relink race test can still check before the older import lands (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #440
+- **Fixed:** 0.36.59: the older import is held (test-only `ImportQueue::start_after`, the real `start` with a gate before its decode) until the relink has landed, so it always comes last; the test then waits until two events for the file have been drained (test-only `ImportQueue::drained`, counted in `drain`) and the queue is empty. Test: `an_older_import_never_overwrites_a_newer_relink` (src/tests_rules.rs), its checks kept.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: `tick_imports`' path guard off → the new test fails 3 of 3; the old test with the guard off passed 5 of 5, so the old flaw was real
+
+### 777. `take_built_for` allocates and makes the zero-allocation tests fail at random (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #623
+- **Fixed:** 0.36.59: the answers stored for other tests (`KEPT`, #623) are gone, with their drain in the real `dsp::take_built`; `take_built_for` frees another instance's answer off the thread (`drop_later`/`drop_effect_later`), allocating nothing. Every test that takes builder answers uses a builder of its own thread (`use_own_builder`: item295, item310, #352, #592, #342, `live_automation_builds_nothing_on_the_audio_thread`, besides #593, #749, #765), so no other test's answer is in its queue. Test: `item295_rebuilt_list_effects_allocate_nothing` gained a case: another instance's answer waiting, taking this one's allocates nothing; its checks kept.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: 0.36.59's `dsp.rs` change reversed (answers kept in a shared store) → `item295_rebuilt_list_effects_allocate_nothing` fails (3 allocations)
+
+### 780. The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #466
+- **Fixed:** 0.36.59: `prefs::sweep_test_folders_in` takes a folder as this run's only when one of its name's digit groups equals the process id (the id at the end or in the middle, as `ac-lib-<pid>-<name>`), not when the name contains it. Test: `issue466_left_test_folders_are_swept` gained a case: run 40000 sweeps `ac-rules-x-4000000001` and keeps `ac-rules-x-40000` and `ac-lib-40000-take`; its checks kept (its ids, 4000000001, can't be a Windows or Linux process id).
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation: the sweep's own-run check back to `!name.contains(me)` → the test fails
+
+### 737. 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it (Medium)
+
+- **Found:** 2026-12-18, reading check of the builder's proofs at `8b54cac2` (three read-only agents)
+- **Fixed:** 0.36.56: the items left here get tests through their real call sites: #510 (the version probe on a decoder script), #536 (the effect's panel drawn), #562 and #619 (loading through `load_from`), #566 (the bench run with its measuring given), #604 (an undo step's file). The 0.36.15 round's tests for #536, #562, #566, #604 and #619 were never committed (that commit holds only the code side), which is why they still passed with their call sites undone; they are written again. Each now fails with the undo this item lists. Not done: #680, whose undo (`ARCH` -> "x86_64") can't be told apart on an x86_64 machine; it stays in its own item.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: the six items' tests through their call sites: each fails with its call site undone (#510, #536, #562, #566, #604, #619; #510's test still fails on Linux and macOS, see #795)
+
+### 779. item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #467
+- **Fixed:** 0.36.59: `tests_dsp_golden::writes_golden` reads the variable and asks `writes_golden_with(value, name)`; `item181_golden_switch_names_its_file` gives the value there and sets no environment (no EnvGuard), so the golden tests on other threads always compare. No test sets AUDIOCRAFT_WRITE_GOLDEN now. Test: item181, with a list in any letter case and the unset case added.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: read check: `AUDIOCRAFT_WRITE_GOLDEN` is now only read (`writes_golden`); no test sets it, no EnvGuard or `set_var` touches it (the race itself can't be forced)
+
+## Build and release (32: 12 Medium, 20 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
 
@@ -4228,7 +4347,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 - **Fixed:** 2026-12-21, 0.36.38: check-build-files.py also follows path-part chains in the scripts (`APP / "docs" / "x"`, `os.path.join(APP, "docs", "x")`), `.join("tools/...")` (and installer, packaging, docs, tests) paths in the Rust code, and tools/ and installer/ paths in the scripts; build output (`target`, paths outside the project) is skipped. (A stale untracked `installer/target` cargo cache, build output in the project folder, was removed.) Test: a scratch script reading `APP / "notlisted-717" / "f"` with that folder present makes the check exit 1 (then removed)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: run: an unlisted path a scratch script builds from parts (`APP / "x" / "f"`) is named by check-build-files.py; the real tree prints OK
-## CI (9: 1 High, 3 Medium, 5 Low)
+
+### 726. The packaging scripts still write packages into the project's dist/ folder (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
+- **Fixed:** 0.36.62: every packaging script writes its package under `target/dist/` (the only folder that may hold build output): build-windows-installer.py (`target/dist/windows`), build-linux-cross.py (`target/dist/linux`), build-linux.sh, build-appimage.sh and build-macos.sh; the CI uploads, README's tables and build-files.txt follow.
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: read check: every packaging script writes under `target/dist`; CI's upload paths and the README follow; no other `dist/` path is left (the scripts were not run)
+## CI (10: 1 High, 3 Medium, 6 Low)
 
 ### 159. Published release downloads are replaced by builds of later code (High)
 
@@ -4285,7 +4410,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 0.36.55: `.github/review-report.py` takes a third argument, a file it writes the whole uncut list to; the Review workflow passes `review-report-full.md` and uploads it with `review-report.md` as the `review-report` artifact, and the cut note names that file. In the cut list a lint's heading is added only together with an item under it that fits, so no empty sections are left after the cut.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `f304581c`: `.github/review-report.py` run on 2,000 made-up lints: the new script writes all 2,000 to the full list and leaves no empty heading in the cut list; the old one left 3 empty headings and had no full list
-## Code quality (20: 20 Low)
+
+### 589. The test suite runs only on Linux in CI, while most users install the Windows build (Low)
+
+- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
+- **Fixed:** 0.36.62: a `tests-windows` job (windows-latest) runs `cargo test --offline --locked -- --test-threads=1`, and the release now needs it besides the Linux tests (.github/workflows/build.yml).
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: CI: `build.yml` has a `tests-windows` job that the release needs; in run 50831819009 at `1c9eeaaa` it passed (1020 passed, 0 failed)
+## Code quality (21: 21 Low)
 
 ### 12. Clippy findings (Low)
 
@@ -4409,6 +4540,14 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUE
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 - **Fixed:** 2026-12-21, 0.36.40: `fit_end` remembers each shortened clip name by (name, font size, width to half a point, interface zoom) in a small per-window cache (cleared at 512 entries), so a long name is laid out once for its width, not about log2(length) + 2 times on every repaint. Test: `issue479_a_shortened_name_is_remembered` (a test-only count of layouts: the second call lays out nothing and gives the same text; another width is worked out anew)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the name cache never hit → the test fails
+
+### 566. `--bench` output names lose a dotted part, and the docs promise a mixdown row (Low)
+
+- **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
+- **Fixed:** the rest (#737), 0.36.56: `bench::run` is `run_with(out, measure)` with the real measuring; the test runs `run_with` with made-up rows (measuring takes minutes) and the name `results-0.29.2`: both `results-0.29.2.md` and `.tsv` are written with the table and nothing under `results-0.29.*`. The writes are back inline in `run_with` (no `write_results`). Test: `issue566_bench_names_keep_their_dotted_parts`, its earlier checks kept.
+- **Fixed:** 2026-12-20, 0.36.15: the rest (#737): `bench::run` writes through `write_results`, which the test runs with a dotted name (a real run measures for minutes). Test: `issue566_bench_names_keep_their_dotted_parts`
+- **Fixed:** 2026-12-13, 0.32.13: `bench::with_suffix` adds `.md`/`.tsv` to the name as given; the docs no longer promise a mixdown row. Test: `issue566_bench_names_keep_their_dotted_parts`
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutations in `bench::run_with`: `with_extension` for the md name, and separately the tsv name → each fails the test
 ## Dependencies (1: 1 Low)
 
 ### 13. Dependencies: one advisory to fix, some to watch (Low)

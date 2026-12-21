@@ -1,0 +1,552 @@
+# AudioCraft: open issues
+
+Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
+
+**On 2026-12-21: 45 open issues** (0 High, 3 Medium, 42 Low; 31 open, 14 fixed in part, 0 fixed and not verified yet).
+
+When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
+
+## Overview
+
+| # | Category | Priority | Issue | Status | Found | Fixed |
+|---|---|---|---|---|---|---|
+| 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
+| 765 | Audio engine | Medium | From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 781 | Audio engine | Medium | A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again | Open | 2026-12-21 |  |
+| 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
+| 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
+| 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-21 |
+| 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 786 | Security and network | Low | On Linux, #769's volume key groups folders under one root, so a hung NFS mount still blanks a local folder | Open | 2026-12-21 |  |
+| 787 | Security and network | Low | Files told "ok" at close are lost without a word when the new start can't be spawned | Open | 2026-12-21 |  |
+| 788 | Security and network | Low | The new start at close inherits the old program's stdio, so an early message can panic it | Open | 2026-12-21 |  |
+| 789 | Security and network | Low | Any event-loop error is reported as "could not open its window", listing the start's own files as not opened | Open | 2026-12-21 |  |
+| 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
+| 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
+| 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed in part | 2026-12-14 | 2026-12-21 |
+| 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
+| 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 782 | Files: open, import, export | Low | Convert Preview after Save As (or closing) the video's sound imports the sound a second time | Open | 2026-12-21 |  |
+| 784 | Files: open, import, export | Low | A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker | Open | 2026-12-21 |  |
+| 790 | Files: open, import, export | Low | A video's sound can come from another track than the one #701's order picks, or be cut short | Open | 2026-12-21 |  |
+| 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
+| 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
+| 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Fixed in part | 2026-12-08 | 2026-12-21 |
+| 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 791 | Interface | Low | Clicking tab B in a group A|B makes A the current panel, so Close and Float Panel act on A | Open | 2026-12-21 |  |
+| 792 | Interface | Low | After Close Panel (or a workspace switch or Reset) the panel commands bring the closed panel back | Open | 2026-12-21 |  |
+| 793 | Interface | Low | Maximize (`) can never reach the editor again once a panel was clicked | Open | 2026-12-21 |  |
+| 794 | Interface | Low | panel.move_next with no current panel or no other group says "Unknown command" | Open | 2026-12-21 |  |
+| 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
+| 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
+| 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
+| 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
+| 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
+| 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
+| 785 | Tests and startup | Low | #767's test `a_close_during_a_hand_over_answers_no` races | Open | 2026-12-21 |  |
+| 795 | Tests and startup | Low | #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) | Open | 2026-12-21 |  |
+| 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
+| 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
+| 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
+| 330 | Checks on real hardware and software | Low | A multichannel interface (8 or more channels) on Windows | Open | 2026-11-26 |  |
+| 331 | Checks on real hardware and software | Low | A real AI assistant connecting over MCP | Open | 2026-11-26 |  |
+| 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
+| 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
+
+## Audio engine (5: 2 Medium, 3 Low)
+
+### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
+
+`src/audio.rs:470`: craft's buckets carry a mean square (12 bytes per channel instead of 8). A 2-hour stereo file's overview is about 138 MB instead of 92 MB, and the two states the history's `peaks_cache` keeps double that. craft's builder uses `try_reserve`, so a shortage means no overview, not a crash.
+
+**Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
+
+### - [x] 765. From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) (Medium)
+
+- **Status:** Fixed in part, see #781
+- **Fixed:** 0.36.48: a request made while the slot's reserve is empty carries `BuildTag::refill`; the effect builder then sends a copy of the settings back after the answer (the copy made on its own thread, with a `Gain` stand-in as its processor), and `Chain::take_built` files that copy in the empty reserve (never taken as an answer). So the reserve a lost answer's request took is refilled, and every later loss is asked again too; nothing is copied on the audio thread (src/dsp.rs). Test: `issue765_a_second_lost_rebuild_answer_is_asked_again_too` (src/tests_review.rs): a GraphicEq rebuild's answer lost, asked again (no allocation) and taken with the reserve refilled, then a second answer lost: asked again (no allocation) and taken. #749's test counts the reserve copies apart from the answers, all its checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `refill` always false in `request_rebuild`, or the copy not filed in `Chain::take_built`, or the builder not making the copy, the test fails at "the answer is taken and the reserve refilled"; with that in-between check loosened and `refill` false, it fails at "the second loss: asked again after the limit" (the freeze); with the fix it passes.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1); brought in by #749's fix (0.36.29), the #593 freeze back
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the refill request switched off the test fails (the copy refills the reserve); but the copy travels on the same answer queue, so losing both still freezes the lane: #781
+
+`src/dsp.rs:5108`: the lost path in `Chain::request_rebuild` takes `reserves[i]`; once used, `None => return false` refuses every block. Only `fill_spares` (an interface edit) or an answer arriving while the spare is already full (`dsp.rs:4948`) refills it, and after a loss the re-asked answer lands in the empty spare. Case: a GraphicEq with automated gain, two scrubs during playback (each scrub's temporary cache takes and drops an answer): after the second loss the EQ stays at its old settings for the rest of playback.
+
+**Fix:** Refill the reserve off the audio thread (the builder or drop thread hands a copy back with the next answer, or the interface tops it up each frame as it does the spares). **Test:** two losses in a row: the third request is still made and an answer taken, with no copy on the audio thread.
+
+### - [x] 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
+
+- **Status:** Fixed in part, see #783
+- **Fixed:** 0.36.49: `peakcache::Stamp` is now (size, change time, a fingerprint of the file's first and last 64 KB) and is None when the change time can't be read, so nothing is saved then; `peaks_for_since` saves the overview only when the stamp after the decode equals the one before (src/peakcache.rs). A same-length rewrite within one time tick changes the fingerprint and is no longer saved under the new file's identity. Test: `issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview` gained a case that rewrites the file at the same length and puts its change time back: nothing is saved; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the fingerprint left out of the stamp (always 0) the test fails at "nothing is saved for the file rewritten within one tick"; with the fix it passes.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1)
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the fingerprint set to 0 the #653 test fails; a rewrite that changes only the middle of a long file is still missed: #783
+
+`src/peakcache.rs:275`: `Stamp` is only (length, mtime). On FAT32/exFAT (2 s ticks), many SMB shares, or where `modified()` fails (both stamps `None`), a same-length rewrite during the decode compares equal, and `store` saves the old audio's overview under the new file's identity: later opens show the wrong waveform.
+
+**Fix:** Compare the source identity (fingerprint of the file's ends) taken before and after the decode, not the mtime alone; save nothing when the time can't be read. **Test:** rewrite a file at the same length and the same mtime during the decode: nothing is saved.
+
+### - [ ] 781. A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 1); the rest of #765
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/dsp.rs:4679` / `src/dsp.rs:5173`: the builder sends the reserve's refill copy on the same answer queue right after the answer. Whatever drops the answer (a scrub's temporary ChainCache draining the queue) drops the copy too; the live chain then has neither spare nor reserve, `request_rebuild` returns false on every block after `LOST_AFTER`, and an automated EQ or curve lane stays frozen until the next interface edit.
+
+**Fix:** When the reserve and spare are both empty and the answer is lost, get a copy another way (a refill-only job to the builder, or the interface thread's `fill_spares` on its next update), never a clone on the audio thread. **Test:** the answer and its refill copy both taken by another thread: the lane is still rebuilt later.
+
+### - [ ] 783. #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #766
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/peakcache.rs:278`: an in-place edit of a long WAV (gain on 10 s in its middle, same header and length) within one FAT32/exFAT or network-share time tick leaves size, time and both ends the same; the old audio's peaks are saved for the new file and shown on every later open.
+
+**Fix:** Also hash a few blocks spread through the file (or the whole file when it is small). **Test:** rewrite only the middle at the same length and change time: nothing is saved.
+
+## Security and network (9: 9 Low)
+
+### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `f91e7457` (medium `/code-review` of part 2, network)
+- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
+
+`src/instance.rs:191` refuses a connection when `MAX_CONNECTIONS` (4) are active; connecting needs no token, so any local program (another account's too) can hold four connections that trickle a byte and reconnect after the 2 s deadline. Every double-click then gets "no" and opens a full second AudioCraft.
+
+**Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
+
+### - [x] 510. A decoder probed for its version can fill memory (Low)
+
+- **Status:** Fixed in part, see #795
+- **Fixed:** the rest (#737), 0.36.56: the test also runs the version probe itself (`ffmpeg::probe_version`) on a decoder script (`.cmd` on Windows, `sh` on Unix, as #378's test does; never a fake program) that prints about 121 KB for `-version` and exits: the answer is at most `VERSION_OUTPUT_CAP`. Test: `issue510_version_output_is_read_up_to_a_cap`, its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `VERSION_OUTPUT_CAP` -> `usize::MAX` at the call in `probe_version` (ffmpeg.rs:177) the test fails at "read up to the cap: 121200 bytes"; with the fix it passes.
+- **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
+- **Note:** earlier check, 2026-12-16: mutation: `read_capped` without its cap → `issue510_version_output_is_read_up_to_a_cap` never ends (killed after 30 s)
+- **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
+- **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: with `usize::MAX` passed in `probe_version` the test fails on Windows; but its unix script dies of SIGPIPE at the cap, so the test fails on Linux and macOS (CI red): #795
+
+### - [x] 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
+
+- **Status:** Fixed in part, see #785, #787, #788
+- **Fixed:** 0.36.61: the listener's closing flag is a `Closing` (src/instance.rs) behind a lock: a connection checks it and writes "ok" and queues the files under that lock, and `forget` sets it under the same lock, so a hand-over either lands before the flag or is told "no". `on_exit` (src/layout.rs), right after `forget`, takes what is still queued (`taken_after_close`: told "ok" after the last frame looked) and opens it in a new AudioCraft start (`open_in_new_start`, never in tests), which is what the sending start would have done with "no". Test: `instance::tests::a_close_during_a_hand_over_answers_no`: with a test hook setting the flag just before the connection answers (where it was read before), the request is told no and nothing is queued; an answered one no frame took is what `taken_after_close` gives. `a_closing_listener_takes_no_files` kept with the new flag type.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the flag read before the hook and the answer given without its lock (the old order), the test fails at "closed during the answer: told no"; with the fix it passes. The new start in `on_exit` is not run by a test (it starts a program): by reading.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #506
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: the old flag order fails the test; holding the lock across the write and send is not tested, and the new start in `on_exit` has rests: #785, #787, #788
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/instance.rs:297`: `serve_with` checks `closing` once before answering "ok" and sending; `forget()` sets it only from `on_exit` (`layout.rs:229`), after the last frame drained `open_requests`. A request arriving between that drain and `on_exit`, or one past the check just before the flag is set, gets "ok" into a receiver nobody reads.
+
+**Fix:** Check and send under one lock `forget` also takes, and set the flag when closing is decided (the close request); or drain `open_requests` after setting it and name what was left. **Test:** set closing between check and send (a hook): the request is answered "no".
+
+### - [x] 768. When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) (Low)
+
+- **Status:** Fixed in part, see #789
+- **Fixed:** 0.36.61: when the window can't open, `main` builds the message with `window_failed_message` (why, this start's own files and those handed over meanwhile, and what may help) and `tell_window_failed` tells it: a note `start-error.txt` in the settings folder (`write_start_note`), the terminal if one started AudioCraft, and on Windows a message box (not for `--screenshot` runs) that names the note. Test: `window_failed_tests::the_person_is_told_which_files_were_not_opened` (src/main.rs): the message names the error and both kinds of files, and the note holds it.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the handed-over files left out of the message the test fails; the failure path in `main` (the window failing to open) can't run in a test: by reading, as the issue allows.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #346
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: leaving the handed-over files out of the message fails the test (the helper; main's failure path by reading); the message is wrong for other event-loop errors: #789
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/main.rs:567`: `console::capture_error_output()` (line 488) already points stderr at an in-app pipe; `attach_parent_console()` afterwards doesn't point it back, the pipe's reader copies only to the original stderr (none for an Explorer start), and `main` returns at once. Case: a broken GPU driver, a double-click handed song.wav over meanwhile: the file is lost without a word.
+
+**Fix:** Tell the person without stderr (a native message box on Windows, a log file), or write to the saved original handle and flush before returning; name this start's own files too. **Test:** the message is built by a function the failure path calls and reaches the chosen sink (by reading if no sink is testable).
+
+### - [x] 769. 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) (Low)
+
+- **Status:** Fixed in part, see #786
+- **Fixed:** 0.36.61: the free-space questions are counted per volume (`sysinfo::volume_of`: the drive, the server of a network path, or the root and first two folders on Unix), at most 4 for one volume and 16 in all, and a volume with none out is asked even when 16 are out. Test: `sysinfo::tests::a_hung_server_leaves_room_for_a_local_folder`: four folders of one hung server take at most four places; with three more hung servers every place is taken; a local folder is then asked and shown. #757's test kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the old per-folder count the test fails at "one server takes at most four places: 16"; without the rule for a volume with none out, at "the local folder is asked and shown"; with the fix it passes.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #757
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: both halves fail the test when undone; on Linux the volume key still groups folders under one root: #786
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/sysinfo.rs:87`: the limit is per folder (4) and 16 in all, but a hung share is one volume with many folders: after \\nas\a..d collect 4 each, `room()` refuses every folder, C:\ included, and 16 threads stay blocked forever (the cap grew from 4).
+
+**Fix:** Key the limit by volume (drive or share root), and keep room for folders on volumes with no hung question. **Test:** four folders of one hung share, then a local folder: the local folder is asked and shown.
+
+### - [ ] 786. On Linux, #769's volume key groups folders under one root, so a hung NFS mount still blanks a local folder (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #769
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/sysinfo.rs:54`: `volume_of` keys on the root plus two folders, so `/home/me/nas` (a hung NFS mount) and `/home/me/work` share one group.
+
+**Fix:** Key on the mount point (from `/proc/self/mountinfo`, or `st_dev`). **Test:** two folders on different mounts under one parent count as different volumes.
+
+### - [ ] 787. Files told "ok" at close are lost without a word when the new start can't be spawned (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/instance.rs:569`: `open_in_new_start` ignores the `spawn()` error (e.g. a list longer than Windows' 32K command line).
+
+**Fix:** Report the failure (start-error.txt or a message), and pass long lists another way (a file). **Test:** a spawn that fails leaves a note naming the files.
+
+### - [ ] 788. The new start at close inherits the old program's stdio, so an early message can panic it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/instance.rs:569`: the new start inherits stderr, which is the in-app console pipe that is gone at exit, so an early `eprintln!` panics.
+
+**Fix:** Start it with `Stdio::null()` for stdin, stdout and stderr. **Test:** the spawn's command sets null stdio (by a seam).
+
+### - [ ] 789. Any event-loop error is reported as "could not open its window", listing the start's own files as not opened (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #768
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/main.rs:613`: `run_native` returns Err for any event-loop error, but the message always says the window could not open and lists the start's own files as not opened.
+
+**Fix:** Tell the window failing to open apart from a later error, and word each. **Test:** the message for an error after the window opened.
+
+## MCP (0)
+
+## Files: open, import, export (8: 8 Low)
+
+### - [x] 691. A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) (Low)
+
+- **Status:** Fixed in part
+- **Fixed:** 0.36.66 (src/movie.rs): the sound packets are no longer one boxed reader each: `sound_packets` returns `SoundPackets` (an AVI stream's frames found across its chunks, or a track and its sample count) and `read_sound` reads packet i; MP4 and Matroska files ask for the room of their sample tables (`room_for_samples`, through `audio::ensure_room`) before copying them, and refuse a file that states more than memory holds; `finish` asks for the room of the picture times before sorting them (without it the rate stays 25). The store's tables are still copied once (reading them in place would mean another `Movie` design). Test: `movie::tests::issue691_sound_packets_cost_nothing_a_packet`: for an MP4 (95 packets) listing the packets allocates at most 2 times, and the last packet reads; an AVI's framed MP3 too. The room checks by reading.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with one allocation a packet again (as the boxed readers made) the test fails at "h264-aac.mp4: 96 allocations for 95 packets"; with the fix it passes, and the movie and video tests (31) pass.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: one boxed reader a packet again fails the test; but the room checks in `open_mp4`, `open_mkv` and `finish` (what the title is about) have no test: removing them passes
+
+`src/movie.rs:546`, `:539`-`:542`: `Movie::open` copies every sample into `Track::samples`, `finish()` builds two more vectors of picture times, and `sound_packets` boxes one closure per packet, none checked against free memory, on top of craft-media's own tables (up to 2^26 samples). The boxes alone need 1-4 GB before `ensure_room` (`:478`) runs.
+
+**Fix:** Read times and key flags from the store's tables instead of copying, iterate packets by index without boxing, call `audio::ensure_room` before large copies. **Test:** By reading, plus a count of allocations for a file of N samples.
+
+### - [x] 694. After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) (Low)
+
+- **Status:** Fixed in part, see #784
+- **Fixed:** the code change came with #688 (0.36.4): the stopped-playhead seeker (`FrameSeeker`) takes its movie from `video::shared_movie`, keyed by (path, size, modification time), so a video re-rendered in place is opened anew with its own index; the `OpenMovie` cache by path the issue names is gone. 0.36.53 adds the check at the seeker itself. Test: `issue694_the_seeker_reads_a_video_rerendered_in_place` (src/video.rs): a seeker shows a frame of clip.mp4 (H.264), the file is replaced in place by another render (AV1, another size), asked again: the frame equals the new file's own decode, not the old one's. A same-size rewrite within one time tick is still taken for the old file (as #766 was for overviews).
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `shared_movie` keyed by the path alone (the bug as reported) the test fails at "the new render's frame, from its own index"; with the code as it is it passes.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the movie cache keyed by the path alone the test fails; but the test clears `seeker.asked` by hand, which no import does, so the app still shows the old frame: #784
+
+`src/video.rs:764` (`OpenMovie`) keeps its cached movie whenever the path is the same, so the seeker keeps the old sample table: a shorter file gives no sharp frame, a longer one wrong pictures.
+
+**Fix:** Key the cache on (path, length, modified time), or clear it when an import of that path starts. **Test:** A seeker asked for a path whose length changed reopens it.
+
+### - [x] 695. Convert Preview to Rec.709 before a video's sound has arrived loses the sound (Low)
+
+- **Status:** Fixed in part, see #782
+- **Fixed:** 0.36.52: `convert_video_color` (src/extras.rs) restarts the import pictures-only only when the video's sound is open (`file_at` finds it and it isn't an Offline placeholder); before the sound has arrived it restarts the whole import with the colour conversion, so the sound is decoded and added (the Info handler keeps the converted preview). Test: `issue695_converting_the_preview_early_keeps_the_sound` (src/tests_review.rs): an import started, its size known and its sound not yet, `video.convert_color` run: the sound arrives labelled "Video" and the converted pictures come; run again with the sound open: no second copy and the converted pictures again.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with Convert always pictures-only (the old code) the test fails at "the sound arrived"; with the fix it passes. Always restarting the whole import also passes (the second case can't tell it apart: the sound already open is only selected again, at the cost of a second decode).
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files (pre-existing))
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with Convert always pictures-only the test fails; the sound is looked up by the video's path, so after Save As a second copy is added: #782
+
+`src/video.rs:228`: the colour dialog opens on Info (`app.rs:2607`) and its Convert restarts the import as frames-only (`extras.rs:1078`-`:1082`); `VideoQueue::start` cancels the running job, `drain` drops its events by job id (`:262`), and the frames-only job never decodes sound (`:493`). The session gets the picture but no Video sound file.
+
+**Fix:** Let a frames-only re-decode run beside the import, or decode the sound in the new job when it hasn't arrived yet. **Test:** Start an import, restart it frames-only before its Audio event: the sound still arrives.
+
+### - [x] 701. Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) (Low)
+
+- **Status:** Fixed in part, see #790
+- **Fixed:** 0.36.63: an MP4's tracks are looked at with the enabled ones first (`movie::mp4_track_order`), both when the preview opens it (`Movie::open_mp4`) and when Export Video with Mix picks the picture to copy, which now asks `movie::mp4_picture_track` (the first picture track CraftLibs decodes in that order, else the first picture track) instead of taking the first picture track there was (src/movie.rs, src/video.rs). Test: `video::tests::issue701_the_export_copies_the_track_the_preview_shows`: an MP4 built with two picture tracks, the first holding 10 pictures and disabled (its `tkhd` flag cleared), the second all 50: the preview's track has 50 pictures, and so has the export's.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the export taking the first picture track again the test fails at "the export copies the track the preview shows"; with the enabled-first order removed, at "the preview shows the enabled track"; with the fix it passes.
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: both halves fail the test when undone; the sound is still decoded from craft-audio's own track choice: #790
+
+`src/video.rs:605`: the export takes the first `TrackKind::Video` track, the preview the first one CraftLibs decodes (`Movie::video`); neither checks whether the track is enabled. Example: a disabled chapter-image track before the main H.264 track.
+
+**Fix:** Copy the track the preview uses, skipping disabled tracks. **Test:** A two-video-track fixture exports the preview's track.
+
+### - [x] 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
+
+- **Status:** Fixed in part, see #737
+- **Fixed:** 2026-12-16, 0.36.6: `builds` goes through `builds_on(OS, ARCH)`, which offers the Linux build only on x86_64. Test: `issue680_arm_linux_is_offered_no_amd64_build`
+- **Note:** earlier check, 2026-12-16: mutation: the architecture ignored → the test fails
+- **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+
+### - [ ] 782. Convert Preview after Save As (or closing) the video's sound imports the sound a second time (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #695
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/extras.rs:1182`: `sound_here` looks for an open file at the video's path. After Save As of the video's sound (its path now e.g. clip-edit.wav) or closing it, `file_at` finds none, the whole import runs again and `tick_video_import` adds and selects a second copy of the sound. Before #695's fix Convert Preview only decoded pictures.
+
+**Fix:** Use the full import only while the first import's sound has not arrived (remember that its Audio message came, or the id of the file it made), not by path. **Test:** import, Save As the sound, Convert Preview: no second file.
+
+### - [ ] 784. A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #694
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/video.rs:941` / `src/dock.rs:1248`: `FrameSeeker::request` and `wants` treat the same path and time as already asked, and `latest` keeps the old picture; only `sessions.rs:153` resets `extra.seeker`, never a video import. #694's test clears `seeker.asked` by hand, a step the app never takes.
+
+**Fix:** Reset `extra.seeker` (or its `asked` and `latest`) when a video import starts and on Convert Video Color. **Test:** through the import itself, without touching `seeker.asked`.
+
+### - [ ] 790. A video's sound can come from another track than the one #701's order picks, or be cut short (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #701
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/movie.rs:276` orders enabled tracks first for the sound too, so `Movie.audio` can be a later enabled track; `decode_sound` (`movie.rs:499`) reads through `audio::load_limited` (craft-audio's own track choice) and caps the length by `Movie.audio`'s rate.
+
+**Fix:** Decode the track `Movie.audio` names (or have craft-audio take that track). **Test:** a file whose enabled sound track is not the first: that track's sound, at full length.
+
+## Effects and plug-ins (1: 1 Low)
+
+### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
+- **Re-checked:** 2026-12-14, still present (plugdock.rs:1609) (max review of 78cddadd..de21ae5e)
+
+`src/plugdock.rs:1608` (`is_text_field`, item 131's fix) knows only Win32 Edit/RichEdit/WinForms fields or `DLGC_HASSETSEL`; JUCE plug-ins (many VST3s) draw their text boxes inside one window of their own, so typing a preset name with a space starts or stops playback and the space never arrives.
+
+**Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
+
+## Interface (7: 7 Low)
+
+### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+
+`src/extras.rs:1342` (`open_midi`, #324): drops `MidiOut` and opens the same port again at once (`src/midi.rs:166`). The old output thread keeps its connection until every sender is gone (a `send_later` clone lives up to 400 ms), then sends the closing All Notes Off messages; on Windows an output port opens for one program at a time, so the new `connect` can fail. Example: MIDI Out "USB MIDI" chosen, MIDI In changed from None to Every input: the status says "USB MIDI could not be opened (another program may have it)".
+
+**Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
+
+### - [x] 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
+
+- **Status:** Fixed in part, see #791, #792, #793, #794
+- **Fixed:** 0.36.65: the panel menu's docking items are registered commands (src/commands.rs): `panel.undock`, `panel.undock_group`, `panel.move_next` (into the next group, as Move To lists them: `dock::next_group_for`), `panel.float`, `panel.dock`, `panel.close`, `panel.close_others` and `panel.maximize`, run through `App::exec`, which turns them into the request the menu item sends (`panel_command_request`) and carries it out (`run_panel_request`, split out of `handle_panel_request`). They act on the current panel (`extra.current_panel`): the one last clicked in (dock.rs) or whose menu was used; the editor when none was. ` is bound to Maximize Panel Group (src/shortcuts.rs), as the menu shows. docs/COMMANDS.md regenerated from `--list-commands` (8 rows added, the rest unchanged). Test: `issue461_panel_menu_items_are_commands` (src/tests_review.rs): every panel command is found by `commands::find`; a click on the Files tab makes Files current; Float, Dock, Move to the Next Group and Close act on it through `exec`; the ` key maximizes and puts back.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: without the click setting the current panel the test fails at "the panel clicked in is the current one"; without the ` binding, at "` maximizes"; with `exec` not routing panel commands, at "floated: Unknown command 'panel.float'"; with the fix it passes.
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: each of the three parts fails the test when undone; the current panel is wrong in several cases: #791-#794
+- **Re-checked:** 2026-12-17, still present (`panel_menu` items are not commands) (high review of part 6)
+
+`src/theme.rs:2784`: Undock Panel, Undock Panel Group, Move Panel To, Float Panel, Dock Panel, Close Panel, Close Other Panels in Group and Maximize Panel Group exist only as `panel.*` strings in `handle_panel_request`, missing from `commands.rs`, docs/COMMANDS.md and the palette (AGENTS.md: every feature is a command), and the ` shown for Maximize is bound to nothing.
+
+**Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
+
+### - [x] 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
+
+- **Status:** Fixed in part
+- **Fixed:** 0.36.60: the Media Browser (src/panels.rs) forgets which folder its list holds (`media_loaded = None`) whenever it empties the list for a new listing and when a listing fails, so a folder opened again is listed again instead of showing "No folders or audio files here.". Test: `issue431_a_folder_that_failed_is_read_again` gained a case: the folder listed, a subfolder that can't be read opened, back up: the folder's file is listed again. Its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with both `media_loaded = None` lines taken out the test fails at "back up, the folder is listed again: []"; with the fix it passes.
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #431
+- **Note:** 2026-12-21, validation (the review session) at `1c9eeaaa`: each `media_loaded = None` line alone passes the test, only both together fail; going back before the new listing arrives (only `panels.rs:709` fixes it) has no test
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/panels.rs:704`: a new listing empties `media_entries` but leaves `media_loaded` on the old folder; back on that folder (`media_loaded == dir`) nothing is listed again and the empty list shows "No folders or audio files here." Case: A listed, open unreadable subfolder B, click Up: A looks empty.
+
+**Fix:** Clear `media_loaded` wherever `media_entries` is cleared (and in the Err branch), or keep the old entries until the answer comes. **Test:** list A, open a failing B, go Up: A is listed again.
+
+### - [ ] 791. Clicking tab B in a group A|B makes A the current panel, so Close and Float Panel act on A (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/dock.rs:1011`: `current_panel` is set to the group's active tab read before `tab_header_ex` handles the click.
+
+**Fix:** Read the active tab after the click is handled. **Test:** click tab B, then panel.close: B closes.
+
+### - [ ] 792. After Close Panel (or a workspace switch or Reset) the panel commands bring the closed panel back (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/layout.rs:965`: `current_panel` stays on the removed panel, so undock, float, dock and maximize bring it back.
+
+**Fix:** Clear it when the panel leaves the layout, or treat a panel the layout doesn't hold as the editor. **Test:** close a panel, then panel.float: nothing comes back.
+
+### - [ ] 793. Maximize (`) can never reach the editor again once a panel was clicked (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/dock.rs:1011`: `current_panel` is only ever set to Some; a click in the editor never sets None, against the commands' docs.
+
+**Fix:** Set None on a click in the editor. **Test:** click a panel, then the editor, then `: the editor maximizes.
+
+### - [ ] 794. panel.move_next with no current panel or no other group says "Unknown command" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/layout.rs:925`: `panel_command_request` returns None there, so `exec` reports "Unknown command 'panel.move_next'".
+
+**Fix:** Return a real message (nothing to move, or no other group). **Test:** the command's message in both cases.
+
+## Tests and startup (8: 1 Medium, 7 Low)
+
+### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
+
+- **Status:** Fixed in part, see #624
+- **Fixed:** 2026-12-05, commit `8617e7b0`: until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
+- **Note:** 2026-12-07 21:07 UTC: the fixed part is read: `scripts/build-macos.sh`, which CI's macOS job runs, writes no `CFBundleDocumentTypes`. The open-files event handler stays open.
+- **Found:** 2026-12-04, commit `60a7cea5` (`/code-review` of part 7, tests, build and startup)
+- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
+
+`scripts/build-macos.sh:66`: Info.plist declares `CFBundleDocumentTypes`, so Finder offers AudioCraft for
+audio files and `.sesx`, but Finder hands files over as Apple Events (`application:openFiles:`), not in
+argv, and `main.rs` reads only argv. No handler was found in `src/` (the vendored winit/eframe code was
+not checked). Open With > AudioCraft opens an empty editor, and nothing happens when it is running.
+
+**Fix:** handle the open-files event and pass the paths to the same opener as argv and
+`instance::hand_over`; until then drop the document types. **Test:** a function turning the event's URLs
+into the open queue, plus a manual check on macOS.
+
+### - [ ] 338. A save test failed once in a parallel run (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, branch `review/verify-older` (a `rebuild_check` run, which runs `cargo test` with several threads)
+- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
+- **Note:** 2026-12-08: the test now says, when it fails, which files the folder holds, the status line and any message shown, so the next failure shows the path the save took; four full parallel runs in a row passed, so it could not be made to fail here.
+
+`src/tests_app.rs:9616` (`a_source_that_cannot_be_put_in_place_fails_the_save`, Windows): it holds
+the source WAV open sharing nothing, saves the session, and expects no session file. Once, in a
+parallel run, the session file was there ("the session was not written" failed at `:9636`); the
+next full parallel run and every one-thread run passed. Reading `save_session` and
+`commit_session_save` did not show how the save could get past the held file: it is
+synchronous, and moving the held WAV aside (`rename_retrying`) should fail every retry. Either
+the save does take a path that does not move the WAV (a free name chosen because
+`same_file`/`exists` could not read the held file), or another test touches the same folder or
+state.
+
+**Fix:** find the path the save took when it passes (log which source path it chose); make the
+test hold the file the way the save looks at it, or make the save fail the same way every time.
+**Test:** the test passes 20 parallel runs in a row.
+
+### - [ ] 624. macOS: no handler for Finder's open-files event (the rest of #164) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
+
+#164 is Fixed in part: `scripts/build-macos.sh` no longer declares document types, but nothing in `src/` handles the Apple Event that hands over the files Finder opens (`application:openURLs:`), so document types can't be declared again until it exists. #164's text still cites `build-macos.sh:66`, which is gone (a comment at `:72` now).
+
+**Fix:** handle the open-files event (e.g. through winit's macOS hooks) and pass the paths to `open_path`; then declare the document types again. **Test:** needs a Mac: a file opened from Finder opens in AudioCraft.
+
+### - [ ] 747. `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (Low, unconfirmed)
+
+- **Status:** Open
+- **Found:** 2026-12-20, the builder's full test runs for 0.36.15 (Windows, `--test-threads=1`)
+
+`src/tests_app.rs:4506`: in one of three full runs of the test program the test failed at "a deliberate clash is seen" (973 passed, 1 failed); the run before and after passed, and it passed alone five times out of five. egui's `check_for_id_clash` itself is deterministic, so something the process shares (fonts loaded on another thread, a test before it) may leave the warning's text out of the shapes. Not seen before 0.36.15; the tests added in that round don't touch egui's options or fonts.
+
+**Fix:** Find what the warning text depends on (run the suite in a loop, log the shapes when it fails) and make the test wait for it or set it itself. **Test:** the test passes in 20 full runs.
+
+### - [ ] 748. `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (Low, unconfirmed)
+
+- **Status:** Open
+- **Found:** 2026-12-20, the builder's mutation checks for 0.36.15 (Windows, the test alone)
+
+`src/tests_review.rs` (`issue730_the_drag_moves_the_open_window`): right after an interrupted session, while another test run may have been going on the same machine, the test failed three times in about 20 runs, each time with a rack pick naming another effect: after the drag ["Hard Limiter", "Single-band Compressor"] instead of ["Amplify", "Single-band Compressor"], once after Remove Effect ["Hard Limiter"] instead of ["Amplify"]. Afterwards it passed 80 times out of 80 (30 with a log of the pick after every step, 20 with every core busy). The harness gives egui made-up times, and nothing that changes `rack_picked` reads the clock, so the cause is not known; a pick on the wrong effect is what #532 was about, so it may be a real (rare) app bug.
+
+**Fix:** Find what can shift the pick (run it in a loop beside a full test run, log the pick and the slots each frame when it fails). **Test:** the test passes in 100 runs beside a full suite.
+
+### - [ ] 763. `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (Low, unconfirmed)
+
+- **Status:** Open
+- **Found:** 2026-12-21, the builder's full test run for 0.36.31 (Windows, `--test-threads=1`)
+
+`src/tests_review.rs` (`issue430_a_deleted_row_leaves_the_frames_layout`): one full run reported it FAILED (992 passed); its message was not kept. The next full run, two runs of every `tests_review` test and five runs of it alone all passed. Nothing in the 0.36.31 changes touches the Multitrack rows or the header menu, so something an earlier test leaves behind (a shared setting, the menu state) may change what it finds; like #747 and #748.
+
+**Fix:** Run the suite in a loop keeping the output, read the failing assertion, and make the test set what it depends on itself. **Test:** the test passes in 20 full runs.
+
+### - [ ] 785. #767's test `a_close_during_a_hand_over_answers_no` races (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/instance.rs:751`: the server writes "ok" before `tx.send`, and `taken_after_close` uses `try_iter`, which doesn't wait, so the test can check before the file arrives.
+
+**Fix:** Wait for the file (a bounded `recv_timeout`) before checking. **Test:** the test passes 50 runs in a row under load.
+
+### - [ ] 795. #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #510
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/tests_review.rs:10074` (`issue510_version_output_is_read_up_to_a_cap`): the unix script prints about 120 KB; `read_capped` stops at 64 KB and drops the pipe, `sh` dies of SIGPIPE, `run_bounded` needs success, `probe_version` returns None and `.expect` panics. GitHub's Linux tests job is red on it (runs 50831819009, 50825236664), which blocks the release.
+
+**Fix:** Accept a version line read before the cap even when the program ends by a broken pipe (or have the script ignore SIGPIPE), so a long version output still gives the version. **Test:** the same test passes on Linux and macOS in CI.
+
+## Build and release (0)
+
+## CI (0)
+
+## Code quality (0)
+
+## Checks on real hardware and software (7: 7 Low)
+
+### - [ ] 327. A plug-in window reconnecting during playback, with real VST3s (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-22, `docs/REVIEW.md` ("Still to look at"; moved here 2026-12-07)
+
+Each plug-in window reconnects to the copy that plays (`plugdock::plug_reattach`). It can't be tried here (tests never load real plug-ins), so it needs a check with your own VST3s during playback.
+
+### - [ ] 328. A hosted plug-in heard through the real sound device (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+
+Checked only in code: a hosted plug-in (Replika) heard through the real sound device.
+
+### - [ ] 329. Docked VST3 / CLAP editors drawing and taking the mouse (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+
+Checked only in code: docked VST3 / CLAP editors drawing and taking the mouse inside the Plug-ins panel.
+
+### - [ ] 330. A multichannel interface (8 or more channels) on Windows (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+
+Checked only in code. Windows' shared mode offers only the device's mix format (checked: every device here lists 2 channels), so such an interface shows its channels only if Windows' speaker setup gives the device that many, or through its separate stereo devices joined in Audio Hardware. An ASIO driver would need the ASIO SDK (Steinberg's licence) and is not built in.
+
+### - [ ] 331. A real AI assistant connecting over MCP (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+
+Checked only in code and tests: a real AI assistant connecting over MCP.
+
+### - [ ] 332. The Linux build on a real Linux desktop (Low)
+
+- **Status:** Open
+- **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
+
+Checked only in code and CI: the Linux build run on a Linux desktop.
+
+### - [ ] 339. A MIDI keyboard and a MIDI synth with the MIDI In / Out lights (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-08, branch `review/verify-older` (#324's MIDI support; tests never open a MIDI device)
+
+Choose a MIDI keyboard as MIDI In and a synth (or a loopback port) as MIDI Out in Edit >
+Preferences > Audio Hardware: the status bar's MIDI In light flashes while keys are played and
+the message count in its tooltip grows; Edit > MIDI > Send Test Note to MIDI Out plays a middle C
+on the synth and flashes MIDI Out; Rescan MIDI Devices finds a device plugged in after the start;
+on Windows, another program using the same port shows it as "could not be opened". On macOS
+(CoreMIDI) and Linux (ALSA) too.
