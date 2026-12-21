@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 35 open, 13 fixed in part, 31 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 34 open, 12 fixed in part, 33 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -41,7 +41,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Fixed | 2026-12-08 | 2026-12-21 |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
-| 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
+| 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed | 2026-12-09 | 2026-12-21 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Fixed | 2026-12-09 | 2026-12-21 |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
@@ -53,7 +53,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
-| 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
+| 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Fixed | 2026-12-08 | 2026-12-21 |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Fixed | 2026-12-08 | 2026-12-21 |
 | 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Fixed | 2026-12-08 | 2026-12-21 |
 | 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Fixed | 2026-12-08 | 2026-12-21 |
@@ -411,9 +411,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** register them as commands run through `App::exec`, and bind ` or drop it from the menu. **Test:** each panel action is found by `commands::find`.
 
-### - [ ] 557. The pitch display and spectrogram can show another file's result (Low)
+### - [x] 557. The pitch display and spectrogram can show another file's result (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.42: the rest: a test. Two files sharing one audio buffer (one address) but different ids each get their own spectrogram job (`SpecCache::wanted_key`, test-only) and pitch analysis. Test: `issue557_a_file_at_a_reused_address_gets_its_own_analysis`
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the spectrogram key without the file id and version → fails (never another key); the pitch key by address → fails at "and its pitch analysis too"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): The spectrogram's key holds the file id and audio version beside the data address (the pitch display's key was made the file and version with #621); the --screenshot check is not written.. Test: By reading
 - **Found:** 2026-12-09, commit `a2309805` (medium `/code-review` of part 6, second pass)
 
@@ -559,9 +561,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** in `main`, take the next word only when it exists and doesn't start with "--", as `check_args` does. **Test:** the parse of `--bench --demo` gives no output name.
 
-### - [ ] 440. Two relink race tests can pass without the race happening (Low)
+### - [x] 440. Two relink race tests can pass without the race happening (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.42: `an_older_import_never_overwrites_a_newer_relink` and `relink_belongs_to_its_session` wait (up to `WAIT_DEADLINE`) until every import and relink job has come back (`imports.is_empty()`) before checking, instead of a fixed 50 frames. Tests: those two (their checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the relink branch in `tick_imports` removed → the first fails ("the relinks never arrived"); the stale-path check removed → the second fails at "session A's placeholder is not filled while B is open"
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 

@@ -2333,6 +2333,33 @@ fn issue364_only_meter_windows_look_up_the_playing_instance() {
     assert!(looks(&mut h, find("Loudness Meter")) >= 5, "a meter's window looks up its instance each frame");
 }
 
+/// ISSUES #557: another file whose audio sits at the very same address (here the same buffer, as a
+/// file opened after another closed can get) has its own spectrogram and pitch analysis, not the
+/// first file's result.
+#[test]
+fn issue557_a_file_at_a_reused_address_gets_its_own_analysis() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let d = crate::dsp::gen_tone(16_000, 1, 1.0, 330.0, crate::dsp::Wave::Sine, -12.0);
+    let a = h.app.add_file("a.wav".into(), None, d.clone(), 16, false, "test");
+    let b = h.app.add_file("b.wav".into(), None, d, 16, false, "test");
+    let shared = h.app.file(a).unwrap().data.clone();
+    h.app.file_mut(b).unwrap().data = shared.clone();
+    assert!(std::sync::Arc::ptr_eq(&h.app.file(a).unwrap().data, &h.app.file(b).unwrap().data), "(one address)");
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.current = Some(a);
+    h.app.exec("view.spectral", &ctx).expect("the spectral view");
+    h.app.pitch_display = true;
+    h.frames(3);
+    let (spec_a, pitch_a) = (h.app.spec_cache.wanted_key(), h.app.drag_state.pitch_job.as_ref().map(|j| j.0));
+    assert!(spec_a.is_some() && pitch_a.is_some(), "(both analyses asked for)");
+    h.app.current = Some(b);
+    // (the job under way finishes first, then the other file's is asked for)
+    crate::tests_app::wait_for(&mut h, &|h| h.app.spec_cache.wanted_key() != spec_a);
+    assert_ne!(h.app.spec_cache.wanted_key(), spec_a, "the other file's spectrogram is its own");
+    assert_ne!(h.app.drag_state.pitch_job.as_ref().map(|j| j.0), pitch_a, "and its pitch analysis too");
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

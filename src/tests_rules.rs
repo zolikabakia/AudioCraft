@@ -826,10 +826,9 @@ fn an_older_import_never_overwrites_a_newer_relink() {
     h.app.imports.start(fid, d.join("moved.wav"), None);
     h.app.relink_file(fid, &other, false).unwrap();
     wait_relinks(&mut h);
-    for _ in 0..50 {
-        h.frames(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    // until the older import has come back too (a fixed wait let it land after the checks on a
+    // loaded machine, so a regression could pass; ISSUES #440)
+    crate::tests_app::wait_for(&mut h, &|h| h.app.imports.is_empty());
     let f = h.app.file(fid).unwrap();
     assert!(same_file(f.path.as_ref().unwrap(), &other), "the relink's path");
     assert_eq!(f.data.channels(), 2, "and the relink's audio");
@@ -865,10 +864,8 @@ fn relink_belongs_to_its_session() {
     h.app.forget_session_work();
     assert!(h.app.relink.is_none());
     assert!(h.app.extra.relinks.is_empty());
-    for _ in 0..50 {
-        h.frames(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    // until session A's relink has come back (and been let go), not a fixed wait (ISSUES #440)
+    crate::tests_app::wait_for(&mut h, &|h| h.app.imports.is_empty());
     assert!(h.app.offline.contains_key(&fid), "session A's placeholder is not filled while B is open");
     assert_eq!(h.app.session_offline_count(), 0, "another session's placeholders never count");
     let _ = std::fs::remove_dir_all(&d);

@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.42 (2026-12-21)
+
+### Fixed
+- Two relink race tests wait until the stale import has really come back before checking
+  (ISSUES #440), and a test now shows a file at another file's old memory address gets its own
+  spectrogram and pitch analysis (#557).
+
 ## 0.36.41 (2026-12-21)
 
 ### Fixed

@@ -291,6 +291,12 @@ pub struct SpecCache {
 type SpecJob = (u64, (f64, f64), Arc<std::sync::Mutex<Option<Vec<egui::ColorImage>>>>);
 
 impl SpecCache {
+    /// For tests: the key of the pictures being made, or else of those shown.
+    #[cfg(test)]
+    pub fn wanted_key(&self) -> Option<u64> {
+        self.job.as_ref().map(|j| j.0).or_else(|| self.shown.as_ref().map(|s| s.0))
+    }
+
     /// Ask for the pictures of `key` (covering `view`); `make` builds them off the UI thread.
     /// Returns whether the shown pictures are already the wanted ones.
     pub fn want(
