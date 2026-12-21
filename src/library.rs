@@ -648,7 +648,10 @@ pub fn relink_start(session_dir: &Path, media: &[PathBuf]) -> (PathBuf, bool) {
     // caller lists offline files first): the first that is no bare root
     let folders = media.iter().filter_map(|m| m.parent().map(Path::to_path_buf));
     let candidates = [root, session_dir.to_path_buf()].into_iter().chain(folders);
-    for c in candidates {
+    // never a folder on another server than the session's own: Browse and Search would connect
+    // there (and Windows send the person's credentials) for a server a session file names
+    // (ISSUES #773, as Locate already refused; #515)
+    for c in candidates.filter(|c| !foreign_share(session_dir, c)) {
         if !is_bare_root(&c) {
             return (c, false);
         }

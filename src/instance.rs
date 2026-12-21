@@ -234,12 +234,30 @@ fn alive(info: &serde_json::Value) -> bool {
 /// files opened here too (REVIEW item 74). `wake` is called for each.
 #[cfg(test)]
 fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<PathBuf>>, wake: Arc<dyn Fn() + Send + Sync>) {
-    serve_with(listener, token, proof, tx, wake, Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    serve_with(listener, token, proof, tx, wake, Arc::default());
 }
 
-/// This AudioCraft's listener's closing flag: `forget` sets it, and from then on every hand-over
-/// is answered "no" (ISSUES #506).
-static CLOSING: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> = std::sync::Mutex::new(None);
+/// A listener's closing flag: `forget` sets it, and from then on every hand-over is answered
+/// "no" (ISSUES #506). A hand-over is checked against it and passed on under its lock, which
+/// `forget` takes too: a request either lands before the flag (and `on_exit` takes it after
+/// `forget`) or is told "no", never "ok" into a queue nobody reads (ISSUES #767).
+#[derive(Default)]
+pub(crate) struct Closing {
+    flag: std::sync::Mutex<bool>,
+    /// For tests: run by a connection just before it takes the lock to answer (where the
+    /// flag was read before, unlocked: a close landing there was told "ok").
+    #[cfg(test)]
+    before_answer: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl Closing {
+    fn lock(&self) -> std::sync::MutexGuard<'_, bool> {
+        self.flag.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// This AudioCraft's listener's closing flag.
+static CLOSING: std::sync::Mutex<Option<Arc<Closing>>> = std::sync::Mutex::new(None);
 
 /// `serve`, answering "no" to everything once `closing` is set: a start that read the record just
 /// before AudioCraft closed was told "ok", and its files went where nobody reads (ISSUES #506).
@@ -249,7 +267,7 @@ fn serve_with(
     proof: String,
     tx: Sender<Vec<PathBuf>>,
     wake: Arc<dyn Fn() + Send + Sync>,
-    closing: Arc<std::sync::atomic::AtomicBool>,
+    closing: Arc<Closing>,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
     let (token, proof) = (Arc::new(token), Arc::new(proof));
@@ -293,11 +311,18 @@ fn serve_with(
                     None
                 };
             }
-            // closing: nothing is taken any more, not even a ping (the new start opens its files)
-            let line = line.filter(|_| !closing.load(Ordering::Relaxed));
-            match line.as_deref().and_then(|l| parse(l, &token)) {
+            #[cfg(test)]
+            if let Some(f) = &closing.before_answer {
+                f();
+            }
+            // closing: nothing is taken any more, not even a ping (the new start opens its
+            // files). Checked and answered under the flag's lock (ISSUES #767)
+            let closed = closing.lock();
+            match line.as_deref().filter(|_| !*closed).and_then(|l| parse(l, &token)) {
                 Some(Request::Open(paths)) => {
-                    if s.write_all(ok_line(&proof).as_bytes()).is_ok() && tx.send(paths).is_ok() {
+                    let taken = s.write_all(ok_line(&proof).as_bytes()).is_ok() && tx.send(paths).is_ok();
+                    drop(closed);
+                    if taken {
                         wake();
                     }
                 }
@@ -475,7 +500,7 @@ fn start_at_with(
     }
     // no thread to serve: the record goes again (it named a listener that never answers, so
     // every later start waited for it; ISSUES #381)
-    let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let closing: Arc<Closing> = Arc::default();
     *CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(closing.clone());
     if spawn(Box::new(move || serve_with(listener, token, proof, tx, wake, closing))).is_err() {
         forget_at(path);
@@ -511,11 +536,29 @@ pub fn undelivered() -> Vec<PathBuf> {
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
 pub fn forget() {
     // the listener answers "no" from now on: this AudioCraft takes no more files (ISSUES #506)
+    // (under the flag's lock: a hand-over being answered finishes first; ISSUES #767)
     if let Some(c) = CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-        c.store(true, Ordering::Relaxed);
+        *c.lock() = true;
     }
     if let Some(p) = info_path() {
         forget_at(&p);
+    }
+}
+
+/// The files handed over and told "ok" that no frame took (they came after the last one looked,
+/// before `forget` set the flag): what `rx` still holds. Call after `forget` (ISSUES #767).
+pub fn taken_after_close(rx: Option<&Receiver<Vec<PathBuf>>>) -> Vec<PathBuf> {
+    rx.map(|rx| rx.try_iter().flatten().collect()).unwrap_or_default()
+}
+
+/// Open `files` in a new AudioCraft start: they were handed to this one as it closed, and told
+/// "ok", so the start that sent them did not open them itself (ISSUES #767). Never in tests.
+pub fn open_in_new_start(files: &[PathBuf]) {
+    if files.is_empty() || cfg!(test) {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).args(files).spawn();
     }
 }
 
@@ -660,17 +703,47 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, rx) = std::sync::mpsc::channel();
-        let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let closing: Arc<Closing> = Arc::default();
         let c = closing.clone();
         std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-4".into(), tx, Arc::new(|| {}), c));
         let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-4" });
         let f = std::env::temp_dir().join("w.sesx");
         assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open)");
         assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
-        closing.store(true, Ordering::Relaxed);
+        *closing.lock() = true;
         assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "refused while closing");
         assert!(!alive(&info), "and not counted as running");
         assert!(rx.try_recv().is_err(), "nothing was taken");
+    }
+
+    /// ISSUES #767: AudioCraft closes while a hand-over is being answered (the flag set just
+    /// before the connection answers, where it was read before): the request is told "no" and
+    /// nothing is queued. One answered "ok" before the close is what `taken_after_close` gives.
+    #[test]
+    fn a_close_during_a_hand_over_answers_no() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let closing = Arc::new(std::sync::OnceLock::<Arc<Closing>>::new());
+        let set = closing.clone();
+        let c = Arc::new(Closing {
+            flag: std::sync::Mutex::new(false),
+            // the close lands here, as `forget` does
+            before_answer: Some(Box::new(move || {
+                if let Some(c) = set.get() {
+                    *c.lock() = true;
+                }
+            })),
+        });
+        let f = std::env::temp_dir().join("v.sesx");
+        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-5" });
+        let c2 = c.clone();
+        std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-5".into(), tx, Arc::new(|| {}), c2));
+        assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open: the hook is not armed)");
+        assert_eq!(taken_after_close(Some(&rx)), vec![f.clone()], "an answered one no frame took is given after the close");
+        let _ = closing.set(c.clone());
+        assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "closed during the answer: told no");
+        assert!(taken_after_close(Some(&rx)).is_empty(), "and nothing was queued");
     }
 
     /// The listener and the hand-over talk over this computer only.

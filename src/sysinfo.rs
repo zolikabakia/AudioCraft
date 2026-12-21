@@ -32,10 +32,30 @@ pub struct Monitor {
 
 /// How long a free-space question may take before it is given up and asked again.
 const DISK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// Free-space questions that may be out at once for one folder, given up ones included.
+/// Free-space questions that may be out at once for one volume (`volume_of`), given up ones
+/// included.
 const MAX_DISK_QUESTIONS: usize = 4;
-/// And for all folders together.
+/// And for all volumes together; a volume with no question out is still asked (ISSUES #769).
 const MAX_DISK_QUESTIONS_ALL: usize = 16;
+
+/// The volume a folder is on, as far as its path tells without asking the disk (which may be
+/// the share that hangs): the drive (`C:`), the server of a network path (`\\nas`: its shares
+/// hang together), or else the root and first two folders (`/mnt/nas`). Hung questions were
+/// counted per folder, and one server's folders took every place (ISSUES #769).
+fn volume_of(d: &std::path::Path) -> String {
+    use std::path::{Component, Prefix};
+    let mut parts = d.components();
+    match parts.next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::UNC(server, _) | Prefix::VerbatimUNC(server, _) => format!("\\\\{}", server.to_string_lossy().to_lowercase()),
+            _ => p.as_os_str().to_string_lossy().to_lowercase(),
+        },
+        first => {
+            let rest: Vec<String> = first.into_iter().chain(parts).take(3).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            rest.join("/")
+        }
+    }
+}
 
 
 impl Monitor {
@@ -84,7 +104,9 @@ impl Monitor {
         }
         let room = |d: &std::path::Path| {
             let running = self.asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            running.len() < MAX_DISK_QUESTIONS_ALL && running.iter().filter(|r| r.as_path() == d).count() < MAX_DISK_QUESTIONS
+            let v = volume_of(d);
+            let here = running.iter().filter(|r| volume_of(r) == v).count();
+            here < MAX_DISK_QUESTIONS && (running.len() < MAX_DISK_QUESTIONS_ALL || here == 0)
         };
         if self.disk.is_none()
             && let Some(d) = dir
@@ -461,6 +483,67 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(shown, Some(77), "the other folder is asked and shown");
+    }
+
+    /// ISSUES #769: the questions about four folders of one hung server take at most four
+    /// places (they were counted per folder, and 16 blanked the readout everywhere); a local
+    /// folder is then asked and shown.
+    #[test]
+    fn a_hung_server_leaves_room_for_a_local_folder() {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        static RELEASE: AtomicBool = AtomicBool::new(false);
+        fn hang(_: &Path) -> Option<u64> {
+            while !RELEASE.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None
+        }
+        fn answer(_: &Path) -> Option<u64> {
+            Some(77)
+        }
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                RELEASE.store(true, Ordering::Relaxed);
+            }
+        }
+        let _release = Release;
+        let (server, local) = if cfg!(windows) { (r"\\nas", r"C:\work\song.wav") } else { ("/mnt/nas", "/home/me/song.wav") };
+        let shares: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| format!("{server}/{s}/take.wav")).collect();
+        // and three more hung servers: 16 questions out in all, the most there may be
+        let more: Vec<String> = (2..5).flat_map(|n| ["a", "b"].map(|s| format!("{server}{n}/{s}/take.wav"))).collect();
+        let mut m = super::Monitor::default();
+        // each share folder asked again and again, every question hanging and given up
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(400) {
+            for f in &shares {
+                m.at = None;
+                m.tick_with(Some(Path::new(f)), hang, Duration::from_millis(1));
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+        let waiting = m.asking.lock().unwrap().len();
+        assert!(waiting <= super::MAX_DISK_QUESTIONS, "one server takes at most four places: {waiting}");
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(400) {
+            for f in &more {
+                m.at = None;
+                m.tick_with(Some(Path::new(f)), hang, Duration::from_millis(1));
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+        assert_eq!(m.asking.lock().unwrap().len(), super::MAX_DISK_QUESTIONS_ALL, "(four hung servers: every place taken)");
+        let start = std::time::Instant::now();
+        let mut shown = None;
+        while shown.is_none() && start.elapsed() < Duration::from_secs(5) {
+            m.at = None;
+            shown = m.tick_with(Some(Path::new(local)), answer, Duration::from_secs(60)).disk_free;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(shown, Some(77), "the local folder is asked and shown");
+        assert_eq!(super::volume_of(Path::new(&shares[0]).parent().unwrap()), super::volume_of(Path::new(&shares[3]).parent().unwrap()), "(one volume)");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 31 open, 6 fixed in part, 18 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 27 open, 6 fixed in part, 22 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -18,10 +18,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-21 |
-| 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Open | 2026-12-21 |  |
-| 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
-| 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Open | 2026-12-21 |  |
-| 773 | Security and network | Low | Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) | Open | 2026-12-21 |  |
+| 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Fixed | 2026-12-21 | 2026-12-21 |
+| 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Fixed | 2026-12-21 | 2026-12-21 |
+| 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Fixed | 2026-12-21 | 2026-12-21 |
+| 773 | Security and network | Low | Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) | Fixed | 2026-12-21 | 2026-12-21 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Fixed | 2026-12-14 | 2026-12-21 |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
@@ -153,9 +153,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
-### - [ ] 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
+### - [x] 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.61: the listener's closing flag is a `Closing` (src/instance.rs) behind a lock: a connection checks it and writes "ok" and queues the files under that lock, and `forget` sets it under the same lock, so a hand-over either lands before the flag or is told "no". `on_exit` (src/layout.rs), right after `forget`, takes what is still queued (`taken_after_close`: told "ok" after the last frame looked) and opens it in a new AudioCraft start (`open_in_new_start`, never in tests), which is what the sending start would have done with "no". Test: `instance::tests::a_close_during_a_hand_over_answers_no`: with a test hook setting the flag just before the connection answers (where it was read before), the request is told no and nothing is queued; an answered one no frame took is what `taken_after_close` gives. `a_closing_listener_takes_no_files` kept with the new flag type.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the flag read before the hook and the answer given without its lock (the old order), the test fails at "closed during the answer: told no"; with the fix it passes. The new start in `on_exit` is not run by a test (it starts a program): by reading.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #506
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -163,9 +165,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Check and send under one lock `forget` also takes, and set the flag when closing is decided (the close request); or drain `open_requests` after setting it and name what was left. **Test:** set closing between check and send (a hook): the request is answered "no".
 
-### - [ ] 768. When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) (Low)
+### - [x] 768. When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.61: when the window can't open, `main` builds the message with `window_failed_message` (why, this start's own files and those handed over meanwhile, and what may help) and `tell_window_failed` tells it: a note `start-error.txt` in the settings folder (`write_start_note`), the terminal if one started AudioCraft, and on Windows a message box (not for `--screenshot` runs) that names the note. Test: `window_failed_tests::the_person_is_told_which_files_were_not_opened` (src/main.rs): the message names the error and both kinds of files, and the note holds it.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the handed-over files left out of the message the test fails; the failure path in `main` (the window failing to open) can't run in a test: by reading, as the issue allows.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #346
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -173,9 +177,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Tell the person without stderr (a native message box on Windows, a log file), or write to the saved original handle and flush before returning; name this start's own files too. **Test:** the message is built by a function the failure path calls and reaches the chosen sink (by reading if no sink is testable).
 
-### - [ ] 769. 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) (Low)
+### - [x] 769. 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.61: the free-space questions are counted per volume (`sysinfo::volume_of`: the drive, the server of a network path, or the root and first two folders on Unix), at most 4 for one volume and 16 in all, and a volume with none out is asked even when 16 are out. Test: `sysinfo::tests::a_hung_server_leaves_room_for_a_local_folder`: four folders of one hung server take at most four places; with three more hung servers every place is taken; a local folder is then asked and shown. #757's test kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the old per-folder count the test fails at "one server takes at most four places: 16"; without the rule for a volume with none out, at "the local folder is asked and shown"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #757
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -183,9 +189,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Key the limit by volume (drive or share root), and keep room for folders on volumes with no hung question. **Test:** four folders of one hung share, then a local folder: the local folder is asked and shown.
 
-### - [ ] 773. Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) (Low)
+### - [x] 773. Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.61: `library::relink_start` never picks a folder on another server than the session's own (`foreign_share`), so Relink Media's window never starts in it and Browse and Search never connect there; a share of the session's own server is still used. docs/PATHS-AND-RECENT.md says so. Test: `relink_never_starts_on_a_server_the_session_names` (src/tests_rules.rs, Windows): a session at E:\ with an offline file on \\host.invalid\share opened in Relink Media (`open_relink`): its folder is not on that server; `relink_start` gives E:\ (root only); a session on \\nas\music keeps \\nas\music\drums.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the filter taken out of `relink_start` the test fails at "not the named server's folder: \\host.invalid\share\a"; with the fix it passes (and touched no network: 0.03 s).
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #515 (pre-existing)
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 

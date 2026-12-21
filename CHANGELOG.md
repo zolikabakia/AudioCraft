@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.61 (2026-12-21)
+
+### Fixed
+- **Opening files by double-click while AudioCraft closes**: a file handed over in the last moments is either refused (the new start opens it) or opened in a new AudioCraft, never lost (ISSUES #767).
+- **When AudioCraft's window can't open** (a broken graphics driver), a message box and a note in the settings folder say so and name the files that were not opened (ISSUES #768).
+- **Free disk space readout**: one network server that stops answering no longer blanks the readout for every other drive (ISSUES #769).
+- **Relink Media** never starts browsing or searching in a folder on a server only the session file names (ISSUES #773).
+
 ## 0.36.60 (2026-12-21)
 
 ### Fixed

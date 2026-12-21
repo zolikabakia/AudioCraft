@@ -610,26 +610,74 @@ fn main() -> eframe::Result<()> {
             b.with_activate_ignoring_other_apps(false);
         }));
     }
+    let (own, headless) = (files.clone(), screenshot.is_some());
     let result = eframe::run_native(
         "AudioCraft",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))),
     );
     // the window could not open: the record that named this AudioCraft goes (the window's exit
-    // never ran to remove it), and files another start handed over meanwhile are named, not
-    // lost without a word (ISSUES #346)
-    if result.is_err() {
+    // never ran to remove it), and the person is told, with this start's files and those another
+    // start handed over meanwhile named, not lost without a word (ISSUES #346). Not only on the
+    // error output: that is the in-app console's pipe by now, and a double-click start has no
+    // terminal (ISSUES #768)
+    if let Err(e) = &result {
         instance::forget();
-        let lost = instance::undelivered();
-        if !lost.is_empty() {
-            attach_parent_console();
-            eprintln!("AudioCraft could not open its window; these files were not opened:");
-            for p in lost {
-                eprintln!("  {}", p.display());
-            }
-        }
+        let handed = instance::undelivered();
+        let msg = window_failed_message(&e.to_string(), &own, &handed);
+        tell_window_failed(&msg, !headless);
     }
     result
+}
+
+/// What the person is told when the window could not open: why, and the files that were not
+/// opened (this start's own, and those another start handed over meanwhile).
+fn window_failed_message(err: &str, own: &[PathBuf], handed: &[PathBuf]) -> String {
+    let mut m = format!("AudioCraft could not open its window: {err}\n");
+    let files: Vec<&PathBuf> = own.iter().chain(handed).collect();
+    if !files.is_empty() {
+        m.push_str("These files were not opened:\n");
+        for p in files {
+            m.push_str(&format!("  {}\n", p.display()));
+        }
+    }
+    m.push_str("Updating the graphics driver often helps; setting AUDIOCRAFT_RENDERER=wgpu tries the other way of drawing.\n");
+    m
+}
+
+/// The note `msg` as `start-error.txt` in `dir` (the settings folder): it stays after the
+/// program ends. Its path, when written.
+fn write_start_note(dir: &std::path::Path, msg: &str) -> Option<PathBuf> {
+    std::fs::create_dir_all(dir).ok()?;
+    let p = dir.join("start-error.txt");
+    std::fs::write(&p, msg).ok()?;
+    Some(p)
+}
+
+/// Tell `msg` where the person sees it: a note in the settings folder, the terminal that
+/// started AudioCraft (if any), and on Windows a message box (`show_box`; never for a
+/// `--screenshot` run, where nobody would close it).
+fn tell_window_failed(msg: &str, show_box: bool) {
+    let note = prefs::config_dir().and_then(|d| write_start_note(&d, msg));
+    attach_parent_console();
+    eprintln!("{msg}");
+    #[cfg(windows)]
+    if show_box {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let text = match &note {
+            Some(p) => format!("{msg}\n(This note is kept in {}.)", p.display()),
+            None => msg.to_string(),
+        };
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (text, title) = (wide(&text), wide("AudioCraft"));
+        // SAFETY: both strings are NUL-terminated UTF-16 that live through the call; no owner
+        // window
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (show_box, note);
 }
 
 /// The libraries the window loads on Linux when it opens (they are not linked, so a missing one
@@ -785,6 +833,25 @@ mod arg_tests {
             assert!(e.as_ref().is_err_and(|e| e.contains(".wav")), "{bad}: {e:?}");
         }
         assert!(check_args(&v(&["--batch", "in.wav", "--do", "process.normalize", "--out", "O.WAV"])).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod window_failed_tests {
+    /// ISSUES #768: when the window can't open, the message names why and every file not opened
+    /// (this start's and those handed over meanwhile), and is kept as a note in the settings
+    /// folder (the error output alone went into the in-app console's pipe).
+    #[test]
+    fn the_person_is_told_which_files_were_not_opened() {
+        use std::path::PathBuf;
+        let own = vec![PathBuf::from("song.wav")];
+        let handed = vec![PathBuf::from("take two.sesx")];
+        let m = super::window_failed_message("no OpenGL", &own, &handed);
+        assert!(m.contains("no OpenGL") && m.contains("song.wav") && m.contains("take two.sesx"), "{m}");
+        let dir = std::env::temp_dir().join(format!("ac-issue768-{}", std::process::id()));
+        let note = super::write_start_note(&dir, &m).expect("the note is written");
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), m, "kept as it was told");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

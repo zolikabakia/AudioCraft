@@ -686,6 +686,38 @@ fn relink_never_starts_at_a_bare_root() {
     }
 }
 
+/// ISSUES #773: a session saved at a drive root whose offline file is on another server: Relink
+/// Media (through its own window) starts at the session's root, never in that server's folder,
+/// so Browse and Search never connect there. A share of the session's own server is fine.
+#[cfg(windows)]
+#[test]
+fn relink_never_starts_on_a_server_the_session_names() {
+    use crate::library::relink_start;
+    let open_at = |session: &str, media: &str| {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        let mut s = crate::session::Session::new("S", 48000, 1);
+        s.path = Some(PathBuf::from(session));
+        h.app.session = Some(s);
+        let id = h.app.add_offline(PathBuf::from(media), 48000);
+        let clip = crate::session::Clip {
+            id: 5, file_id: id, name: "kick".into(), start: 0.0, offset: 0.0, len: 0.1, gain_db: 0.0, muted: false,
+            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+        };
+        h.app.session.as_mut().unwrap().tracks[0].clips.push(clip);
+        h.app.open_relink("");
+        h.app.relink.as_ref().map(|r| r.folder.clone()).unwrap_or_default()
+    };
+    let folder = open_at(r"E:\s.acsession", r"\\host.invalid\share\a\kick.wav");
+    assert!(!folder.to_ascii_lowercase().contains("host.invalid"), "not the named server's folder: {folder}");
+    assert_eq!(relink_start(Path::new(r"E:\"), &[PathBuf::from(r"\\host.invalid\share\a\kick.wav")]), (PathBuf::from(r"E:\"), true));
+    // the session's own server's folders are still where it looks
+    assert_eq!(
+        relink_start(Path::new(r"\\nas\music"), &[PathBuf::from(r"\\nas\music\drums\kick.wav")]).0,
+        PathBuf::from(r"\\nas\music\drums")
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn p2_a_slash_only_difference_needs_no_disk() {

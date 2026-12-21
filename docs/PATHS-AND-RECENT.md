@@ -96,7 +96,9 @@ person is told.
   (`library::relink_start`). Then it starts in the session's folder, or else the first media
   folder that is no bare root, offline files' folders first. A search never starts at a bare
   root with the folders inside it searched too: when nothing but roots is there (a session
-  saved at `E:\` with its media at `D:\`), it searches that root's own files only.
+  saved at `E:\` with its media at `D:\`), it searches that root's own files only. A folder on
+  another server than the session's own (`library::foreign_share`) is never a start: Browse
+  and Search would connect to a server only the session file names.
 - A Relink search's results carry the file each is for, so a result never lands on another
   file's row, even when the rows are rebuilt meanwhile ("List all session files" is also
   locked during a search). A search whose worker dies ends with a message, and one that

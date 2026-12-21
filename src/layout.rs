@@ -227,6 +227,10 @@ impl eframe::App for App {
     /// and each module's ExitDll runs on this, the main, thread. Libraries are never unloaded.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         crate::instance::forget();
+        // files handed over after the last frame looked, before the flag: told "ok", so their
+        // start did not open them; a new start does (ISSUES #767)
+        let left = crate::instance::taken_after_close(self.extra.open_requests.as_ref());
+        crate::instance::open_in_new_start(&left);
         self.plug_close_all();
         self.engine.shutdown();
         crate::plugins::shutdown_hosting();
