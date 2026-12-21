@@ -3544,13 +3544,28 @@ fn item129_first_vst3_use_scans_nothing() {
     let user = crate::tests::TestDir::new("item129-user");
     let _ = std::fs::create_dir_all(&*empty);
     let _ = std::fs::create_dir_all(&*user);
+    // the host's folders are the whole process's: put back (the tests' empty folder, no user
+    // folders) however this test ends (ISSUES #468)
+    struct Host;
+    impl Drop for Host {
+        fn drop(&mut self) {
+            soundcraft_vst3_host::set_search_paths(crate::plugins::search_override());
+            crate::plugins::register_folders(&[]);
+        }
+    }
+    let _host = Host;
+    // (a scan by a test before this one is no failure of this one: only this test's own
+    // scans are counted, and "not scanned yet" is checked when nothing scanned before)
+    let scanned_before = soundcraft_vst3_host::is_scanned();
     soundcraft_vst3_host::set_search_paths(Some(vec![empty.to_path_buf()]));
     let before = soundcraft_vst3_host::scan_count();
     // the Plug-in Manager's folders: searched by the next scan, not scanned now
     register_folders(std::slice::from_ref(&user.to_path_buf()));
     assert_eq!(soundcraft_vst3_host::user_dirs(), vec![user.to_path_buf()]);
     assert_eq!(soundcraft_vst3_host::scan_count(), before, "registering folders scanned");
-    assert!(!soundcraft_vst3_host::is_scanned());
+    if !scanned_before {
+        assert!(!soundcraft_vst3_host::is_scanned());
+    }
     // a plug-in from the saved list: found from its own bundle, no full scan
     let id = "vst3:00112233445566778899AABBCCDDEEFF";
     let d = soundcraft_vst3_host::Vst3Descriptor {
@@ -3582,7 +3597,6 @@ fn item129_first_vst3_use_scans_nothing() {
     assert_eq!(listed_path(&txt, "vst3:FFEEDDCCBBAA99887766554433221100"), None);
     assert_eq!(listed_path("not json", id), None);
     assert_eq!(listed_path(r#"[{"id":"vst3:00112233445566778899AABBCCDDEEFF"}]"#, id), None, "an older list without paths");
-    register_folders(&[]);
 }
 
 /// REVIEW item 2 (the part fixed): the output callback never waits on the engine's lock longer

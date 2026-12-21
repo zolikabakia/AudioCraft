@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 45 open, 14 fixed in part, 20 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 42 open, 14 fixed in part, 23 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -54,10 +54,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
-| 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
+| 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Fixed | 2026-12-08 | 2026-12-21 |
 | 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Fixed | 2026-12-08 | 2026-12-21 |
-| 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Open | 2026-12-08 |  |
-| 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Open | 2026-12-08 |  |
+| 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Fixed | 2026-12-08 | 2026-12-21 |
+| 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Fixed | 2026-12-08 | 2026-12-21 |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Fixed | 2026-12-09 | 2026-12-21 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
@@ -563,9 +563,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** wait until the stale import has finished before asserting. **Test:** the tests fail with the guard removed, also under load.
 
-### - [ ] 464. Many tests still wait a fixed number of frames instead of WAIT_DEADLINE (Low)
+### - [x] 464. Many tests still wait a fixed number of frames instead of WAIT_DEADLINE (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.37: the 19 loops in `tests_app.rs` that awaited a worker for a fixed count of frames or sleeps (imports, the batch, exports, relink searches, MCP holds, file previews) wait until `WAIT_DEADLINE` instead, their checks unchanged. Test: none (test hygiene, as the issue says); every one of those tests passes
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/tests_app.rs`, each `let wait_end = .. + WAIT_DEADLINE` loop
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
@@ -585,9 +587,11 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** use `tests::TestDir` there, or add the prefixes to the sweep. **Test:** a panicking test leaves no folder.
 
-### - [ ] 467. EnvGuard is unsafe in the parallel runs the project itself makes (Low)
+### - [x] 467. EnvGuard is unsafe in the parallel runs the project itself makes (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.37: `EnvGuard` holds a lock for its whole life (two guards never change variables at once), its users set only AudioCraft's own variables, and its self-test no longer empties PATH (it used a test variable with a value and one without, both checked back after a panic). Test: `an_env_guard_restores_after_a_panic` (rewritten keeping its checks: an existing value comes back, a set one goes)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/tests_app.rs`, `EnvGuard` and its self-test; no EnvGuard user touches PATH any more
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 - **Re-checked:** 2026-12-14, still present (a new EnvGuard use in the issue472 test) (max review of 78cddadd..de21ae5e)
 
@@ -595,9 +599,11 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** hold a global Mutex for the guard's lifetime and take it in tests that read PATH or start processes, or run such tests serially. **Test:** none (test hygiene).
 
-### - [ ] 468. item129 leaves VST3 host state changed and depends on test order (Low)
+### - [x] 468. item129 leaves VST3 host state changed and depends on test order (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.37: `item129_first_vst3_use_scans_nothing` puts the VST3 host's search folders (the tests' empty folder) and user folders back in a drop guard however it ends, and checks "not scanned yet" only when no earlier test scanned; its scan counts compare only its own work. (The stand-in it remembers stays findable: the host has no way to forget a descriptor; its bundle path doesn't exist.) Test: none (test hygiene, as the issue says); the test passes
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/tests_review.rs`, `item129_first_vst3_use_scans_nothing` (the `Host` guard, `scanned_before`)
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 

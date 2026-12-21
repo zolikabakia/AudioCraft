@@ -290,7 +290,9 @@ fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
         "no decoding on the frame thread"
     );
     assert!(h.app.status.starts_with("Importing"), "{}", h.app.status);
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.status.starts_with("Opened") {
             break;
@@ -342,7 +344,9 @@ fn multitrack_placement_waits_for_the_real_clip_length() {
             .map(|s| s.tracks[0].clips.is_empty())
             .unwrap_or(true)
     );
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.status.starts_with("Opened") {
             break;
@@ -448,7 +452,9 @@ fn dropping_a_sound_into_the_files_browser_does_not_insert_a_clip() {
         CenterTab::Mixer,
         "the centre view did not change"
     );
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.status.starts_with("Opened") {
             break;
@@ -479,7 +485,9 @@ fn re_dropping_an_open_sound_keeps_the_view_and_playback() {
     let path = drop_test_wav(&dir, "already_open.wav");
     let mut h = drop_test_session();
     h.app.open_path(&path);
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.status.starts_with("Opened") {
             break;
@@ -596,7 +604,9 @@ fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
         .map(|(_, _, at)| *at)
         .unwrap_or(cursor);
 
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.status.starts_with("Opened") {
             break;
@@ -625,22 +635,33 @@ fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
 /// Environment variables set for one test and put back when it ends, a panic included: a test
 /// that failed between setting PATH and restoring it left it empty for every later test
 /// (REVIEW item 171).
-pub struct EnvGuard(Vec<(String, Option<std::ffi::OsString>)>);
+/// Sets environment variables for one test and puts them back when dropped (also after a panic).
+/// It holds a lock for its whole life, so two guards never change variables at once when the
+/// tests run on several threads (Craft Anything's check does); its users set only AudioCraft's
+/// own variables, never ones other tests read such as PATH (ISSUES #467).
+pub struct EnvGuard {
+    saved: Vec<(String, Option<std::ffi::OsString>)>,
+    _held: std::sync::MutexGuard<'static, ()>,
+}
+
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl EnvGuard {
     pub fn set(vars: &[(&str, &str)]) -> EnvGuard {
+        let held = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let saved = vars.iter().map(|(k, _)| (k.to_string(), std::env::var_os(k))).collect();
         for (k, v) in vars {
-            // SAFETY: the tests run on one thread (AGENTS.md: --test-threads=1)
+            // SAFETY: only while the lock is held (one guard at a time), and only AudioCraft's
+            // own variables, which no other code reads at the same moment
             unsafe { std::env::set_var(k, v) };
         }
-        EnvGuard(saved)
+        EnvGuard { saved, _held: held }
     }
 }
 
 impl Drop for EnvGuard {
     fn drop(&mut self) {
-        for (k, v) in self.0.drain(..) {
+        for (k, v) in self.saved.drain(..) {
             // SAFETY: as in `set`
             unsafe {
                 match v {
@@ -654,14 +675,21 @@ impl Drop for EnvGuard {
 
 #[test]
 fn an_env_guard_restores_after_a_panic() {
-    let before = std::env::var_os("PATH");
+    // a variable that has a value, and one that has none: both come back as they were after a
+    // panic (AudioCraft's own names: emptying PATH upset tests starting programs beside it;
+    // ISSUES #467)
+    let set = "AUDIOCRAFT_TEST_GUARD_SET";
+    // SAFETY: AudioCraft's own test variable, read by nothing else
+    unsafe { std::env::set_var(set, "kept") };
     let r = std::panic::catch_unwind(|| {
-        let _g = EnvGuard::set(&[("PATH", ""), ("AUDIOCRAFT_TEST_GUARD", "1")]);
+        let _g = EnvGuard::set(&[(set, ""), ("AUDIOCRAFT_TEST_GUARD", "1")]);
         panic!("a failing test");
     });
     assert!(r.is_err());
-    assert_eq!(std::env::var_os("PATH"), before);
-    assert!(std::env::var_os("AUDIOCRAFT_TEST_GUARD").is_none());
+    assert_eq!(std::env::var_os(set).as_deref(), Some(std::ffi::OsStr::new("kept")), "the value it had is back");
+    assert!(std::env::var_os("AUDIOCRAFT_TEST_GUARD").is_none(), "the one it set is gone");
+    // SAFETY: as above
+    unsafe { std::env::remove_var(set) };
 }
 
 /// Opening a file CraftLibs can't read (a WMA, a WMV) never starts an import that fails: the
@@ -1010,7 +1038,9 @@ fn speech_preview_keeps_the_window_and_batch_runs_in_the_background() {
         "_b".into(),
     );
     let mut msg = None;
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         if let Some(m) = h.app.batch_poll() {
             msg = Some(m);
             break;
@@ -1416,7 +1446,9 @@ fn a_dropped_folder_opens_the_media_inside_it() {
         2,
         "both files in the folder are imported, the text file is skipped"
     );
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.imports.is_empty() {
             break;
@@ -3170,7 +3202,9 @@ fn saving_a_long_recording_runs_in_the_background() {
         assert_eq!(h.app.extra.export_job.is_some(), background, "{name}: in the background only when long");
         if background {
             assert!(shows_text(&mut h, "Saving"), "the progress window shows");
-            for _ in 0..3000 {
+            // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+            let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+            while std::time::Instant::now() < wait_end {
                 if h.app.extra.export_job.is_none() {
                     break;
                 }
@@ -3208,7 +3242,9 @@ fn export_runs_in_the_background_with_progress_and_cancel() {
         h.app.export_commit(&o);
         assert!(h.app.extra.export_job.is_some(), "{name}: the export runs on a worker");
         assert!(shows_text(&mut h, "Exporting"), "{name}: its progress window shows");
-        for _ in 0..2000 {
+        // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+        let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+        while std::time::Instant::now() < wait_end {
             if h.app.extra.export_job.is_none() {
                 break;
             }
@@ -3230,7 +3266,9 @@ fn export_runs_in_the_background_with_progress_and_cancel() {
     if let Some(job) = &h.app.extra.export_job {
         job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    for _ in 0..2000 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         if h.app.extra.export_job.is_none() {
             break;
         }
@@ -3443,7 +3481,9 @@ fn offline_media_keeps_its_clips_and_relinks() {
         st.detect.recursive = false;
     }
     h.app.relink_search();
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.app.relink_poll();
         if h.app.relink.as_ref().unwrap().searching.is_none() {
             break;
@@ -3453,7 +3493,9 @@ fn offline_media_keeps_its_clips_and_relinks() {
     assert!(h.app.relink.as_ref().unwrap().rows[0].found.is_empty(), "not in that folder itself");
     h.app.relink.as_mut().unwrap().detect.recursive = true;
     h.app.relink_search();
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.app.relink_poll();
         if h.app.relink.as_ref().unwrap().searching.is_none() {
             break;
@@ -5114,7 +5156,9 @@ fn an_assistant_edit_waits_while_the_person_drags() {
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}})
     .to_string();
     let worker = std::thread::spawn(move || crate::mcp::post(port, &token, &edit));
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if !h.app.mcp.held.is_empty() {
             break;
@@ -5125,7 +5169,9 @@ fn an_assistant_edit_waits_while_the_person_drags() {
     h.frames(3);
     assert!(!h.app.session.as_ref().unwrap().tracks[1].mute, "nothing changed under the person's hand");
     h.frames_with(1, vec![button(false)]);
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if worker.is_finished() {
             break;
@@ -5187,7 +5233,9 @@ fn mcp_over_http_needs_the_token_and_waits_for_allow() {
         move || crate::mcp::post(port, &token, &body)
     });
     let mut answer = None;
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if worker.is_finished() {
             answer = Some(worker.join().unwrap());
@@ -5206,7 +5254,9 @@ fn mcp_over_http_needs_the_token_and_waits_for_allow() {
         let token = token.clone();
         move || crate::mcp::post(port, &token, &edit)
     });
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if !h.app.mcp.pending.is_empty() {
             break;
@@ -5329,7 +5379,9 @@ fn mcp_http_sessions_and_versions() {
             let r = crate::mcp::post_in(port, &token, &body, &mut link);
             (r, link)
         });
-        for _ in 0..400 {
+        // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+        let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+        while std::time::Instant::now() < wait_end {
             h.frames(1);
             if worker.is_finished() {
                 break;
@@ -8788,7 +8840,9 @@ fn a_file_dropped_on_a_panel_window_is_imported() {
     let id = h.app.ws.layout.undock(crate::workspace::PanelId::Files);
     let before = h.app.files.len();
     h.app.drop_into_window(id, vec![wav.clone()]);
-    for _ in 0..200 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.files.len() > before {
             break;
@@ -9074,7 +9128,9 @@ fn stretch_and_pitch_plays_with_space_and_shows_when_it_renders() {
         let shown = shows_text(&mut h, "Rendering the stretched sound") || h.app.extra.stretch_job.is_none();
         assert!(shown, "the dialog shows that it is rendering");
     }
-    for _ in 0..400 {
+    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if h.app.preview_audio.is_some() {
             break;

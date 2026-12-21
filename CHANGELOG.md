@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.37 (2026-12-21)
+
+### Fixed
+- More test housekeeping: tests wait for background work up to a shared deadline instead of a
+  fixed count (ISSUES #464), the plug-in host test puts the host's folders back (#468), and the
+  environment-variable guard no longer empties PATH for other tests running beside it (#467).
+
 ## 0.36.36 (2026-12-21)
 
 ### Fixed
