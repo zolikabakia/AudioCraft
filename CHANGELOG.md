@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.33 (2026-12-21)
+
+### Fixed
+- **The status bar's free disk space** comes back for other folders after a network folder has
+  stopped answering for a while, instead of staying blank for the rest of the session (ISSUES #757).
+
 ## 0.36.32 (2026-12-21)
 
 ### Fixed

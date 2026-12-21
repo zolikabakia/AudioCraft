@@ -23,15 +23,19 @@ pub struct Monitor {
     disk: Option<(std::sync::mpsc::Receiver<Option<u64>>, Instant, std::path::PathBuf)>,
     /// The folder the shown free space is for.
     disk_dir: Option<std::path::PathBuf>,
-    /// Questions still running, given up on included (a hung share never answers: at most
-    /// `MAX_DISK_QUESTIONS` are left waiting, so they can't pile up).
-    asking: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// The folder of each question still running, given up on included (a hung share never
+    /// answers: at most `MAX_DISK_QUESTIONS` wait for one folder, so they can't pile up, and a
+    /// folder of its own is still asked: one shared count left the readout blank for every
+    /// folder after four; ISSUES #757).
+    asking: std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
 }
 
 /// How long a free-space question may take before it is given up and asked again.
 const DISK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// Free-space questions that may be out at once, given up ones included.
+/// Free-space questions that may be out at once for one folder, given up ones included.
 const MAX_DISK_QUESTIONS: usize = 4;
+/// And for all folders together.
+const MAX_DISK_QUESTIONS_ALL: usize = 16;
 
 
 impl Monitor {
@@ -78,23 +82,33 @@ impl Monitor {
         if self.disk.as_ref().is_some_and(|q| q.1.elapsed() > timeout) {
             self.disk = None;
         }
-        use std::sync::atomic::Ordering;
+        let room = |d: &std::path::Path| {
+            let running = self.asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            running.len() < MAX_DISK_QUESTIONS_ALL && running.iter().filter(|r| r.as_path() == d).count() < MAX_DISK_QUESTIONS
+        };
         if self.disk.is_none()
-            && self.asking.load(Ordering::Relaxed) < MAX_DISK_QUESTIONS
             && let Some(d) = dir
+            && room(&d)
         {
             let (tx, rx) = std::sync::mpsc::channel();
             let asking = self.asking.clone();
-            asking.fetch_add(1, Ordering::Relaxed);
+            asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(d.clone());
             let dd = d.clone();
+            // its folder leaves the list however the question ends
+            let forget = move |asking: &std::sync::Mutex<Vec<std::path::PathBuf>>, d: &std::path::Path| {
+                let mut running = asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(i) = running.iter().position(|r| r.as_path() == d) {
+                    running.swap_remove(i);
+                }
+            };
             let asked = std::thread::Builder::new().name("disk-free".into()).spawn(move || {
                 let _ = tx.send(free(&dd));
-                asking.fetch_sub(1, Ordering::Relaxed);
+                forget(&asking, &dd);
             });
             if asked.is_ok() {
                 self.disk = Some((rx, Instant::now(), d));
             } else {
-                self.asking.fetch_sub(1, Ordering::Relaxed);
+                forget(&self.asking, &d);
             }
         }
         self.snap.mem = imp::memory();
@@ -402,6 +416,51 @@ mod tests {
         // and back to folder one: asked at once (a new answer), though folder two's question is
         // still out
         assert!(until(&mut m, a, answer_later, Duration::from_secs(60), Some(43)), "another folder asks at once");
+    }
+
+    /// ISSUES #757: after four questions for one folder hung (each given up), a question for
+    /// another folder still goes out and its free space is shown.
+    #[test]
+    fn issue757_another_folder_is_asked_after_hung_questions() {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        static RELEASE: AtomicBool = AtomicBool::new(false);
+        fn hang(_: &Path) -> Option<u64> {
+            while !RELEASE.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None
+        }
+        fn answer(_: &Path) -> Option<u64> {
+            Some(77)
+        }
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                RELEASE.store(true, Ordering::Relaxed);
+            }
+        }
+        let _release = Release;
+        let (a, b) = (Path::new("dead/x.wav"), Path::new("alive/y.wav"));
+        let mut m = super::Monitor::default();
+        // folder one's questions hang, each given up after its time, until four wait
+        let start = std::time::Instant::now();
+        while m.asking.lock().unwrap().len() < super::MAX_DISK_QUESTIONS && start.elapsed() < Duration::from_secs(5) {
+            m.at = None;
+            m.tick_with(Some(a), hang, Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(m.asking.lock().unwrap().len(), super::MAX_DISK_QUESTIONS, "(four hung questions wait)");
+        // another folder: asked, and its free space shown
+        let start = std::time::Instant::now();
+        let mut shown = None;
+        while shown.is_none() && start.elapsed() < Duration::from_secs(5) {
+            m.at = None;
+            shown = m.tick_with(Some(b), answer, Duration::from_secs(60)).disk_free;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(shown, Some(77), "the other folder is asked and shown");
     }
 
     #[test]

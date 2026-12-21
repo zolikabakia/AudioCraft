@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 52 open, 14 fixed in part, 13 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 51 open, 14 fixed in part, 14 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -48,7 +48,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 755 | Interface | Medium | Stop or closing Generate Speech doesn't stop the waiting requests: queued previews still play and queued Adds still insert | Fixed | 2026-12-20 | 2026-12-20 |
 | 756 | Interface | Medium | Pressing Add twice on the same text while another speech job runs inserts it twice | Fixed | 2026-12-20 | 2026-12-20 |
-| 757 | Interface | Low | After four hung free-space questions the readout stays blank for every folder (#561 in part) | Open | 2026-12-20 |  |
+| 757 | Interface | Low | After four hung free-space questions the readout stays blank for every folder (#561 in part) | Fixed | 2026-12-20 | 2026-12-21 |
 | 758 | Interface | Medium | Typing Source Offset or Duration in Properties cuts a clip to 10 ms while its media is importing or offline | Fixed | 2026-12-20 | 2026-12-20 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
@@ -472,9 +472,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Skip the push when the queue already holds the same text, voice, rate, pitch and action. **Test:** while a job runs, press Add twice for B: B is inserted once.
 
-### - [ ] 757. After four hung free-space questions the readout stays blank for every folder (#561 in part) (Low)
+### - [x] 757. After four hung free-space questions the readout stays blank for every folder (#561 in part) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.33: the free-space questions still running are counted per folder (at most 4 for one folder, 16 in all), so after a dead share's questions hang another folder is still asked and shown. (While a folder's own question is out the readout is blank, as before; it shows no "unknown".) Test: `sysinfo::tests::issue757_another_folder_is_asked_after_hung_questions`
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the one shared count at HEAD → the test fails at "the other folder is asked and shown"
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 6); the rest of #561 (0.36.23)
 
 `src/sysinfo.rs:83`: each 10 s timeout leaves its thread counted in `asking`; after 4 (about 40 s on a dead share) `asking >= MAX_DISK_QUESTIONS` blocks every new question, and moving to another folder clears `disk_free` with no question sent, so the status bar shows no free space for the rest of the session.
