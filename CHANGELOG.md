@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.43 (2026-12-21)
+
+### Fixed
+- **Dragging the only panel of a floating group onto another floating group** joins that group
+  instead of sending the panel back to its default place (ISSUES #446).
+- **A file rewritten while it was opening** no longer keeps the old waveform for later opens
+  (#653).
+
 ## 0.36.42 (2026-12-21)
 
 ### Fixed

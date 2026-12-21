@@ -1062,7 +1062,7 @@ impl App {
         self.ws.persist();
     }
 
-    fn place_tab_drop(&mut self, d: TabDrop) {
+    pub(crate) fn place_tab_drop(&mut self, d: TabDrop) {
         let lay = &mut self.ws.layout;
         if d.side == DropSide::Window {
             if lay.contains(d.panel) {
@@ -1131,12 +1131,17 @@ impl App {
                 }
             }
         }
+        // the target group's place after the remove: dropping the last panel of a float drops the
+        // float and renumbers the later ones, so the old index named another float or none and
+        // the panel landed in its default spot (ISSUES #446)
+        let region = find_panel(lay, anchor).map(|(r, _)| r).unwrap_or(d.region);
         let d = TabDrop {
             side: match d.side {
                 DropSide::Beside(true) => DropSide::Before,
                 DropSide::Beside(false) => DropSide::After,
                 s => s,
             },
+            region,
             ..d
         };
         let col = groups_mut(lay, d.region);

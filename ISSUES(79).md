@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 34 open, 12 fixed in part, 33 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 32 open, 12 fixed in part, 35 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -10,7 +10,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
-| 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Open | 2026-12-14 |  |
+| 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Fixed | 2026-12-14 | 2026-12-21 |
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Fixed | 2026-12-20 | 2026-12-20 |
@@ -39,7 +39,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Fixed | 2026-12-20 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Fixed | 2026-12-08 | 2026-12-21 |
-| 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
+| 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Fixed | 2026-12-08 | 2026-12-21 |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed | 2026-12-09 | 2026-12-21 |
 | 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Fixed | 2026-12-09 | 2026-12-21 |
@@ -92,9 +92,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Audio engine (4: 1 Medium, 3 Low)
 
-### - [ ] 653. The peak cache can pair an old waveform with a file rewritten while it was opening (Low)
+### - [x] 653. The peak cache can pair an old waveform with a file rewritten while it was opening (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.43: the import and relink workers take the file's stamp (size, last change) before decoding, and `peakcache::peaks_for_since` saves the overview only if the stamp is unchanged after the decode and build. Test: `peakcache::issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview` (a same-length rewrite between the stamp and the save: nothing saved; an untouched file: saved)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the stamp check removed → the test fails at "nothing is saved for the rewritten file"
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 
 `src/peakcache.rs:114`: `store` and `load` read the file's identity when they run, after the decode and the seconds-long `build_whole`, so a same-length rewrite in between is saved under the new identity with the old peaks. Every later open shows the old waveform while the new audio plays (the base had the same race with its path/size/mtime key).
@@ -392,9 +394,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** list the folder on a worker and show Loading...; on an error keep it unloaded or show the error with Retry. **Test:** a folder that fails to read is read again next time.
 
-### - [ ] 446. A panel dragged from a one-panel float onto a later float lands in its default spot (Low)
+### - [x] 446. A panel dragged from a one-panel float onto a later float lands in its default spot (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.43: `place_tab_drop` looks the target group's region up again by its anchor panel after removing the dragged panel (dropping a float's last panel drops that float and renumbers the later ones). Test: `issue446_a_panel_dropped_into_a_later_float_joins_it` (through `place_tab_drop`, which the tab drag and Move Panel To run)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the old index used → the test fails (an empty float made, Markers left out: [[[Properties]], []])
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 
 `src/dock.rs:1100`-`:1128` (`place_tab_drop`): `lay.remove(d.panel)` drops the emptied float and renumbers the rest, then `groups_mut(lay, Region::Over(i))` uses the old index, makes an empty float or points at the wrong one, the anchor isn't found and `lay.show(d.panel)` runs. Markers alone in float A dragged onto float B goes to the left column. Move Panel To takes the same path.

@@ -2360,6 +2360,28 @@ fn issue557_a_file_at_a_reused_address_gets_its_own_analysis() {
     assert_ne!(h.app.drag_state.pitch_job.as_ref().map(|j| j.0), pitch_a, "and its pitch analysis too");
 }
 
+/// ISSUES #446: the only panel of a floating group dropped into a later floating group (the drag's
+/// and Move Panel To's drop, `place_tab_drop`) joins that group; it went to its default spot.
+#[test]
+fn issue446_a_panel_dropped_into_a_later_float_joins_it() {
+    use crate::dock::{DropSide, Region, TabDrop};
+    use crate::workspace::PanelId;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.ws.layout.float(PanelId::Markers, [100.0, 100.0]);
+    h.app.ws.layout.float(PanelId::Properties, [400.0, 100.0]);
+    let floats = &h.app.ws.layout.floats;
+    let target = floats.iter().position(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Properties))).expect("Properties floats");
+    let source = floats.iter().position(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Markers))).expect("Markers floats");
+    assert!(source < target, "(the dragged panel's float comes first)");
+    h.app.place_tab_drop(TabDrop { panel: PanelId::Markers, region: Region::Over(target), gi: 0, side: DropSide::Into });
+    let with_markers = h.app.ws.layout.floats.iter().find(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Markers)));
+    assert!(
+        with_markers.is_some_and(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Markers) && g.tabs.contains(&PanelId::Properties))),
+        "Markers joined Properties' floating group: {:?}",
+        h.app.ws.layout.floats.iter().map(|f| f.groups.iter().map(|g| g.tabs.clone()).collect::<Vec<_>>()).collect::<Vec<_>>()
+    );
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

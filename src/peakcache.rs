@@ -154,6 +154,40 @@ fn issue663_a_non_finite_sample_shows_zoomed_out() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// ISSUES #653: audio decoded from a file that was then rewritten (same length) before its
+/// overview was saved: nothing is saved for the rewritten file, so it never opens with the old
+/// waveform; a file left alone is saved as before.
+#[test]
+fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None));
+        }
+    }
+    let _restore = Restore;
+    crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(true)));
+    let dir = std::env::temp_dir().join(format!("ac-issue653-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join("take.wav");
+    let tone = |hz: f32| crate::dsp::gen_tone(8000, 1, 1.0, hz, crate::dsp::Wave::Sine, -6.0);
+    let (first, second) = (tone(220.0), tone(880.0));
+    crate::audio::save_wav(&f, &first, 16, false).unwrap();
+    let before = stamp(&f);
+    // rewritten while the first audio was decoded and its overview built
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    crate::audio::save_wav(&f, &second, 16, false).unwrap();
+    assert_eq!(std::fs::metadata(&f).unwrap().len(), before.unwrap().0, "(the same length)");
+    let _ = peaks_for_since(&f, &first, before);
+    assert!(load(&f, &first).is_none(), "nothing is saved for the rewritten file");
+    // a file nobody touched is saved
+    let g = dir.join("calm.wav");
+    crate::audio::save_wav(&g, &first, 16, false).unwrap();
+    let _ = peaks_for_since(&g, &first, stamp(&g));
+    assert!(load(&g, &first).is_some(), "a file left alone is saved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Whether craft's reader can read back the overview of `frames` x `channels`: it reads a
 /// level in one go only up to `MAX_READ_BYTES` (64 MiB: stereo past about an hour, 5.1 past 21
 /// minutes), and a file holds at most 256 channels. Longer or wider audio is not cached (it was
@@ -213,7 +247,24 @@ pub fn prune(limit: u64) {
 
 /// Peaks for a freshly read file: from the cache when they are there and wanted, otherwise
 /// worked out (and saved when wanted).
+#[cfg(test)]
 pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
+    peaks_for_since(path, data, stamp(path))
+}
+
+/// A file's size and last change, read before it is decoded.
+pub type Stamp = Option<(u64, Option<std::time::SystemTime>)>;
+
+/// `path`'s `Stamp` now.
+pub fn stamp(path: &Path) -> Stamp {
+    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+}
+
+/// `peaks_for` for audio decoded from `path` when it had stamp `before`: the overview is saved
+/// only if the file is still that one after the decode and the build. A same-length rewrite in
+/// between was saved under the new file's identity with the old audio's peaks, and every later
+/// open showed the old waveform while the new audio played (ISSUES #653).
+pub fn peaks_for_since(path: &Path, data: &AudioData, before: Stamp) -> Peaks {
     if !crate::prefs::save_peak_files() || !cacheable(data.frames(), data.channels()) {
         return Peaks::build(data);
     }
@@ -221,6 +272,8 @@ pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
         return p;
     }
     let p = Peaks::build_whole(data);
-    store(path, data, &p);
+    if before.is_some() && stamp(path) == before {
+        store(path, data, &p);
+    }
     p
 }

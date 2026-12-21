@@ -411,7 +411,17 @@ pub fn play_overlap() -> bool {
 
 /// Waveform peaks are kept in the media cache (Preferences > Media & Disk Cache).
 pub fn save_peak_files() -> bool {
+    #[cfg(test)]
+    if let Some(on) = SAVE_PEAKS_TEST.with(|c| c.get()) {
+        return on;
+    }
     SAVE_PEAKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// A test's own "save waveform overviews", on its thread only (the setting is process-wide).
+#[cfg(test)]
+thread_local! {
+    pub static SAVE_PEAKS_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// The media cache's size limit in bytes.
