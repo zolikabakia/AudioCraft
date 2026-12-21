@@ -121,13 +121,26 @@ for f in [ROOT / "build.rs"] + list((ROOT / "src").rglob("*.rs")):
         needed.add(clean("/".join(parts)))
     for m in re.finditer(r'"(vendor/[^"]+)"', text):
         needed.add(clean(m.group(1)))
+    # any join of a project folder: root.join("tools/appimage/AppRun") (ISSUES #717)
+    for m in re.finditer(r'\.join\("((?:tools|installer|packaging|docs|tests)/[^"]+)"\)', text):
+        needed.add(clean(m.group(1)))
 # the shell and Python build scripts (REVIEW item 444: the .py ones were never looked at)
 for script in sorted((ROOT / "scripts").glob("*.sh")) + sorted((ROOT / "scripts").glob("*.py")):
     if script.name == pathlib.Path(__file__).name:
         continue
-    for m in re.finditer(r'\b((?:packaging|docs|vendor|tests)/[\w./-]+)', script.read_text(encoding="utf-8", errors="replace")):
+    text = script.read_text(encoding="utf-8", errors="replace")
+    for m in re.finditer(r'\b((?:packaging|docs|vendor|tests|tools|installer)/[\w./-]+)', text):
         needed.add(clean(m.group(1)))
+    # paths built from parts after the project folder: APP / "docs" / "COMMANDS.md" and
+    # os.path.join(APP, "docs", "COMMANDS.md") (ISSUES #717: only whole "a/b" paths were seen)
+    for m in re.finditer(r'\b(?:APP|ROOT|HERE|PROJECT)\s*((?:/\s*"[^"]+"\s*)+)', text):
+        needed.add(clean("/".join(re.findall(r'"([^"]+)"', m.group(1)))))
+    for m in re.finditer(r'os\.path\.join\(\s*(?:APP|ROOT|HERE|PROJECT)\s*((?:,\s*"[^"]+"\s*)+)\)', text):
+        needed.add(clean("/".join(re.findall(r'"([^"]+)"', m.group(1)))))
 for rel in sorted(needed):
+    # build output (a script's --target-dir) and folders outside the project are no source
+    if rel.startswith("..") or rel == "target" or rel.startswith("target/"):
+        continue
     if (ROOT / rel).exists() and not is_listed(rel):
         problems.append(f"build-files.txt does not list {rel}, which the build, a test or a script reads")
 

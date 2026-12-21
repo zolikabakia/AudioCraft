@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 42 open, 14 fixed in part, 23 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 40 open, 13 fixed in part, 26 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -74,9 +74,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 760 | Tests and startup | Low | #730's rewritten test no longer checks that the generic window and the selection follow the dragged effect | Fixed | 2026-12-20 | 2026-12-21 |
 | 761 | Tests and startup | Low | The new trim-drag test lost #733's check that envelopes don't drift during an out-and-back trim | Fixed | 2026-12-20 | 2026-12-21 |
 | 762 | Tests and startup | Low | #732's replaced test no longer checks that idle frames with Preferences open save nothing | Fixed | 2026-12-20 | 2026-12-21 |
-| 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed in part | 2026-12-08 | 2026-12-13 |
-| 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Open | 2026-12-14 |  |
-| 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Open | 2026-12-14 |  |
+| 444 | Build and release | Low | The packaging check doesn't look at the Python build scripts | Fixed | 2026-12-08 | 2026-12-21 |
+| 715 | Build and release | Low | An update leaves the folders of removed files behind (empty vendor\ffmpeg) | Fixed | 2026-12-14 | 2026-12-21 |
+| 717 | Build and release | Low | check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) | Fixed | 2026-12-14 | 2026-12-21 |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
@@ -810,9 +810,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ## Build and release (4: 4 Low)
 
-### - [ ] 444. The packaging check doesn't look at the Python build scripts (Low)
+### - [x] 444. The packaging check doesn't look at the Python build scripts (Low)
 
-- **Status:** Fixed in part, see #717
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.38: its rest (#717) is done: the check reads path-part chains in the Python scripts. Test: as #717
+- **Note:** 2026-12-21: the fixer's own check, not a validation: see #717
 - **Note:** 2026-12-14: max review of 78cddadd..de21ae5e found the fix partial; the rest is #717.
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): The check scans `scripts/*.py` as well as `scripts/*.sh`. Test: `python scripts/check-build-files.py` prints OK
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
@@ -821,18 +823,22 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** include `scripts/*.py` in the scan. **Test:** a folder read only by a .py script and missing from build-files.txt makes the check fail.
 
-### - [ ] 715. An update leaves the folders of removed files behind (empty vendor\ffmpeg) (Low)
+### - [x] 715. An update leaves the folders of removed files behind (empty vendor\ffmpeg) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.38: after an update removes the files the new version no longer ships, it removes the folders they left empty (deepest first, inside the install folder only; a folder still holding anything stays). Test: `installer` crate, `tests::an_update_removes_the_folders_it_empties` (an update from a version with `vendor/ffmpeg/bin/ffmpeg.exe` leaves no vendor folder; a folder with the person's file stays)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the HEAD installer → the test fails at "the emptied vendor folder is gone"
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 
 `installer/src/main.rs:404`: stale files are removed but not the folders they leave empty. 0.33 dropped `vendor/ffmpeg/*` from the payload, so an update from 0.32 leaves empty `vendor\ffmpeg\bin`, `vendor\ffmpeg` and `vendor`, which uninstall doesn't remove either (only parents of files in the new manifest).
 
 **Fix:** After removing stale files, remove the folders they left empty (the loop of `remove_installed`). **Test:** An update with an old manifest listing `vendor/ffmpeg/bin/ffmpeg.exe` leaves no vendor folder.
 
-### - [ ] 717. check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) (Low)
+### - [x] 717. check-build-files.py misses reads built from path parts, and tools/ and installer/ (the rest of #444) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.38: check-build-files.py also follows path-part chains in the scripts (`APP / "docs" / "x"`, `os.path.join(APP, "docs", "x")`), `.join("tools/...")` (and installer, packaging, docs, tests) paths in the Rust code, and tools/ and installer/ paths in the scripts; build output (`target`, paths outside the project) is skipped. (A stale untracked `installer/target` cargo cache, build output in the project folder, was removed.) Test: a scratch script reading `APP / "notlisted-717" / "f"` with that folder present makes the check exit 1 (then removed)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the HEAD check with the same scratch script → exit 0 ("OK"); the new check → exit 1 naming notlisted-717/f
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 
 `scripts/check-build-files.py:126`: the regex sees only whole `/` paths under packaging|docs|vendor|tests, so #444's own cases (`build-linux-cross.py:124`, `:132` `os.path.join(APP, "docs", ...)`, `build-windows-installer.py:64`-`:68` `APP / "docs" / ...`) can't match; the Rust scan (`:117`) misses `root.join("tools/appimage/...")`.

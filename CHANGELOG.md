@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.38 (2026-12-21)
+
+### Fixed
+- **Updating AudioCraft on Windows** no longer leaves empty folders behind from files a new
+  version stopped shipping (an empty vendor\ffmpeg; ISSUES #715).
+- The packaging check also finds files the build scripts reach by joining path parts, and the
+  tools/ and installer/ folders (#717, the rest of #444).
+
 ## 0.36.37 (2026-12-21)
 
 ### Fixed

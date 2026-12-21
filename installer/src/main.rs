@@ -400,11 +400,24 @@ Nothing was changed.", target(e).display(), e.path));
             let _ = std::fs::remove_file(aside(t));
         }
     }
-    // files the earlier version had that this one does not ship
+    // files the earlier version had that this one does not ship, and the folders they leave
+    // empty (an update from 0.32 left an empty vendor\ffmpeg\bin; ISSUES #715): deepest first,
+    // inside the install folder only, and a folder still holding anything stays
+    let mut emptied: Vec<PathBuf> = vec![];
     for rel in stale_files(&old_list, entries) {
         if let Some(p) = inside(dir, &rel) {
-            let _ = std::fs::remove_file(p);
+            let _ = std::fs::remove_file(&p);
+            let mut up = p.parent();
+            while let Some(f) = up.filter(|f| f.starts_with(dir) && *f != dir) {
+                emptied.push(f.to_path_buf());
+                up = f.parent();
+            }
         }
+    }
+    emptied.sort_by_key(|f| std::cmp::Reverse(f.components().count()));
+    emptied.dedup();
+    for f in emptied {
+        let _ = std::fs::remove_dir(f);
     }
     let mut listed: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
     listed.push("uninstall.exe".into());
@@ -1042,6 +1055,23 @@ mod tests {
             let leftovers: Vec<_> = std::fs::read_dir(&dir).expect("dir").flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().ends_with(".acnew") || n.to_string_lossy().ends_with(".acold")).collect();
             assert!(leftovers.is_empty(), "{leftovers:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #715: an update that drops every file of a folder (0.33 dropped vendor/ffmpeg)
+    /// leaves no empty folders behind; a folder that still holds the person's file stays.
+    #[test]
+    fn an_update_removes_the_folders_it_empties() {
+        let dir = std::env::temp_dir().join(format!("ac_setup_empty_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let v1 = unpack(&pack(&[("audiocraft.exe", b"one"), ("vendor/ffmpeg/bin/ffmpeg.exe", b"ff"), ("docs/OLD.md", b"old")])).expect("unpacks");
+        write_files(&dir, &v1).expect("installed");
+        std::fs::write(dir.join("docs").join("mine.txt"), b"mine").expect("write");
+        let v2 = unpack(&pack(&[("audiocraft.exe", b"two")])).expect("unpacks");
+        write_files(&dir, &v2).expect("updated");
+        assert!(!dir.join("vendor").exists(), "the emptied vendor folder is gone");
+        assert!(dir.join("docs").join("mine.txt").exists(), "a folder with the person's file stays");
+        assert!(dir.join("audiocraft.exe").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
