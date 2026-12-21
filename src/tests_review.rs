@@ -1744,7 +1744,7 @@ fn item295_rebuilt_list_effects_allocate_nothing() {
         let mut got = false;
         while !got && start.elapsed() < std::time::Duration::from_secs(10) {
             let (_, n) = crate::alloc_count::count(|| {
-                crate::dsp::take_built(|tag, eff, p| {
+                crate::dsp::take_built_for(uid, |tag, eff, p| {
                     match chain.take_built(tag, eff, p) {
                         Ok(left) => {
                             got |= tag.uid == uid;
@@ -2243,6 +2243,30 @@ fn issue756_a_repeated_add_inserts_once() {
     assert_eq!(h.app.files.len(), files_before + 1, "A is added once");
 }
 
+/// ISSUES #466: a folder a failed test left behind (named for the test and its run's process id)
+/// is removed by a later run's sweep, whichever test made it; this run's own folders, other
+/// names and plain files are left alone.
+#[test]
+fn issue466_left_test_folders_are_swept() {
+    let base = temp("sweep");
+    let me = std::process::id().to_string();
+    let gone = ["ac-rules-x-4000000001", "ac_save_bg_4000000001", "audiocraft-item98-4000000001", "ac-sesx-name-4000000001", "ac-review-y-4000000001"];
+    let kept = [format!("ac-rules-x-{me}"), "someone-elses-4000000001".to_string()];
+    for d in gone.iter().map(|s| s.to_string()).chain(kept.iter().cloned()) {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    std::fs::write(base.join("ac-rules-file-4000000001"), b"a file").unwrap();
+    crate::prefs::sweep_test_folders_in(&base, &me, std::time::Duration::ZERO);
+    for d in gone {
+        assert!(!base.join(d).exists(), "{d} was swept");
+    }
+    for d in &kept {
+        assert!(base.join(d).exists(), "{d} was left");
+    }
+    assert!(base.join("ac-rules-file-4000000001").exists(), "a file is left");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]
@@ -2266,7 +2290,7 @@ fn item310_stale_builds_are_not_taken() {
     let start = std::time::Instant::now();
     let mut answered = false;
     while !answered && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built(|tag, eff, p| {
+        crate::dsp::take_built_for(uid, |tag, eff, p| {
             if tag.uid == uid {
                 answered = true;
                 assert!(chain.take_built(tag, eff, p).is_err(), "an answer from before the change is not taken");
@@ -5173,6 +5197,14 @@ fn issue372_a_zero_length_loop_is_no_loop() {
 /// ISSUES.md #343: Reset All Shortcuts leaves a named set as it was.
 #[test]
 fn issue343_reset_all_keeps_the_named_set() {
+    // the shortcuts are the whole process's: put back however this test ends (ISSUES #623)
+    struct Keys(crate::shortcuts::KeyConfig);
+    impl Drop for Keys {
+        fn drop(&mut self) {
+            crate::shortcuts::configure(self.0.clone());
+        }
+    }
+    let _keys = Keys(crate::shortcuts::config());
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.reset_all_shortcuts();
     h.app.set_shortcut("edit.undo", Some("Ctrl+Alt+U".into()));
@@ -5657,7 +5689,7 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
     let start = std::time::Instant::now();
     let mut seen = 0;
     while seen < 2 && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built(|tag, eff, p| {
+        crate::dsp::take_built_for(uid, |tag, eff, p| {
             if tag.uid == uid {
                 seen += 1;
             }
@@ -5685,7 +5717,7 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
         let (mut taken, mut refused) = (0, 0);
         let start = std::time::Instant::now();
         while taken + refused < want && start.elapsed() < std::time::Duration::from_secs(10) {
-            crate::dsp::take_built(|tag, eff, p| {
+            crate::dsp::take_built_for(uid, |tag, eff, p| {
                 if tag.uid != uid {
                     crate::dsp::drop_later(p);
                     crate::dsp::drop_effect_later(eff);
@@ -5888,7 +5920,8 @@ fn issue551_copy_to_new_from_the_menu_keeps_its_own_view() {
 }
 
 /// ISSUES.md #353: relinking a missing file to one already open points the undo steps' clips at
-/// it too, and is an undo step of its own.
+/// it too, and adds no undo step of its own (the steps keep their names: Undo never brings the
+/// missing file back).
 #[test]
 fn issue353_relink_to_an_open_file_keeps_undo_whole() {
     let mut h = crate::tests_app::Harness::new(false, true);
@@ -6330,8 +6363,8 @@ fn issue352_waiting_rebuild_requests_copy_nothing() {
     // the builder's answers are taken (and freed off this thread)
     let start = std::time::Instant::now();
     let mut got = false;
-    while !got && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built(|tag, eff, p| match chain.take_built(tag, eff, p) {
+    while !got && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
+        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
             Ok(left) => {
                 got |= tag.uid == uid;
                 crate::dsp::drop_later(left);
@@ -6631,8 +6664,8 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
     // the builder's answer to the request is taken and freed off this thread
     let start = std::time::Instant::now();
     let mut got = false;
-    while !got && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built(|tag, eff, p| match chain.take_built(tag, eff, p) {
+    while !got && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
+        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
             Ok(left) => {
                 got |= tag.uid == uid;
                 crate::dsp::drop_later(left);
@@ -6750,7 +6783,7 @@ fn issue342_the_swap_raises_the_plugin_era() {
     let start = std::time::Instant::now();
     let mut swapped = None;
     while swapped.is_none() && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built(|tag, eff, p| {
+        crate::dsp::take_built_for(uid, |tag, eff, p| {
             // what an editor looking now sees: the era after the build
             let seen = crate::dsp::plugin_era();
             match chain.take_built(tag, eff, p) {

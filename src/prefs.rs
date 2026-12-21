@@ -649,24 +649,49 @@ pub fn sweep_old_test_folders() {
     }
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        let me = std::process::id().to_string();
         let day = std::time::Duration::from_secs(24 * 3600);
-        let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) else { return };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let ours = ["audiocraft-test-config-", "audiocraft-no-plugins-", "audiocraft-t-", "ac-review-"].iter().any(|p| name.starts_with(p));
-            let old = e
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .is_some_and(|age| age > day);
-            if ours && old && !name.contains(&me) && e.file_type().is_ok_and(|t| t.is_dir()) {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
+        sweep_test_folders_in(&std::env::temp_dir(), &std::process::id().to_string(), day);
     });
 }
+
+/// The names the tests give their folders in the temporary folder (each followed by a test name
+/// and a process id). A folder a failed test left behind is removed by a later run only when its
+/// name is here: most were missing, so every failing run left its folder (ISSUES #466).
+#[cfg(test)]
+const TEST_FOLDER_PREFIXES: &[&str] = &[
+    "audiocraft-test-config-", "audiocraft-no-plugins-", "audiocraft-t-", "audiocraft-test-shot-", "audiocraft-atomic-",
+    "audiocraft-codec-", "audiocraft-files-drop-test-", "audiocraft-folder-test-", "audiocraft-import-test-", "audiocraft-item15-",
+    "audiocraft-item98-", "audiocraft-lossy-export-", "audiocraft-sesx-bad-", "audiocraft-video-taken-", "audiocraft-video-window-",
+    "audiocraft-windrop-", "audiocraft_takes_", "audiocraft_settings_", "ac_export_bg_", "ac_save_bg_",
+    "ac-review-", "ac-rules-", "ac-issue", "ac-test-data-", "ac-test-media-cache-", "ac-conv-", "ac-real-ffmpeg-", "ac-video-",
+    "ac-forget-", "ac-instance-", "ac-lib-", "ac-autosave-", "ac-batch-bg-", "ac-compat-esc-", "ac-dither-", "ac-gone-",
+    "ac-handover-", "ac-multi-", "ac-peaks-", "ac-recent-", "ac-relink-", "ac-rollback-", "ac-same-disk-", "ac-save-",
+    "ac-savename-", "ac-sesx-", "ac-swap-media-", "ac-unreadable-", "ac-wav-load-", "ac-fifth-", "ac-sixth-", "ac-seventh-",
+    "ac-eighth-", "ac-ninth-", "ac-tenth-", "ac-eleventh-", "ac-twelfth-", "ac-thirteenth-",
+];
+
+/// Remove the folders in `base` that tests made (`TEST_FOLDER_PREFIXES`), last changed more than
+/// `older` ago, and not this run's (`me`, its process id): files and other names are left alone.
+#[cfg(test)]
+pub fn sweep_test_folders_in(base: &Path, me: &str, older: std::time::Duration) {
+    let Ok(rd) = std::fs::read_dir(base) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let ours = TEST_FOLDER_PREFIXES.iter().any(|p| name.starts_with(p));
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= older);
+        if ours && old && !name.contains(me) && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn sweep_test_folders_in(_: &Path, _: &str, _: std::time::Duration) {}
 
 /// AudioCraft's settings folder (preferences, workspaces, recent files): `%APPDATA%\AudioCraft`
 /// or `~/.config/AudioCraft`. Tests get a private temporary folder, so they never read or

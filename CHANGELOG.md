@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.36 (2026-12-21)
+
+### Fixed
+- Test housekeeping: folders left by failed tests are cleaned up by the next run (ISSUES #466),
+  and tests no longer throw away each other's effect builds, wait a fixed time, or leave changed
+  shortcuts behind (#623).
+
 ## 0.36.35 (2026-12-21)
 
 ### Fixed

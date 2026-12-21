@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 47 open, 14 fixed in part, 18 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 45 open, 14 fixed in part, 20 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -55,11 +55,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
 | 440 | Tests and startup | Low | Two relink race tests can pass without the race happening | Open | 2026-12-08 |  |
 | 464 | Tests and startup | Low | Many tests still wait a fixed number of frames instead of WAIT_DEADLINE | Open | 2026-12-08 |  |
-| 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Open | 2026-12-08 |  |
+| 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Fixed | 2026-12-08 | 2026-12-21 |
 | 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Open | 2026-12-08 |  |
 | 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Open | 2026-12-08 |  |
 | 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
-| 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Open | 2026-12-09 |  |
+| 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Fixed | 2026-12-09 | 2026-12-21 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
 | 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
@@ -573,9 +573,11 @@ Item 170 (fixed) left these: imports waited 200 frames with no sleep (`src/tests
 
 **Fix:** use `wait_for` or a loop timed by `WAIT_DEADLINE` wherever a worker is awaited. **Test:** none (test hygiene); a slowed import still passes.
 
-### - [ ] 466. Test folders named only by process id are still left behind on a failure (Low)
+### - [x] 466. Test folders named only by process id are still left behind on a failure (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.36: every folder name the tests use in the temporary folder is in one list (`prefs::TEST_FOLDER_PREFIXES`), which the start-of-run sweep (`sweep_test_folders_in`) uses, so a folder a failed test left is removed by a later run. Test: `issue466_left_test_folders_are_swept` (stand-in folders in a folder of its own: the issue's prefixes swept; this run's, other names and files left)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the old four-prefix list → the test fails at "ac-rules-x-4000000001 was swept"
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 7's tests.rs, tests_app.rs, tests_rules.rs and tests_review.rs)
 - **Re-checked:** 2026-12-14, still present, with new pid-only folders: `ac-unreadable-`, `audiocraft-lossy-export-`, `audiocraft-video-window-`, `ac-conv-`, `ac-video-`, `ac-private-tests` (max review of 78cddadd..de21ae5e)
 
@@ -613,9 +615,11 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** create the sibling `outside.txt` first and assert it still exists. **Test:** an `inside()` that lets `..` through fails the test.
 
-### - [ ] 623. New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind (Low)
+### - [x] 623. New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.36: the tests that take finished effect builds take only their own instance's (`dsp::take_built_for`, test-only; other answers wait for their taker instead of being dropped), the #352 test waits `WAIT_DEADLINE`, the #343 test puts the shortcuts back in a drop guard, and the #353 test's comment says what it checks (no undo step). Test: none (test hygiene, as the issue says); the seven tests changed all pass
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/dsp.rs` (`take_built_for`, `KEPT`), `src/tests_review.rs` (the seven `take_built_for(uid, ..)` calls, the #343 guard, the #353 comment)
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
