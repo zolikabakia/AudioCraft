@@ -599,6 +599,30 @@ pub struct Frame {
 enum Dec {
     Track(Box<craft_video::TrackDecoder>),
     Theora(Box<craft_video::theora::decoder::Decoder>),
+    /// For tests: a decoder that takes every packet and never gives a picture.
+    #[cfg(test)]
+    Never,
+}
+
+/// Packets in a row that may decode without giving a picture before the pictures are taken to
+/// have ended: a track of frames never shown (VP9 with show_frame=0) was read to its end by the
+/// probe and from every key frame by the thumbnails, since a decode that gave nothing still
+/// counted as a success (ISSUES #692). Far more than any decoder holds back (frame threads,
+/// reordering).
+const MAX_DRY: usize = 256;
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: `MAX_DRY` on this thread.
+    static MAX_DRY_TEST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+fn max_dry() -> usize {
+    #[cfg(test)]
+    if let Some(n) = MAX_DRY_TEST.with(|c| c.get()) {
+        return n;
+    }
+    MAX_DRY
 }
 
 /// The pictures of a movie, decoded in order from a key frame.
@@ -610,6 +634,8 @@ pub struct Pictures<'a> {
     ready: VecDeque<Frame>,
     /// Packets in a row that failed to decode.
     errors: usize,
+    /// Packets in a row that decoded without giving a picture (see `MAX_DRY`).
+    dry: usize,
 }
 
 fn new_dec(m: &Movie) -> Result<Dec, String> {
@@ -627,7 +653,7 @@ fn new_dec(m: &Movie) -> Result<Dec, String> {
 
 impl<'a> Pictures<'a> {
     pub fn new(m: &'a Movie) -> Result<Pictures<'a>, String> {
-        Ok(Pictures { m, dec: new_dec(m)?, next: 0, flushed: false, ready: VecDeque::new(), errors: 0 })
+        Ok(Pictures { m, dec: new_dec(m)?, next: 0, flushed: false, ready: VecDeque::new(), errors: 0, dry: 0 })
     }
 
     fn samples(&self) -> &'a [Sample] {
@@ -650,6 +676,7 @@ impl<'a> Pictures<'a> {
         self.flushed = false;
         self.ready.clear();
         self.errors = 0;
+        self.dry = 0;
     }
 
     /// The key frames: (sample index, time shown).
@@ -663,7 +690,7 @@ impl<'a> Pictures<'a> {
             if let Some(f) = self.ready.pop_front() {
                 return Some(f);
             }
-            if self.errors > 64 {
+            if self.errors > 64 || self.dry > max_dry() {
                 return None;
             }
             let samples = self.samples();
@@ -689,24 +716,34 @@ impl<'a> Pictures<'a> {
                 continue;
             };
             let pts = samples[i].pts;
-            match &mut self.dec {
+            let had = self.ready.len();
+            let decoded = match &mut self.dec {
                 Dec::Track(d) => match d.decode(&packet, (pts * 1e6).round() as i64) {
                     Ok(frames) => {
-                        self.errors = 0;
                         for pic in frames {
                             let time = pic.pts.map(|p| p as f64 / 1e6).unwrap_or(pts);
                             self.ready.push_back(Frame { time, pic });
                         }
+                        true
                     }
-                    Err(_) => self.errors += 1,
+                    Err(_) => false,
                 },
                 Dec::Theora(d) => match d.decode_packet(&packet).map_err(|e| e.to_string()).and_then(|p| craft_video::frame::VideoFrame::try_from(p).map_err(|e| e.to_string())) {
                     Ok(pic) => {
-                        self.errors = 0;
                         self.ready.push_back(Frame { time: pts, pic });
+                        true
                     }
-                    Err(_) => self.errors += 1,
+                    Err(_) => false,
                 },
+                #[cfg(test)]
+                Dec::Never => true,
+            };
+            if !decoded {
+                self.errors += 1;
+            } else {
+                self.errors = 0;
+                // a decode that gave no picture is no progress (ISSUES #692)
+                self.dry = if self.ready.len() > had { 0 } else { self.dry + 1 };
             }
         }
     }
@@ -924,6 +961,29 @@ mod tests {
 
     /// ISSUES #690: a video's sound decode stops at Cancel (set here before it starts), for the
     /// containers read through `audio::load_limited` (MP4).
+    /// ISSUES #692: a track whose packets decode without ever giving a picture is given up after
+    /// `MAX_DRY` packets in a row (here 8, for this thread), not read to its end; a real track
+    /// still gives every picture.
+    #[test]
+    fn issue692_packets_without_pictures_are_given_up() {
+        let m = Movie::open(&fixture("h264-aac.mp4")).expect("opens");
+        let total = m.video.as_ref().map(|t| t.samples.len()).unwrap_or(0);
+        assert!(total > 20, "(enough packets: {total})");
+        MAX_DRY_TEST.with(|c| c.set(Some(8)));
+        let mut p = Pictures::new(&m).expect("a decoder");
+        p.dec = Dec::Never;
+        assert!(p.next_frame().is_none(), "no picture");
+        assert!(p.next <= 10, "given up after 8 packets without a picture, not at the end: {} of {total} read", p.next);
+        MAX_DRY_TEST.with(|c| c.set(None));
+        // a real track: every picture still comes
+        let mut p = Pictures::new(&m).expect("a decoder");
+        let mut n = 0;
+        while p.next_frame().is_some() {
+            n += 1;
+        }
+        assert_eq!(n, total, "every picture of a real track");
+    }
+
     #[test]
     fn issue690_cancel_stops_the_sound_decode() {
         let m = super::Movie::open(&fixture("h264-aac.mp4")).expect("opens");

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 38 open, 12 fixed in part, 9 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 37 open, 12 fixed in part, 10 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -24,7 +24,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
-| 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Open | 2026-12-14 |  |
+| 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed | 2026-12-14 | 2026-12-21 |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
@@ -218,9 +218,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Read times and key flags from the store's tables instead of copying, iterate packets by index without boxing, call `audio::ensure_room` before large copies. **Test:** By reading, plus a count of allocations for a file of N samples.
 
-### - [ ] 692. A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) (Low)
+### - [x] 692. A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.54: `Pictures::next_frame` (src/movie.rs) counts packets in a row that decode without giving a picture (`dry`, reset by a picture and by `seek_index`) and stops after `MAX_DRY` (256), so the probe and the thumbnails no longer read a whole track of frames never shown. A failed decode still counts as an error (64 in a row stop, as before). Cancel is not checked inside `next_frame`: the 256-packet stop bounds the loop instead. Test: `issue692_packets_without_pictures_are_given_up` (src/movie.rs): a stand-in decoder that takes every packet and gives no picture (test-only `Dec::Never`), with the limit at 8 for the test's thread: `next_frame` gives up after at most 10 of the fixture's 50 packets; a real H.264 track still gives every picture.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the counter never counting (the old behaviour) the test fails at "given up after 8 packets without a picture, not at the end: 50 of 50 read"; with the fix it passes.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
 
 `src/movie.rs:665` (`next_frame`) sets `errors = 0` on every Ok, including an Ok with no picture, so the 64-error stop never comes. `probe` (`video.rs:291`-`:294`, no cancel) then reads the whole track, and the over-90 s thumbnail path (`:384`-`:395`) reads from every key frame to the end. Example: a WebM of 100,000 VP9 frames all with show_frame=0.

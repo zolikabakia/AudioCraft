@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.54 (2026-12-21)
+
+### Fixed
+- **Importing a video** whose picture track decodes without ever giving a picture (for example
+  frames that are never shown) no longer keeps the import busy reading the whole file: it gives
+  up after 256 packets without a picture (ISSUES #692).
+
 ## 0.36.53 (2026-12-21)
 
 ### Fixed
