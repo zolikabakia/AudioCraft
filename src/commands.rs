@@ -396,6 +396,16 @@ pub const COMMANDS: &[Cmd] = cmds![
         "",
         "Show the Effects Rack for the selected track."
     ),
+    // the panel menu's docking items, for the panel last clicked in (or whose menu was used;
+    // the editor when none was): ISSUES #461
+    ("panel.undock", "Undock Panel", "", "Move the current panel (the one last clicked in) to a window of its own."),
+    ("panel.undock_group", "Undock Panel Group", "", "Move the current panel's whole group to a window of its own."),
+    ("panel.move_next", "Move Panel to the Next Group", "", "Move the current panel into the next panel group (as the panel menu's Move To does)."),
+    ("panel.float", "Float Panel", "", "Float the current panel over the main window."),
+    ("panel.dock", "Dock Panel", "", "Put the current panel back in the main window, where it usually lives."),
+    ("panel.close", "Close Panel", "", "Close the current panel (the Window menu shows it again)."),
+    ("panel.close_others", "Close Other Panels in Group", "", "Close every other panel in the current panel's group."),
+    ("panel.maximize", "Maximize Panel Group", "`", "Show only the current panel's group (the editor alone for the editor); again to put everything back."),
     ("tool.move", "Move Tool", "V", "Move clips in Multitrack."),
     (
         "tool.razor",
@@ -1307,6 +1317,11 @@ impl App {
         // the one gate: no command (palette, assistants, panels) while the question is up
         if self.question_up() {
             return Err("Answer the Save Changes question first".into());
+        }
+        // the panel commands carry out what the panel menu's items ask (ISSUES #461)
+        if let Some(req) = self.panel_command_request(id) {
+            self.run_panel_request(&req, ctx);
+            return Ok(());
         }
         match id {
             "file.import_video" => {

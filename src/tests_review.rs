@@ -6138,6 +6138,46 @@ fn issue695_converting_the_preview_early_keeps_the_sound() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// ISSUES #461: the panel menu's docking items are commands (found by `commands::find`, run by
+/// `App::exec`) acting on the current panel: the one last clicked in. Float, Dock, Move to the
+/// Next Group and Close act on it, and the ` key (Maximize Panel Group, as the menu shows)
+/// maximizes its group and puts everything back.
+#[test]
+fn issue461_panel_menu_items_are_commands() {
+    use crate::workspace::PanelId;
+    use egui::Event;
+    for id in ["panel.undock", "panel.undock_group", "panel.move_next", "panel.float", "panel.dock", "panel.close", "panel.close_others", "panel.maximize"] {
+        assert!(crate::commands::find(id).is_some(), "{id} is a command");
+    }
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    // a click in the Files panel makes it the current one
+    let tab = crate::tests_app::find_named(&mut h, "Files").expect("the Files tab");
+    h.click(tab.center());
+    h.frames(1);
+    assert_eq!(h.app.extra.current_panel, Some(PanelId::Files), "the panel clicked in is the current one");
+    let floating = |h: &crate::tests_app::Harness| h.app.ws.layout.floats.iter().any(|f| f.groups.iter().any(|g| g.tabs.contains(&PanelId::Files)));
+    h.app.exec("panel.float", &ctx).expect("floated");
+    assert!(floating(&h), "Float Panel floats it");
+    h.app.exec("panel.dock", &ctx).expect("docked");
+    assert!(!floating(&h) && h.app.ws.layout.contains(PanelId::Files), "Dock Panel puts it back");
+    let group_of = |h: &crate::tests_app::Harness| crate::dock::group_of_for_test(&h.app.ws.layout, PanelId::Files);
+    let before = group_of(&h);
+    h.app.exec("panel.move_next", &ctx).expect("moved");
+    assert!(group_of(&h).is_some() && group_of(&h) != before, "moved into another group: {before:?} -> {:?}", group_of(&h));
+    // the ` key maximizes the current panel's group, and again puts everything back
+    let key = |k| Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![key(egui::Key::Backtick)]);
+    h.frames(1);
+    assert!(h.app.ws.maximized.is_some(), "` maximizes");
+    h.frames_with(1, vec![key(egui::Key::Backtick)]);
+    h.frames(1);
+    assert!(h.app.ws.maximized.is_none(), "and ` again puts it back");
+    h.app.exec("panel.close", &ctx).expect("closed");
+    assert!(!h.app.ws.layout.contains(PanelId::Files), "Close Panel closes it");
+}
+
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
 #[test]
 fn issue540_the_rack_menu_acts_on_the_rack() {

@@ -903,6 +903,39 @@ impl App {
         let Some(req) = theme::take_panel_request(ctx) else {
             return;
         };
+        // the panel whose menu was used is the one the panel commands act on (ISSUES #461)
+        if let Some(p) = req.rsplit(':').next().and_then(crate::workspace::PanelId::from_title) {
+            self.extra.current_panel = Some(p);
+        }
+        self.run_panel_request(&req, ctx);
+    }
+
+    /// A panel command (`panel.<what>`, ISSUES #461) for the current panel: the request its
+    /// menu item sends. None when `id` is no panel command.
+    pub(crate) fn panel_command_request(&self, id: &str) -> Option<String> {
+        let key = self.extra.current_panel.map(|p| p.title()).unwrap_or("Editor");
+        let what = match id {
+            "panel.undock" => "undock",
+            "panel.undock_group" => "undock_group",
+            "panel.float" => "float",
+            "panel.dock" => "dock",
+            "panel.close" => "close",
+            "panel.close_others" => "close_others",
+            "panel.maximize" => "max",
+            "panel.move_next" => {
+                // into the next group, in the order the Move To menu lists them
+                let p = crate::workspace::PanelId::from_title(key)?;
+                let (rk, gi) = crate::dock::next_group_for(&self.ws.layout, p)?;
+                return Some(format!("panel.move:{rk}:{gi}:{key}"));
+            }
+            _ => return None,
+        };
+        Some(format!("panel.{what}:{key}"))
+    }
+
+    /// Carry out a panel request (from a panel menu, or a panel command).
+    pub(crate) fn run_panel_request(&mut self, req: &str, ctx: &egui::Context) {
+        let req = req.to_string();
         // a panel the person moves, floats or docks is theirs to keep (not one shown for a
         // video only: `Workspaces::shown_for_media`)
         if !req.starts_with("panel.close:")

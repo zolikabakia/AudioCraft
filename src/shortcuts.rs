@@ -65,6 +65,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
     ("+", "zoomin"),
     ("-", "zoomout"),
     ("\\", "zoomfull"),
+    ("`", "cmd:panel.maximize"),
     ("8", "wave"),
     ("9", "multi"),
     ("V", "tmove"),

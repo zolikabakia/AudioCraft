@@ -239,6 +239,9 @@ pub struct Extras {
     pub answering_close: bool,
     /// Files another start of AudioCraft handed over (a double-click while this one runs).
     pub open_requests: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
+    /// The panel the panel commands act on: the one last clicked in, or whose menu was used
+    /// (ISSUES #461). None: the editor.
+    pub current_panel: Option<crate::workspace::PanelId>,
     /// The file rack last handed to the engine: (file id, the engine's rack generation then,
     /// the slots), so an unchanged rack is not copied every frame (REVIEW item 147).
     pub synced_rack: Option<(u64, u64, Vec<crate::dsp::EffectSlot>)>,
@@ -322,6 +325,7 @@ impl Default for Extras {
             answering_close: false,
 
             open_requests: None,
+            current_panel: None,
             synced_rack: None,
             diag_kind: 0,
             diag_found: vec![],

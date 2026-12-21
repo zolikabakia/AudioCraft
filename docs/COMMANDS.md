@@ -70,6 +70,14 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `view.pan_envelopes` | Show Clip Pan Envelopes |  | Show or hide the blue pan lines on clips (click to add a point, drag to move, double-click to remove). |
 | `window.clip_effects` | Clip Effects |  | Show the Effects Rack for the selected clip. |
 | `window.track_effects` | Track Effects |  | Show the Effects Rack for the selected track. |
+| `panel.undock` | Undock Panel |  | Move the current panel (the one last clicked in) to a window of its own. |
+| `panel.undock_group` | Undock Panel Group |  | Move the current panel's whole group to a window of its own. |
+| `panel.move_next` | Move Panel to the Next Group |  | Move the current panel into the next panel group (as the panel menu's Move To does). |
+| `panel.float` | Float Panel |  | Float the current panel over the main window. |
+| `panel.dock` | Dock Panel |  | Put the current panel back in the main window, where it usually lives. |
+| `panel.close` | Close Panel |  | Close the current panel (the Window menu shows it again). |
+| `panel.close_others` | Close Other Panels in Group |  | Close every other panel in the current panel's group. |
+| `panel.maximize` | Maximize Panel Group | ` | Show only the current panel's group (the editor alone for the editor); again to put everything back. |
 | `tool.move` | Move Tool | V | Move clips in Multitrack. |
 | `tool.razor` | Razor Tool | R | Split clips where you click (Shift splits all tracks). |
 | `tool.slip` | Slip Tool | Y | Slide the audio inside a clip. |

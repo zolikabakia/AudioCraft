@@ -555,6 +555,28 @@ pub fn skip_headers(ctx: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
+/// The group after `p`'s, in the order the panel menu's Move To lists the groups (docked,
+/// windows, floating), going round: (region key, group index). None when `p` is in no group or
+/// there is no other group (Move Panel to the Next Group, ISSUES #461).
+pub(crate) fn next_group_for(lay: &Layout, p: PanelId) -> Option<(usize, usize)> {
+    let mut regions = docked_regions(lay);
+    regions.extend((0..lay.windows.len()).map(Region::Float));
+    regions.extend((0..lay.floats.len()).map(Region::Over));
+    let all: Vec<(usize, usize, bool)> =
+        regions.into_iter().flat_map(|r| groups(lay, r).iter().enumerate().map(move |(gi, g)| (r.key(), gi, g.tabs.contains(&p)))).collect();
+    let here = all.iter().position(|g| g.2)?;
+    (1..all.len()).map(|k| all[(here + k) % all.len()]).find(|g| !g.2).map(|g| (g.0, g.1))
+}
+
+/// For tests: the group holding `p` (region key, group index).
+#[cfg(test)]
+pub(crate) fn group_of_for_test(lay: &Layout, p: PanelId) -> Option<(usize, usize)> {
+    let mut regions = docked_regions(lay);
+    regions.extend((0..lay.windows.len()).map(Region::Float));
+    regions.extend((0..lay.floats.len()).map(Region::Over));
+    regions.into_iter().find_map(|r| groups(lay, r).iter().position(|g| g.tabs.contains(&p)).map(|gi| (r.key(), gi)))
+}
+
 impl App {
     /// Lay out the workspace's panels; the editor takes what is left (drawn by the caller).
     pub fn dock(&mut self, ui: &mut egui::Ui) {
@@ -985,6 +1007,10 @@ impl App {
         )));
         gui.set_clip_rect(rect);
         let active = grp.tabs.get(grp.active).copied().unwrap_or(grp.tabs[0]);
+        // a click in a group makes its panel the one the panel commands act on (ISSUES #461)
+        if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect) {
+            self.extra.current_panel = Some(active);
+        }
         if active == PanelId::EffectsRack {
             self.rack_rect = rect;
             self.rack_layer = Some(gui.layer_id());

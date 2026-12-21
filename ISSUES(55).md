@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 22 open, 6 fixed in part, 27 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 21 open, 6 fixed in part, 28 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -36,7 +36,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed | 2026-12-09 | 2026-12-21 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
-| 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
+| 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Fixed | 2026-12-08 | 2026-12-21 |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-21 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed | 2026-12-09 | 2026-12-21 |
 | 772 | Interface | Low | Stop or closing Generate Speech still lets the preview being made play (the rest of #755) | Fixed | 2026-12-21 | 2026-12-21 |
@@ -365,9 +365,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
 
-### - [ ] 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
+### - [x] 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.65: the panel menu's docking items are registered commands (src/commands.rs): `panel.undock`, `panel.undock_group`, `panel.move_next` (into the next group, as Move To lists them: `dock::next_group_for`), `panel.float`, `panel.dock`, `panel.close`, `panel.close_others` and `panel.maximize`, run through `App::exec`, which turns them into the request the menu item sends (`panel_command_request`) and carries it out (`run_panel_request`, split out of `handle_panel_request`). They act on the current panel (`extra.current_panel`): the one last clicked in (dock.rs) or whose menu was used; the editor when none was. ` is bound to Maximize Panel Group (src/shortcuts.rs), as the menu shows. docs/COMMANDS.md regenerated from `--list-commands` (8 rows added, the rest unchanged). Test: `issue461_panel_menu_items_are_commands` (src/tests_review.rs): every panel command is found by `commands::find`; a click on the Files tab makes Files current; Float, Dock, Move to the Next Group and Close act on it through `exec`; the ` key maximizes and puts back.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: without the click setting the current panel the test fails at "the panel clicked in is the current one"; without the ` binding, at "` maximizes"; with `exec` not routing panel commands, at "floated: Unknown command 'panel.float'"; with the fix it passes.
 - **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
 - **Re-checked:** 2026-12-17, still present (`panel_menu` items are not commands) (high review of part 6)
 

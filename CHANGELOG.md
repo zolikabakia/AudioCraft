@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.65 (2026-12-21)
+
+### Fixed
+- **Panel menu**: its docking items (Undock, Undock Group, Move to the Next Group, Float, Dock, Close, Close Others, Maximize) are commands too, in the Command Palette and for assistants, acting on the panel last clicked in; the ` key maximizes the panel's group as the menu says (ISSUES #461).
+
 ## 0.36.64 (2026-12-21)
 
 ### Fixed
