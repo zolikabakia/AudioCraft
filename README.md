@@ -404,7 +404,7 @@ What the build needs:
 The script checks these first and says what is missing. It installs the packages (the window
 system, OpenGL and keyboard libraries are loaded when AudioCraft starts, so their runtime
 packages are enough), then builds with `cargo build --release --locked --offline`. It leaves a
-ready-to-run copy at `dist/audiocraft-linux-x86_64` plus a `dist/audiocraft-linux-x86_64.tar.gz`
+ready-to-run copy at `target/dist/audiocraft-linux-x86_64` plus a `target/dist/audiocraft-linux-x86_64.tar.gz`
 archive.
 
 - Pass `--no-deps` when the packages are already installed.
@@ -420,7 +420,7 @@ cargo install cargo-zigbuild
 python scripts/build-linux-cross.py
 ```
 
-This cross-builds the same Linux program into `dist/linux/` (program, icon, desktop entry, README,
+This cross-builds the same Linux program into `target/dist/linux/` (program, icon, desktop entry, README,
 licence and `audiocraft-linux-x86_64.tar.gz`). Zig links it against glibc 2.28, so it runs on
 Linux desktops from 2018 on (Ubuntu 20.04+, Debian 10+, Fedora 29+). It needs only the ALSA
 sound library (`libasound.so.2`, on every desktop install) and loads X11/Wayland/OpenGL when it
@@ -475,8 +475,8 @@ AudioCraft's data folder, never bundled with or linked into AudioCraft.
 
 | System  | File                                          | How to make it                                           |
 |---------|-----------------------------------------------|----------------------------------------------------------|
-| Windows | `dist/windows/AudioCraft-<version>-setup.exe` | `python scripts/build-windows-installer.py` (on Windows) |
-| Linux   | `dist/AudioCraft-<version>-x86_64.AppImage`   | `bash scripts/build-appimage.sh` (on Linux)              |
+| Windows | `target/dist/windows/AudioCraft-<version>-setup.exe` | `python scripts/build-windows-installer.py` (on Windows) |
+| Linux   | `target/dist/AudioCraft-<version>-x86_64.AppImage`   | `bash scripts/build-appimage.sh` (on Linux)              |
 
 **Windows.** The setup program (its source is in `installer/`) carries AudioCraft and the
 licences, compressed.

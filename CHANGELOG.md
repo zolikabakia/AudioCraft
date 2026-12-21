@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.62 (2026-12-21)
+
+### Fixed
+- **Opening a file while AudioCraft runs** (Windows): only the AudioCraft that proved itself may come to the front, never a program that took a crashed one's process number (ISSUES #509).
+- **Building packages**: the packaging scripts write into `target/dist/` (ISSUES #726), and the tests also run on Windows before a release (ISSUES #589).
+
 ## 0.36.61 (2026-12-21)
 
 ### Fixed

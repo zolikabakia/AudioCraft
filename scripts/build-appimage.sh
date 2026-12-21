@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build AudioCraft as an AppImage: dist/AudioCraft-<version>-x86_64.AppImage, one file that
+# Build AudioCraft as an AppImage: target/dist/AudioCraft-<version>-x86_64.AppImage, one file that
 # runs on most Linux desktops (chmod +x it, then start it).
 #
 #   bash scripts/build-appimage.sh             builds the release first (scripts/build-linux.sh)
@@ -94,8 +94,8 @@ cp "$TOOL" "$WORK/appimagetool"
 chmod +x "$WORK/appimagetool"
 (cd "$WORK" && ./appimagetool --appimage-extract >/dev/null)
 
-mkdir -p dist
-TARGET="dist/AudioCraft-$VERSION-x86_64.AppImage"
+mkdir -p target/dist
+TARGET="target/dist/AudioCraft-$VERSION-x86_64.AppImage"
 rm -f "$TARGET"
 ARCH=x86_64 "$WORK/squashfs-root/AppRun" --no-appstream --runtime-file "$RUNTIME" "$APPDIR" "$TARGET"
 chmod +x "$TARGET"

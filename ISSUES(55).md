@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 27 open, 6 fixed in part, 22 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 24 open, 6 fixed in part, 25 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -16,7 +16,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 781 | Audio engine | Medium | A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again | Open | 2026-12-21 |  |
 | 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
+| 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Fixed | 2026-12-09 | 2026-12-21 |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed | 2026-12-09 | 2026-12-21 |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Fixed | 2026-12-21 | 2026-12-21 |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Fixed | 2026-12-21 | 2026-12-21 |
@@ -55,8 +55,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Fixed | 2026-12-21 | 2026-12-21 |
 | 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Fixed | 2026-12-21 | 2026-12-21 |
 | 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Fixed | 2026-12-21 | 2026-12-21 |
-| 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
-| 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
+| 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Fixed | 2026-12-14 | 2026-12-21 |
+| 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Fixed | 2026-12-09 | 2026-12-21 |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed | 2026-12-09 | 2026-12-21 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -133,9 +133,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-### - [ ] 509. A new start lets an unchecked process take the foreground (Low)
+### - [x] 509. A new start lets an unchecked process take the foreground (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.62: `hand_over_to` (src/instance.rs) gives the foreground right only to the process `foreground_pid` returns: the recorded id, once the AudioCraft there answered a ping with its proof (`alive`); a record left by a crash (nothing listening, the id perhaps another program's now) names nobody. Test: `instance::tests::the_foreground_right_waits_for_the_proof`: a running listener answering as itself gives its id; a stale record (port closed) and a wrong proof give none.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `foreground_pid` returning the id without asking, the test fails at "a crashed one's record names nobody"; with the fix it passes. The Windows call itself is not run by a test (as the issue says).
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 
@@ -624,9 +626,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ## Build and release (1: 1 Low)
 
-### - [ ] 726. The packaging scripts still write packages into the project's dist/ folder (Low)
+### - [x] 726. The packaging scripts still write packages into the project's dist/ folder (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.62: every packaging script writes its package under `target/dist/` (the only folder that may hold build output): build-windows-installer.py (`target/dist/windows`), build-linux-cross.py (`target/dist/linux`), build-linux.sh, build-appimage.sh and build-macos.sh; the CI uploads, README's tables and build-files.txt follow.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: by reading, as the issue gives (none of the scripts runs in a test): no script, workflow or doc names `dist/` outside `target/dist/` any more (grep); the shell scripts pass `bash -n`, the Python ones compile, and `scripts/check-build-files.py` prints OK.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
 
 `scripts/build-linux-cross.py:32`, `scripts/build-windows-installer.py:27`: CLAUDE.md says only `target/` may hold build output in the project folder and other builds go to `../AudioCraft-build/`; build-files.txt calls dist/ build output. Whether a finished package counts is a reading of the rule.
@@ -635,9 +639,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ## CI (1: 1 Low)
 
-### - [ ] 589. The test suite runs only on Linux in CI, while most users install the Windows build (Low)
+### - [x] 589. The test suite runs only on Linux in CI, while most users install the Windows build (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.62: a `tests-windows` job (windows-latest) runs `cargo test --offline --locked -- --test-threads=1`, and the release now needs it besides the Linux tests (.github/workflows/build.yml).
+- **Note:** 2026-12-21: the fixer's own check, not a validation: none in a test (CI, as the issue says): the workflow parses (yaml) with the job listed in `release.needs`; the same command passes here on Windows (1015 tests).
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 

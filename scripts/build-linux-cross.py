@@ -12,7 +12,7 @@ step this script builds a stand-in libasound.so that has the same function names
 library name (libasound.so.2). It is never shipped: on Linux the real ALSA library (installed on
 every desktop distribution) is loaded instead.
 
-The result goes to dist/linux/: the program, its icon and desktop entry, README, licence and a
+The result goes to target/dist/linux/: the program, its icon and desktop entry, README, licence and a
 .tar.gz with all of them.
 """
 import glob
@@ -29,7 +29,7 @@ TARGET = "x86_64-unknown-linux-gnu"
 GLIBC = "2.28"
 WORK = os.path.join(APP, "..", "AudioCraft-build", "linux")
 STUB = os.path.join(WORK, "alsa-stub")
-DIST = os.path.join(APP, "dist", "linux")
+DIST = os.path.join(APP, "target", "dist", "linux")
 NAME = "audiocraft-linux-x86_64"
 
 

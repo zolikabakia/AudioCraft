@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a Linux x86_64 release of AudioCraft and place it in dist/.
+# Build a Linux x86_64 release of AudioCraft and place it in target/dist/.
 # Run from any folder:  bash scripts/build-linux.sh
 # Add --no-deps when the system libraries are already installed.
 #
@@ -102,26 +102,26 @@ cargo build --release --locked --offline
 
 # CARGO_TARGET_DIR keeps a Linux build apart from a Windows one sharing the folder
 OUT="${CARGO_TARGET_DIR:-target}/release"
-mkdir -p dist
-cp "$OUT/audiocraft" dist/audiocraft-linux-x86_64
-chmod +x dist/audiocraft-linux-x86_64
-cp README.md LICENSE dist/
+mkdir -p target/dist
+cp "$OUT/audiocraft" target/dist/audiocraft-linux-x86_64
+chmod +x target/dist/audiocraft-linux-x86_64
+cp README.md LICENSE target/dist/
 # every crate's licence and the vendored notices (REVIEW item 168)
-python3 scripts/third-party-licenses.py dist/THIRD-PARTY-LICENSES.txt
+python3 scripts/third-party-licenses.py target/dist/THIRD-PARTY-LICENSES.txt
 # the same icon every build uses, in the icon theme's sizes, a desktop entry, and the
 # installer that puts them where the desktop finds them (sh install.sh)
-cp "$OUT/audiocraft.png" "$OUT/audiocraft.desktop" dist/ 2>/dev/null || true
-rm -rf dist/icons
-cp -r "$OUT/icons" dist/icons 2>/dev/null || true
-cp packaging/linux/install.sh packaging/linux/uninstall.sh dist/
-chmod +x dist/install.sh dist/uninstall.sh
-if [ -f docs/COMMANDS.md ]; then cp docs/COMMANDS.md dist/; fi
-tar -czf dist/audiocraft-linux-x86_64.tar.gz -C dist audiocraft-linux-x86_64 README.md LICENSE THIRD-PARTY-LICENSES.txt \
+cp "$OUT/audiocraft.png" "$OUT/audiocraft.desktop" target/dist/ 2>/dev/null || true
+rm -rf target/dist/icons
+cp -r "$OUT/icons" target/dist/icons 2>/dev/null || true
+cp packaging/linux/install.sh packaging/linux/uninstall.sh target/dist/
+chmod +x target/dist/install.sh target/dist/uninstall.sh
+if [ -f docs/COMMANDS.md ]; then cp docs/COMMANDS.md target/dist/; fi
+tar -czf target/dist/audiocraft-linux-x86_64.tar.gz -C target/dist audiocraft-linux-x86_64 README.md LICENSE THIRD-PARTY-LICENSES.txt \
   install.sh uninstall.sh \
-  $( [ -f dist/audiocraft.png ] && echo audiocraft.png audiocraft.desktop || true ) \
-  $( [ -d dist/icons ] && echo icons || true ) \
-  $( [ -f dist/COMMANDS.md ] && echo COMMANDS.md || true )
+  $( [ -f target/dist/audiocraft.png ] && echo audiocraft.png audiocraft.desktop || true ) \
+  $( [ -d target/dist/icons ] && echo icons || true ) \
+  $( [ -f target/dist/COMMANDS.md ] && echo COMMANDS.md || true )
 
 echo
-echo "Linux build ready: $ROOT/dist/audiocraft-linux-x86_64"
-echo "Run it with: ./dist/audiocraft-linux-x86_64"
+echo "Linux build ready: $ROOT/target/dist/audiocraft-linux-x86_64"
+echo "Run it with: ./target/dist/audiocraft-linux-x86_64"

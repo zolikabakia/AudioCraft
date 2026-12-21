@@ -20,7 +20,7 @@ src/
 docs/
 scripts/
 .github/
-# The Linux installer and uninstaller (scripts/build-linux.sh copies them into dist/, and a
+# The Linux installer and uninstaller (scripts/build-linux.sh copies them into target/dist/, and a
 # test checks them)
 packaging/
 # The Windows installer program (scripts/build-windows-installer.py builds it)

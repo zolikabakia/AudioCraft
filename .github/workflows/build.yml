@@ -49,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-macos-${{ matrix.arch }}
-          path: dist/macos/*.dmg
+          path: target/dist/macos/*.dmg
           if-no-files-found: error
 
   linux:
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-linux-x86_64
-          path: dist/*.AppImage
+          path: target/dist/*.AppImage
           if-no-files-found: error
 
   windows:
@@ -119,7 +119,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: audiocraft-windows-x86_64
-          path: dist/windows/*.exe
+          path: target/dist/windows/*.exe
           if-no-files-found: error
 
   tests:
@@ -145,12 +145,33 @@ jobs:
       - name: Run the tests
         run: cargo test --offline --locked -- --test-threads=1
 
+  tests-windows:
+    # the same tests on Windows, where most people install AudioCraft: its own code (file
+    # identity, the hand-over, the installer's paths) is checked before a release too (ISSUES #589)
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-tests-windows
+      cancel-in-progress: true
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Run the tests
+        shell: bash
+        run: cargo test --offline --locked -- --test-threads=1
+
   release:
     # puts the builds on the Releases page as v<version> (from Cargo.toml), once, and only when
     # every build and the tests succeeded. A version already released is never touched again: a later push
     # without a version bump would otherwise replace its downloads with builds of later code
     # while the tag stays on the first commit (REVIEW item 159)
-    needs: [macos, linux, windows, tests]
+    needs: [macos, linux, windows, tests, tests-windows]
     # only main's builds are published: a run started by hand on another branch made the
     # release at that branch's commit, and main's build of the version was skipped (ISSUES #578)
     if: ${{ success() && github.ref == 'refs/heads/main' }}

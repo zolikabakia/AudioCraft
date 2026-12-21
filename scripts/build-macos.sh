@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build AudioCraft for macOS: dist/macos/AudioCraft-<version>-macos-<arch>.dmg holding
+# Build AudioCraft for macOS: target/dist/macos/AudioCraft-<version>-macos-<arch>.dmg holding
 # AudioCraft.app beside a shortcut to Applications. Runs only on a Mac (the linker, hdiutil and
 # codesign exist only there). It builds for the Mac's own processor (Apple silicon: arm64,
 # Intel: x86_64); the macOS jobs in .github/workflows/build.yml run it on both kinds of GitHub Mac.
@@ -80,8 +80,8 @@ STAGE="$WORK/stage"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-mkdir -p dist/macos
-TARGET="dist/macos/AudioCraft-$VERSION-macos-$ARCH.dmg"
+mkdir -p target/dist/macos
+TARGET="target/dist/macos/AudioCraft-$VERSION-macos-$ARCH.dmg"
 rm -f "$TARGET"
 hdiutil create -volname "AudioCraft" -srcfolder "$STAGE" -ov -format UDZO "$TARGET"
 echo

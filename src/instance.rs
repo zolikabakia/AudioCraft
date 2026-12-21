@@ -216,11 +216,19 @@ fn hand_over_to(info: &serde_json::Value, files: &[PathBuf]) -> bool {
     // let the running AudioCraft come to the front (Windows only lets the program the person
     // just started hand that on)
     #[cfg(windows)]
-    if let Some(pid) = info.get("pid").and_then(|p| p.as_u64()).and_then(|p| u32::try_from(p).ok()) {
+    if let Some(pid) = foreground_pid(info, alive) {
         // SAFETY: a plain call with a process id; it fails harmlessly for a wrong one
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
     }
     ask(info, &request_line(token, &abs), WAIT)
+}
+
+/// The process `info` names, once `answers` says the AudioCraft there answered as itself (its
+/// proof checked): after a crash the recorded id may belong to another program, which was given
+/// the right to take the foreground before anything was checked (ISSUES #509).
+fn foreground_pid(info: &serde_json::Value, answers: impl Fn(&serde_json::Value) -> bool) -> Option<u32> {
+    let pid = info.get("pid").and_then(|p| p.as_u64()).and_then(|p| u32::try_from(p).ok())?;
+    answers(info).then_some(pid)
 }
 
 /// Whether the AudioCraft `info` names is running and answers as itself.
@@ -744,6 +752,25 @@ mod tests {
         let _ = closing.set(c.clone());
         assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "closed during the answer: told no");
         assert!(taken_after_close(Some(&rx)).is_empty(), "and nothing was queued");
+    }
+
+    /// ISSUES #509: the foreground right goes to the recorded process only once the AudioCraft
+    /// there answered with its proof: a record left by a crash (nothing listening) names nobody.
+    #[test]
+    fn the_foreground_right_waits_for_the_proof() {
+        let (mut info, _rx) = running("tok", "proof-6");
+        info["pid"] = serde_json::json!(4242);
+        assert_eq!(foreground_pid(&info, alive), Some(4242), "a running AudioCraft that answers as itself");
+        // a stale record: its port taken back, nothing answers
+        let gone = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = gone.local_addr().unwrap().port();
+        drop(gone);
+        let stale = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-6", "pid": 4242 });
+        assert_eq!(foreground_pid(&stale, alive), None, "a crashed one's record names nobody");
+        // one answering without the proof is no AudioCraft either
+        let mut wrong = info.clone();
+        wrong["proof"] = serde_json::json!("not-the-proof");
+        assert_eq!(foreground_pid(&wrong, alive), None, "a wrong proof names nobody");
     }
 
     /// The listener and the hand-over talk over this computer only.

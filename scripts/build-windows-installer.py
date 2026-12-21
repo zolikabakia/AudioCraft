@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the AudioCraft installer for Windows: dist/windows/AudioCraft-<version>-setup.exe.
+"""Build the AudioCraft installer for Windows: target/dist/windows/AudioCraft-<version>-setup.exe.
 
     python scripts/build-windows-installer.py            (builds the release first)
     python scripts/build-windows-installer.py --no-build (uses target/release as it is)
@@ -24,7 +24,7 @@ if not TARGET.is_absolute():
     TARGET = APP / TARGET
 REL = TARGET / "release"
 PAYLOAD = APP / "target" / "installer-payload"
-DIST = APP / "dist" / "windows"
+DIST = APP / "target" / "dist" / "windows"
 
 
 def run(cmd, **kw):
