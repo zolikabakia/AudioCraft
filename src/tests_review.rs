@@ -2267,6 +2267,50 @@ fn issue466_left_test_folders_are_swept() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// ISSUES #617: only the person's own Copy leaves a note for the system clipboard; Copy to New
+/// (a copy inside another command) and an assistant's Copy leave what the person copied
+/// elsewhere where it is.
+#[test]
+fn issue617_only_the_persons_copy_replaces_the_system_clipboard() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let _ = b4_file_with_rack(&mut h);
+    let ctx = h.ctx.clone();
+    let files = h.app.files.len();
+    h.app.exec("edit.copy_to_new", &ctx).expect("copied to a new file");
+    assert_eq!(h.app.files.len(), files + 1, "(a new file was made)");
+    assert!(h.app.extra.copied_note.is_none(), "Copy to New leaves the system clipboard alone");
+    let id = h.app.files[files - 1].id;
+    h.app.current = Some(id);
+    h.app.prefs.mcp_level = 3;
+    h.app.prefs.mcp_confirm = false;
+    h.app.mcp_call("run_command", &serde_json::json!({"id": "edit.copy"}), &ctx).expect("the assistant copied");
+    assert!(h.app.clipboard.is_some(), "(the assistant's Copy filled AudioCraft's own clipboard)");
+    assert!(h.app.extra.copied_note.is_none(), "an assistant's Copy leaves the system clipboard alone");
+    h.app.exec("edit.copy", &ctx).expect("copied");
+    assert!(h.app.extra.copied_note.is_some(), "the person's own Copy leaves its note");
+}
+
+/// ISSUES #431: the Media Browser lists a folder off the window's thread; one that can't be read
+/// says so with Retry instead of being kept as an empty folder, and Retry reads it again.
+#[test]
+fn issue431_a_folder_that_failed_is_read_again() {
+    let base = temp("issue431");
+    let dir = base.join("not yet");
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.media_dir = Some(dir.clone());
+    h.app.show_panel(crate::workspace::PanelId::MediaBrowser);
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.media_error.is_some());
+    assert!(h.app.media_entries.is_empty());
+    // the folder appears (a share comes back); Retry reads it again
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("take.wav"), b"RIFF").unwrap();
+    let retry = crate::tests_app::find_named(&mut h, "Retry").expect("Retry is offered");
+    h.click(retry.center());
+    crate::tests_app::wait_for(&mut h, &|h| h.app.media_entries.iter().any(|(p, _)| p.ends_with("take.wav")));
+    assert!(h.app.extra.media_error.is_none(), "the error is gone");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]
@@ -9094,7 +9138,8 @@ fn issue427_the_media_browser_lists_every_session_kind() {
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.media_dir = Some(dir.clone());
     h.app.show_panel(crate::workspace::PanelId::MediaBrowser);
-    h.frames(3);
+    // (the folder is listed on a worker: until it has been; ISSUES #431)
+    crate::tests_app::wait_for(&mut h, &|h| h.app.media_loaded.as_ref() == Some(&dir));
     let names: Vec<String> = h.app.media_entries.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
     for n in ["Mix.sesx", "Old.ACSESSION", "Song.audiocraft"] {
         assert!(names.iter().any(|x| x == n), "{n} listed: {names:?}");

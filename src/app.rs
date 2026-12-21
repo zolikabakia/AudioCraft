@@ -3299,14 +3299,28 @@ impl App {
         }
     }
 
+    /// Copy, leaving a note on the system clipboard (the person's own Copy or Cut, from the
+    /// keyboard or a menu, so their next Paste elsewhere doesn't paste something old).
     pub fn copy(&mut self) {
+        self.copy_with_note(true);
+    }
+
+    /// Copy into AudioCraft's own clipboard only: a step of another command (Copy to New, Save
+    /// Selection As) leaves the system clipboard as it was (ISSUES #617).
+    pub fn copy_quietly(&mut self) {
+        self.copy_with_note(false);
+    }
+
+    fn copy_with_note(&mut self, note: bool) {
         if self.mode == Mode::Multitrack {
             // the selected clip, with its fades, envelopes and effects
             if let Some(s) = &self.session
                 && let Some((t, c)) = s.selected_clip.and_then(|id| s.find_clip(id)) {
                     self.clip_clipboard = Some(s.tracks[t].clips[c].clone());
                     self.status = "Clip copied".into();
-                    self.extra.copied_note = Some("AudioCraft: a clip copied".into());
+                    if note {
+                        self.extra.copied_note = Some("AudioCraft: a clip copied".into());
+                    }
                 }
             return;
         }
@@ -3315,7 +3329,9 @@ impl App {
                 let (a, b) = f.range();
                 self.clipboard = Some(f.data.slice(a, b));
                 self.status = "Copied".into();
-                self.extra.copied_note = Some("AudioCraft: audio copied".into());
+                if note {
+                    self.extra.copied_note = Some("AudioCraft: audio copied".into());
+                }
             }
     }
     pub fn cut(&mut self) {

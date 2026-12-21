@@ -2553,7 +2553,7 @@ impl App {
         }
         crate::cmenu::sep(ui);
         if item(ui, has_sel, "Save Selection As...", "Ctrl+Alt+S") {
-            self.copy();
+            self.copy_quietly();
             self.paste_new();
             self.run("saveas", &ctx);
         }
@@ -2590,7 +2590,7 @@ impl App {
             self.pending_cmd = Some("copy");
         }
         if item(ui, has_sel, "Copy To New", "Alt+Shift+C") {
-            self.copy();
+            self.copy_quietly();
             self.paste_new();
         }
         if item(ui, self.clipboard.is_some(), "Paste", "Ctrl+V") {

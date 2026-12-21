@@ -928,9 +928,15 @@ mod tests {
 
     #[test]
     fn uninstalling_removes_only_what_was_installed() {
-        // REVIEW items 160, 161: a person's own session in the folder stays, and so does the folder
-        let dir = std::env::temp_dir().join(format!("ac_uninstall_test_{}", std::process::id()));
+        // REVIEW items 160, 161: a person's own session in the folder stays, and so does the folder.
+        // The install folder sits in a parent of its own (named for this run and moment, so a
+        // failed run's leftovers never meet it), beside a file the list names as ../outside.txt:
+        // that file stays (ISSUES #585)
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let parent = std::env::temp_dir().join(format!("ac_uninstall_test_{}_{stamp}", std::process::id()));
+        let dir = parent.join("inst");
         std::fs::create_dir_all(dir.join("docs")).expect("folder");
+        std::fs::write(parent.join("outside.txt"), b"not ours").expect("write");
         std::fs::write(dir.join("audiocraft.exe"), b"exe").expect("write");
         std::fs::write(dir.join("docs").join("README.md"), b"read me").expect("write");
         std::fs::write(dir.join("my.sesx"), b"mine").expect("write");
@@ -938,9 +944,10 @@ mod tests {
         assert!(remove_installed(&dir).expect("removed").is_empty(), "nothing left behind");
         assert!(!dir.join("audiocraft.exe").exists() && !dir.join("docs").exists());
         assert!(dir.join("my.sesx").exists(), "the person's file stays");
+        assert!(parent.join("outside.txt").exists(), "a file outside the folder the list names (../outside.txt) stays");
         let line = finish_script(&dir, 7);
         assert!(line.contains(&format!("Remove-Item -LiteralPath {}", ps_quote(&dir.display().to_string()))) && !line.contains("-Recurse"), "{line}");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&parent);
     }
 
     /// REVIEW item 313: root- or drive-relative lines, `..` and empty lines reach nothing.

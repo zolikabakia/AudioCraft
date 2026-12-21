@@ -1338,7 +1338,7 @@ impl App {
                 if self.mode != Mode::Waveform || self.cur().is_none() {
                     return Err("Copy to New works on a file in the Waveform editor.".into());
                 }
-                self.copy();
+                self.copy_quietly();
                 self.paste_new();
             }
             "edit.select_view" | "edit.select_to_start" | "edit.select_to_end" => {

@@ -672,32 +672,50 @@ impl App {
                 .or_else(|| std::env::current_dir().ok());
         }
         let dir = self.media_dir.clone().unwrap_or_default();
-        if self.media_loaded.as_ref() != Some(&dir) {
-            let mut v: Vec<(PathBuf, bool)> = std::fs::read_dir(&dir)
-                .map(|rd| {
-                    rd.filter_map(|e| e.ok())
-                        .map(|e| {
-                            let p = e.path();
-                            let is_dir = p.is_dir();
-                            (p, is_dir)
-                        })
-                        // every session kind, in any letter case (only `.acsession` showed;
-                        // ISSUES #427)
-                        .filter(|(p, d)| *d || audio::is_audio_path(p) || crate::library::is_session_file(p))
-                        .filter(|(p, _)| {
-                            !p.file_name()
-                                .map(|n| n.to_string_lossy().starts_with('.'))
-                                .unwrap_or(false)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.file_name().cmp(&b.0.file_name())));
-            self.media_entries = v;
-            self.media_loaded = Some(dir.clone());
+        // listed on a worker, the answer taken when it comes: an offline share never freezes the
+        // window, and a folder that can't be read says so with Retry instead of being kept as an
+        // empty folder (ISSUES #431)
+        if let Some((d, rx)) = &self.extra.media_listing {
+            match rx.try_recv() {
+                Ok(answer) => {
+                    let d = d.clone();
+                    self.extra.media_listing = None;
+                    if d == dir {
+                        match answer {
+                            Ok(v) => {
+                                self.media_entries = v;
+                                self.media_loaded = Some(d);
+                                self.extra.media_error = None;
+                            }
+                            Err(e) => {
+                                self.media_entries.clear();
+                                self.extra.media_error = Some((d, e));
+                            }
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.extra.media_listing = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(50)),
+            }
+        }
+        let failed_here = self.extra.media_error.as_ref().is_some_and(|(d, _)| *d == dir);
+        let listing_here = self.extra.media_listing.as_ref().is_some_and(|(d, _)| *d == dir);
+        if self.media_loaded.as_ref() != Some(&dir) && !failed_here && !listing_here {
+            self.media_entries.clear();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d = dir.clone();
+            let started = std::thread::Builder::new().name("media-browser".into()).spawn(move || {
+                let _ = tx.send(list_media_folder(&d));
+            });
+            if started.is_ok() {
+                self.extra.media_listing = Some((dir.clone(), rx));
+            } else {
+                self.extra.media_error = Some((dir.clone(), "no thread to read the folder".into()));
+            }
         }
         let mut go: Option<PathBuf> = None;
         let mut open: Option<PathBuf> = None;
+        let mut retry = false;
         ui.horizontal(|ui| {
             if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("arrow_up"))
                 .label("Up one folder")
@@ -779,10 +797,20 @@ impl App {
                         }
                     }
                 }
-                if self.media_entries.is_empty() {
+                if let Some((_, e)) = self.extra.media_error.as_ref().filter(|(d, _)| *d == dir) {
+                    muted(ui, format!("This folder could not be read: {e}"));
+                    if craft_ui::buttons::Button::new("Retry").show(ui).clicked() {
+                        retry = true;
+                    }
+                } else if self.extra.media_listing.is_some() {
+                    muted(ui, "Loading...");
+                } else if self.media_entries.is_empty() {
                     muted(ui, "No folders or audio files here.");
                 }
             });
+        if retry {
+            self.extra.media_error = None;
+        }
         if let Some(g) = go {
             self.media_dir = Some(g);
         }
@@ -1665,4 +1693,23 @@ pub(crate) fn peak_of(d: &std::sync::Arc<crate::audio::AudioData>) -> f32 {
         c.set((key.0, key.1, v));
         v
     })
+}
+
+/// The Media Browser's entries of `dir` (folders, audio files and sessions, hidden names left out),
+/// folders first and by name; the error when the folder can't be read (run on a worker).
+fn list_media_folder(dir: &std::path::Path) -> Result<Vec<(PathBuf, bool)>, String> {
+    let rd = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let mut v: Vec<(PathBuf, bool)> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| {
+            let p = e.path();
+            let is_dir = p.is_dir();
+            (p, is_dir)
+        })
+        // every session kind, in any letter case (only `.acsession` showed; ISSUES #427)
+        .filter(|(p, d)| *d || audio::is_audio_path(p) || crate::library::is_session_file(p))
+        .filter(|(p, _)| !p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(false))
+        .collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.file_name().cmp(&b.0.file_name())));
+    Ok(v)
 }

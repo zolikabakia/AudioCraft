@@ -204,6 +204,11 @@ pub struct Extras {
     /// Ctrl+V reaches AudioCraft whatever was there before (the window sends Paste only for
     /// text: ISSUES.md #539).
     pub copied_note: Option<String>,
+    /// The Media Browser's folder being listed on a worker (the folder, its answer), and the
+    /// folder that could not be read with why (shown with Retry). Read in the draw, an offline
+    /// share froze the window, and a failed read was kept as an empty folder (ISSUES #431).
+    pub media_listing: Option<(std::path::PathBuf, MediaListing)>,
+    pub media_error: Option<(std::path::PathBuf, String)>,
     /// The open Track EQ changed something since it opened (an undo step when it closes).
     pub track_eq_changed: bool,
     /// Match Loudness's measurements, by file: (its audio's address, (LUFS, RMS, peak)).
@@ -345,6 +350,8 @@ impl Default for Extras {
             midi_out: None,
             midi_lists: None,
             copied_note: None,
+            media_listing: None,
+            media_error: None,
             track_eq_changed: false,
             loudness_cache: Default::default(),
             splitters: Vec::new(),
@@ -392,6 +399,9 @@ pub fn input_channels(name: &str) -> [usize; 2] {
         [0, 1]
     }
 }
+
+/// The answer to a Media Browser folder listing: its entries (path, is a folder), or why not.
+pub type MediaListing = std::sync::mpsc::Receiver<Result<Vec<(std::path::PathBuf, bool)>, String>>;
 
 /// Speech requests that may wait while one is spoken.
 const SPEECH_QUEUE_MAX: usize = 8;

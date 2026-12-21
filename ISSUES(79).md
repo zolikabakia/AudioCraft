@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 40 open, 13 fixed in part, 26 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 37 open, 13 fixed in part, 29 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -38,11 +38,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Fixed | 2026-12-20 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
-| 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Open | 2026-12-08 |  |
+| 431 | Interface | Low | The Media Browser reads folders on the interface thread and never retries a failed one | Fixed | 2026-12-08 | 2026-12-21 |
 | 446 | Interface | Low | A panel dragged from a one-panel float onto a later float lands in its default spot | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 557 | Interface | Low | The pitch display and spectrogram can show another file's result | Fixed in part | 2026-12-09 | 2026-12-12 |
-| 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Open | 2026-12-09 |  |
+| 617 | Interface | Low | Internal and assistant copies overwrite the system clipboard with a note | Fixed | 2026-12-09 | 2026-12-21 |
 | 631 | Interface | Low | Export Video with Mix freezes the window while it mixes the session | Open | 2026-12-09 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
@@ -58,7 +58,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 466 | Tests and startup | Low | Test folders named only by process id are still left behind on a failure | Fixed | 2026-12-08 | 2026-12-21 |
 | 467 | Tests and startup | Low | EnvGuard is unsafe in the parallel runs the project itself makes | Fixed | 2026-12-08 | 2026-12-21 |
 | 468 | Tests and startup | Low | item129 leaves VST3 host state changed and depends on test order | Fixed | 2026-12-08 | 2026-12-21 |
-| 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Open | 2026-12-09 |  |
+| 585 | Tests and startup | Low | The installer test claiming list lines can't reach outside the folder never checks it | Fixed | 2026-12-09 | 2026-12-21 |
 | 623 | Tests and startup | Low | New tests wait a fixed 10 s, drain a global queue and leave changed shortcuts behind | Fixed | 2026-12-09 | 2026-12-21 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
 | 645 | Tests and startup | Low | The full test run is near the 120 s limit and sometimes past it | Fixed in part | 2026-12-13 | 2026-12-13 |
@@ -379,9 +379,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
 
-### - [ ] 431. The Media Browser reads folders on the interface thread and never retries a failed one (Low)
+### - [x] 431. The Media Browser reads folders on the interface thread and never retries a failed one (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.39: the Media Browser lists its folder on a worker ("Loading..." meanwhile), and a folder that can't be read shows the error with a Retry button instead of being kept as an empty folder; Retry reads it again. Test: `issue431_a_folder_that_failed_is_read_again` (also `issue427_the_media_browser_lists_every_session_kind` now waits for the listing)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the HEAD panel (read in the draw) → the test fails (no error is ever shown: "waited 60s and it never happened")
 - **Found:** 2026-12-08, commit `f7d3c114` (medium `/code-review` of part 6, interface)
 
 `src/panels.rs:653`: `read_dir` and an `is_dir()` per entry run inside the draw (an offline share freezes the window until its timeout), and a failed read caches an empty list under `media_loaded` until the folder changes.
@@ -417,9 +419,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** key by file id and an edit counter, or by the `Arc` itself. **Test:** a new file at a reused address gets its own analysis.
 
-### - [ ] 617. Internal and assistant copies overwrite the system clipboard with a note (Low)
+### - [x] 617. Internal and assistant copies overwrite the system clipboard with a note (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.39: `copy()` (the person's Copy and Cut) leaves the system-clipboard note; `copy_quietly()` (Copy to New, Save Selection As) doesn't, and an assistant's run_command drops a note its command left. Test: `issue617_only_the_persons_copy_replaces_the_system_clipboard` (through `exec("edit.copy_to_new")`, `mcp_call("run_command", edit.copy)` and `exec("edit.copy")`)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: Copy to New calling `copy()` again (HEAD filecmds.rs) → fails at "Copy to New leaves the system clipboard alone"; the HEAD run_command → fails at "an assistant's Copy leaves the system clipboard alone"
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 
 `src/app.rs:3211` and `:3220` (#539's fix) set `copied_note` inside `copy()`, which Copy to New (`src/filecmds.rs:1251`, `src/ui_wave.rs:2531`) and an assistant's `edit.copy`/`edit.cut` also call: text the person copied elsewhere is replaced by 'AudioCraft: audio copied'.
@@ -611,9 +615,11 @@ Item 172 (fixed) is only partly done: `tests_rules::temp` (`src/tests_rules.rs:1
 
 **Fix:** save and restore search paths, user folders and remembered descriptors in a drop guard; compare scan counts only from this test's work. **Test:** none (test hygiene).
 
-### - [ ] 585. The installer test claiming list lines can't reach outside the folder never checks it (Low)
+### - [x] 585. The installer test claiming list lines can't reach outside the folder never checks it (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.39: the installer test puts the install folder inside a parent of its own (named for the run and the moment) beside a real `outside.txt`, which the damaged list names as `../outside.txt`, and checks it is still there after uninstalling. Test: `installer` crate, `tests::uninstalling_removes_only_what_was_installed` (its checks kept)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: `inside()` letting `..` through → the test fails at "a file outside the folder the list names (../outside.txt) stays"
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
 

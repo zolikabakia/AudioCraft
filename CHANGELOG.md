@@ -9,6 +9,16 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.39 (2026-12-21)
+
+### Fixed
+- **The Media Browser** reads folders in the background (no frozen window on an offline
+  network folder), and a folder that can't be read says so with Retry instead of looking empty
+  for good (ISSUES #431).
+- **Copy to New, Save Selection As and an assistant's Copy** no longer replace what you copied
+  in another program; your own Copy and Cut still leave AudioCraft's note there (#617).
+- The installer's uninstall test now checks a file outside the install folder is left alone (#585).
+
 ## 0.36.38 (2026-12-21)
 
 ### Fixed

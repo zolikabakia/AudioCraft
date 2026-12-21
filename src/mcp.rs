@@ -1572,7 +1572,14 @@ impl App {
                     }
                 }
                 let had_dialog = self.dialog.is_some();
-                self.exec(id, ctx)?;
+                // an assistant's Copy or Cut is no reason to replace what the person put on the
+                // system clipboard (ISSUES #617): a note its command left is dropped
+                let had_note = self.extra.copied_note.is_some();
+                let ran = self.exec(id, ctx);
+                if !had_note {
+                    self.extra.copied_note = None;
+                }
+                ran?;
                 if !had_dialog && self.dialog.is_some() {
                     return Ok(format!("ran {id}; it opened a dialog in AudioCraft that waits for the person").into());
                 }
