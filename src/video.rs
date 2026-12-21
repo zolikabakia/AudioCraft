@@ -587,11 +587,15 @@ pub fn partial_path(out: &Path) -> std::path::PathBuf {
 }
 
 /// An export that would write over the video it reads (as its target or its half-written
-/// file) is refused.
+/// file) is refused. A write guard (docs/PATHS-AND-RECENT.md): P2, then the files' disk
+/// identity, which also catches a hard link, a mapped drive or an 8.3 name that P2 calls
+/// different (ISSUES #764).
 pub fn export_reads_its_target(video: &Path, out: &Path) -> bool {
-    use crate::library::{same_file, same_path};
+    use crate::library::{file_id, same_file, same_path};
     let partial = partial_path(out);
-    same_path(video, out) || same_path(video, &partial) || same_file(video, out) || same_file(video, &partial)
+    let source = file_id(video);
+    let same_disk = |p: &Path| source.is_some() && file_id(p) == source;
+    same_path(video, out) || same_path(video, &partial) || same_file(video, out) || same_file(video, &partial) || same_disk(out) || same_disk(&partial)
 }
 
 /// The file types Export Video with Mix writes (MP4 and QuickTime, from an MP4 or QuickTime
@@ -1466,7 +1470,8 @@ mod tests {
     }
 
     /// ISSUES #409: an export whose name is the source video, or the half-written name it would
-    /// use, is refused by the export itself, and the source is left as it was.
+    /// use, is refused by the export itself, and the source is left as it was. ISSUES #764: also
+    /// when they are the source only by disk identity (hard links).
     #[test]
     fn issue409_an_export_over_its_source_is_refused() {
         let d = temp("export-over-source");
@@ -1489,6 +1494,14 @@ mod tests {
         if cfg!(windows) {
             cases.push((video.clone(), d.join("TAKE.MP4")));
         }
+        // the same file only by disk identity (a hard link: another name, no spelling of the
+        // path matches), as the target and as the half-written file of another output (#764)
+        let linked = d.join("Linked.mp4");
+        std::fs::hard_link(&video, &linked).expect("(a hard link to the source)");
+        let out3 = d.join("Third.mp4");
+        std::fs::hard_link(&video, partial_path(&out3)).expect("(a hard link with the half-written name)");
+        cases.push((video.clone(), linked));
+        cases.push((video.clone(), out3));
         for (src, out) in cases {
             let src_before = std::fs::read(&src).unwrap();
             let e = mux_audio_with(&src, &mix, &out, 0.0, 0.0, &|_| {}, &AtomicBool::new(false)).expect_err("refused");

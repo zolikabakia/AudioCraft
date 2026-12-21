@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 42 open, 12 fixed in part, 5 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 41 open, 12 fixed in part, 6 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -52,7 +52,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Fixed in part | 2026-12-20 | 2026-12-20 |
-| 764 | Tests and startup | Low | No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) | Open | 2026-12-21 |  |
+| 764 | Tests and startup | Low | No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) | Fixed | 2026-12-21 | 2026-12-21 |
 | 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Open | 2026-12-21 |  |
 | 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Open | 2026-12-21 |  |
 | 778 | Tests and startup | Low | #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms | Fixed | 2026-12-21 | 2026-12-21 |
@@ -548,9 +548,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix/Test:** add the output as the same file under another spelling (a `.\\` prefix, other case on Windows, a hard link) and check the source in each case; fails with the `same_file` calls removed.
 
-### - [ ] 764. No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) (Low)
+### - [x] 764. No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.50: the new test showed a real gap: `same_file` answers "different" for two different spellings before it looks at the disk (rule P2), so the export's own check never caught a hard link. `video::export_reads_its_target` now follows the write-guard rule of docs/PATHS-AND-RECENT.md: P2, then the disk identity (`library::file_id`) of the target and of its half-written file against the source video's (src/video.rs; the rule's text names this check now). Test: `issue409_an_export_over_its_source_is_refused` (src/video.rs) gained two cases, an output that is a hard link of the source and an output whose half-written name is a hard link of the source: both refused with the source untouched; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: the new cases failed on the code as it was ("refused: ()"); with the identity compare removed, or only the target's, the test fails at "refused"; with only the half-written file's removed, the export wrote through the link and the source changed ("Take.mp4 changed since it was opened"). Removing the `same_file` calls alone no longer fails: for files that exist, the identity compare covers them.
 - **Found:** 2026-12-21, validation of the builder's cycle-2 fixes in a copy of main at `dd9f8b5c`
 
 `src/video.rs:594`: removing `same_file(video, out) || same_file(video, &partial)` leaves `issue409_an_export_never_writes_over_its_source` and `issue409_an_export_over_its_source_is_refused` green: the other spellings the test uses (a `.` step, other letter case) are already caught by `same_path` on Windows.

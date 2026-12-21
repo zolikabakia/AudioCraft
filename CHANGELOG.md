@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.50 (2026-12-21)
+
+### Fixed
+- **Export Video with Mix** refuses a target that is the source video under another name on the
+  disk (a hard link, a mapped drive, a short 8.3 name), including its half-written file, so the
+  export can't write over the video it reads (ISSUES #764).
+
 ## 0.36.49 (2026-12-21)
 
 ### Fixed

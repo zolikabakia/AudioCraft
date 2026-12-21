@@ -70,6 +70,10 @@ them different:
    so one file on a share that went offline never holds up a save.
 3. The target can't be looked up (it doesn't exist yet): no open file is there.
 
+The video export's own check (`video::export_reads_its_target`: is the target, or its
+half-written file, the video being read?) is a write guard too: P2, then the disk identity of
+each against the source video's.
+
 Saving a file to its own path is never refused. When the same disk file is open a second time
 under another spelling, that entry no longer matches the disk: it is marked changed and the
 person is told.
