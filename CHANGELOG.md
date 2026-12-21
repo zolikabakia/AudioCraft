@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.44 (2026-12-21)
+
+### Fixed
+- **Revert to Saved** reads the saved file in the background, so a long file no longer freezes
+  the window; an edit made while it reads is kept and the revert dropped (ISSUES #412).
+
 ## 0.36.43 (2026-12-21)
 
 ### Fixed

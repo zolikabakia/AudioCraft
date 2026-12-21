@@ -367,6 +367,7 @@ impl eframe::App for App {
         }
         self.screenshot_tick(&ctx);
         self.tick_imports(&ctx);
+        self.poll_revert(&ctx);
         self.tick_append(&ctx);
         self.tick_video_import(&ctx);
         self.tick_live_take();

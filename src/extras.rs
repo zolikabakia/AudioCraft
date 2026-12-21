@@ -209,6 +209,10 @@ pub struct Extras {
     /// share froze the window, and a failed read was kept as an empty folder (ISSUES #431).
     pub media_listing: Option<(std::path::PathBuf, MediaListing)>,
     pub media_error: Option<(std::path::PathBuf, String)>,
+    /// Revert to Saved reading the file on a worker: the file, its audio version when it began
+    /// (an edit since then drops the result), the saved state's markers, and the answer. Read
+    /// in the command, a long file froze the window (ISSUES #412).
+    pub revert_job: Option<RevertJob>,
     /// The open Track EQ changed something since it opened (an undo step when it closes).
     pub track_eq_changed: bool,
     /// Match Loudness's measurements, by file: (its audio's address, (LUFS, RMS, peak)).
@@ -352,6 +356,7 @@ impl Default for Extras {
             copied_note: None,
             media_listing: None,
             media_error: None,
+            revert_job: None,
             track_eq_changed: false,
             loudness_cache: Default::default(),
             splitters: Vec::new(),
@@ -399,6 +404,9 @@ pub fn input_channels(name: &str) -> [usize; 2] {
         [0, 1]
     }
 }
+
+/// A Revert to Saved on its way: file id, audio version at the start, the saved markers, answer.
+pub type RevertJob = (u64, u64, Option<Vec<crate::session::Marker>>, std::sync::mpsc::Receiver<Result<crate::audio::LoadedFile, String>>);
 
 /// The answer to a Media Browser folder listing: its entries (path, is a folder), or why not.
 pub type MediaListing = std::sync::mpsc::Receiver<Result<Vec<(std::path::PathBuf, bool)>, String>>;

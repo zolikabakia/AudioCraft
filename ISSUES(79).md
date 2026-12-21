@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 32 open, 12 fixed in part, 35 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 32 open, 11 fixed in part, 36 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -23,7 +23,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 750 | MCP | Medium | get_changes reports a Multitrack edit that never happened when the session is touched without a new step | Fixed | 2026-12-20 | 2026-12-20 |
-| 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed in part | 2026-12-08 | 2026-12-12 |
+| 412 | Files: open, import, export | Low | Revert to Saved keeps the old sample type and markers, and decodes on the interface thread | Fixed | 2026-12-08 | 2026-12-21 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
@@ -233,9 +233,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Files: open, import, export (10: 1 Medium, 9 Low)
 
-### - [ ] 412. Revert to Saved keeps the old sample type and markers, and decodes on the interface thread (Low)
+### - [x] 412. Revert to Saved keeps the old sample type and markers, and decodes on the interface thread (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.44: the rest: Revert to Saved reads the saved file on a worker ("Reverting to the saved file...") and `poll_revert` (run each frame beside the import tick) puts it in place with the disk's sample type and the saved markers; an edit made meanwhile (the audio version moved) drops the result. Test: `issue412_revert_brings_back_the_sample_type` (its checks kept; also: nothing read in the command, and an edit made during the read stays)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the command waiting for the read itself (as before) → fails at "nothing read on the window's thread"; the edited-meanwhile check removed → fails at "the edit made meanwhile stays"
 - **Fixed:** 2026-12-12, branch `fix/deps-serde` (not committed yet): Revert to Saved takes the bits and float of the reloaded file (the steps before keep theirs) and the markers of the saved state, and keeps the partial-read flag; the decode still runs on the interface thread.. Test: `issue412_revert_brings_back_the_sample_type`
 - **Found:** 2026-12-08, commit `af9ee8d6` (medium `/code-review` of part 4, files)
 

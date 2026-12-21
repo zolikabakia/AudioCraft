@@ -8532,10 +8532,25 @@ fn issue412_revert_brings_back_the_sample_type() {
     }
     let ctx = h.ctx.clone();
     h.app.exec("file.revert", &ctx).expect("reverted");
+    // read on a worker: the command itself changed nothing yet (ISSUES #412: it decoded the
+    // whole file on the window's thread)
+    assert_eq!(h.app.file(id).map(|f| (f.bits, f.float)), Some((32, true)), "nothing read on the window's thread");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.file(id).is_some_and(|f| !f.dirty()));
     let f = h.app.file(id).unwrap();
     assert_eq!((f.bits, f.float), (16, false), "the disk's sample type");
     assert!(f.markers.is_empty(), "the saved state's markers");
     assert!(!f.dirty(), "saved");
+    // an edit made while the saved file is read: the revert is dropped, the edit stays
+    {
+        let f = h.app.file_mut(id).unwrap();
+        f.push("Amplify", data.clone());
+    }
+    h.app.exec("file.revert", &ctx).expect("reverting");
+    h.app.file_mut(id).unwrap().push("Fade In", data.clone());
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.revert_job.is_none());
+    let f = h.app.file(id).unwrap();
+    assert!(f.dirty() && f.history.last().map(|s| s.0.as_str()) == Some("Fade In"), "the edit made meanwhile stays");
+    assert!(h.app.status.contains("dropped"), "{}", h.app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

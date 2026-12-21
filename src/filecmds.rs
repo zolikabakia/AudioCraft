@@ -791,6 +791,45 @@ pub fn clip_source_path(
 pub use crate::sysui::open_external;
 
 impl App {
+    /// Revert to Saved's audio, when it has arrived: put in place with the disk's sample type
+    /// and the saved markers, unless the file was edited (or closed) since the revert began.
+    pub fn poll_revert(&mut self, ctx: &egui::Context) {
+        let Some((_, _, _, rx)) = &self.extra.revert_job else { return };
+        let answer = match rx.try_recv() {
+            Ok(a) => a,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("The saved file could not be read.".into()),
+        };
+        let Some((id, version, saved_markers, _)) = self.extra.revert_job.take() else { return };
+        let lf = match answer {
+            Ok(lf) => lf,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let Some(f) = self.file_mut(id) else { return };
+        if f.version != version {
+            self.status = "Revert to Saved was dropped: the file was edited meanwhile".into();
+            return;
+        }
+        // the sample type and markers come back with the audio (ISSUES #412: a converted file
+        // looked saved after Revert, and the next Save wrote float)
+        f.keep_fmt();
+        (f.bits, f.float) = (lf.bits, lf.float);
+        if let Some(m) = saved_markers {
+            f.markers = m;
+        }
+        f.partial_read = lf.partial.is_some();
+        f.push("Revert", lf.data);
+        f.saved_pos = Some(f.hist_pos);
+        f.selection = None;
+        self.status = "Reverted to the saved file".into();
+    }
+
     /// Declare another sample rate for the current file without touching its samples.
     pub fn interpret_sample_rate(&mut self, rate: u32) -> Result<(), String> {
         if rate == 0 {
@@ -1298,24 +1337,25 @@ impl App {
                 if !f.dirty() {
                     return Err("The file has no unsaved changes.".into());
                 }
+                if self.extra.revert_job.is_some() {
+                    return Err("A revert is already under way.".into());
+                }
                 // the markers the saved state had (what the file on disk holds)
                 let saved_markers = f.saved_pos.and_then(|s| f.marker_hist.get(s).cloned());
-                let lf =
-                    audio::load(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))?;
-                if let Some(f) = self.cur_mut() {
-                    // the sample type and markers come back with the audio (ISSUES #412: a
-                    // converted file looked saved after Revert, and the next Save wrote float)
-                    f.keep_fmt();
-                    (f.bits, f.float) = (lf.bits, lf.float);
-                    if let Some(m) = saved_markers {
-                        f.markers = m;
+                let (id, version) = (f.id, f.version);
+                // read on a worker, put in place by `poll_revert` when it arrives: decoded here,
+                // a long file froze the window (ISSUES #412)
+                let (tx, rx) = std::sync::mpsc::channel();
+                let wake = self.engine.ctx.clone();
+                crate::par::spawn("revert", move || {
+                    let _ = tx.send(audio::load(&p).map_err(|e| format!("Could not read {}: {e}", p.display())));
+                    if let Some(c) = wake {
+                        c.request_repaint();
                     }
-                    f.partial_read = lf.partial.is_some();
-                    f.push("Revert", lf.data);
-                    f.saved_pos = Some(f.hist_pos);
-                    f.selection = None;
-                }
-                self.status = "Reverted to the saved file".into();
+                })
+                .map_err(|e| format!("Could not start reading the saved file: {e}"))?;
+                self.extra.revert_job = Some((id, version, saved_markers, rx));
+                self.status = "Reverting to the saved file...".into();
             }
             "file.reveal" => {
                 let p = match self.mode {
