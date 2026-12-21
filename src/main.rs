@@ -247,6 +247,94 @@ pub fn arg_pairs(args: Vec<std::ffi::OsString>) -> Vec<(String, std::ffi::OsStri
     args.into_iter().map(|a| (a.to_string_lossy().into_owned(), a)).collect()
 }
 
+/// An option that does its own work and ends the program (the window never opens).
+#[derive(Debug, PartialEq)]
+pub(crate) enum Action {
+    ProbePlugin(String),
+    McpStdio,
+    CraftThemeJson,
+    ListCommands,
+    /// `--bench [OUT]`: the output name, never an option (ISSUES #435, #719).
+    Bench(Option<PathBuf>),
+    Version,
+    Help,
+    InspectSession(Option<std::ffi::OsString>),
+}
+
+/// The command line as `main` uses it: the first action (parsing stops there, as the action
+/// ends the program), and the options of a normal start.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Parsed {
+    pub action: Option<Action>,
+    pub screenshot: Option<PathBuf>,
+    pub demo: bool,
+    pub multi: bool,
+    pub files: Vec<PathBuf>,
+    pub batch: Option<PathBuf>,
+    pub steps: Vec<String>,
+    pub out: Option<PathBuf>,
+}
+
+/// Parse the arguments (each with its text for matching the options), with nothing run: `main`
+/// does what they ask. Pure, so the tests check the parse `main` uses (ISSUES #719: they
+/// checked a helper, and a change to main's own loop went unseen).
+pub(crate) fn parse_args(pairs: Vec<(String, std::ffi::OsString)>) -> Parsed {
+    let mut p = Parsed::default();
+    let mut args = pairs.into_iter().peekable();
+    while let Some((a, a_os)) = args.next() {
+        let action = match a.as_str() {
+            "--screenshot" => {
+                p.screenshot = args.next().map(|(_, o)| PathBuf::from(o));
+                continue;
+            }
+            // app.rs reads these names again from the process arguments; skip the name here
+            "--fxshot" | "--shot-dialog" | "--workspace" => {
+                let _ = args.next();
+                continue;
+            }
+            "--demo" => {
+                p.demo = true;
+                continue;
+            }
+            "--multitrack" | "--mixer" => {
+                p.multi = true;
+                continue;
+            }
+            "--spectral" | "--pitch" | "--autoshot" | "--selshot" => continue,
+            "--batch" => {
+                p.batch = args.next().map(|(_, o)| PathBuf::from(o));
+                continue;
+            }
+            "--do" => {
+                if let Some((s, _)) = args.next() {
+                    p.steps.push(s);
+                }
+                continue;
+            }
+            "--out" => {
+                p.out = args.next().map(|(_, o)| PathBuf::from(o));
+                continue;
+            }
+            "--probe-plugin" => Action::ProbePlugin(args.next().map(|(s, _)| s).unwrap_or_default()),
+            "--mcp-stdio" => Action::McpStdio,
+            "--craft-theme-json" => Action::CraftThemeJson,
+            "--list-commands" => Action::ListCommands,
+            // the next word is the output name only when it is no option (ISSUES #435, #719)
+            "--bench" => Action::Bench(args.next_if(|(v, _)| optional_value(Some(v)).is_some()).map(|(_, o)| PathBuf::from(o))),
+            "--version" | "-V" => Action::Version,
+            "--help" | "-h" => Action::Help,
+            "--inspect-session" => Action::InspectSession(args.next().map(|(_, o)| o)),
+            _ => {
+                p.files.push(PathBuf::from(a_os));
+                continue;
+            }
+        };
+        p.action = Some(action);
+        break;
+    }
+    p
+}
+
 fn optional_value(next: Option<&str>) -> Option<&str> {
     // any option, `-V` too, is no value (ISSUES #719: `--bench -V` wrote -V.md)
     next.filter(|v| !v.starts_with('-'))
@@ -278,31 +366,10 @@ fn main() -> eframe::Result<()> {
         eprintln!("error: {e}");
         std::process::exit(2);
     }
-    let mut args = pairs.into_iter().peekable();
-    let mut screenshot: Option<PathBuf> = None;
-    let mut demo = false;
-    let mut multi = false;
-    let mut files = vec![];
-    let mut batch: Option<PathBuf> = None;
-    let mut steps: Vec<String> = vec![];
-    let mut out: Option<PathBuf> = None;
-    while let Some((a, a_os)) = args.next() {
-        match a.as_str() {
-            "--screenshot" => screenshot = args.next().map(|(_, o)| PathBuf::from(o)),
-            // app.rs reads these names again from the process arguments
-            "--fxshot" | "--shot-dialog" => {
-                let _ = args.next();
-            }
-            "--demo" => demo = true,
-            "--multitrack" => multi = true,
-            "--mixer" => multi = true,
-            "--spectral" | "--pitch" | "--autoshot" | "--selshot" => {}
-            "--workspace" => {
-                // read again by the app; skip the name here
-                let _ = args.next();
-            }
-            "--probe-plugin" => {
-                let name = args.next().map(|(s, _)| s).unwrap_or_default();
+    let Parsed { action, screenshot, demo, multi, files, batch, steps, out } = parse_args(pairs);
+    if let Some(action) = action {
+        match action {
+            Action::ProbePlugin(name) => {
                 let code = probe::probe(&name);
                 use std::io::Write;
                 let _ = std::io::stdout().flush();
@@ -314,12 +381,12 @@ fn main() -> eframe::Result<()> {
                 plugins::shutdown_hosting();
                 plugins::finish_without_teardown();
             }
-            "--mcp-stdio" => {
+            Action::McpStdio => {
                 // the MCP bridge for assistants that start a program: stdin/stdout to the
                 // running AudioCraft (Preferences > Control Surface > MCP)
                 std::process::exit(mcp::stdio_bridge());
             }
-            "--craft-theme-json" => {
+            Action::CraftThemeJson => {
                 // the craft-ui theme AudioCraft gives craft widgets, from the saved Appearance
                 // (theme, Brightness, Saturation), for the craftui-compare tool
                 let prefs = prefs::load();
@@ -329,16 +396,15 @@ fn main() -> eframe::Result<()> {
                 let _ = write!(std::io::stdout(), "{}", theme::craft_theme_json());
                 return Ok(());
             }
-            "--list-commands" => {
+            Action::ListCommands => {
                 // a closed pipe (`| head`) ends the listing quietly instead of panicking
                 use std::io::Write;
                 let _ = writeln!(std::io::stdout(), "{}", commands::list_json());
                 return Ok(());
             }
             // a closed pipe (`| head`) ends these quietly too (println! panicked on it)
-            "--bench" => {
+            Action::Bench(to) => {
                 // the same measurements on every system (Windows and Linux compared side by side)
-                let to = args.next_if(|(v, _)| optional_value(Some(v)).is_some()).map(|(_, o)| PathBuf::from(o));
                 match bench::run(to.as_deref()) {
                     Ok(md) => out!("{md}"),
                     Err(e) => {
@@ -348,17 +414,17 @@ fn main() -> eframe::Result<()> {
                 }
                 return Ok(());
             }
-            "--version" | "-V" => {
+            Action::Version => {
                 use std::io::Write;
                 let _ = writeln!(std::io::stdout(), "AudioCraft {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
-            "--help" | "-h" => {
+            Action::Help => {
                 let _ = write_help(&mut std::io::stdout());
                 return Ok(());
             }
-            "--inspect-session" => {
-                let Some((_, p)) = args.next() else {
+            Action::InspectSession(p) => {
+                let Some(p) = p else {
                     eprintln!("error: --inspect-session needs a .sesx file");
                     std::process::exit(2);
                 };
@@ -438,14 +504,6 @@ fn main() -> eframe::Result<()> {
                     }
                 }
             }
-            "--batch" => batch = args.next().map(|(_, o)| PathBuf::from(o)),
-            "--do" => {
-                if let Some((s, _)) = args.next() {
-                    steps.push(s);
-                }
-            }
-            "--out" => out = args.next().map(|(_, o)| PathBuf::from(o)),
-            _ => files.push(PathBuf::from(a_os)),
         }
     }
 
@@ -701,6 +759,21 @@ mod arg_tests {
         assert_eq!(super::optional_value(None), None);
         assert_eq!(super::optional_value(Some("b")), Some("b"));
         assert!(check_args(&v(&["--bench", "--demo"])).is_ok());
+        // ISSUES #719: through the parse `main` uses (`parse_args`), not only its helper
+        use super::{Action, parse_args};
+        let parse = |a: &[&str]| parse_args(super::arg_pairs(a.iter().map(std::ffi::OsString::from).collect()));
+        assert_eq!(parse(&["--bench", "--demo"]).action, Some(Action::Bench(None)), "--demo is no output name");
+        assert_eq!(parse(&["--bench", "-V"]).action, Some(Action::Bench(None)), "-V is no output name");
+        assert_eq!(parse(&["--bench"]).action, Some(Action::Bench(None)));
+        assert_eq!(parse(&["--bench", "b"]).action, Some(Action::Bench(Some("b".into()))), "a plain word is the name");
+        // the options before an action are read, and a normal start keeps all of its own
+        let p = parse(&["--demo", "--bench", "out"]);
+        assert!(p.demo && p.action == Some(Action::Bench(Some("out".into()))));
+        let p = parse(&["--screenshot", "s.png", "--demo", "--multitrack", "song.wav"]);
+        assert_eq!((p.screenshot, p.demo, p.multi, p.files, p.action), (Some("s.png".into()), true, true, vec!["song.wav".into()], None));
+        let p = parse(&["--batch", "in.wav", "--do", "process.normalize", "--out", "o.wav"]);
+        assert_eq!((p.batch, p.steps, p.out), (Some("in.wav".into()), vec!["process.normalize".to_string()], Some("o.wav".into())));
+        assert_eq!(parse(&["-V", "--bench"]).action, Some(Action::Version), "the first action is the one run");
     }
 
     /// REVIEW item 576: the batch run writes WAV, so an --out named .flac or .mp3 is refused

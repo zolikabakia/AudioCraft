@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.58 (2026-12-21)
+
+### Fixed
+- **Command line**: `--bench` followed by another option (`--demo`, `-V`) never takes it as its output name; the options are read in one place the tests check (ISSUES #435, #719).
+
 ## 0.36.57 (2026-12-21)
 
 ### Fixed

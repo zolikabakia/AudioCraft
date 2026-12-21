@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 38 open, 8 fixed in part, 9 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 38 open, 6 fixed in part, 11 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -44,9 +44,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 775 | Interface | Low | #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) | Open | 2026-12-21 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
-| 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
+| 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-21 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
-| 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 719 | Tests and startup | Low | `--bench -V` takes the flag as the output name, and #435's test can't catch a revert | Fixed | 2026-12-14 | 2026-12-21 |
 | 737 | Tests and startup | Medium | 26 fixes' tests pass with their fix undone: they test a helper, not the code that uses it | Fixed | 2026-12-18 | 2026-12-21 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
@@ -457,9 +457,11 @@ state.
 test hold the file the way the save looks at it, or make the save fail the same way every time.
 **Test:** the test passes 20 parallel runs in a row.
 
-### - [ ] 435. `--bench` takes the next option as its output name (Low)
+### - [x] 435. `--bench` takes the next option as its output name (Low)
 
-- **Status:** Fixed in part, see #719
+- **Status:** Fixed
+- **Fixed:** the rest (#719), 0.36.58: `main` takes `--bench`'s output name from `parse_args`, which the test runs: see #719.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: as #719's.
 - **Note:** 2026-12-14: max review of 78cddadd..de21ae5e found the fix partial; the rest is #719.
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `check_args` and `main` both take `--bench`'s file only through `optional_value` (not an option). Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file`
 - **Found:** 2026-12-08, commit `982dad71` (medium `/code-review` of part 7, tests, build and startup)
@@ -480,7 +482,9 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 ### - [x] 719. `--bench -V` takes the flag as the output name, and #435's test can't catch a revert (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed
+- **Fixed:** the rest, 0.36.58: main's option loop is now a pure `parse_args` (src/main.rs), which returns `Parsed` (the first `Action`: probe a plug-in, the MCP bridge, the craft theme, list commands, `Bench(output name)`, version, help, inspect a session; and the options of a normal start: screenshot, demo, multitrack, files, batch, steps, out). `main` only does what it returns. `--bench` takes the next word only through `optional_value`. Checked by hand: `--version`, `--inspect-session` with no file (error, exit 2), `--list-commands` and a `--screenshot --demo` start behave as before. Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file` also parses through `parse_args`: `--bench --demo` and `--bench -V` give no output name, `--bench b` gives b, options before an action are read, a normal start and a batch keep all their options, and the first action is the one run; its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `parse_args`'s `--bench` arm taking the next word (`args.next()`, the loop as it was before #435) the test fails at "--demo is no output name"; with the fix it passes.
 - **Fixed:** 2026-12-16, 0.36.6: `optional_value` refuses any word starting with `-`, so `--bench -V` prints the version. Test: `arg_tests::issue435_bench_never_takes_an_option_as_its_file` (now with `-V`; it fails with the old check). Still open: main's option loop is not a pure `parse_args` yet, so a revert of the loop itself (to `args.next()`) is not caught
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup)
 
