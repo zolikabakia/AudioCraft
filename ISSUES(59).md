@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 43 open issues** (0 High, 3 Medium, 40 Low; 31 open, 12 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 47 open, 12 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,10 +11,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
+| 765 | Audio engine | Medium | From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) | Open | 2026-12-21 |  |
+| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Open | 2026-12-21 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
+| 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Open | 2026-12-21 |  |
+| 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
+| 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Open | 2026-12-21 |  |
+| 773 | Security and network | Low | Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) | Open | 2026-12-21 |  |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
@@ -24,12 +30,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 770 | Files: open, import, export | Medium | A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk | Open | 2026-12-21 |  |
+| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Open | 2026-12-21 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed in part | 2026-12-09 | 2026-12-20 |
+| 772 | Interface | Low | Stop or closing Generate Speech still lets the preview being made play (the rest of #755) | Open | 2026-12-21 |  |
+| 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Open | 2026-12-21 |  |
+| 775 | Interface | Low | #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) | Open | 2026-12-21 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed in part | 2026-12-08 | 2026-12-13 |
@@ -42,6 +53,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Fixed in part | 2026-12-20 | 2026-12-20 |
 | 764 | Tests and startup | Low | No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) | Open | 2026-12-21 |  |
+| 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Open | 2026-12-21 |  |
+| 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Open | 2026-12-21 |  |
+| 778 | Tests and startup | Low | #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms | Open | 2026-12-21 |  |
+| 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Open | 2026-12-21 |  |
+| 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
@@ -54,7 +70,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (1: 1 Low)
+## Audio engine (3: 1 Medium, 2 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -65,7 +81,25 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-## Security and network (4: 4 Low)
+### - [ ] 765. From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1); brought in by #749's fix (0.36.29), the #593 freeze back
+
+`src/dsp.rs:5108`: the lost path in `Chain::request_rebuild` takes `reserves[i]`; once used, `None => return false` refuses every block. Only `fill_spares` (an interface edit) or an answer arriving while the spare is already full (`dsp.rs:4948`) refills it, and after a loss the re-asked answer lands in the empty spare. Case: a GraphicEq with automated gain, two scrubs during playback (each scrub's temporary cache takes and drops an answer): after the second loss the EQ stays at its old settings for the rest of playback.
+
+**Fix:** Refill the reserve off the audio thread (the builder or drop thread hands a copy back with the next answer, or the interface tops it up each frame as it does the spares). **Test:** two losses in a row: the third request is still made and an answer taken, with no copy on the audio thread.
+
+### - [ ] 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1)
+
+`src/peakcache.rs:275`: `Stamp` is only (length, mtime). On FAT32/exFAT (2 s ticks), many SMB shares, or where `modified()` fails (both stamps `None`), a same-length rewrite during the decode compares equal, and `store` saves the old audio's overview under the new file's identity: later opens show the wrong waveform.
+
+**Fix:** Compare the source identity (fingerprint of the file's ends) taken before and after the decode, not the mtime alone; save nothing when the time can't be read. **Test:** rewrite a file at the same length and the same mtime during the decode: nothing is saved.
+
+## Security and network (8: 8 Low)
 
 ### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
 
@@ -104,9 +138,49 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `VERSION_OUTPUT_CAP` -> `usize::MAX`: the test calls `read_capped` only
 - **Found:** 2026-12-09, commit `0effb029` (medium `/code-review` of part 2, second complete pass)
 
+### - [ ] 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #506
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/instance.rs:297`: `serve_with` checks `closing` once before answering "ok" and sending; `forget()` sets it only from `on_exit` (`layout.rs:229`), after the last frame drained `open_requests`. A request arriving between that drain and `on_exit`, or one past the check just before the flag is set, gets "ok" into a receiver nobody reads.
+
+**Fix:** Check and send under one lock `forget` also takes, and set the flag when closing is decided (the close request); or drain `open_requests` after setting it and name what was left. **Test:** set closing between check and send (a hook): the request is answered "no".
+
+### - [ ] 768. When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #346
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/main.rs:567`: `console::capture_error_output()` (line 488) already points stderr at an in-app pipe; `attach_parent_console()` afterwards doesn't point it back, the pipe's reader copies only to the original stderr (none for an Explorer start), and `main` returns at once. Case: a broken GPU driver, a double-click handed song.wav over meanwhile: the file is lost without a word.
+
+**Fix:** Tell the person without stderr (a native message box on Windows, a log file), or write to the saved original handle and flush before returning; name this start's own files too. **Test:** the message is built by a function the failure path calls and reaches the chosen sink (by reading if no sink is testable).
+
+### - [ ] 769. 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #757
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/sysinfo.rs:87`: the limit is per folder (4) and 16 in all, but a hung share is one volume with many folders: after \\nas\a..d collect 4 each, `room()` refuses every folder, C:\ included, and 16 threads stay blocked forever (the cap grew from 4).
+
+**Fix:** Key the limit by volume (drive or share root), and keep room for folders on volumes with no hung question. **Test:** four folders of one hung share, then a local folder: the local folder is asked and shown.
+
+### - [ ] 773. Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #515 (pre-existing)
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/relink.rs:636`: only Locate checks `library::foreign_share`; `relink_start` falls through to the offline files' expected folders when the library root and the session folder are bare roots, and Browse runs `is_dir()` on it and Search scans it. Case: a session saved at a drive or share root with an offline clip on \\attacker\share\a: Browse connects there and Windows sends the person's credentials.
+
+**Fix:** Filter the candidate folders through `foreign_share` before `relink_start`, and check it before the `is_dir()` and the search. **Test:** such a session: the relink start is not the foreign folder and nothing touches it.
+
 ## MCP (0)
 
-## Files: open, import, export (9: 1 Medium, 8 Low)
+## Files: open, import, export (11: 3 Medium, 8 Low)
 
 ### - [ ] 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
 
@@ -191,6 +265,24 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
+### - [ ] 770. A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
+
+`src/filecmds.rs:811`: `poll_revert` checks only `f.version`; Save and Save As change neither the version nor anything else it compares, so a revert read before the save pushes the old audio and sets `saved_pos = hist_pos`. Case: edit a long file, Revert, Ctrl+S while it decodes (or an MCP file.save right after file.revert): the editor shows the pre-edit audio as saved while the disk holds the edits; no prompt on close, and the next edit plus Save writes the old audio over them.
+
+**Fix:** Put the path and `saved_pos` (or a save counter) in `RevertJob` and drop the result if either changed, or refuse Save/Save As while `revert_job` is set. **Test:** start a revert, save, then let the revert land: the edits stay and are not marked as the old state.
+
+### - [ ] 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
+
+`src/filecmds.rs:819`: only data changes bump `f.version`; `add_marker`, marker edits and `choose_format` don't, so `poll_revert` overwrites `f.markers` and `bits`/`float` and says "Reverted to the saved file".
+
+**Fix:** Snapshot the markers and (bits, float) when the revert starts and drop the result with the "edited meanwhile" message if they differ. **Test:** start a revert, add a marker: when the audio arrives the marker is kept and the revert dropped with a message.
+
 ## Effects and plug-ins (2: 2 Low)
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
@@ -214,7 +306,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `28d4cad2` (medium `/code-review` of part 5, second complete pass)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-## Interface (4: 4 Low)
+## Interface (7: 7 Low)
 
 ### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
 
@@ -257,7 +349,37 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-## Tests and startup (12: 2 Medium, 10 Low)
+### - [ ] 772. Stop or closing Generate Speech still lets the preview being made play (the rest of #755) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #755
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/extras.rs:1112`: `speech_preview_stop` drops only the waiting previews; a running job with `speech_then == 1` finishes and `speech_poll` plays it.
+
+**Fix:** In `speech_preview_stop`, set a running preview's action to cache-only. **Test:** Preview, Stop during synthesis, let the job finish: nothing plays.
+
+### - [ ] 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #431
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/panels.rs:704`: a new listing empties `media_entries` but leaves `media_loaded` on the old folder; back on that folder (`media_loaded == dir`) nothing is listed again and the empty list shows "No folders or audio files here." Case: A listed, open unreadable subfolder B, click Up: A looks empty.
+
+**Fix:** Clear `media_loaded` wherever `media_entries` is cleared (and in the Err branch), or keep the old entries until the answer comes. **Test:** list A, open a failing B, go Up: A is listed again.
+
+### - [ ] 775. #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #479
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/ui_multi.rs:906`: `get_temp::<FitCache>` clones the value (a HashMap of up to 512 Strings) on every `fit_end` call, for every clip header, every repaint; egui already caches galleys.
+
+**Fix:** Look up inside `data_mut(|d| d.get_temp_mut_or_default::<FitCache>(id).0.get(&key).cloned())`, or keep the map behind an `Arc<Mutex<..>>`. **Test:** a count of map clones (test hook) stays 0 over repaints with a full cache.
+
+## Tests and startup (17: 2 Medium, 15 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -426,6 +548,55 @@ Each fix below is in the code, but its named test still passes with the undo giv
 `src/video.rs:594`: removing `same_file(video, out) || same_file(video, &partial)` leaves `issue409_an_export_never_writes_over_its_source` and `issue409_an_export_over_its_source_is_refused` green: the other spellings the test uses (a `.` step, other letter case) are already caught by `same_path` on Windows.
 
 **Fix/Test:** add an output that is the same file only by disk identity (a hard link, or a junction/symlinked folder) and check it is refused; fails with the `same_file` calls removed.
+
+### - [ ] 776. #440's relink race test can still check before the older import lands (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #440
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/tests_rules.rs:831`: `ImportQueue::pending` is keyed by file id; `relink_file` overwrites the entry of the older import and `drain()` removes it on the first event for that id, so if the relink answers first `imports.is_empty()` is already true and the asserts run before the stale import lands; removing the guard in `tick_imports` can pass again.
+
+**Fix:** Wait on something only the older import's event changes (a per-path counter or a drained-event count for the id, expect 2). **Test:** with the guard removed the test fails every run.
+
+### - [ ] 777. `take_built_for` allocates and makes the zero-allocation tests fail at random (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #623
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/dsp.rs:4741`: it pushes other instances' answers into a new `others` Vec and extends `KEPT` (allocations), and the cfg(test) drain added to the real `take_built` frees KEPT's buffer on every `ChainCache::take_built`: `item295_rebuilt_list_effects_allocate_nothing` and counted renders (`tests_review.rs:3651`) can see an allocation from another test's leftover answer.
+
+**Fix:** Send other instances' answers to `drop_later` again, or use a preallocated buffer, and keep the drain out of the production path and counted regions. **Test:** item295 passes 50 runs after a Harness test leaves an answer queued.
+
+### - [ ] 778. #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the tests of #749 (0.36.29)
+
+`src/tests_review.rs:5863`: only `take_built_for` callers keep other instances' answers; a Harness frame on another thread takes and drops them through `ChainCache::take_built`, so `take_all` returns (0,0); and a preemption over `LOST_AFTER` during the 200-call loop fails "not asked again while the answer is only late".
+
+**Fix:** A private builder queue for these tests (or ChainCache keeping answers for uids it doesn't own), and phase one measured against a test-only longer limit. **Test:** both pass 50 runs beside a Harness test on another thread.
+
+### - [ ] 779. item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #467
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/tests_app.rs:642`: EnvGuard's lock only serializes guards; `item181_golden_switch_names_its_file` (`tests_review.rs:3042`) sets `AUDIOCRAFT_WRITE_GOLDEN=dsp`, and `builtin_effects_match_their_golden_output` on another thread then rewrites the checked-in golden file instead of comparing, hiding a regression.
+
+**Fix:** Test `writes_golden` through a function taking the value, so item181 touches no environment. **Test:** item181 no longer sets the variable (read).
+
+### - [ ] 780. The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the rest of #466
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/tests_review.rs:2250` / `src/prefs.rs:697`: the own-run check is `!name.contains(me)`; with pid 40000 every `...-4000000001` folder is kept and `issue466_left_test_folders_are_swept` fails; a real run also never sweeps a folder whose id contains its own (pid 4000 keeps `...-14000`).
+
+**Fix:** Compare the trailing `-<pid>`/`_<pid>` part for equality, and use test ids that can't collide. **Test:** the sweep with me = 40000 removes `x-4000000001` and keeps `x-40000`.
 
 ## Build and release (1: 1 Low)
 

@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(43).md](ISSUES(43).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(59).md](ISSUES(59).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -152,6 +152,8 @@ Cycle 1 of the builder loop, 2026-12-20: three builder sessions (0.36.13-0.36.28
 Review of the builder's cycle-1 changes (`cbd949a1..54b7dbb7`, 0.36.13-0.36.28), medium `/code-review` by parts as a diff, 2026-12-20: part 1 item 749 (from #593's fix), parts 2-3 item 750 (from #391's fix), part 4 items 751-753 (tests), part 5 item 754 (High, from #528's fix), part 6 items 755-758 (from #629, #561, #635), part 7 items 759-762 (tests whose rewrites lost checks).
 
 Cycle 2, 2026-12-21: four builder sessions (0.36.29-0.36.46) marked 38 items Fixed; validated in a copy of main at `dd9f8b5c` by the review session: 26 by a mutation at the real call site (two in the installer crate), #717 by running the check against an unlisted path, #444 through #717, 10 timing and test-upkeep changes by reading: 37 moved to FIXED.md. #753 falls short (no test reaches the disk-identity check): Fixed in part, see #764.
+
+Review of the builder's cycle-2 changes (`d888bf81..dd9f8b5c`, 0.36.29-0.36.46), medium `/code-review` by parts as a diff, 2026-12-21: part 1 items 765-766, parts 2-3 767-769, part 4 770-773, part 5 nothing new, part 6 774-775, part 7 776-780. Items that came back after a fix (767-769, 772-777 except 770-771, 779, 780) are marked and left out of the next fix run.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
