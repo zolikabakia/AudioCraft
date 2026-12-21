@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 51 open, 14 fixed in part, 14 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 49 open, 14 fixed in part, 16 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -14,11 +14,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Fixed | 2026-12-20 | 2026-12-20 |
-| 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Open | 2026-12-08 |  |
+| 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Fixed | 2026-12-08 | 2026-12-21 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 506 | Security and network | Low | A file double-clicked while AudioCraft closes can be lost | Open | 2026-12-09 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Open | 2026-12-09 |  |
+| 515 | Security and network | Low | Locate... in Relink Media touches a network path from the session | Fixed | 2026-12-09 | 2026-12-21 |
 | 675 | Security and network | Low | A program that answers one byte at a time can hold a new start for minutes (the rest of #354) | Open | 2026-12-14 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
@@ -132,9 +132,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## Security and network (8: 8 Low)
 
-### - [ ] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
+### - [x] 346. If the window can't open, files handed over during startup are lost and the record stays (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.34: `main` keeps `eframe::run_native`'s result; when the window could not open it calls `instance::forget()` (the window's exit never ran) and names on the error output the files handed over meanwhile (`instance::undelivered`, which drains the early listener's waiting paths). Test: none (the window failing to open can't be reached in a test; checked by reading, as the issue says)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/main.rs`, the end of `main`; `src/instance.rs`, `undelivered`
 - **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
 - **Re-checked:** 2026-12-14, still present (`run_native`'s result is returned without `instance::forget()`) (max review of 78cddadd..de21ae5e)
 
@@ -172,9 +174,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
 
-### - [ ] 515. Locate... in Relink Media touches a network path from the session (Low)
+### - [x] 515. Locate... in Relink Media touches a network path from the session (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.34: Relink Media's Locate... starts its dialog in the expected folder only when that folder is not on another computer than the session's (`library::foreign_share` checked before `is_dir`), so no foreign share is touched. Test: none (a file dialog; checked by reading, as the issue says)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: read: `src/relink.rs`, the Locate block: `foreign_share` comes first, so `is_dir()` and `set_directory` never run for such a folder
 - **Found:** 2026-12-09, commit `bef7cb8a` (medium `/code-review` of part 4, second complete pass)
 - **Re-checked:** 2026-12-14, still present (relink.rs:660) (max review of 78cddadd..de21ae5e)
 

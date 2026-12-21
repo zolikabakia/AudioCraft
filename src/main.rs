@@ -552,11 +552,26 @@ fn main() -> eframe::Result<()> {
             b.with_activate_ignoring_other_apps(false);
         }));
     }
-    eframe::run_native(
+    let result = eframe::run_native(
         "AudioCraft",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))),
-    )
+    );
+    // the window could not open: the record that named this AudioCraft goes (the window's exit
+    // never ran to remove it), and files another start handed over meanwhile are named, not
+    // lost without a word (ISSUES #346)
+    if result.is_err() {
+        instance::forget();
+        let lost = instance::undelivered();
+        if !lost.is_empty() {
+            attach_parent_console();
+            eprintln!("AudioCraft could not open its window; these files were not opened:");
+            for p in lost {
+                eprintln!("  {}", p.display());
+            }
+        }
+    }
+    result
 }
 
 /// The libraries the window loads on Linux when it opens (they are not linked, so a missing one

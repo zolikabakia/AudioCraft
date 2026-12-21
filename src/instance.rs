@@ -458,6 +458,15 @@ pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
     start_at(&info_path()?, Arc::new(move || ctx.request_repaint())).ok()
 }
 
+/// The files handed over before the window existed that no window took (the window could not
+/// open): named to the person, so none is lost without a word (ISSUES #346).
+pub fn undelivered() -> Vec<PathBuf> {
+    match EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        Some((rx, _)) => rx.try_iter().flatten().collect(),
+        None => Vec::new(),
+    }
+}
+
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
 pub fn forget() {
     if let Some(p) = info_path() {

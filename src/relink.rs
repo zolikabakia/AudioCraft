@@ -657,7 +657,11 @@ impl App {
                 let mut dlg = rfd::FileDialog::new()
                     .set_title(format!("Locate {}", row.name))
                     .add_filter("Audio", library::AUDIO_EXTS);
-                if let Some(d) = row.expected.parent().filter(|d| d.is_dir()) {
+                // a folder on another computer named by the session is never touched just to
+                // start the dialog there: Windows connected to it, sending the credentials
+                // (REVIEW item 35; ISSUES #515)
+                let session_dir = self.session.as_ref().and_then(|s| s.path.as_ref()).and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+                if let Some(d) = row.expected.parent().filter(|d| !library::foreign_share(&session_dir, d) && d.is_dir()) {
                     dlg = dlg.set_directory(d);
                 }
                 if let Some(p) = dlg.ask_file() {

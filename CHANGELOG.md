@@ -9,6 +9,14 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.34 (2026-12-21)
+
+### Fixed
+- **Relink Media's Locate...** no longer connects to another computer named in a session just
+  to choose where its file dialog starts (ISSUES #515).
+- **When AudioCraft's window can't open**, its hand-over record is removed and any files another
+  start handed to it meanwhile are named instead of being lost without a word (#346).
+
 ## 0.36.33 (2026-12-21)
 
 ### Fixed
