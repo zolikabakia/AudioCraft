@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.64 (2026-12-21)
+
+### Fixed
+- **MP3 export**: the information frame at the start follows LAME's full layout, with its checksums, so players that look for the encoder delay at LAME's usual place also play the file gaplessly (ISSUES #659).
+
 ## 0.36.63 (2026-12-21)
 
 ### Fixed

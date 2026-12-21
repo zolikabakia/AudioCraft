@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 23 open, 6 fixed in part, 26 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 22 open, 6 fixed in part, 27 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -23,7 +23,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 769 | Security and network | Low | 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) | Fixed | 2026-12-21 | 2026-12-21 |
 | 773 | Security and network | Low | Relink Media's Browse and Search can still start in a folder on a server the session names (the rest of #515) | Fixed | 2026-12-21 | 2026-12-21 |
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Fixed | 2026-12-14 | 2026-12-21 |
-| 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
+| 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
 | 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed in part | 2026-12-14 | 2026-12-21 |
@@ -219,9 +219,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Write `udta/meta(hdlr mdir)/ilst` with `data` atoms and a binary `trkn` (in craft-media or here). **Test:** Export with Title and Track 3, parse the boxes: `moov/udta/meta/ilst/©nam` and `ilst/trkn` exist.
 
-### - [ ] 659. The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) (Low)
+### - [x] 659. The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.64: `mp3_info_frame` (src/audio.rs) writes LAME's own Info layout whenever the frame holds it (every bit rate but the lowest): flags 0x0F with the frame count, the byte count, a 100-entry seek table (a straight line, the stream being constant bit rate) and a quality, so the LAME tag sits at 0x9C for MPEG-1 stereo; the tag carries revision 0 / constant bit rate, the bit rate, the delay and padding, the music length, the music CRC (CRC-16/ARC of the audio frames) and the tag CRC (CRC-16/ARC of the frame's first 190 bytes, `crc16_arc`). A frame too small for it keeps the frame-count-only layout. Written from the public description of LAME's Info tag. Test: `audio::codec_tests::issue659_the_mp3_info_frame_has_lames_layout_and_crcs`: an exported MP3 (with an ID3 tag) has "LAME" at 0x9C of its Info frame, both CRCs check, and it reads back at exactly its length; `crc16_arc` gives CRC-16/ARC's check value 0xBB3D.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the compact layout kept the test fails at "the LAME tag at 0x9C"; with the tag CRC left at 0, at "the tag CRC checks"; with the fix it passes, and the other MP3 tests (length, bit rate, tags) pass.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 
 `src/audio.rs:1357`: only the frame-count flag is set, so the LAME block starts at byte 48 instead of LAME's 0x9C, and the tag CRC and music CRC are 0. Decoders that read the delay at LAME's fixed offset or check the CRC keep the priming and padding (about 24 ms at the start), breaking loops. FFmpeg, mpg123 and AudioCraft's reader trim correctly; depends on the player.

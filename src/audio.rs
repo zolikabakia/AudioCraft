@@ -1624,13 +1624,57 @@ pub fn mp3_info_frame(body: &[u8], frames: u64) -> Option<Vec<u8>> {
         }
         *p += b.len();
     };
+    let at = p;
+    // LAME's own layout when the frame holds it: frames, bytes, a 100-entry seek table and a
+    // quality, so the LAME tag sits where players that read it at a fixed place look (0x9C for
+    // MPEG-1 stereo), with its music and tag CRCs; a frame too small for it (the lowest bit
+    // rates) keeps the frame count only (ISSUES #659)
+    let full = at + 120 + 36 <= f.len();
     put(&mut f, &mut p, b"Info");
-    put(&mut f, &mut p, &1u32.to_be_bytes()); // the frame count is given
-    put(&mut f, &mut p, &n.to_be_bytes());
+    if full {
+        let bytes = u32::try_from(h.frame_bytes + body.len()).unwrap_or(u32::MAX);
+        put(&mut f, &mut p, &0x0Fu32.to_be_bytes()); // frames, bytes, seek table, quality
+        put(&mut f, &mut p, &n.to_be_bytes());
+        put(&mut f, &mut p, &bytes.to_be_bytes());
+        // constant bit rate: the seek table is a straight line
+        let toc: Vec<u8> = (0..100u32).map(|i| (i * 256 / 100) as u8).collect();
+        put(&mut f, &mut p, &toc);
+        put(&mut f, &mut p, &0u32.to_be_bytes()); // quality: not given
+    } else {
+        put(&mut f, &mut p, &1u32.to_be_bytes()); // the frame count is given
+        put(&mut f, &mut p, &n.to_be_bytes());
+    }
+    let lame = p;
     put(&mut f, &mut p, b"LAME3.100");
-    p += 12; // version, lowpass, replay gain, flags, bitrate: none given
+    // tag revision 0, constant bit rate (1); lowpass and replay gain not given
+    put(&mut f, &mut p, &[0x01, 0]);
+    p += 8;
+    put(&mut f, &mut p, &[0, u8::try_from(h.bitrate_kbps).unwrap_or(255)]); // flags, bit rate
     put(&mut f, &mut p, &[(delay >> 4) as u8, (((delay & 15) << 4) | (padding >> 8)) as u8, padding as u8]);
+    if full {
+        p += 4; // misc, MP3 gain, preset and surround: not given
+        let music = u32::try_from(h.frame_bytes + body.len()).unwrap_or(u32::MAX);
+        put(&mut f, &mut p, &music.to_be_bytes());
+        put(&mut f, &mut p, &crc16_arc(body).to_be_bytes());
+        // the tag's own CRC, over the frame up to it
+        let crc = crc16_arc(f.get(..p)?);
+        put(&mut f, &mut p, &crc.to_be_bytes());
+        debug_assert_eq!(p - lame, 36);
+    }
     (p <= f.len()).then_some(f)
+}
+
+/// CRC-16 as LAME's Info tag uses it (the ARC variant: polynomial 0x8005, reflected, starting
+/// at 0).
+pub fn crc16_arc(data: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for &b in data {
+        crc ^= u16::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xA001 } else { crc >> 1 };
+        }
+    }
+    crc
 }
 
 /// An M4A file of `d` at `kbps`: AAC packets from craft-audio's encoder in craft-media's MP4
@@ -2078,6 +2122,33 @@ mod codec_tests {
         let (s, e) = (ch.len() / 10, ch.len() * 9 / 10);
         let f = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64 / ((e - s) as f64 / back.data.rate as f64);
         assert!((f - 440.0).abs() < 6.0, "{f} Hz");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// ISSUES #659: an exported MP3's Info frame is in LAME's own layout: the LAME tag at 0x9C
+    /// (MPEG-1 stereo), its tag CRC over the frame's first 190 bytes and its music CRC over the
+    /// audio frames both check, and the file still plays exactly its length.
+    #[test]
+    fn issue659_the_mp3_info_frame_has_lames_layout_and_crcs() {
+        assert_eq!(crc16_arc(b"123456789"), 0xBB3D, "(CRC-16/ARC's check value)");
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("Title".to_string(), "Loop".to_string());
+        let d = crate::dsp::gen_tone(44100, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
+        let p = tmp("lame-layout.mp3");
+        save_with_meta(&p, &d, 16, false, false, &meta).expect("saved");
+        let bytes = std::fs::read(&p).unwrap();
+        // past the ID3v2 tag (its size in 7-bit bytes)
+        assert_eq!(&bytes[..3], b"ID3", "(a tag first)");
+        let tag = 10 + bytes[6..10].iter().fold(0usize, |a, b| (a << 7) | usize::from(*b & 0x7F));
+        let h = craft_audio::mpa::parse_header(&bytes[tag..]).expect("a frame");
+        let frame = &bytes[tag..tag + h.frame_bytes];
+        assert_eq!(&frame[36..40], b"Info", "(the Info frame)");
+        assert_eq!(&frame[0x9C..0x9C + 4], b"LAME", "the LAME tag at 0x9C");
+        let crc = |at: usize| u16::from_be_bytes([frame[at], frame[at + 1]]);
+        assert_eq!(crc(190), crc16_arc(&frame[..190]), "the tag CRC checks");
+        assert_eq!(crc(188), crc16_arc(&bytes[tag + h.frame_bytes..]), "the music CRC checks");
+        let back = load(&p).expect("reads back");
+        assert_eq!(back.data.frames(), d.frames(), "and it plays exactly its length");
         let _ = std::fs::remove_file(&p);
     }
 
