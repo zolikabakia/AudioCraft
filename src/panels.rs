@@ -689,6 +689,8 @@ impl App {
                             }
                             Err(e) => {
                                 self.media_entries.clear();
+                                // the list no longer holds the folder listed before (ISSUES #774)
+                                self.media_loaded = None;
                                 self.extra.media_error = Some((d, e));
                             }
                         }
@@ -702,6 +704,9 @@ impl App {
         let listing_here = self.extra.media_listing.as_ref().is_some_and(|(d, _)| *d == dir);
         if self.media_loaded.as_ref() != Some(&dir) && !failed_here && !listing_here {
             self.media_entries.clear();
+            // emptied: the folder listed before is listed again when it is opened again (it
+            // showed as empty; ISSUES #774)
+            self.media_loaded = None;
             let (tx, rx) = std::sync::mpsc::channel();
             let d = dir.clone();
             let started = std::thread::Builder::new().name("media-browser".into()).spawn(move || {

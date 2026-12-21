@@ -903,7 +903,9 @@ pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Optio
     p.ctx().pixels_per_point().to_bits().hash(&mut h);
     let key = (h.finish(), font.size.to_bits(), (max_w * 2.0).round() as i64);
     let id = egui::Id::unique("ac_fit_end_cache");
-    if let Some(hit) = p.ctx().data(|d| d.get_temp::<FitCache>(id).and_then(|c| c.0.get(&key).cloned())) {
+    // looked up in place: `get_temp` copied the whole map (up to 512 names) on every call, for
+    // every clip header on every repaint (ISSUES #775)
+    if let Some(hit) = p.ctx().data_mut(|d| d.get_temp_mut_or_default::<FitCache>(id).0.get(&key).cloned()) {
         return hit;
     }
     let fitted = fit_end_uncached(p, text, font, max_w);
@@ -918,13 +920,24 @@ pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Optio
 }
 
 /// `fit_end`'s answers by (name's hash, font size, width in half points).
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct FitCache(std::collections::HashMap<(u64, u32, i64), Option<String>>);
+
+// egui's store asks for Clone; a copy is counted in the tests (ISSUES #775)
+impl Clone for FitCache {
+    fn clone(&self) -> Self {
+        #[cfg(test)]
+        FIT_CACHE_COPIES.with(|c| c.set(c.get() + 1));
+        FitCache(self.0.clone())
+    }
+}
 
 #[cfg(test)]
 thread_local! {
     /// Names laid out by `fit_end` on this thread (the tests count them).
     pub static FIT_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Copies of `fit_end`'s cache made on this thread (the tests count them).
+    pub static FIT_CACHE_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn fit_end_uncached(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Option<String> {

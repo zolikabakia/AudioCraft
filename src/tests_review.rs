@@ -2240,6 +2240,27 @@ fn issue755_stop_drops_the_waiting_previews() {
     assert!(h.app.extra.speech_job.is_none(), "no waiting preview started after Stop");
     assert!(h.app.extra.speech_queue.is_empty());
     assert!(!h.app.extra.speech_status.contains("Type the words"), "{}", h.app.extra.speech_status);
+    // ISSUES #772: the preview being spoken when Stop is pressed is not played when it is ready
+    // (its speech is kept: Preview again plays it at once)
+    let (tx, rx) = std::sync::mpsc::channel();
+    let key = crate::extras::hash_of(&["B", "v", "0", "0.00"]);
+    h.app.extra.speech_job = Some((key, rx));
+    h.app.extra.speech_then = 1; // a Preview of B is being spoken
+    h.app.speech_preview_stop();
+    tx.send(Ok(a.clone())).unwrap();
+    h.app.speech_poll();
+    assert!(h.app.extra.speech_job.is_none(), "(the job is done)");
+    assert!(!h.app.extra.speech_previewing && h.app.engine.lock().files_preview.is_none(), "nothing plays after Stop");
+    assert!(h.app.extra.speech_result.as_ref().is_some_and(|(k, _)| *k == key), "its speech is kept");
+    // a running Add still adds after Stop
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.extra.speech_job = Some((crate::extras::hash_of(&["C", "v", "0", "0.00"]), rx));
+    h.app.extra.speech_then = 2;
+    let files = h.app.files.len();
+    h.app.speech_preview_stop();
+    tx.send(Ok(a.clone())).unwrap();
+    h.app.speech_poll();
+    assert_eq!(h.app.files.len(), files + 1, "the Add still adds");
 }
 
 /// ISSUES #756: pressing Add twice for the same text while another job runs inserts it once.
@@ -2335,6 +2356,14 @@ fn issue431_a_folder_that_failed_is_read_again() {
     h.click(retry.center());
     crate::tests_app::wait_for(&mut h, &|h| h.app.media_entries.iter().any(|(p, _)| p.ends_with("take.wav")));
     assert!(h.app.extra.media_error.is_none(), "the error is gone");
+    // ISSUES #774: a subfolder that can't be read opened, then back up: the folder is listed
+    // again, not shown as empty
+    h.app.media_dir = Some(dir.join("unreadable"));
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.media_error.is_some());
+    h.app.media_dir = Some(dir.clone());
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.media_listing.is_none() && h.app.media_dir.as_ref() == Some(&dir));
+    h.frames(2);
+    assert!(h.app.media_entries.iter().any(|(p, _)| p.ends_with("take.wav")), "back up, the folder is listed again: {:?}", h.app.media_entries);
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -9803,6 +9832,16 @@ fn issue479_a_shortened_name_is_remembered() {
     assert_eq!(count() - before, laid, "and nothing laid out again");
     let other = crate::ui_multi::fit_end(&p, name, font.clone(), 140.0);
     assert!(count() - before > laid && other.as_ref().map(|s| s.chars().count()) > first.as_ref().map(|s| s.chars().count()), "another width is worked out anew: {other:?}");
+    // ISSUES #775: a full cache is looked up in place, never copied
+    for w in 0..500 {
+        let _ = crate::ui_multi::fit_end(&p, name, font.clone(), 20.0 + w as f32);
+    }
+    let copies = || crate::ui_multi::FIT_CACHE_COPIES.with(|c| c.get());
+    let before = copies();
+    for _ in 0..50 {
+        assert_eq!(crate::ui_multi::fit_end(&p, name, font.clone(), 61.0), first, "(still remembered)");
+    }
+    assert_eq!(copies() - before, 0, "the cache is not copied to look in it");
 }
 
 /// ISSUES #385: a bare hash counts only in a one-line list; in a list of named entries the

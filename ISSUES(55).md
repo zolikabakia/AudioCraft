@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 34 open, 6 fixed in part, 15 fixed and not verified yet).
+**On 2026-12-21: 55 open issues** (0 High, 6 Medium, 49 Low; 31 open, 6 fixed in part, 18 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -39,9 +39,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Open | 2026-12-08 |  |
 | 562 | Interface | Low | preferences.json.bad is overwritten with the lossy text | Fixed | 2026-12-09 | 2026-12-21 |
 | 619 | Interface | Low | A damaged workspace weight no longer crashes but is never repaired (#449 in part) | Fixed | 2026-12-09 | 2026-12-21 |
-| 772 | Interface | Low | Stop or closing Generate Speech still lets the preview being made play (the rest of #755) | Open | 2026-12-21 |  |
-| 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Open | 2026-12-21 |  |
-| 775 | Interface | Low | #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) | Open | 2026-12-21 |  |
+| 772 | Interface | Low | Stop or closing Generate Speech still lets the preview being made play (the rest of #755) | Fixed | 2026-12-21 | 2026-12-21 |
+| 774 | Interface | Low | Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) | Fixed | 2026-12-21 | 2026-12-21 |
+| 775 | Interface | Low | #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) | Fixed | 2026-12-21 | 2026-12-21 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 435 | Tests and startup | Low | `--bench` takes the next option as its output name | Fixed | 2026-12-08 | 2026-12-21 |
@@ -387,9 +387,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
 - **Note:** 2026-12-20, validation (the review session) in a copy of main at `54b7dbb7`: undone at the call site, the whole suite (1002 tests) still passes; the test still calls only the helper. Claimed fixed twice: left out of the next fix run
 
-### - [ ] 772. Stop or closing Generate Speech still lets the preview being made play (the rest of #755) (Low)
+### - [x] 772. Stop or closing Generate Speech still lets the preview being made play (the rest of #755) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.60: `speech_preview_stop` (src/extras.rs) also turns the preview being spoken now (`speech_then == 1` with a job running) into keep-only (0): when it is ready its speech is kept as the result but not played; a running Add still adds. Test: `issue755_stop_drops_the_waiting_previews` gained two cases: a Preview being spoken, Stop, the job finishes: nothing plays and the speech is kept; an Add being spoken, Stop: it still adds. Its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the new lines taken out of `speech_preview_stop` the test fails at "nothing plays after Stop"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); the rest of #755
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -397,9 +399,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** In `speech_preview_stop`, set a running preview's action to cache-only. **Test:** Preview, Stop during synthesis, let the job finish: nothing plays.
 
-### - [ ] 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
+### - [x] 774. Going back to a folder before its new listing arrives (or after one failed) shows it as empty in the Media Browser (the rest of #431) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.60: the Media Browser (src/panels.rs) forgets which folder its list holds (`media_loaded = None`) whenever it empties the list for a new listing and when a listing fails, so a folder opened again is listed again instead of showing "No folders or audio files here.". Test: `issue431_a_folder_that_failed_is_read_again` gained a case: the folder listed, a subfolder that can't be read opened, back up: the folder's file is listed again. Its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with both `media_loaded = None` lines taken out the test fails at "back up, the folder is listed again: []"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #431
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 
@@ -407,9 +411,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Clear `media_loaded` wherever `media_entries` is cleared (and in the Err branch), or keep the old entries until the answer comes. **Test:** list A, open a failing B, go Up: A is listed again.
 
-### - [ ] 775. #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) (Low)
+### - [x] 775. #479's name cache clones the whole map on every lookup, costing more than the layouts it saves (the rest of #479) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.60: `fit_end` (src/ui_multi.rs) looks its answer up in place (`data_mut` + `get_temp_mut_or_default`), never through `get_temp`, which copied the whole map on every call. `FitCache`'s Clone (egui's store needs one) counts copies in tests (`FIT_CACHE_COPIES`). Test: `issue479_a_shortened_name_is_remembered` gained a case: the cache filled with 500 widths, 50 lookups make no copy. Its earlier checks kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the lookup back on `get_temp` the test fails at "the cache is not copied to look in it"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 6); the rest of #479
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 

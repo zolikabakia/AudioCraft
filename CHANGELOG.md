@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.60 (2026-12-21)
+
+### Fixed
+- **Generate Speech**: Stop (or closing the window) while a preview is being spoken no longer lets it play when it is ready (ISSUES #772).
+- **Media Browser**: going back to a folder after opening one that couldn't be read lists it again instead of showing it empty (ISSUES #774).
+- **Multitrack**: clip headers with long names no longer copy the whole name cache on every repaint (ISSUES #775).
+
 ## 0.36.59 (2026-12-21)
 
 ### Fixed

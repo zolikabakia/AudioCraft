@@ -1141,6 +1141,11 @@ impl App {
         // Stop (and closing the window) stops the previews still waiting too: they played one
         // after another afterwards (ISSUES #755); a waiting Add still adds, as it was asked
         self.extra.speech_queue.retain(|q| q.4 != 1);
+        // and the preview being spoken now is kept, not played, when it is ready (ISSUES #772:
+        // it played after Stop); a running Add still adds
+        if self.extra.speech_job.is_some() && self.extra.speech_then == 1 {
+            self.extra.speech_then = 0;
+        }
         if self.extra.speech_previewing {
             self.extra.speech_previewing = false;
             self.engine.lock().files_preview = None;
