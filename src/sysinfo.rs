@@ -154,6 +154,11 @@ impl Monitor {
     }
 }
 
+/// This program's working set (resident memory), bytes (None where it can't be asked).
+pub fn process_memory() -> Option<u64> {
+    imp::memory()
+}
+
 /// Memory the program can still allocate (None where it can't be asked).
 pub fn available_memory() -> Option<u64> {
     #[cfg(test)]

@@ -896,6 +896,9 @@ pub struct Engine {
     /// How long the main output's last block lasted (microseconds), set by its callback: an
     /// input block waits at least that long for the lock the render holds (ISSUES #340).
     out_block_us: Arc<std::sync::atomic::AtomicU64>,
+    /// The stress test drives the output with a simulated device: no sound card is opened
+    /// (`simulate_output`).
+    simulated: bool,
     /// The output opened at another sample rate than before: every effect chain was rebuilt for
     /// it and the mix must follow (REVIEW item 43). Taken by the interface.
     pub rate_changed: bool,
@@ -1528,6 +1531,7 @@ impl Engine {
             lost: Arc::new(DeviceWatch::default()),
             lost_in: Arc::new(DeviceWatch::default()),
             out_block_us: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            simulated: false,
             rate_changed: false,
             in_failed: false,
             in_known: 0,
@@ -1611,8 +1615,8 @@ impl Engine {
     }
 
     pub fn ensure_output(&mut self) {
-        // tests drive the whole app but never open the sound card
-        if self.out_stream.is_some() || cfg!(test) {
+        // tests drive the whole app but never open the sound card, nor does the stress test
+        if self.out_stream.is_some() || cfg!(test) || self.simulated {
             return;
         }
         if let Err(e) = self.start_output() {
@@ -2065,6 +2069,12 @@ impl Engine {
             self.in_failed = false;
             self.open_input()?;
         }
+        self.begin_take(true)
+    }
+
+    /// A new take on the open input (its channels and rate as `open_input` set them), with the
+    /// helper that keeps its pool filled when `helper` (the stress test also runs it without).
+    pub(crate) fn begin_take(&mut self, helper: bool) -> Result<(), String> {
         let (n, rate) = {
             let s = self.lock();
             (s.in_channels.max(1), s.rec_rate)
@@ -2086,9 +2096,57 @@ impl Engine {
         // one helper per take: it ends when its take ends (a quick Stop and Record never
         // leaves two filling one pool, REVIEW item 270); if the system gives no thread, the
         // interface's own top-up still fills the pool
-        let shared = self.shared.clone();
-        let mine = move |s: &Shared| s.recording && s.rec_take == number;
-        let _ = std::thread::Builder::new().name("audiocraft-recording-pool".into()).spawn(move || loop {
+        if helper {
+            spawn_pool_helper(self.shared.clone(), number);
+        }
+        Ok(())
+    }
+
+    /// For the stress test: the input as a simulated device would open it: `main` channels on
+    /// the main device and the extra devices' channel counts after them, at `rate`.
+    pub(crate) fn simulate_input(&self, main: usize, extra: &[usize], rate: u32) {
+        let mut s = self.lock();
+        s.rec_rate = rate;
+        let mut first = main;
+        s.extra_in.clear();
+        for n in extra {
+            s.extra_in.push((first, *n));
+            first += n;
+        }
+        s.in_channels = first;
+        s.in_peaks = vec![0.0; first];
+    }
+
+    /// For the stress test: the output is a simulated device at `rate` (its thread calls
+    /// `Shared::render`): no sound card is ever opened.
+    pub(crate) fn simulate_output(&mut self, rate: u32) {
+        self.simulated = true;
+        self.lock().out_rate = rate;
+    }
+
+    /// For the stress test: `out_frames` of the output at `out_rate` passed before the play
+    /// position moved, as a count-in does (what `cut_lead` takes off the take's start).
+    pub(crate) fn simulate_wait(&self, out_frames: usize, out_rate: u32) {
+        let mut s = self.lock();
+        s.rec_wait = out_frames;
+        s.out_rate = out_rate;
+    }
+
+    /// The engine's shared state and its wake flag, as the device callbacks get them (the
+    /// stress test's simulated devices).
+    pub(crate) fn shared_state(&self) -> (Arc<Mutex<Shared>>, Arc<std::sync::atomic::AtomicBool>) {
+        (self.shared.clone(), self.wake.clone())
+    }
+
+}
+
+/// The helper that keeps take `number`'s chunk pool filled while it records, whether the window
+/// draws or not; it ends with its take. False when the system gave no thread for it.
+pub(crate) fn spawn_pool_helper(shared: Arc<Mutex<Shared>>, number: u64) -> bool {
+    let mine = move |s: &Shared| s.recording && s.rec_take == number;
+    std::thread::Builder::new()
+        .name("audiocraft-recording-pool".into())
+        .spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let want = {
                 let s = match shared.lock() {
@@ -2112,10 +2170,11 @@ impl Engine {
                 return;
             }
             s.rec.give(chunks);
-        });
-        Ok(())
-    }
+        })
+        .is_ok()
+}
 
+impl Engine {
     /// Keep a recording's chunk pool filled (call every frame while recording): the chunks
     /// are made outside the engine lock, then handed in.
     pub fn top_up_recording(&self) {
@@ -2250,28 +2309,7 @@ impl Engine {
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    // never waits on the interface longer than the block lasts (REVIEW item 2)
-                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, first, chans, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed)) else {
-                        return;
-                    };
-                    if s.in_peaks.len() < first + chans {
-                        s.in_peaks.resize(first + chans, 0.0);
-                    }
-                    let mut per = [0.0f32; MAX_CHANNELS];
-                    for fr in data.chunks(chans) {
-                        for (c, v) in fr.iter().enumerate() {
-                            let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
-                            per[c.min(MAX_CHANNELS - 1)] = per[c.min(MAX_CHANNELS - 1)].max(f.abs());
-                            if s.recording {
-                                s.rec.push(first + c, f);
-                            }
-                        }
-                    }
-                    for (c, &p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
-                        if let Some(pk) = s.in_peaks.get_mut(first + c) {
-                            *pk = p.max(*pk * 0.8);
-                        }
-                    }
+                    extra_input_block(&shared, data, chans, rate, first, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed));
                 },
                 move |e| {
                     eprintln!("audio input error (extra device): {e}");
@@ -2306,50 +2344,7 @@ impl Engine {
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    // never waits on the interface longer than the block lasts (REVIEW item 2)
-                    let Some(mut s) = lock_for_input(&shared, data.len() / chans, rate, 0, chans, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed)) else {
-                        return;
-                    };
-                    let mut pk = [0.0f32; 2];
-                    // the extra devices' inputs follow this device's: keep their meters
-                    if s.in_peaks.len() < chans {
-                        s.in_peaks.resize(chans, 0.0);
-                    }
-                    // on the stack, never allocated in the callback (REVIEW item 19)
-                    let mut per = [0.0f32; MAX_CHANNELS];
-                    let monitoring = !s.monitors.is_empty();
-                    for fr in data.chunks(chans) {
-                        let mut mon = [0.0f32; 64];
-                        for (c, v) in fr.iter().enumerate() {
-                            let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
-                            pk[c.min(1)] = pk[c.min(1)].max(f.abs());
-                            let k = c.min(MAX_CHANNELS - 1);
-                            per[k] = per[k].max(f.abs());
-                            if let Some(m) = mon.get_mut(c) {
-                                *m = f;
-                            }
-                            if s.recording {
-                                s.rec.push(c, f);
-                            }
-                        }
-                        if monitoring {
-                            // every input channel, so a track can monitor input 3, 4...
-                            s.push_monitor(&mon[..fr.len().min(64)]);
-                        }
-                    }
-                    if chans == 1 {
-                        pk[1] = pk[0];
-                    }
-                    for (c, p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
-                        if let Some(v) = s.in_peaks.get_mut(c) {
-                            *v = p.max(*v * 0.8);
-                        }
-                    }
-                    s.in_meter = [
-                        pk[0].max(s.in_meter[0] * 0.8),
-                        pk[1].max(s.in_meter[1] * 0.8),
-                    ];
-                    wake.store(true, std::sync::atomic::Ordering::Relaxed);
+                    main_input_block(&shared, data, chans, rate, &mut owed, out_block.load(std::sync::atomic::Ordering::Relaxed), &wake);
                 },
                 move |e| {
                     eprintln!("audio input error: {e}");
@@ -2361,7 +2356,95 @@ impl Engine {
             )
             .map_err(|e| e.to_string())
     }
+}
 
+/// What an extra input device's callback does with a block (`build_extra_in`): the take's
+/// channels `first..first + chans` and their meters. A function of its own, so the stress test
+/// drives the very code the callback runs with a simulated device (`stress`).
+pub(crate) fn extra_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, first: usize, owed: &mut Owed, out_block_us: u64)
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    // never waits on the interface longer than the block lasts (REVIEW item 2)
+    let Some(mut s) = lock_for_input(shared, data.len() / chans, rate, first, chans, owed, out_block_us) else {
+        return;
+    };
+    if s.in_peaks.len() < first + chans {
+        s.in_peaks.resize(first + chans, 0.0);
+    }
+    let mut per = [0.0f32; MAX_CHANNELS];
+    for fr in data.chunks(chans) {
+        for (c, v) in fr.iter().enumerate() {
+            let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
+            per[c.min(MAX_CHANNELS - 1)] = per[c.min(MAX_CHANNELS - 1)].max(f.abs());
+            if s.recording {
+                s.rec.push(first + c, f);
+            }
+        }
+    }
+    for (c, &p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
+        if let Some(pk) = s.in_peaks.get_mut(first + c) {
+            *pk = p.max(*pk * 0.8);
+        }
+    }
+}
+
+/// What the main input device's callback does with a block (`build_in`): the take, the meters
+/// and the input monitor. A function of its own, so the stress test drives the very code the
+/// callback runs with a simulated device (`stress`).
+pub(crate) fn main_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, owed: &mut Owed, out_block_us: u64, wake: &std::sync::atomic::AtomicBool)
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    // never waits on the interface longer than the block lasts (REVIEW item 2)
+    let Some(mut s) = lock_for_input(shared, data.len() / chans, rate, 0, chans, owed, out_block_us) else {
+        return;
+    };
+    let mut pk = [0.0f32; 2];
+    // the extra devices' inputs follow this device's: keep their meters
+    if s.in_peaks.len() < chans {
+        s.in_peaks.resize(chans, 0.0);
+    }
+    // on the stack, never allocated in the callback (REVIEW item 19)
+    let mut per = [0.0f32; MAX_CHANNELS];
+    let monitoring = !s.monitors.is_empty();
+    for fr in data.chunks(chans) {
+        let mut mon = [0.0f32; 64];
+        for (c, v) in fr.iter().enumerate() {
+            let f: f32 = <f32 as cpal::FromSample<T>>::from_sample_(*v);
+            pk[c.min(1)] = pk[c.min(1)].max(f.abs());
+            let k = c.min(MAX_CHANNELS - 1);
+            per[k] = per[k].max(f.abs());
+            if let Some(m) = mon.get_mut(c) {
+                *m = f;
+            }
+            if s.recording {
+                s.rec.push(c, f);
+            }
+        }
+        if monitoring {
+            // every input channel, so a track can monitor input 3, 4...
+            s.push_monitor(&mon[..fr.len().min(64)]);
+        }
+    }
+    if chans == 1 {
+        pk[1] = pk[0];
+    }
+    for (c, p) in per.iter().enumerate().take(chans.min(MAX_CHANNELS)) {
+        if let Some(v) = s.in_peaks.get_mut(c) {
+            *v = p.max(*v * 0.8);
+        }
+    }
+    s.in_meter = [
+        pk[0].max(s.in_meter[0] * 0.8),
+        pk[1].max(s.in_meter[1] * 0.8),
+    ];
+    wake.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+impl Engine {
     /// Stop the audio streams first (no callback may run a plug-in any more), then drop every
     /// effect chain so plug-in instances terminate on this (the UI) thread.
     pub fn shutdown(&mut self) {

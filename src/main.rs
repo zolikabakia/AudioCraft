@@ -60,7 +60,7 @@ mod speech;
 mod sha256;
 mod sysinfo;
 mod sysui;
-#[cfg(test)]
+mod stress;
 mod alloc_count;
 #[cfg(test)]
 mod tests;
@@ -105,6 +105,8 @@ Usage:
   audiocraft [files...]                      open files in the editor
   audiocraft --version                       print the version (0.MINOR.PATCH, see CHANGELOG.md)
   audiocraft --bench [OUT]                   time every effect and the offline work; OUT.md and OUT.tsv
+  audiocraft --stress [OUT]                  stress test: 64-channel recording, effects, automation,
+                                             the interface and video (minutes; OUT.md and OUT.tsv)
   audiocraft --list-commands                 print every command (id, title, shortcut, doc) as JSON
   audiocraft --craft-theme-json              print the craft-ui theme made from the saved Appearance
 
@@ -129,7 +131,7 @@ Batch steps:";
 
 /// The options that print to the console (and the batch run, whose result is printed).
 /// `--bench` prints its table and its errors (REVIEW item 434: on Windows they went nowhere).
-const CONSOLE_OPTIONS: [&str; 10] = [
+const CONSOLE_OPTIONS: [&str; 11] = [
     "--help",
     "-h",
     "--version",
@@ -140,6 +142,7 @@ const CONSOLE_OPTIONS: [&str; 10] = [
     "--craft-theme-json",
     "--probe-plugin",
     "--bench",
+    "--stress",
 ];
 
 /// On Windows the program has no console of its own (it is a window program): when started with
@@ -223,7 +226,7 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
             i += 2;
             continue;
         }
-        if a == "--bench" {
+        if a == "--bench" || a == "--stress" {
             i += if optional_value(args.get(i + 1).map(String::as_str)).is_some() { 2 } else { 1 };
             continue;
         }
@@ -256,6 +259,8 @@ pub(crate) enum Action {
     ListCommands,
     /// `--bench [OUT]`: the output name, never an option (ISSUES #435, #719).
     Bench(Option<PathBuf>),
+    /// `--stress [OUT]`: the stress test, its output name as `--bench` takes it.
+    Stress(Option<PathBuf>),
     Version,
     Help,
     InspectSession(Option<std::ffi::OsString>),
@@ -321,6 +326,7 @@ pub(crate) fn parse_args(pairs: Vec<(String, std::ffi::OsString)>) -> Parsed {
             "--list-commands" => Action::ListCommands,
             // the next word is the output name only when it is no option (ISSUES #435, #719)
             "--bench" => Action::Bench(args.next_if(|(v, _)| optional_value(Some(v)).is_some()).map(|(_, o)| PathBuf::from(o))),
+            "--stress" => Action::Stress(args.next_if(|(v, _)| optional_value(Some(v)).is_some()).map(|(_, o)| PathBuf::from(o))),
             "--version" | "-V" => Action::Version,
             "--help" | "-h" => Action::Help,
             "--inspect-session" => Action::InspectSession(args.next().map(|(_, o)| o)),
@@ -406,6 +412,16 @@ fn main() -> eframe::Result<()> {
             Action::Bench(to) => {
                 // the same measurements on every system (Windows and Linux compared side by side)
                 match bench::run(to.as_deref()) {
+                    Ok(md) => out!("{md}"),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        std::process::exit(2);
+                    }
+                }
+                return Ok(());
+            }
+            Action::Stress(to) => {
+                match stress::run(to.as_deref()) {
                     Ok(md) => out!("{md}"),
                     Err(e) => {
                         eprintln!("error: {e}");
@@ -822,6 +838,19 @@ mod arg_tests {
         let p = parse(&["--batch", "in.wav", "--do", "process.normalize", "--out", "o.wav"]);
         assert_eq!((p.batch, p.steps, p.out), (Some("in.wav".into()), vec!["process.normalize".to_string()], Some("o.wav".into())));
         assert_eq!(parse(&["-V", "--bench"]).action, Some(Action::Version), "the first action is the one run");
+    }
+
+    /// `--stress [OUT]` is parsed as `--bench` is: an option after it is no output name; it is
+    /// accepted by the option check and prints to the console it was started from.
+    #[test]
+    fn stress_takes_an_optional_output_name() {
+        use super::{Action, parse_args};
+        let parse = |a: &[&str]| parse_args(super::arg_pairs(a.iter().map(std::ffi::OsString::from).collect()));
+        assert_eq!(parse(&["--stress"]).action, Some(Action::Stress(None)));
+        assert_eq!(parse(&["--stress", "s"]).action, Some(Action::Stress(Some("s".into()))));
+        assert_eq!(parse(&["--stress", "--demo"]).action, Some(Action::Stress(None)), "--demo is no output name");
+        assert!(check_args(&v(&["--stress", "out"])).is_ok() && check_args(&v(&["--stress"])).is_ok());
+        assert!(super::CONSOLE_OPTIONS.contains(&"--stress"));
     }
 
     /// REVIEW item 576: the batch run writes WAV, so an --out named .flac or .mp3 is refused

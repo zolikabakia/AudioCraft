@@ -504,6 +504,21 @@ A Mac `.dmg` needs a Mac with Apple's tools and is not made here.
 `python scripts/compare-bench.py` puts two such runs side by side; see
 `docs/PERFORMANCE-WINDOWS-LINUX.md` for Windows against Linux on one computer.
 
+**Stress test.** `audiocraft --stress OUT` runs, with no sound card, what the unit tests only
+touch: 64 microphones at 192 kHz in 32-bit float through the recording path (simulated devices
+at the smallest buffers, a coded signal on every channel so any sample out of place is found,
+each callback timed against its deadline and checked for allocations), a stalled interface, a
+missing pool helper, several devices on their own clocks, long takes (memory per minute, the
+copy at Stop, how long this computer can record) and saving them (WAV past 4 GB as RF64, FLAC
+24-bit and the others) read back bit-exact; every built-in effect's cost, a 64-track 192 kHz
+session with ten effects a track, every automatable setting moved each block and in jumps
+(NaN, denormals, clicks, an effect's state kept across a change), and the effect rebuild path
+under load; every effect panel's sliders and switches driven while the sound plays (Undo and
+Redo), and video playback while scrubbing, seeking and changing speed. It takes minutes, writes
+`OUT.md` and `OUT.tsv`, puts its big files in `../AudioCraft-build/stress` (or the temporary
+folder) and deletes them, uses settings folders of its own, and never asks for more than half
+the free memory. `cargo test stress::` runs a short version of each part.
+
 ## Licence and third-party material
 
 AudioCraft is MIT licensed (see `LICENSE`). Every package carries `THIRD-PARTY-LICENSES.txt`:

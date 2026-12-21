@@ -4935,6 +4935,12 @@ impl Chain {
         self.rate
     }
 
+    /// The settings each enabled slot's processor plays with now (the stress test compares
+    /// them with what the automation asked for).
+    pub(crate) fn playing_effects(&self) -> impl Iterator<Item = &Effect> {
+        self.slots.iter().map(|s| &s.effect)
+    }
+
     /// Apply an automated setting of instance `uid` in place, with the processor's own
     /// `update` (never building a processor). Some(true) done, Some(false) the processor can't
     /// (the effect builder makes one off the audio thread), None not in this chain.

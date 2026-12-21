@@ -9,6 +9,25 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.37.0 (2026-12-21)
+
+### Added
+- **`audiocraft --stress [OUT]`**: a stress test with no sound card. Recording: 64 microphones at
+  192 kHz in 32-bit float through the very code the input callbacks run (simulated devices at
+  32- and 64-frame buffers, a coded signal on every channel, every callback timed and checked for
+  allocations), a stalled interface, a missing pool helper, three devices on their own clocks, a
+  long take, and saving it (WAV past 4 GB as RF64, the integer WAVs, AIFF, FLAC, MP3, AAC) read
+  back bit-exact. Effects: every built-in effect's cost, a 64-track 192 kHz session with ten
+  effects a track playing live, every automatable setting moved each block and in jumps, changes
+  that can't be applied, and the effect rebuild path under load. The interface: every effect
+  panel driven while the sound plays, with Undo and Redo, and video playback while scrubbing,
+  seeking and changing speed. It prints a table and writes `OUT.md` and `OUT.tsv`; a short version
+  of each part runs with the tests. Its findings are ISSUES #796 to #804.
+
+### Changed
+- The input devices' callback work, the start of a take and its pool helper are functions of
+  their own (the stress test drives them); nothing changes in what they do.
+
 ## 0.36.68 (2026-12-21)
 
 ### Fixed
