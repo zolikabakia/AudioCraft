@@ -1,8 +1,8 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(57).md](ISSUES(57).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(55).md](ISSUES(55).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-21: 744 fixed**: 716 numbered issues (27 High, 289 Medium, 400 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-21: 746 fixed**: 718 numbered issues (27 High, 289 Medium, 402 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
@@ -12,13 +12,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(57).md](ISSUE
 | Files: open, import, export | 9 | 78 | 71 | 158 |
 | Effects and plug-ins | 6 | 37 | 47 | 90 |
 | Interface | 1 | 55 | 73 | 129 |
-| Tests and startup | 0 | 9 | 59 | 68 |
+| Tests and startup | 0 | 9 | 61 | 70 |
 | Build and release | 0 | 12 | 19 | 31 |
 | CI | 1 | 3 | 5 | 9 |
 | Code quality | 0 | 0 | 20 | 20 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **289** | **400** | **716** |
+| **All numbered** | **27** | **289** | **402** | **718** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -3610,7 +3610,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(57).md](ISSUE
 - **Fixed:** 2026-12-20, 0.36.30: Properties' Offset and Duration limits use only files whose audio is there (frames, not offline): a placeholder still importing or offline gives no limit. Test: `issue635_properties_clip_fields_keep_the_group_and_the_source` (extended, its checks kept: a placeholder clip's typed Duration of 30 s stays)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the limit taken from placeholder files again → the test fails
 
-## Tests and startup (68: 9 Medium, 59 Low)
+## Tests and startup (70: 9 Medium, 61 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4024,6 +4024,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(57).md](ISSUE
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the tests of #749 (0.36.29)
 - **Fixed:** 0.36.49: the rebuild tests (#593, #749, #765) send their requests to an effect builder of their own thread (`dsp::use_own_builder`, test-only; `effect_builder()` returns it on that thread), so another thread's `ChainCache::take_built` can't take their answers; #749's first part is measured against a test-only limit of 60 s (`dsp::LOST_AFTER_TEST`, read through `lost_after()`), so a pause of the test's thread can't pass it. The tests now run beside an `AnswerThief` thread that takes and drops their instance's answers from the shared queue, and #749's 200-call loop holds a 600 ms pause; every earlier check kept.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `f304581c`: mutation: `use_own_builder` made a no-op → #749's and #765's rebuild tests fail (the answer-taking thread takes their answers); the shipped code is unchanged (test-only paths, read)
+
+### 753. #409's test never checks the same file under another spelling (disk identity) (Low)
+
+- **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 4)
+- **Fixed:** 2026-12-20, 0.36.31: the #409 test also exports onto the source under other spellings (a "." step; other letter case on Windows) and reads another output's half-written file under such a spelling, and checks the file being read (not only the source) is untouched. The `same_file` calls in `export_reads_its_target` can't be shown by a test: by rule P2 (docs/PATHS-AND-RECENT.md) `same_file` only says yes where `same_path` already does (a different normalized text, hard links included, is another file). Test: `video::tests::issue409_an_export_over_its_source_is_refused` (its checks kept)
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `3f47dda1`: mutation at the call site: `export_reads_its_target` cut back to a plain text compare (`video == out || video == partial`) → `issue409_an_export_over_its_source_is_refused` fails; the hard-link half through #764 (proven the same day)
+
+### 645. The full test run is near the 120 s limit and sometimes past it (Low)
+
+- **Found:** 2026-12-13, 0.36.0 (timing the suite with `--report-time`)
+- **Fixed:** 2026-12-13, 0.36.1: a profile of the test frames (timers around `App::ui`'s parts) found the cost in open tool windows, not in the editors: craft's window ran a window's whole contents up to three times a frame (two measuring runs), the Help list laid out all of its ~400 rows, and the converter looked for FFmpeg on disk twice a frame. Now a measuring run answers with the last real run's size (`cw::tool_window_with`), the Help list draws only the rows in view (`show_rows`), and the converter looks on disk once a second or after a change. An idle frame with Help, the Console and the converter open went from 17 to 6 ms; back to back on one machine, `every_command_on_odd_audio` went from 34-37 s to 24-29 s and `every_command_with_a_file_open` from 7-10 s to 5-6 s. The suite took 107 s afterwards: still near the limit when the machine is busy. Test: none (timings, measured)
+- **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `3f47dda1`, tests built beforehand: the full suite `cargo test -- --test-threads=1` ran 1,010 tests in 92.7 s, 94 s with cargo, under the 120 s limit
 
 ## Build and release (31: 12 Medium, 19 Low)
 
