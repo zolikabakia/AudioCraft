@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 37 open, 13 fixed in part, 29 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 36 open, 13 fixed in part, 30 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -80,7 +80,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
 | 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Open | 2026-12-09 |  |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
-| 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Open | 2026-12-08 |  |
+| 479 | Code quality | Low | Every clip header with a long name lays its name out several times each frame | Fixed | 2026-12-08 | 2026-12-21 |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -884,9 +884,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 ## Code quality (2: 2 Low)
 
-### - [ ] 479. Every clip header with a long name lays its name out several times each frame (Low)
+### - [x] 479. Every clip header with a long name lays its name out several times each frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.40: `fit_end` remembers each shortened clip name by (name, font size, width to half a point, interface zoom) in a small per-window cache (cleared at 512 entries), so a long name is laid out once for its width, not about log2(length) + 2 times on every repaint. Test: `issue479_a_shortened_name_is_remembered` (a test-only count of layouts: the second call lays out nothing and gives the same text; another width is worked out anew)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the cache never hit → the test fails at "and nothing laid out again"
 - **Found:** 2026-12-08, uncommitted 0.29.1 changes on `review/verify-older` (medium `/code-review` of the working tree)
 - **Re-checked:** 2026-12-17, still present (`fit_end` lays out per search step) (high review of part 6)
 

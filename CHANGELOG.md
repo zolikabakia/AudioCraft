@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.40 (2026-12-21)
+
+### Fixed
+- **A Multitrack view with many clips** no longer lays every long clip name out several times on
+  each repaint: a shortened name is remembered for its width (ISSUES #479).
+
 ## 0.36.39 (2026-12-21)
 
 ### Fixed

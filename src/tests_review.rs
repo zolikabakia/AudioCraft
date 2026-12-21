@@ -9389,6 +9389,28 @@ fn issue478_fit_end_never_shows_a_bare_ellipsis() {
     }
 }
 
+/// ISSUES #479: a clip name that doesn't fit is shortened once for its width, not laid out again
+/// on every repaint: the second call with the same name and width lays nothing out and gives the
+/// same text; another width is worked out anew.
+#[test]
+fn issue479_a_shortened_name_is_remembered() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(1);
+    let p = egui::Painter::new(h.ctx.clone(), egui::LayerId::background(), egui::Rect::EVERYTHING);
+    let font = egui::FontId::proportional(10.5);
+    let name = "A clip with a rather long name that the header can't hold (take 7)";
+    let count = || crate::ui_multi::FIT_LAYOUTS.with(|c| c.get());
+    let before = count();
+    let first = crate::ui_multi::fit_end(&p, name, font.clone(), 61.0);
+    let laid = count() - before;
+    assert!(laid > 2 && first.is_some(), "(the first call works it out: {laid} layouts, {first:?})");
+    let again = crate::ui_multi::fit_end(&p, name, font.clone(), 61.0);
+    assert_eq!(again, first, "the same text");
+    assert_eq!(count() - before, laid, "and nothing laid out again");
+    let other = crate::ui_multi::fit_end(&p, name, font.clone(), 140.0);
+    assert!(count() - before > laid && other.as_ref().map(|s| s.chars().count()) > first.as_ref().map(|s| s.chars().count()), "another width is worked out anew: {other:?}");
+}
+
 /// ISSUES #385: a bare hash counts only in a one-line list; in a list of named entries the
 /// named one is returned, not the bare line.
 #[test]

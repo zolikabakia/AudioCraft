@@ -894,7 +894,45 @@ pub fn header_layout(name_x: f32, right: f32, items: &[f32], min_name: f32) -> (
 /// `text` as it fits in `max_w` points: whole, or cut with "…"; None when not even one letter
 /// and the "…" fit.
 pub fn fit_end(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Option<String> {
-    let width = |t: &str| p.layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x;
+    // remembered per name, font size and width (to half a point): every clip header with a long
+    // name laid it out about log2(length) + 2 times on every repaint (ISSUES #479)
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    // (and the interface zoom: a width in points lays out differently at another zoom)
+    p.ctx().pixels_per_point().to_bits().hash(&mut h);
+    let key = (h.finish(), font.size.to_bits(), (max_w * 2.0).round() as i64);
+    let id = egui::Id::unique("ac_fit_end_cache");
+    if let Some(hit) = p.ctx().data(|d| d.get_temp::<FitCache>(id).and_then(|c| c.0.get(&key).cloned())) {
+        return hit;
+    }
+    let fitted = fit_end_uncached(p, text, font, max_w);
+    p.ctx().data_mut(|d| {
+        let c = d.get_temp_mut_or_default::<FitCache>(id);
+        if c.0.len() >= 512 {
+            c.0.clear();
+        }
+        c.0.insert(key, fitted.clone());
+    });
+    fitted
+}
+
+/// `fit_end`'s answers by (name's hash, font size, width in half points).
+#[derive(Clone, Default)]
+struct FitCache(std::collections::HashMap<(u64, u32, i64), Option<String>>);
+
+#[cfg(test)]
+thread_local! {
+    /// Names laid out by `fit_end` on this thread (the tests count them).
+    pub static FIT_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn fit_end_uncached(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> Option<String> {
+    let width = |t: &str| {
+        #[cfg(test)]
+        FIT_LAYOUTS.with(|c| c.set(c.get() + 1));
+        p.layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE).size().x
+    };
     if width(text) <= max_w {
         return Some(text.to_owned());
     }
