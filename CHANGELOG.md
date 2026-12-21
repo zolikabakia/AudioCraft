@@ -9,6 +9,15 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.49 (2026-12-21)
+
+### Fixed
+- **Media cache**: a file rewritten at the same length while it opened, within one tick of its
+  change time (as on FAT32, exFAT or some network shares), no longer keeps the old waveform for
+  later opens; nothing is saved when the file's change time can't be read (ISSUES #766).
+- **Tests**: the effect-rebuild tests use a builder of their own and a longer time limit, so
+  other tests running at the same time or a slow moment can't make them fail (ISSUES #778).
+
 ## 0.36.48 (2026-12-21)
 
 ### Fixed

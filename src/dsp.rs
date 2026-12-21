@@ -4654,40 +4654,67 @@ static BUILDER: std::sync::OnceLock<Option<EffectBuilder>> = std::sync::OnceLock
 
 /// Start the effect builder (once; from the interface thread, before playing).
 pub fn start_effect_builder() {
-    BUILDER.get_or_init(|| {
-        let (jobs, rx) = std::sync::mpsc::sync_channel::<BuildJob>(256);
-        // bounded: its slots are made here, so taking a built processor on the audio thread
-        // never frees a block of the channel (REVIEW item 295); the builder waits when full
-        let (done_tx, done) = std::sync::mpsc::sync_channel(256);
-        std::thread::Builder::new()
-            .name("audiocraft-effect-builder".into())
-            .spawn(move || {
-                for job in rx {
-                    match job {
-                        BuildJob::Build(tag, e) => {
-                            // the reserve's copy, made here: never on the audio thread (#765)
-                            let copy = tag.refill.then(|| e.clone());
-                            let p = e.make(tag.rate);
-                            if done_tx.send((BuildTag { refill: false, ..tag }, e, p)).is_err() {
-                                return;
-                            }
-                            if let Some(c) = copy
-                                && done_tx.send((BuildTag { seq: 0, ..tag }, c, Box::new(Gain { g: 1.0 }))).is_err()
-                            {
-                                return;
-                            }
+    BUILDER.get_or_init(spawn_builder);
+}
+
+/// An effect builder: its thread, and the queues to it and back.
+fn spawn_builder() -> Option<EffectBuilder> {
+    let (jobs, rx) = std::sync::mpsc::sync_channel::<BuildJob>(256);
+    // bounded: its slots are made here, so taking a built processor on the audio thread
+    // never frees a block of the channel (REVIEW item 295); the builder waits when full
+    let (done_tx, done) = std::sync::mpsc::sync_channel(256);
+    std::thread::Builder::new()
+        .name("audiocraft-effect-builder".into())
+        .spawn(move || {
+            for job in rx {
+                match job {
+                    BuildJob::Build(tag, e) => {
+                        // the reserve's copy, made here: never on the audio thread (#765)
+                        let copy = tag.refill.then(|| e.clone());
+                        let p = e.make(tag.rate);
+                        if done_tx.send((BuildTag { refill: false, ..tag }, e, p)).is_err() {
+                            return;
                         }
-                        BuildJob::Drop(p) => drop(p),
-                        BuildJob::DropEffect(e) => drop(e),
+                        if let Some(c) = copy
+                            && done_tx.send((BuildTag { seq: 0, ..tag }, c, Box::new(Gain { g: 1.0 }))).is_err()
+                        {
+                            return;
+                        }
                     }
+                    BuildJob::Drop(p) => drop(p),
+                    BuildJob::DropEffect(e) => drop(e),
                 }
-            })
-            .ok()
-            .map(|_| EffectBuilder { jobs, done: std::sync::Mutex::new(done) })
+            }
+        })
+        .ok()
+        .map(|_| EffectBuilder { jobs, done: std::sync::Mutex::new(done) })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: this thread's own effect builder (see `use_own_builder`).
+    static OWN_BUILDER: std::cell::Cell<Option<&'static EffectBuilder>> = const { std::cell::Cell::new(None) };
+    /// For tests: the time a rebuild's answer is waited for on this thread (see `LOST_AFTER`).
+    pub static LOST_AFTER_TEST: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// For tests: requests made on this thread go to a builder of its own, and only this thread
+/// takes its answers: a Harness frame on another thread took them off the shared queue and
+/// dropped them, and the test waited for nothing (ISSUES #778).
+#[cfg(test)]
+pub fn use_own_builder() {
+    OWN_BUILDER.with(|c| {
+        if c.get().is_none() {
+            c.set(spawn_builder().map(|b| &*Box::leak(Box::new(b))));
+        }
     });
 }
 
 fn effect_builder() -> Option<&'static EffectBuilder> {
+    #[cfg(test)]
+    if let Some(b) = OWN_BUILDER.with(|c| c.get()) {
+        return Some(b);
+    }
     BUILDER.get().and_then(|b| b.as_ref())
 }
 
@@ -4842,6 +4869,15 @@ pub struct Chain {
 
 /// How long a list effect's rebuild waits for its answer before it is asked again.
 const LOST_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// `LOST_AFTER`, or a test's own limit for its thread.
+fn lost_after() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(d) = LOST_AFTER_TEST.with(|c| c.get()) {
+        return d;
+    }
+    LOST_AFTER
+}
 
 impl Default for Chain {
     fn default() -> Self {
@@ -5128,7 +5164,7 @@ impl Chain {
         // Waited past `LOST_AFTER`, the answer is taken as lost: asked again with the reserve
         // copy (never a copy made here), when there is one (ISSUES #593, #749)
         if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
-            let lost = self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= LOST_AFTER);
+            let lost = self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= lost_after());
             if !lost {
                 return false;
             }

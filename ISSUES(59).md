@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 44 open, 12 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 42 open, 12 fixed in part, 5 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -12,7 +12,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 765 | Audio engine | Medium | From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) | Fixed | 2026-12-21 | 2026-12-21 |
-| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Open | 2026-12-21 |  |
+| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed | 2026-12-21 | 2026-12-21 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
 | 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Open | 2026-12-14 |  |
@@ -55,7 +55,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 764 | Tests and startup | Low | No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) | Open | 2026-12-21 |  |
 | 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Open | 2026-12-21 |  |
 | 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Open | 2026-12-21 |  |
-| 778 | Tests and startup | Low | #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms | Open | 2026-12-21 |  |
+| 778 | Tests and startup | Low | #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms | Fixed | 2026-12-21 | 2026-12-21 |
 | 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Open | 2026-12-21 |  |
 | 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
@@ -92,9 +92,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Refill the reserve off the audio thread (the builder or drop thread hands a copy back with the next answer, or the interface tops it up each frame as it does the spares). **Test:** two losses in a row: the third request is still made and an answer taken, with no copy on the audio thread.
 
-### - [ ] 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
+### - [x] 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.49: `peakcache::Stamp` is now (size, change time, a fingerprint of the file's first and last 64 KB) and is None when the change time can't be read, so nothing is saved then; `peaks_for_since` saves the overview only when the stamp after the decode equals the one before (src/peakcache.rs). A same-length rewrite within one time tick changes the fingerprint and is no longer saved under the new file's identity. Test: `issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview` gained a case that rewrites the file at the same length and puts its change time back: nothing is saved; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the fingerprint left out of the stamp (always 0) the test fails at "nothing is saved for the file rewritten within one tick"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1)
 
 `src/peakcache.rs:275`: `Stamp` is only (length, mtime). On FAT32/exFAT (2 s ticks), many SMB shares, or where `modified()` fails (both stamps `None`), a same-length rewrite during the decode compares equal, and `store` saves the old audio's overview under the new file's identity: later opens show the wrong waveform.
@@ -575,9 +577,11 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Send other instances' answers to `drop_later` again, or use a preallocated buffer, and keep the drain out of the production path and counted regions. **Test:** item295 passes 50 runs after a Harness test leaves an answer queued.
 
-### - [ ] 778. #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms (Low)
+### - [x] 778. #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.49: the rebuild tests (#593, #749, #765) send their requests to an effect builder of their own thread (`dsp::use_own_builder`, test-only; `effect_builder()` returns it on that thread), so another thread's `ChainCache::take_built` can't take their answers; #749's first part is measured against a test-only limit of 60 s (`dsp::LOST_AFTER_TEST`, read through `lost_after()`), so a pause of the test's thread can't pass it. The tests now run beside an `AnswerThief` thread that takes and drops their instance's answers from the shared queue, and #749's 200-call loop holds a 600 ms pause; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with `use_own_builder` doing nothing, #749 fails at "the late answer is taken" and #765 at "(the answer came, and was lost)"; with the test limit ignored, #749 fails at "call 100: not asked again while the answer is only late". With the fix: the three tests passed 50 runs beside `issue412_revert_brings_back_the_sample_type` and 50 beside `played_automation_stays_in_its_range` (4 test threads), 0 failures.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the tests of #749 (0.36.29)
 
 `src/tests_review.rs:5863`: only `take_built_for` callers keep other instances' answers; a Harness frame on another thread takes and drops them through `ChainCache::take_built`, so `take_all` returns (0,0); and a preemption over `LOST_AFTER` during the 200-call loop fails "not asked again while the answer is only late".

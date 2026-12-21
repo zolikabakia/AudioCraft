@@ -156,7 +156,8 @@ fn issue663_a_non_finite_sample_shows_zoomed_out() {
 
 /// ISSUES #653: audio decoded from a file that was then rewritten (same length) before its
 /// overview was saved: nothing is saved for the rewritten file, so it never opens with the old
-/// waveform; a file left alone is saved as before.
+/// waveform; a file left alone is saved as before. ISSUES #766: also when the rewrite keeps the
+/// change time.
 #[test]
 fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
     struct Restore;
@@ -185,6 +186,18 @@ fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
     crate::audio::save_wav(&g, &first, 16, false).unwrap();
     let _ = peaks_for_since(&g, &first, stamp(&g));
     assert!(load(&g, &first).is_some(), "a file left alone is saved");
+    // ISSUES #766: rewritten at the same length within the same time tick (its change time
+    // the same, as on FAT32 or a coarse network share): nothing is saved either
+    let h = dir.join("tick.wav");
+    crate::audio::save_wav(&h, &first, 16, false).unwrap();
+    let before = stamp(&h);
+    let then = std::fs::metadata(&h).unwrap().modified().unwrap();
+    crate::audio::save_wav(&h, &second, 16, false).unwrap();
+    std::fs::OpenOptions::new().append(true).open(&h).unwrap().set_modified(then).unwrap();
+    assert_eq!(std::fs::metadata(&h).unwrap().modified().unwrap(), then, "(the same change time)");
+    assert_eq!(std::fs::metadata(&h).unwrap().len(), before.unwrap().0, "(the same length)");
+    let _ = peaks_for_since(&h, &first, before);
+    assert!(load(&h, &first).is_none(), "nothing is saved for the file rewritten within one tick");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -252,12 +265,31 @@ pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
     peaks_for_since(path, data, stamp(path))
 }
 
-/// A file's size and last change, read before it is decoded.
-pub type Stamp = Option<(u64, Option<std::time::SystemTime>)>;
+/// A file's size, last change and a fingerprint of its ends, read before it is decoded. None
+/// when any of them can't be read (then nothing is saved). The time alone missed a same-length
+/// rewrite within one tick of it (2 s on FAT32 and exFAT, coarse on some network shares), and a
+/// file whose time can't be read compared equal to itself rewritten (ISSUES #766).
+pub type Stamp = Option<(u64, std::time::SystemTime, u64)>;
+
+/// How much of each end of the file the stamp's fingerprint reads.
+const STAMP_ENDS: u64 = 64 * 1024;
 
 /// `path`'s `Stamp` now.
 pub fn stamp(path: &Path) -> Stamp {
-    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+    use std::hash::Hasher;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    let (len, modified) = (meta.len(), meta.modified().ok()?);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut buf = Vec::with_capacity(STAMP_ENDS as usize);
+    for at in [0, len.saturating_sub(STAMP_ENDS)] {
+        buf.clear();
+        f.seek(SeekFrom::Start(at)).ok()?;
+        (&mut f).take(STAMP_ENDS).read_to_end(&mut buf).ok()?;
+        h.write(&buf);
+    }
+    Some((len, modified, h.finish()))
 }
 
 /// `peaks_for` for audio decoded from `path` when it had stamp `before`: the overview is saved

@@ -5809,6 +5809,40 @@ fn issue618_clipboard_chords_keep_all_their_keys() {
     assert!(!there(&h), "Shift+Delete removes the clip");
 }
 
+/// For the rebuild tests: another thread that takes instance `uid`'s answers off the effect
+/// builder's shared queue and drops them (others' are kept for their takers), as a Harness
+/// frame's `ChainCache::take_built` on another thread does; it stops when dropped (ISSUES #778).
+struct AnswerThief {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl AnswerThief {
+    fn start(uid: u64) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let thread = std::thread::spawn(move || {
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::dsp::take_built_for(uid, |_, eff, p| {
+                    crate::dsp::drop_later(p);
+                    crate::dsp::drop_effect_later(eff);
+                });
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        });
+        AnswerThief { stop, thread: Some(thread) }
+    }
+}
+
+impl Drop for AnswerThief {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// ISSUES #593: a list effect's rebuild whose answer never reaches the chain (taken from the
 /// queue by another cache, as a scrub's temporary one can) is asked again after a while, so its
 /// automation moves the sound again; before that it waits, copying nothing. "A while" is time
@@ -5820,6 +5854,10 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
     let slot = EffectSlot::new(ge.clone());
     let uid = slot.uid;
+    // a builder of this test's own, while another thread takes this instance's answers off the
+    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
+    crate::dsp::use_own_builder();
+    let _thief = AnswerThief::start(uid);
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
     e.set_auto_param("gains.2", 2.0);
@@ -5866,6 +5904,10 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
     let slot = EffectSlot::new(ge.clone());
     let uid = slot.uid;
+    // a builder of this test's own, while another thread takes this instance's answers off the
+    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
+    crate::dsp::use_own_builder();
+    let _thief = AnswerThief::start(uid);
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
     let take_all = |chain: &mut Chain, want: usize| {
@@ -5903,16 +5945,23 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
         }
         (taken, refused)
     };
-    // late, within the limit: 200 calls (two lanes on 32-frame blocks), nothing asked again
+    // late, within the limit: 200 calls (two lanes on 32-frame blocks), nothing asked again.
+    // Measured against a long limit of this test's own, so a pause of the test's thread (here
+    // one of 600 ms, more than the real limit) can't pass it (ISSUES #778)
+    crate::dsp::LOST_AFTER_TEST.with(|c| c.set(Some(std::time::Duration::from_secs(60))));
     e.set_auto_param("gains.2", 2.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
     for k in 0..200 {
+        if k == 100 {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
         e.set_auto_param("gains.2", 2.0 + k as f32 * 0.01);
         let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
         assert!(!sent, "call {k}: not asked again while the answer is only late");
         assert_eq!(n, 0, "call {k}: no copy made here");
     }
     assert_eq!(take_all(&mut chain, 1), (1, 0), "the late answer is taken");
+    crate::dsp::LOST_AFTER_TEST.with(|c| c.set(None));
     // past the limit: asked again with the reserve copy, and both answers are taken
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
     std::thread::sleep(std::time::Duration::from_millis(600));
@@ -5933,6 +5982,10 @@ fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
     let slot = EffectSlot::new(ge.clone());
     let uid = slot.uid;
+    // a builder of this test's own, while another thread takes this instance's answers off the
+    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
+    crate::dsp::use_own_builder();
+    let _thief = AnswerThief::start(uid);
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
     let free = |eff: Effect, p: Box<dyn crate::dsp::Processor>| {
