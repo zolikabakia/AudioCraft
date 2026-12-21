@@ -8577,6 +8577,26 @@ fn issue412_revert_brings_back_the_sample_type() {
     let f = h.app.file(id).unwrap();
     assert!(f.dirty() && f.history.last().map(|s| s.0.as_str()) == Some("Fade In"), "the edit made meanwhile stays");
     assert!(h.app.status.contains("dropped"), "{}", h.app.status);
+    // a Save while the saved file is read: the revert is dropped (it marked the old audio as
+    // saved, and the next Save wrote it over the edits; ISSUES #770)
+    h.app.exec("file.revert", &ctx).expect("reverting");
+    h.app.exec("file.save", &ctx).expect("saved");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.revert_job.is_none());
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Fade In"), "the saved edit is what the file shows");
+    assert!(!f.dirty(), "and it is the saved state");
+    assert!(h.app.status.contains("dropped"), "{}", h.app.status);
+    // a marker added while it reads: kept, and the revert dropped with a message (ISSUES #771)
+    h.app.file_mut(id).unwrap().push("Amplify", data.clone());
+    h.app.exec("file.revert", &ctx).expect("reverting");
+    let markers = h.app.file(id).unwrap().markers.len();
+    h.app.exec("marker.add", &ctx).expect("a marker added");
+    assert_eq!(h.app.file(id).unwrap().markers.len(), markers + 1, "(the marker is there)");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.revert_job.is_none());
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.markers.len(), markers + 1, "the marker added meanwhile stays");
+    assert_eq!(f.history.last().map(|s| s.0.as_str()), Some("Amplify"), "and the audio is not reverted");
+    assert!(h.app.status.contains("dropped"), "{}", h.app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

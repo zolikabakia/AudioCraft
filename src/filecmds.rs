@@ -794,8 +794,8 @@ impl App {
     /// Revert to Saved's audio, when it has arrived: put in place with the disk's sample type
     /// and the saved markers, unless the file was edited (or closed) since the revert began.
     pub fn poll_revert(&mut self, ctx: &egui::Context) {
-        let Some((_, _, _, rx)) = &self.extra.revert_job else { return };
-        let answer = match rx.try_recv() {
+        let Some(job) = &self.extra.revert_job else { return };
+        let answer = match job.answer.try_recv() {
             Ok(a) => a,
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -803,7 +803,7 @@ impl App {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("The saved file could not be read.".into()),
         };
-        let Some((id, version, saved_markers, _)) = self.extra.revert_job.take() else { return };
+        let Some(job) = self.extra.revert_job.take() else { return };
         let lf = match answer {
             Ok(lf) => lf,
             Err(e) => {
@@ -811,8 +811,16 @@ impl App {
                 return;
             }
         };
-        let Some(f) = self.file_mut(id) else { return };
-        if f.version != version {
+        let Some(f) = self.file_mut(job.id) else { return };
+        // anything changed while it was read stays: an edit, a Save or Save As (the old audio
+        // was marked saved and the next Save wrote it over the edits; ISSUES #770), a marker or
+        // the save format (thrown away without a word; ISSUES #771)
+        let changed = f.version != job.version
+            || f.saved_pos != job.saved_pos
+            || f.path != job.path
+            || f.markers != job.markers
+            || (f.bits, f.float) != job.format;
+        if changed {
             self.status = "Revert to Saved was dropped: the file was edited meanwhile".into();
             return;
         }
@@ -820,7 +828,7 @@ impl App {
         // looked saved after Revert, and the next Save wrote float)
         f.keep_fmt();
         (f.bits, f.float) = (lf.bits, lf.float);
-        if let Some(m) = saved_markers {
+        if let Some(m) = job.saved_markers {
             f.markers = m;
         }
         f.partial_read = lf.partial.is_some();
@@ -1342,7 +1350,15 @@ impl App {
                 }
                 // the markers the saved state had (what the file on disk holds)
                 let saved_markers = f.saved_pos.and_then(|s| f.marker_hist.get(s).cloned());
-                let (id, version) = (f.id, f.version);
+                let snapshot = crate::extras::RevertJobStart {
+                    id: f.id,
+                    version: f.version,
+                    saved_pos: f.saved_pos,
+                    path: f.path.clone(),
+                    markers: f.markers.clone(),
+                    format: (f.bits, f.float),
+                    saved_markers,
+                };
                 // read on a worker, put in place by `poll_revert` when it arrives: decoded here,
                 // a long file froze the window (ISSUES #412)
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -1354,7 +1370,7 @@ impl App {
                     }
                 })
                 .map_err(|e| format!("Could not start reading the saved file: {e}"))?;
-                self.extra.revert_job = Some((id, version, saved_markers, rx));
+                self.extra.revert_job = Some(snapshot.with_answer(rx));
                 self.status = "Reverting to the saved file...".into();
             }
             "file.reveal" => {

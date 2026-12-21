@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 47 open, 12 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 45 open, 12 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -30,8 +30,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 770 | Files: open, import, export | Medium | A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk | Open | 2026-12-21 |  |
-| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Open | 2026-12-21 |  |
+| 770 | Files: open, import, export | Medium | A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk | Fixed | 2026-12-21 | 2026-12-21 |
+| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Fixed | 2026-12-21 | 2026-12-21 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -265,18 +265,22 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
-### - [ ] 770. A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk (Medium)
+### - [x] 770. A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.47: Revert to Saved now keeps a snapshot of the file's state when it starts (edit version, saved point, path, markers, save format) in `RevertJob` (src/extras.rs); `poll_revert` (src/filecmds.rs) drops the read result with the status "Revert to Saved was dropped: the file was edited meanwhile" when any of them changed, so a Save or Save As made during the read is never marked as the old audio. Test: `issue412_revert_brings_back_the_sample_type` (src/tests_review.rs) gained a case that saves while the revert reads and checks the saved edit stays, the file is not dirty and the status says dropped; every earlier check kept.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the saved-point and path compare taken out of `poll_revert` the test fails at "the saved edit is what the file shows"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
 
 `src/filecmds.rs:811`: `poll_revert` checks only `f.version`; Save and Save As change neither the version nor anything else it compares, so a revert read before the save pushes the old audio and sets `saved_pos = hist_pos`. Case: edit a long file, Revert, Ctrl+S while it decodes (or an MCP file.save right after file.revert): the editor shows the pre-edit audio as saved while the disk holds the edits; no prompt on close, and the next edit plus Save writes the old audio over them.
 
 **Fix:** Put the path and `saved_pos` (or a save counter) in `RevertJob` and drop the result if either changed, or refuse Save/Save As while `revert_job` is set. **Test:** start a revert, save, then let the revert land: the edits stay and are not marked as the old state.
 
-### - [ ] 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
+### - [x] 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.47: the revert snapshot also holds the markers and the save format (bits, float); when either changed during the read, the result is dropped and the status line says so ("Revert to Saved was dropped: the file was edited meanwhile") instead of throwing the change away quietly. Test: `issue412_revert_brings_back_the_sample_type` gained a case that adds a marker while the revert reads and checks the marker stays, the edit stays and the status says dropped.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: with the markers compare taken out of `poll_revert` the test fails at "the marker added meanwhile stays"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
 
 `src/filecmds.rs:819`: only data changes bump `f.version`; `add_marker`, marker edits and `choose_format` don't, so `poll_revert` overwrites `f.markers` and `bits`/`float` and says "Reverted to the saved file".

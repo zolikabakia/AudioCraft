@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.47 (2026-12-21)
+
+### Fixed
+- **Revert to Saved** is dropped, with a note on the status line, when the file is saved, saved
+  under another name, given a marker or a different save format while the saved file is read, so
+  a later Save can no longer overwrite your edits with the old audio (ISSUES #770, #771).
+
 ## 0.36.46 (2026-12-21)
 
 ### Fixed
