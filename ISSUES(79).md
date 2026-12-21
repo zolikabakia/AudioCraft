@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 36 open, 13 fixed in part, 30 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 35 open, 13 fixed in part, 31 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -34,7 +34,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
-| 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Open | 2026-12-08 |  |
+| 364 | Effects and plug-ins | Low | Rack effect windows copy the slot and take the engine lock every frame for every effect | Fixed | 2026-12-08 | 2026-12-21 |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 754 | Effects and plug-ins | High | A DeHummer with a huge Harmonics value from a preset or session file can abort AudioCraft on one allocation | Fixed | 2026-12-20 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -336,9 +336,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
 
-### - [ ] 364. Rack effect windows copy the slot and take the engine lock every frame for every effect (Low)
+### - [x] 364. Rack effect windows copy the slot and take the engine lock every frame for every effect (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.41: a Rack Effect window looks up its playing instance (`with_live_proc`, which copies the slot and takes the engine's lock) only for effects with readings (`fx3::has_readings`: the Loudness Meters, Automatic Pitch Correction). Test: `issue364_only_meter_windows_look_up_the_playing_instance` (a test-only count of look-ups: a Convolution Reverb window makes none over five frames, a Loudness Meter window one each frame)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the gate removed → the test fails at "a reverb's window looks up nothing"
 - **Found:** 2026-12-08, commit `6557d8fc` (medium `/code-review` of the sixth fix batch, 0.25.4-0.25.8)
 - **Re-checked:** 2026-12-14, still present (rack.rs:974) (max review of 78cddadd..de21ae5e)
 

@@ -1011,8 +1011,14 @@ impl App {
                         });
                         ui.separator();
                     }
-                // a meter's window shows its own playing instance (REVIEW item 130)
-                let shown = self.with_live_proc(t, i, false, |p| crate::fx3::readings_of(p.as_ref())).flatten();
+                // a meter's window shows its own playing instance (REVIEW item 130); only an effect
+                // with readings looks it up: every window copied its slot (a convolution reverb's
+                // impulse response too) and took the engine's lock each frame (ISSUES #364)
+                let shown = if crate::fx3::has_readings(&s.effect) {
+                    self.with_live_proc(t, i, false, |p| crate::fx3::readings_of(p.as_ref())).flatten()
+                } else {
+                    None
+                };
                 crate::fx3::show_readings(shown);
                 egui::ScrollArea::vertical()
                     .max_height(520.0)

@@ -183,6 +183,8 @@ impl App {
         sync: bool,
         f: impl FnOnce(&mut Box<dyn crate::dsp::Processor>) -> R,
     ) -> Option<R> {
+        #[cfg(test)]
+        LIVE_LOOKUPS.with(|c| c.set(c.get() + 1));
         let (which, nth, s) = self.live_place(t, slot, sync)?;
         let mut e = self.engine.lock();
         let chain = e.live_chain(which)?;
@@ -1670,4 +1672,11 @@ mod tests {
         assert!(OpenEditor::open("vst3:00000000000000000000000000000000", &[], None).is_err());
         assert!(native::editor_windows().is_empty() || native::SUPPORTED);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Looks at a playing instance made on this thread (each copies the slot and takes the
+    /// engine's lock; the tests count them, ISSUES #364).
+    pub static LIVE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

@@ -65,6 +65,12 @@ pub fn show_readings(r: Option<std::sync::Arc<Readings>>) {
 }
 
 /// The readings of a playing Loudness Meter or Automatic Pitch Correction.
+/// Whether effect `e`'s processor has readings to show (the Loudness Meters, Automatic Pitch
+/// Correction): only their windows look up the playing instance (ISSUES #364).
+pub fn has_readings(e: &crate::dsp::Effect) -> bool {
+    matches!(e, crate::dsp::Effect::LoudnessMeter { .. } | crate::dsp::Effect::AutoPitch { .. })
+}
+
 pub fn readings_of(p: &dyn Processor) -> Option<std::sync::Arc<Readings>> {
     let any = p.as_any();
     any.downcast_ref::<LoudnessMeter>()

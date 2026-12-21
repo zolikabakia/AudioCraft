@@ -9,6 +9,12 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.41 (2026-12-21)
+
+### Fixed
+- **Rack Effect windows** of effects without meters (a Convolution Reverb, say) no longer copy
+  the effect and lock the audio engine on every frame (ISSUES #364).
+
 ## 0.36.40 (2026-12-21)
 
 ### Fixed

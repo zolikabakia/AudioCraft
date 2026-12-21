@@ -2311,6 +2311,28 @@ fn issue431_a_folder_that_failed_is_read_again() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// ISSUES #364: a Rack Effect window of an effect without readings (a Convolution Reverb, with
+/// its impulse response) looks up no playing instance on its frames (each look copied the slot
+/// and took the engine's lock); a Loudness Meter's window still does, for its readings.
+#[test]
+fn issue364_only_meter_windows_look_up_the_playing_instance() {
+    use crate::dsp::Effect;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let t = crate::rack::RackTarget::File(id);
+    let find = |n: &str| Effect::all_defaults().into_iter().find(|e| e.name() == n).expect(n);
+    let looks = |h: &mut crate::tests_app::Harness, e: Effect| {
+        h.app.file_mut(id).unwrap().rack = vec![crate::dsp::EffectSlot::new(e)];
+        h.app.rack_window = Some((t, 0));
+        h.frames(1);
+        let before = crate::plugdock::LIVE_LOOKUPS.with(|c| c.get());
+        h.frames(5);
+        crate::plugdock::LIVE_LOOKUPS.with(|c| c.get()) - before
+    };
+    assert_eq!(looks(&mut h, find("Convolution Reverb")), 0, "a reverb's window looks up nothing");
+    assert!(looks(&mut h, find("Loudness Meter")) >= 5, "a meter's window looks up its instance each frame");
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]
