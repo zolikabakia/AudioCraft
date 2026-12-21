@@ -2419,7 +2419,7 @@ fn item310_stale_builds_are_not_taken() {
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     // never asked for, and at another rate
     let p = slot.effect.make(44100.0);
-    assert!(chain.take_built(BuildTag { uid, rate: 44100.0, seq: 7 }, slot.effect.clone(), p).is_err());
+    assert!(chain.take_built(BuildTag { uid, rate: 44100.0, seq: 7, refill: false }, slot.effect.clone(), p).is_err());
     // asked for, then the rack changed on the interface: the answer is old
     crate::dsp::start_effect_builder();
     let mut e = slot.effect.clone();
@@ -5873,9 +5873,18 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
         let start = std::time::Instant::now();
         while taken + refused < want && start.elapsed() < std::time::Duration::from_secs(10) {
             crate::dsp::take_built_for(uid, |tag, eff, p| {
-                if tag.uid != uid {
-                    crate::dsp::drop_later(p);
-                    crate::dsp::drop_effect_later(eff);
+                // (a reserve copy the request asked back, ISSUES #765, is not an answer: the
+                // chain files it, and it is not counted)
+                if tag.uid != uid || tag.refill {
+                    if tag.uid == uid {
+                        let _ = chain.take_built(tag, eff, p).map(crate::dsp::drop_later).map_err(|(eff, p)| {
+                            crate::dsp::drop_later(p);
+                            crate::dsp::drop_effect_later(eff);
+                        });
+                    } else {
+                        crate::dsp::drop_later(p);
+                        crate::dsp::drop_effect_later(eff);
+                    }
                     return;
                 }
                 match chain.take_built(tag, eff, p) {
@@ -5912,6 +5921,76 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
     assert!(sent, "asked again after the limit");
     assert_eq!(n, 0, "the request made again copies nothing here ({n} allocations)");
     assert_eq!(take_all(&mut chain, 2), (2, 0), "the replaced request's answer and the new one's are both taken");
+}
+
+/// ISSUES #765: a list effect's reserve copy, taken by the request made again after a lost
+/// answer, is refilled by the builder (a copy made on its thread), so a second loss is asked
+/// again too: the lane never freezes, and nothing is copied on the audio thread.
+#[test]
+fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge.clone());
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    let free = |eff: Effect, p: Box<dyn crate::dsp::Processor>| {
+        crate::dsp::drop_later(p);
+        crate::dsp::drop_effect_later(eff);
+    };
+    // an answer (and anything with it) taken off the queue by another cache and dropped
+    let lose = |want: usize| {
+        let mut seen = 0;
+        let start = std::time::Instant::now();
+        while seen < want && start.elapsed() < std::time::Duration::from_secs(10) {
+            crate::dsp::take_built_for(uid, |tag, eff, p| {
+                seen += usize::from(!tag.refill);
+                free(eff, p);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(seen, want, "(the answer came, and was lost)");
+    };
+    // the chain takes what comes: (answers taken, reserve copies filed)
+    let take = |chain: &mut Chain, answers: usize, copies: usize| {
+        let (mut taken, mut filed) = (0, 0);
+        let start = std::time::Instant::now();
+        while (taken < answers || filed < copies) && start.elapsed() < std::time::Duration::from_secs(10) {
+            crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
+                Ok(old) => {
+                    taken += 1;
+                    crate::dsp::drop_later(old);
+                }
+                Err((eff, p)) => {
+                    filed += usize::from(tag.refill && !eff.holds_lists());
+                    free(eff, p);
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        (taken, filed)
+    };
+    // asked again past the time limit, with no copy made here
+    let ask_again = |chain: &mut Chain, e: &mut Effect, v: f32, what: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        e.set_auto_param("gains.2", v);
+        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, e, 48000.0));
+        assert!(sent, "{what}: asked again after the limit");
+        assert_eq!(n, 0, "{what}: the request made again copies nothing here ({n} allocations)");
+    };
+    // the first loss: asked again with the reserve, whose copy the builder sends back
+    e.set_auto_param("gains.2", 2.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
+    lose(1);
+    ask_again(&mut chain, &mut e, 3.0, "the first loss");
+    assert_eq!(take(&mut chain, 1, 1), (1, 1), "the answer is taken and the reserve refilled");
+    // the second loss: still asked again (the reserve was refilled), and its answer taken
+    e.set_auto_param("gains.2", 4.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
+    lose(1);
+    ask_again(&mut chain, &mut e, 5.0, "the second loss");
+    assert_eq!(take(&mut chain, 1, 1).0, 1, "the second loss's request is answered and taken");
 }
 
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
@@ -6503,7 +6582,7 @@ fn issue352_waiting_rebuild_requests_copy_nothing() {
         assert_eq!(n, 0, "a waiting request allocated {n} times");
     }
     // an outdated answer: its effect becomes the spare
-    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX, refill: false };
     let fresh = ge.make(48000.0);
     match chain.take_built(stale, ge.clone(), fresh) {
         Err((left, p)) => {
@@ -6799,7 +6878,7 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
     crate::dsp::start_effect_builder();
     assert!(chain.request_rebuild(uid, &wider, 48000.0), "sent");
     // an outdated answer of the old shape comes back
-    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX, refill: false };
     match chain.take_built(stale, eq.clone(), eq.make(48000.0)) {
         Err((left, p)) => {
             assert!(matches!(left, Effect::ParametricEq { .. }), "not kept as the spare: handed back to be freed");

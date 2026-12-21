@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.48 (2026-12-21)
+
+### Fixed
+- **Automating an EQ or curve effect during playback**: after a second lost rebuild (for example
+  two scrubs while it plays) the effect no longer stays stuck at its old settings for the rest of
+  playback; its spare copy is now refilled in the background (ISSUES #765).
+
 ## 0.36.47 (2026-12-21)
 
 ### Fixed

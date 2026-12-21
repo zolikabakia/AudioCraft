@@ -4631,6 +4631,11 @@ pub struct BuildTag {
     pub uid: u64,
     pub rate: f32,
     pub seq: u64,
+    /// On a request: also send back a copy of the settings for the slot's empty reserve, made
+    /// on the builder's thread. On an answer: this is that copy (its processor a stand-in), for
+    /// the reserve only. Without it the reserve, once a lost answer's request took it, stayed
+    /// empty and the next loss froze the lane (ISSUES #765).
+    pub refill: bool,
 }
 
 /// A fresh request number (never 0: 0 is "nothing asked").
@@ -4660,8 +4665,15 @@ pub fn start_effect_builder() {
                 for job in rx {
                     match job {
                         BuildJob::Build(tag, e) => {
+                            // the reserve's copy, made here: never on the audio thread (#765)
+                            let copy = tag.refill.then(|| e.clone());
                             let p = e.make(tag.rate);
-                            if done_tx.send((tag, e, p)).is_err() {
+                            if done_tx.send((BuildTag { refill: false, ..tag }, e, p)).is_err() {
+                                return;
+                            }
+                            if let Some(c) = copy
+                                && done_tx.send((BuildTag { seq: 0, ..tag }, c, Box::new(Gain { g: 1.0 }))).is_err()
+                            {
                                 return;
                             }
                         }
@@ -4823,7 +4835,8 @@ pub struct Chain {
     /// outdated too and a moving lane froze the effect (ISSUES #749).
     replaced: Vec<u64>,
     /// Per slot with lists: a second copy made on the interface thread, which a request made
-    /// again after a lost answer carries (no copy made on the audio thread; ISSUES #749).
+    /// again after a lost answer carries (no copy made on the audio thread; ISSUES #749). Once
+    /// taken, the builder sends a copy back to refill it (`BuildTag::refill`, ISSUES #765).
     reserves: Vec<Option<Effect>>,
 }
 
@@ -4914,6 +4927,19 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == tag.uid) else {
             return Err((e, fresh));
         };
+        // a copy for the reserve (asked for when it was empty; ISSUES #765): kept when it still
+        // fits and the reserve is still empty, never taken as an answer
+        if tag.refill {
+            let fits = e.holds_lists() && e.same_shape(&self.slots[i].effect);
+            if let Some(r) = self.reserves.get_mut(i)
+                && fits
+                && r.is_none()
+            {
+                *r = Some(e);
+                return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
+            }
+            return Err((e, fresh));
+        }
         // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
         // older answer's effect becomes the spare, so the next request needs no copy (#352)
         // the answer to the latest request, or to the one it replaced (still out when the latest
@@ -5126,7 +5152,10 @@ impl Chain {
             drop_effect_later(msg);
             return false;
         };
-        let tag = BuildTag { uid, rate, seq: next_build_seq() };
+        // an empty reserve (a lost answer's request took it, or its copy was lost) is refilled
+        // by the builder, which sends a copy back with the answer (ISSUES #765)
+        let refill = self.reserves.get(i).is_some_and(|r| r.is_none()) && e.holds_lists();
+        let tag = BuildTag { uid, rate, seq: next_build_seq(), refill };
         match send_build(tag, msg) {
             Ok(()) => {
                 // the request still out is replaced, not forgotten: its answer is still taken
