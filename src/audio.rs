@@ -558,6 +558,9 @@ pub const PEAK_BUCKET: u32 = 64;
 pub const PEAK_FANOUT: u16 = 16;
 /// Frames per part of an overview built on several threads (about 87 s at 48 kHz).
 pub const PEAK_PART: usize = 1 << 22;
+/// The shortest part a wide file's overview is built in (a whole number of every level's buckets
+/// up to 16,384 frames each).
+pub const PEAK_MIN_PART: usize = 1 << 18;
 /// Channels per part: craft's overview holds no more.
 pub const PEAK_CHANNELS: usize = craft_audio::peak_file::MAX_CHANNELS as usize;
 
@@ -620,13 +623,19 @@ impl Peaks {
         });
     }
 
-    /// The overview of `d`; a long one in parts of `PEAK_PART` frames.
+    /// The overview of `d`; a long or wide one in parts (`PEAK_PART` frames for mono, shorter for
+    /// more channels, at least `PEAK_MIN_PART`).
     pub fn build(d: &AudioData) -> Peaks {
         let n = d.frames();
-        if n < PEAK_PART * 2 {
+        // by samples (frames x channels), not frames: an 8-channel 2:50 file went through one
+        // pass on one thread after every edit, from the window's thread (ISSUES #660). A wider
+        // file gets shorter parts, so the parts spread over the cores whatever its channels.
+        let chans = d.channels().max(1);
+        if n.saturating_mul(chans) < PEAK_PART * 2 {
             return Self::build_whole(d);
         }
-        Self::build_parts(d, &(0..n).step_by(PEAK_PART).collect::<Vec<_>>())
+        let part = (PEAK_PART >> chans.next_power_of_two().trailing_zeros()).max(PEAK_MIN_PART);
+        Self::build_parts(d, &(0..n).step_by(part).collect::<Vec<_>>())
     }
 
     /// The overview of `d` in one part per channel group, the one the media cache saves (when

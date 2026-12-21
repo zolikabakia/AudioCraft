@@ -9,6 +9,13 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.46 (2026-12-21)
+
+### Fixed
+- **Editing a file with many channels**: its waveform overview is rebuilt in parts on all the
+  processor's cores instead of one long pass on one, so the window waits much less after each
+  edit (ISSUES #660).
+
 ## 0.36.45 (2026-12-21)
 
 ### Fixed

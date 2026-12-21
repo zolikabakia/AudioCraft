@@ -2382,6 +2382,32 @@ fn issue446_a_panel_dropped_into_a_later_float_joins_it() {
     );
 }
 
+/// ISSUES #660: a wide file shorter than two parts of frames (8 channels here, as long as about
+/// 25 s at 48 kHz) has its overview built in parts, which run on several threads, not in one pass
+/// on one thread after every edit; the parts read the same as the samples everywhere.
+#[test]
+fn issue660_a_wide_files_overview_is_built_in_parts() {
+    let n = 1_200_000usize;
+    assert!(n < crate::audio::PEAK_PART * 2, "(shorter than two parts of frames: one pass before)");
+    let ch: Vec<Vec<f32>> = (0..8).map(|c| (0..n).map(|i| (((i * (c + 3)) % 997) as f32 / 997.0 - 0.5) * 0.8).collect()).collect();
+    let mut d = AudioData { rate: 48_000, ch };
+    d.ch[5][777_777] = 0.99;
+    d.ch[2][300_001] = -0.99;
+    let p = crate::audio::Peaks::build(&d);
+    assert!(p.whole().is_none(), "built in parts");
+    assert!(p.covers(&d), "(the parts cover the audio)");
+    let brute = |c: usize, a: usize, b: usize| {
+        let s = &d.ch[c][a..b];
+        (s.iter().copied().fold(f32::MAX, f32::min), s.iter().copied().fold(f32::MIN, f32::max))
+    };
+    let edge = crate::audio::PEAK_MIN_PART * 2;
+    for (c, a, b) in [(5, 0, n), (2, 0, n), (5, 777_000, 778_000), (0, edge - 5_000, edge + 5_000), (7, 1_000, 1_199_000), (3, 524_287, 524_289 + 70_000)] {
+        let (lo, hi) = p.range(&d, c, a, b).expect("a range");
+        let (blo, bhi) = brute(c, a, b);
+        assert!((lo - blo).abs() < 1e-6 && (hi - bhi).abs() < 1e-6, "channel {c} {a}..{b}: {lo} {hi} against {blo} {bhi}");
+    }
+}
+
 /// REVIEW item 310: a built processor for another rate, or for a request made before a change,
 /// is not taken.
 #[test]

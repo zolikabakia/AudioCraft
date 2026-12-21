@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 31 open, 11 fixed in part, 37 fixed and not verified yet).
+**On 2026-12-21: 79 open issues** (1 High, 8 Medium, 70 Low; 30 open, 11 fixed in part, 38 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,7 +11,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 653 | Audio engine | Low | The peak cache can pair an old waveform with a file rewritten while it was opening | Fixed | 2026-12-14 | 2026-12-21 |
-| 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Open | 2026-12-14 |  |
+| 660 | Audio engine | Low | After an edit, files up to about three minutes rebuild their overview on one thread on the window thread | Fixed | 2026-12-14 | 2026-12-21 |
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 749 | Audio engine | Medium | #593's re-ask counts calls, not time, copies the effect on the audio thread, and can freeze a moving list effect's automation | Fixed | 2026-12-20 | 2026-12-20 |
 | 346 | Security and network | Low | If the window can't open, files handed over during startup are lost and the record stays | Fixed | 2026-12-08 | 2026-12-21 |
@@ -103,9 +103,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Take the `SourceIdentity` in the import worker before decoding, and store only if it still matches after building. **Test:** A test hook that rewrites the file between decode and store: nothing is stored.
 
-### - [ ] 660. After an edit, files up to about three minutes rebuild their overview on one thread on the window thread (Low)
+### - [x] 660. After an edit, files up to about three minutes rebuild their overview on one thread on the window thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-21, 0.36.46: `Peaks::build` decides by samples (frames x channels), not frames, and gives a wider file proportionally shorter parts (at least `PEAK_MIN_PART`), so an 8-channel 2:50 file is built in about 16 parts on the cores instead of one pass on one thread. The rebuild after an edit still starts on the window's thread (it waits for the parts): built in the background, the waveform would meanwhile be drawn from the raw samples, which is slower than the build for a long file. Test: `issue660_a_wide_files_overview_is_built_in_parts` (an 8-channel file under the old frame limit: built in parts, and every range read matches the samples)
+- **Note:** 2026-12-21: the fixer's own check, not a validation: mutation: the old frames-only limit → the test fails at "built in parts"
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 1, audio engine)
 
 `src/audio.rs:503`, `:535`-`:544`: `Peaks::build` builds anything under 2 x `PEAK_PART` (8.4 M frames, about 175 s at 48 kHz, whatever the channel count) in one craft pass, on the UI thread after every edit (`refresh_peaks`); the base split over threads from about 44 s. Example: an effect on a 2:50 8-channel file runs about 65 M samples through the per-frame builder on the UI thread.
