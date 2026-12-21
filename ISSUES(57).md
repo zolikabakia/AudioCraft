@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 59 open issues** (0 High, 6 Medium, 53 Low; 36 open, 12 fixed in part, 11 fixed and not verified yet).
+**On 2026-12-21: 57 open issues** (0 High, 6 Medium, 51 Low; 40 open, 17 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,11 +11,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 765 | Audio engine | Medium | From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) | Fixed | 2026-12-21 | 2026-12-21 |
-| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed | 2026-12-21 | 2026-12-21 |
+| 765 | Audio engine | Medium | From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 781 | Audio engine | Medium | A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again | Open | 2026-12-21 |  |
+| 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 509 | Security and network | Low | A new start lets an unchecked process take the foreground | Open | 2026-12-09 |  |
-| 677 | Security and network | Low | The download's size cap doesn't stop a stream without a length on curl before 8.4 | Fixed | 2026-12-14 | 2026-12-21 |
 | 510 | Security and network | Low | A decoder probed for its version can fill memory | Fixed in part | 2026-12-09 | 2026-12-13 |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Open | 2026-12-21 |  |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Open | 2026-12-21 |  |
@@ -24,14 +25,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 649 | Files: open, import, export | Medium | M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look | Open | 2026-12-14 |  |
 | 659 | Files: open, import, export | Low | The MP3 Info/LAME frame uses a compact layout and leaves its CRCs at 0 (unconfirmed) | Open | 2026-12-14 |  |
 | 691 | Files: open, import, export | Low | A file declaring tens of millions of samples can make AudioCraft abort on allocation (unconfirmed) | Open | 2026-12-14 |  |
-| 692 | Files: open, import, export | Low | A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
-| 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed | 2026-12-14 | 2026-12-21 |
-| 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed | 2026-12-14 | 2026-12-21 |
+| 694 | Files: open, import, export | Low | After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) | Fixed in part | 2026-12-14 | 2026-12-21 |
+| 695 | Files: open, import, export | Low | Convert Preview to Rec.709 before a video's sound has arrived loses the sound | Fixed in part | 2026-12-14 | 2026-12-21 |
 | 701 | Files: open, import, export | Low | Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) | Open | 2026-12-14 |  |
 | 604 | Files: open, import, export | Low | Close Unused Media keeps files that undo steps use without saying so | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 770 | Files: open, import, export | Medium | A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk | Fixed | 2026-12-21 | 2026-12-21 |
-| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Fixed | 2026-12-21 | 2026-12-21 |
+| 771 | Files: open, import, export | Medium | Markers or the save format changed while a revert reads are thrown away without a word | Fixed in part | 2026-12-21 | 2026-12-21 |
+| 782 | Files: open, import, export | Low | Convert Preview after Save As (or closing) the video's sound imports the sound a second time | Open | 2026-12-21 |  |
+| 784 | Files: open, import, export | Low | A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker | Open | 2026-12-21 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 536 | Effects and plug-ins | Low | Switching the Graphic Phase Shifter from 360° to 180° doesn't count as a change | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
@@ -52,14 +53,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 753 | Tests and startup | Low | #409's test never checks the same file under another spelling (disk identity) | Fixed in part | 2026-12-20 | 2026-12-20 |
-| 764 | Tests and startup | Low | No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) | Fixed | 2026-12-21 | 2026-12-21 |
 | 776 | Tests and startup | Low | #440's relink race test can still check before the older import lands | Open | 2026-12-21 |  |
 | 777 | Tests and startup | Low | `take_built_for` allocates and makes the zero-allocation tests fail at random | Open | 2026-12-21 |  |
-| 778 | Tests and startup | Low | #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms | Fixed | 2026-12-21 | 2026-12-21 |
 | 779 | Tests and startup | Low | item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) | Open | 2026-12-21 |  |
 | 780 | Tests and startup | Low | The test-folder sweep keeps another run's folder whose name contains this run's process id (the rest of #466) | Open | 2026-12-21 |  |
 | 726 | Build and release | Low | The packaging scripts still write packages into the project's dist/ folder | Open | 2026-12-14 |  |
-| 583 | CI | Low | The cut fix list points to an artifact that holds the same cut list | Fixed | 2026-12-09 | 2026-12-21 |
 | 589 | CI | Low | The test suite runs only on Linux in CI, while most users install the Windows build | Open | 2026-12-09 |  |
 | 566 | Code quality | Low | `--bench` output names lose a dotted part, and the docs promise a mixdown row | Fixed in part | 2026-12-09 | 2026-12-20 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
@@ -70,7 +68,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (3: 1 Medium, 2 Low)
+## Audio engine (5: 2 Medium, 3 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -83,10 +81,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 765. From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #781
 - **Fixed:** 0.36.48: a request made while the slot's reserve is empty carries `BuildTag::refill`; the effect builder then sends a copy of the settings back after the answer (the copy made on its own thread, with a `Gain` stand-in as its processor), and `Chain::take_built` files that copy in the empty reserve (never taken as an answer). So the reserve a lost answer's request took is refilled, and every later loss is asked again too; nothing is copied on the audio thread (src/dsp.rs). Test: `issue765_a_second_lost_rebuild_answer_is_asked_again_too` (src/tests_review.rs): a GraphicEq rebuild's answer lost, asked again (no allocation) and taken with the reserve refilled, then a second answer lost: asked again (no allocation) and taken. #749's test counts the reserve copies apart from the answers, all its checks kept.
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with `refill` always false in `request_rebuild`, or the copy not filed in `Chain::take_built`, or the builder not making the copy, the test fails at "the answer is taken and the reserve refilled"; with that in-between check loosened and `refill` false, it fails at "the second loss: asked again after the limit" (the freeze); with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1); brought in by #749's fix (0.36.29), the #593 freeze back
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the refill request switched off the test fails (the copy refills the reserve); but the copy travels on the same answer queue, so losing both still freezes the lane: #781
 
 `src/dsp.rs:5108`: the lost path in `Chain::request_rebuild` takes `reserves[i]`; once used, `None => return false` refuses every block. Only `fill_spares` (an interface edit) or an answer arriving while the spare is already full (`dsp.rs:4948`) refills it, and after a loss the re-asked answer lands in the empty spare. Case: a GraphicEq with automated gain, two scrubs during playback (each scrub's temporary cache takes and drops an answer): after the second loss the EQ stays at its old settings for the rest of playback.
 
@@ -94,16 +93,37 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #783
 - **Fixed:** 0.36.49: `peakcache::Stamp` is now (size, change time, a fingerprint of the file's first and last 64 KB) and is None when the change time can't be read, so nothing is saved then; `peaks_for_since` saves the overview only when the stamp after the decode equals the one before (src/peakcache.rs). A same-length rewrite within one time tick changes the fingerprint and is no longer saved under the new file's identity. Test: `issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview` gained a case that rewrites the file at the same length and puts its change time back: nothing is saved; every earlier check kept.
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with the fingerprint left out of the stamp (always 0) the test fails at "nothing is saved for the file rewritten within one tick"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1)
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the fingerprint set to 0 the #653 test fails; a rewrite that changes only the middle of a long file is still missed: #783
 
 `src/peakcache.rs:275`: `Stamp` is only (length, mtime). On FAT32/exFAT (2 s ticks), many SMB shares, or where `modified()` fails (both stamps `None`), a same-length rewrite during the decode compares equal, and `store` saves the old audio's overview under the new file's identity: later opens show the wrong waveform.
 
 **Fix:** Compare the source identity (fingerprint of the file's ends) taken before and after the decode, not the mtime alone; save nothing when the time can't be read. **Test:** rewrite a file at the same length and the same mtime during the decode: nothing is saved.
 
-## Security and network (8: 8 Low)
+### - [ ] 781. A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 1); the rest of #765
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/dsp.rs:4679` / `src/dsp.rs:5173`: the builder sends the reserve's refill copy on the same answer queue right after the answer. Whatever drops the answer (a scrub's temporary ChainCache draining the queue) drops the copy too; the live chain then has neither spare nor reserve, `request_rebuild` returns false on every block after `LOST_AFTER`, and an automated EQ or curve lane stays frozen until the next interface edit.
+
+**Fix:** When the reserve and spare are both empty and the answer is lost, get a copy another way (a refill-only job to the builder, or the interface thread's `fill_spares` on its next update), never a clone on the audio thread. **Test:** the answer and its refill copy both taken by another thread: the lane is still rebuilt later.
+
+### - [ ] 783. #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #766
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/peakcache.rs:278`: an in-place edit of a long WAV (gain on 10 s in its middle, same header and length) within one FAT32/exFAT or network-share time tick leaves size, time and both ends the same; the old audio's peaks are saved for the new file and shown on every later open.
+
+**Fix:** Also hash a few blocks spread through the file (or the whole file when it is small). **Test:** rewrite only the middle at the same length and change time: nothing is saved.
+
+## Security and network (7: 7 Low)
 
 ### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
 
@@ -124,19 +144,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/instance.rs:160`-`:163`: `AllowSetForegroundWindow(pid)` runs with the record's pid before `ask` checks the proof; after a crash Windows may have reused the pid for another program, which then gets the right to take the focus at each double-click.
 
 **Fix:** call it only after `ask` returned true. **Test:** none (a Windows call; code review).
-
-### - [x] 677. The download's size cap doesn't stop a stream without a length on curl before 8.4 (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.51: the converter's download is followed by `follow_fetch` (src/converter.rs), which stops curl and fails with "The download was larger than the published size ... nothing was installed" once the file passes the build's pinned size, so a stream without a length (which curl before 8.4 doesn't cap) can't write on until the time limit; the part downloaded is removed by its `TempFile`. `ffmpeg::fetch_args` passes the pinned size as `--max-filesize` (1 GB when it isn't known). Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs) runs `download_with` with a stand-in fetch process that writes 64 KB on every poll (no program started): stopped after at most 3 chunks, the fetch killed, the part removed, nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size and 1 GB for an unknown size; every earlier check kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with the size stop removed from `follow_fetch` the #677 test fails at "stopped for its size" (the whole stream arrived and only the checksum refused it); with `fetch_args` back to a fixed 1 GB the #384 test fails at "capped at the pinned size"; with the fix both pass.
-- **Fixed:** 0.36.51: the converter's download loop is now `follow_fetch` (src/converter.rs), which stops the fetch (kill, then wait) once the file passes the build's pinned size and returns "The download was larger than the published size ... nothing was installed"; the half-download is removed by its temporary file. curl's `--max-filesize` is the pinned size (1 GB when unknown; `ffmpeg::fetch_args`). `follow_fetch` takes a `FetchProcess` (curl's `Child` for real), so the test starts no program. Test: `issue677_a_download_past_its_pinned_size_is_stopped` (src/converter.rs): through `download_with`, a stand-in that writes 64 KB per poll against a pinned 100 000 bytes is stopped within 3 chunks, killed, its file removed and nothing installed; one within its size is followed to its end. `issue384_downloads_have_size_and_time_limits` checks the cap is the pinned size; its checks kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with the size stop taken out of `follow_fetch` the test fails at "stopped for its size" (the stream ran to its end and failed the checksum instead); with `fetch_args` back at a fixed 1 GB, #384's test fails at "capped at the pinned size"; with the fix both pass.
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
-
-`src/converter.rs:443`: on curl older than 8.4 (Ubuntu 22.04 has 7.81, Debian 12 7.88) `--max-filesize` acts only when the server announces a length. The loop reads the file's size every 150 ms and knows the pinned size but never stops at it; a chunked redirect target can write until the hour is up.
-
-**Fix:** Kill curl once the file passes `b.size`, and pass `--max-filesize` as the pinned size. **Test:** A fake fetch that writes past the pinned size is stopped and nothing is installed.
 
 ### - [x] 510. A decoder probed for its version can fill memory (Low)
 
@@ -188,7 +195,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (0)
 
-## Files: open, import, export (11: 3 Medium, 8 Low)
+## Files: open, import, export (11: 2 Medium, 9 Low)
 
 ### - [ ] 649. M4A exports drop the Track tag and write the other tags where iTunes and TagLib don't look (Medium)
 
@@ -218,23 +225,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Read times and key flags from the store's tables instead of copying, iterate packets by index without boxing, call `audio::ensure_room` before large copies. **Test:** By reading, plus a count of allocations for a file of N samples.
 
-### - [x] 692. A video whose packets decode without ever giving a picture keeps its import busy a very long time (unconfirmed) (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.54: `Pictures::next_frame` (src/movie.rs) counts packets in a row that decode without giving a picture (`dry`, reset by a picture and by `seek_index`) and stops after `MAX_DRY` (256), so the probe and the thumbnails no longer read a whole track of frames never shown. A failed decode still counts as an error (64 in a row stop, as before). Cancel is not checked inside `next_frame`: the 256-packet stop bounds the loop instead. Test: `issue692_packets_without_pictures_are_given_up` (src/movie.rs): a stand-in decoder that takes every packet and gives no picture (test-only `Dec::Never`), with the limit at 8 for the test's thread: `next_frame` gives up after at most 10 of the fixture's 50 packets; a real H.264 track still gives every picture.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with the counter never counting (the old behaviour) the test fails at "given up after 8 packets without a picture, not at the end: 50 of 50 read"; with the fix it passes.
-- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
-
-`src/movie.rs:665` (`next_frame`) sets `errors = 0` on every Ok, including an Ok with no picture, so the 64-error stop never comes. `probe` (`video.rs:291`-`:294`, no cancel) then reads the whole track, and the over-90 s thumbnail path (`:384`-`:395`) reads from every key frame to the end. Example: a WebM of 100,000 VP9 frames all with show_frame=0.
-
-**Fix:** Also stop after N packets (say 256) without a picture, and check `cancel` inside the loop. **Test:** A stand-in decoder that never yields a frame: `next_frame` gives up after N packets.
-
 ### - [x] 694. After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #784
 - **Fixed:** the code change came with #688 (0.36.4): the stopped-playhead seeker (`FrameSeeker`) takes its movie from `video::shared_movie`, keyed by (path, size, modification time), so a video re-rendered in place is opened anew with its own index; the `OpenMovie` cache by path the issue names is gone. 0.36.53 adds the check at the seeker itself. Test: `issue694_the_seeker_reads_a_video_rerendered_in_place` (src/video.rs): a seeker shows a frame of clip.mp4 (H.264), the file is replaced in place by another render (AV1, another size), asked again: the frame equals the new file's own decode, not the old one's. A same-size rewrite within one time tick is still taken for the old file (as #766 was for overviews).
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with `shared_movie` keyed by the path alone (the bug as reported) the test fails at "the new render's frame, from its own index"; with the code as it is it passes.
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the movie cache keyed by the path alone the test fails; but the test clears `seeker.asked` by hand, which no import does, so the app still shows the old frame: #784
 
 `src/video.rs:764` (`OpenMovie`) keeps its cached movie whenever the path is the same, so the seeker keeps the old sample table: a shorter file gives no sharp frame, a longer one wrong pictures.
 
@@ -242,10 +239,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 695. Convert Preview to Rec.709 before a video's sound has arrived loses the sound (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #782
 - **Fixed:** 0.36.52: `convert_video_color` (src/extras.rs) restarts the import pictures-only only when the video's sound is open (`file_at` finds it and it isn't an Offline placeholder); before the sound has arrived it restarts the whole import with the colour conversion, so the sound is decoded and added (the Info handler keeps the converted preview). Test: `issue695_converting_the_preview_early_keeps_the_sound` (src/tests_review.rs): an import started, its size known and its sound not yet, `video.convert_color` run: the sound arrives labelled "Video" and the converted pictures come; run again with the sound open: no second copy and the converted pictures again.
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with Convert always pictures-only (the old code) the test fails at "the sound arrived"; with the fix it passes. Always restarting the whole import also passes (the second case can't tell it apart: the sound already open is only selected again, at the cost of a second decode).
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files (pre-existing))
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with Convert always pictures-only the test fails; the sound is looked up by the video's path, so after Save As a second copy is added: #782
 
 `src/video.rs:228`: the colour dialog opens on Info (`app.rs:2607`) and its Convert restarts the import as frames-only (`extras.rs:1078`-`:1082`); `VideoQueue::start` cancels the running job, `drain` drops its events by job id (`:262`), and the frames-only job never decodes sound (`:493`). The session gets the picture but no Video sound file.
 
@@ -279,27 +277,37 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
-### - [x] 770. A Revert to Saved that lands after a Save marks the old audio as saved, and the next Save overwrites the edits on disk (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.47: Revert to Saved now keeps a snapshot of the file's state when it starts (edit version, saved point, path, markers, save format) in `RevertJob` (src/extras.rs); `poll_revert` (src/filecmds.rs) drops the read result with the status "Revert to Saved was dropped: the file was edited meanwhile" when any of them changed, so a Save or Save As made during the read is never marked as the old audio. Test: `issue412_revert_brings_back_the_sample_type` (src/tests_review.rs) gained a case that saves while the revert reads and checks the saved edit stays, the file is not dirty and the status says dropped; every earlier check kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with the saved-point and path compare taken out of `poll_revert` the test fails at "the saved edit is what the file shows"; with the fix it passes.
-- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
-
-`src/filecmds.rs:811`: `poll_revert` checks only `f.version`; Save and Save As change neither the version nor anything else it compares, so a revert read before the save pushes the old audio and sets `saved_pos = hist_pos`. Case: edit a long file, Revert, Ctrl+S while it decodes (or an MCP file.save right after file.revert): the editor shows the pre-edit audio as saved while the disk holds the edits; no prompt on close, and the next edit plus Save writes the old audio over them.
-
-**Fix:** Put the path and `saved_pos` (or a save counter) in `RevertJob` and drop the result if either changed, or refuse Save/Save As while `revert_job` is set. **Test:** start a revert, save, then let the revert land: the edits stay and are not marked as the old state.
-
 ### - [x] 771. Markers or the save format changed while a revert reads are thrown away without a word (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part
 - **Fixed:** 0.36.47: the revert snapshot also holds the markers and the save format (bits, float); when either changed during the read, the result is dropped and the status line says so ("Revert to Saved was dropped: the file was edited meanwhile") instead of throwing the change away quietly. Test: `issue412_revert_brings_back_the_sample_type` gained a case that adds a marker while the revert reads and checks the marker stays, the edit stays and the status says dropped.
 - **Note:** 2026-12-21: the fixer's own check, not a validation: with the markers compare taken out of `poll_revert` the test fails at "the marker added meanwhile stays"; with the fix it passes.
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 4); brought in by #412's fix (0.36.44)
+- **Note:** 2026-12-21, validation (the review session, not the fixer) at `f304581c`: with the marker compare removed the #412 test fails; with the save-format compare `(f.bits, f.float) != job.format` removed it still passes: the format half has no test yet
 
 `src/filecmds.rs:819`: only data changes bump `f.version`; `add_marker`, marker edits and `choose_format` don't, so `poll_revert` overwrites `f.markers` and `bits`/`float` and says "Reverted to the saved file".
 
 **Fix:** Snapshot the markers and (bits, float) when the revert starts and drop the result with the "edited meanwhile" message if they differ. **Test:** start a revert, add a marker: when the audio arrives the marker is kept and the revert dropped with a message.
+
+### - [ ] 782. Convert Preview after Save As (or closing) the video's sound imports the sound a second time (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #695
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/extras.rs:1182`: `sound_here` looks for an open file at the video's path. After Save As of the video's sound (its path now e.g. clip-edit.wav) or closing it, `file_at` finds none, the whole import runs again and `tick_video_import` adds and selects a second copy of the sound. Before #695's fix Convert Preview only decoded pictures.
+
+**Fix:** Use the full import only while the first import's sound has not arrived (remember that its Audio message came, or the id of the file it made), not by path. **Test:** import, Save As the sound, Convert Preview: no second file.
+
+### - [ ] 784. A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #694
+- **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
+
+`src/video.rs:941` / `src/dock.rs:1248`: `FrameSeeker::request` and `wants` treat the same path and time as already asked, and `latest` keeps the old picture; only `sessions.rs:153` resets `extra.seeker`, never a video import. #694's test clears `seeker.asked` by hand, a step the app never takes.
+
+**Fix:** Reset `extra.seeker` (or its `asked` and `latest`) when a video import starts and on Convert Video Color. **Test:** through the import itself, without touching `seeker.asked`.
 
 ## Effects and plug-ins (2: 2 Low)
 
@@ -397,7 +405,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Look up inside `data_mut(|d| d.get_temp_mut_or_default::<FitCache>(id).0.get(&key).cloned())`, or keep the map behind an `Arc<Mutex<..>>`. **Test:** a count of map clones (test hook) stays 0 over repaints with a full cache.
 
-## Tests and startup (17: 2 Medium, 15 Low)
+## Tests and startup (15: 2 Medium, 13 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -558,17 +566,6 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix/Test:** add the output as the same file under another spelling (a `.\\` prefix, other case on Windows, a hard link) and check the source in each case; fails with the `same_file` calls removed.
 
-### - [x] 764. No test reaches `export_reads_its_target`'s disk-identity check (the rest of #753) (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.50: the new test showed a real gap: `same_file` answers "different" for two different spellings before it looks at the disk (rule P2), so the export's own check never caught a hard link. `video::export_reads_its_target` now follows the write-guard rule of docs/PATHS-AND-RECENT.md: P2, then the disk identity (`library::file_id`) of the target and of its half-written file against the source video's (src/video.rs; the rule's text names this check now). Test: `issue409_an_export_over_its_source_is_refused` (src/video.rs) gained two cases, an output that is a hard link of the source and an output whose half-written name is a hard link of the source: both refused with the source untouched; every earlier check kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: the new cases failed on the code as it was ("refused: ()"); with the identity compare removed, or only the target's, the test fails at "refused"; with only the half-written file's removed, the export wrote through the link and the source changed ("Take.mp4 changed since it was opened"). Removing the `same_file` calls alone no longer fails: for files that exist, the identity compare covers them.
-- **Found:** 2026-12-21, validation of the builder's cycle-2 fixes in a copy of main at `dd9f8b5c`
-
-`src/video.rs:594`: removing `same_file(video, out) || same_file(video, &partial)` leaves `issue409_an_export_never_writes_over_its_source` and `issue409_an_export_over_its_source_is_refused` green: the other spellings the test uses (a `.` step, other letter case) are already caught by `same_path` on Windows.
-
-**Fix/Test:** add an output that is the same file only by disk identity (a hard link, or a junction/symlinked folder) and check it is refused; fails with the `same_file` calls removed.
-
 ### - [ ] 776. #440's relink race test can still check before the older import lands (Low)
 
 - **Status:** Open
@@ -588,17 +585,6 @@ Each fix below is in the code, but its named test still passes with the undo giv
 `src/dsp.rs:4741`: it pushes other instances' answers into a new `others` Vec and extends `KEPT` (allocations), and the cfg(test) drain added to the real `take_built` frees KEPT's buffer on every `ChainCache::take_built`: `item295_rebuilt_list_effects_allocate_nothing` and counted renders (`tests_review.rs:3651`) can see an allocation from another test's leftover answer.
 
 **Fix:** Send other instances' answers to `drop_later` again, or use a preallocated buffer, and keep the drain out of the production path and counted regions. **Test:** item295 passes 50 runs after a Harness test leaves an answer queued.
-
-### - [x] 778. #749's and #593's tests can lose their builder answers to another thread's ChainCache, and #749's first phase depends on 200 calls within 500 ms (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.49: the rebuild tests (#593, #749, #765) send their requests to an effect builder of their own thread (`dsp::use_own_builder`, test-only; `effect_builder()` returns it on that thread), so another thread's `ChainCache::take_built` can't take their answers; #749's first part is measured against a test-only limit of 60 s (`dsp::LOST_AFTER_TEST`, read through `lost_after()`), so a pause of the test's thread can't pass it. The tests now run beside an `AnswerThief` thread that takes and drops their instance's answers from the shared queue, and #749's 200-call loop holds a 600 ms pause; every earlier check kept.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: with `use_own_builder` doing nothing, #749 fails at "the late answer is taken" and #765 at "(the answer came, and was lost)"; with the test limit ignored, #749 fails at "call 100: not asked again while the answer is only late". With the fix: the three tests passed 50 runs beside `issue412_revert_brings_back_the_sample_type` and 50 beside `played_automation_stays_in_its_range` (4 test threads), 0 failures.
-- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 7); the tests of #749 (0.36.29)
-
-`src/tests_review.rs:5863`: only `take_built_for` callers keep other instances' answers; a Harness frame on another thread takes and drops them through `ChainCache::take_built`, so `take_all` returns (0,0); and a preemption over `LOST_AFTER` during the 200-call loop fails "not asked again while the answer is only late".
-
-**Fix:** A private builder queue for these tests (or ChainCache keeping answers for uids it doesn't own), and phase one measured against a test-only longer limit. **Test:** both pass 50 runs beside a Harness test on another thread.
 
 ### - [ ] 779. item181 sets AUDIOCRAFT_WRITE_GOLDEN, which the golden tests on other threads read (the rest of #467) (Low)
 
@@ -631,19 +617,7 @@ Each fix below is in the code, but its named test still passes with the undo giv
 
 **Fix:** Write packages under target/ or ../AudioCraft-build/, and update the CI upload paths. **Test:** None (a read of the scripts).
 
-## CI (2: 2 Low)
-
-### - [x] 583. The cut fix list points to an artifact that holds the same cut list (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.36.55: `.github/review-report.py` takes a third argument, a file it writes the whole uncut list to; the Review workflow passes `review-report-full.md` and uploads it with `review-report.md` as the `review-report` artifact, and the cut note names that file. In the cut list a lint's heading is added only together with an item under it that fits, so no empty sections are left after the cut.
-- **Note:** 2026-12-21: the fixer's own check, not a validation: no CI test (as the issue says). Checked locally with 455 made-up findings of three kinds: the script before the change printed an empty `clippy::too_many_lines` section and pointed at the artifact holding the same cut list; after it the cut list has no empty section, ends "... and 282 more (full list in the run's `review-report` artifact, `full.md`)", and the full file holds all 455 items under all three headings.
-- **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
-- **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
-
-`.github/review-report.py:141`: "full list in the run's review-report artifact", but the artifact is the same cut `review-report.md`; later lint kinds still add their `### code` headings after the cut (`:129`), leaving empty sections.
-
-**Fix:** write the full list to a second file uploaded as the artifact, and add a heading only when an item under it fits. **Test:** none (CI).
+## CI (1: 1 Low)
 
 ### - [ ] 589. The test suite runs only on Linux in CI, while most users install the Windows build (Low)
 

@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(59).md](ISSUES(59).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(57).md](ISSUES(57).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -153,7 +153,11 @@ Review of the builder's cycle-1 changes (`cbd949a1..54b7dbb7`, 0.36.13-0.36.28),
 
 Cycle 2, 2026-12-21: four builder sessions (0.36.29-0.36.46) marked 38 items Fixed; validated in a copy of main at `dd9f8b5c` by the review session: 26 by a mutation at the real call site (two in the installer crate), #717 by running the check against an unlisted path, #444 through #717, 10 timing and test-upkeep changes by reading: 37 moved to FIXED.md. #753 falls short (no test reaches the disk-identity check): Fixed in part, see #764.
 
-Review of the builder's cycle-2 changes (`d888bf81..dd9f8b5c`, 0.36.29-0.36.46), medium `/code-review` by parts as a diff, 2026-12-21: part 1 items 765-766, parts 2-3 767-769, part 4 770-773, part 5 nothing new, part 6 774-775, part 7 776-780. Items that came back after a fix (767-769, 772-777 except 770-771, 779, 780) are marked and left out of the next fix run.
+Review of the builder's cycle-2 changes (`d888bf81..dd9f8b5c`, 0.36.29-0.36.46), medium `/code-review` by parts as a diff, 2026-12-21: part 1 items 765-766, parts 2-3 767-769, part 4 770-773, part 5 nothing new, part 6 774-775, part 7 776-780. Items that came back after a fix (767-769, 772-777, 779 and 780) are marked and left out of the next fix run.
+
+Cycle 3, 2026-12-21 (the last): one builder session (0.36.47-0.36.55) marked 11 items Fixed; validated in a copy of main at `f304581c` by the review session: #770, #764, #677, #692 by a mutation at the real call site, #778 by turning its own builder off (two rebuild tests fail), #583 by running the report script on 2,000 made-up lints: 6 moved to FIXED.md. #771 falls short (its save-format compare has no test): Fixed in part.
+
+Review of the builder's cycle-3 changes (`680bc0a0..f304581c`), medium `/code-review` by parts as a diff, 2026-12-21: part 1 (audio engine and effects, `dsp.rs`) item 781; part 2 (files: `filecmds`, `extras`, `peakcache`, `video`, `movie`, `converter`, `ffmpeg`) items 782-784; part 3 (tests and CI) nothing important; network and MCP had no changes. All four came back after a fix (the rests of #765, #695, #766 and #694, which are now Fixed in part): marked and left out of the next fix run.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
