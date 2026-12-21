@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-21: 45 open issues** (0 High, 3 Medium, 42 Low; 31 open, 14 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-21: 45 open issues** (0 High, 3 Medium, 42 Low; 30 open, 14 fixed in part, 1 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -47,7 +47,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 785 | Tests and startup | Low | #767's test `a_close_during_a_hand_over_answers_no` races | Open | 2026-12-21 |  |
-| 795 | Tests and startup | Low | #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) | Open | 2026-12-21 |  |
+| 795 | Tests and startup | Low | #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) | Fixed | 2026-12-21 | 2026-12-21 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -479,9 +479,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** Wait for the file (a bounded `recv_timeout`) before checking. **Test:** the test passes 50 runs in a row under load.
 
-### - [ ] 795. #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) (Low)
+### - [x] 795. #510's test fails on Linux and macOS: its script dies of SIGPIPE at the cap (CI red) (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.36.67: the Unix decoder script in `issue510_version_output_is_read_up_to_a_cap` (src/tests_review.rs) ignores SIGPIPE (`trap '' PIPE`, its failed writes' messages discarded) and so still exits 0 after the probe stops reading at the cap and closes the pipe, as cmd's script does on Windows; killed by SIGPIPE it was a failed run, and `probe_version` rightly answered None. `read_capped` keeps stopping at the cap (draining past it would undo the cap for a decoder that writes without end). The test's checks are unchanged: the answer is at most the cap and at least half of it.
+- **Note:** 2026-12-21: the fixer's own check, not a validation: on Linux (Fedora in WSL), the script as it was, read through a pipe closed after 64 KB, ends with status 141 (SIGPIPE); with the trap, 0. The whole test can't be run on Linux here (the app's audio and window libraries are not installed there); on Windows it passes, and with the cap undone at the call (`usize::MAX` in `probe_version`) it fails at "read up to the cap: 121200 bytes", as it will on Linux, where nothing then closes the pipe early.
 - **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #510
 - **Note:** 2026-12-21: came back after a fix (validated the same day): left out of the next fix run, as the person asked
 

@@ -10068,7 +10068,10 @@ fn issue510_version_output_is_read_up_to_a_cap() {
     let exe = {
         use std::os::unix::fs::PermissionsExt as _;
         let p = base.join("chatty-ffmpeg");
-        std::fs::write(&p, format!("#!/bin/sh\ni=0\nwhile [ $i -lt 1200 ]; do echo '{line}'; i=$((i+1)); done\nexit 0\n")).unwrap();
+        // the probe stops reading at the cap and closes the pipe: the script ignores SIGPIPE and
+        // still ends as a decoder that answered (exit 0), as cmd's does on Windows; killed by it,
+        // the probe saw a failed run and answered None (ISSUES #795)
+        std::fs::write(&p, format!("#!/bin/sh\ntrap '' PIPE\ni=0\nwhile [ $i -lt 1200 ]; do echo '{line}' 2>/dev/null; i=$((i+1)); done\nexit 0\n")).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };

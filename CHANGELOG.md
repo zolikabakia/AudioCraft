@@ -9,6 +9,11 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.36.67 (2026-12-21)
+
+### Fixed
+- **Tests**: the decoder size-cap test passes on Linux and macOS too: its stand-in decoder no longer dies when the probe stops reading (ISSUES #795).
+
 ## 0.36.66 (2026-12-21)
 
 ### Fixed
