@@ -60,7 +60,9 @@ fn volume_in(d: &std::path::Path, mounts: &[std::path::PathBuf]) -> String {
             _ => p.as_os_str().to_string_lossy().to_lowercase(),
         },
         first => {
-            if let Some(m) = mounts.iter().filter(|m| d.starts_with(m)).max_by_key(|m| m.components().count()) {
+            // the root mount holds everything: it names no volume of its own (a folder under no
+            // other mount keeps the key below)
+            if let Some(m) = mounts.iter().filter(|m| m.components().count() > 1 && d.starts_with(m)).max_by_key(|m| m.components().count()) {
                 return format!("mount:{}", m.display());
             }
             let rest: Vec<String> = first.into_iter().chain(parts).take(3).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -72,11 +74,22 @@ fn volume_in(d: &std::path::Path, mounts: &[std::path::PathBuf]) -> String {
 /// The mount points `/proc/self/mountinfo` lists (Linux: read from the kernel's table, never
 /// from the mounted disks); none elsewhere.
 fn mount_points() -> Vec<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(m) = MOUNTS_TEST.with(|c| c.borrow().clone()) {
+        return m;
+    }
     #[cfg(target_os = "linux")]
     if let Ok(t) = std::fs::read_to_string("/proc/self/mountinfo") {
         return parse_mountinfo(&t);
     }
     Vec::new()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the mount table `mount_points` gives on this thread (the machine's own is not
+    /// the test's: GitHub's Linux machines mount /mnt).
+    pub static MOUNTS_TEST: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The mount points (the fifth field) of `mountinfo` text, with its octal escapes (`\040` for a
@@ -562,6 +575,8 @@ mod tests {
         assert_eq!(v("/home/me/nas/takes"), v("/home/me/nas/mixes"), "one mount's folders are one volume");
         assert_eq!(v("/home/me/work"), v("/home/you/music"), "both on /home");
         assert_ne!(v("/media/me/USB Stick/a"), v("/media/me/other"), "a mount with a space in its name");
+        // the root mount names no volume: folders under no other mount keep their own key
+        assert_ne!(v("/mnt/nas/a"), v("/mnt/usb/a"), "two folders under only the root mount");
         // no mount table (not Linux): the root and two folders, as before
         let bare = |p: &str| super::volume_in(std::path::Path::new(p), &[]);
         assert_eq!(bare("/mnt/nas/a"), bare("/mnt/nas/b"));
@@ -593,6 +608,8 @@ mod tests {
             }
         }
         let _release = Release;
+        // no mount table: the folders' own paths tell their volumes, on every system
+        super::MOUNTS_TEST.with(|c| *c.borrow_mut() = Some(vec![]));
         let (server, local) = if cfg!(windows) { (r"\\nas", r"C:\work\song.wav") } else { ("/mnt/nas", "/home/me/song.wav") };
         let shares: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| format!("{server}/{s}/take.wav")).collect();
         // and three more hung servers: 16 questions out in all, the most there may be
