@@ -2411,6 +2411,17 @@ impl ChainCache {
         self.pre_done = 0;
     }
 
+    /// Every chain's empty reserves refilled (interface thread; see `Chain::top_up_reserves`).
+    pub fn top_up_reserves(&mut self) {
+        for (_, c) in self.chains.iter_mut() {
+            c.top_up_reserves();
+        }
+        self.master.1.top_up_reserves();
+        for (_, c) in self.clips.values_mut() {
+            c.top_up_reserves();
+        }
+    }
+
     /// Clear every track, clip and master effect's held sound (see `Chain::flush`).
     pub fn flush(&mut self) {
         self.primed = false;

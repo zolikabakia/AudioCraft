@@ -1883,6 +1883,21 @@ impl Engine {
     /// (REVIEW item 2: built-in effects are rebuilt and plug-ins fed up to 4 s of silence, and
     /// the audio callbacks waited on the lock all that time). The chains are taken out under a
     /// short lock (playback pauses meanwhile), emptied here, and put back.
+    /// Every live chain's empty rebuild reserves refilled, here on the interface thread (ISSUES
+    /// #781; see `Chain::top_up_reserves`). The copies are of the settings a slot holds with
+    /// lists (an EQ's bands, a curve's points): small, made under the lock.
+    pub fn top_up_reserves(&self) {
+        let mut s = self.lock();
+        s.rack.top_up_reserves();
+        s.cache.top_up_reserves();
+    }
+
+    /// For tests: the file rack's live chain.
+    #[cfg(test)]
+    pub(crate) fn with_rack_chain<R>(&self, f: impl FnOnce(&mut Chain) -> R) -> R {
+        f(&mut self.lock().rack)
+    }
+
     pub fn flush_effects(&self) {
         self.flush_effects_then(|_| {});
     }

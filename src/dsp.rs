@@ -5248,6 +5248,36 @@ impl Chain {
         }
     }
 
+    /// Refill every empty reserve of a slot with lists from the slot's own settings (interface
+    /// thread only: it copies). A lost answer's request takes the reserve and the builder sends a
+    /// copy back with its answer, but whatever takes that answer off the queue (a scrub's
+    /// temporary cache) takes the copy too, and the lane froze with neither spare nor reserve
+    /// (ISSUES #781). True when one was made.
+    pub fn top_up_reserves(&mut self) -> bool {
+        let mut made = false;
+        for (r, s) in self.reserves.iter_mut().zip(&self.slots) {
+            if r.is_none() && s.effect.holds_lists() {
+                *r = Some(s.effect.clone());
+                made = true;
+            }
+        }
+        made
+    }
+
+    /// For tests: the slot's reserve emptied, as a lost answer and its lost refill copy leave it.
+    #[cfg(test)]
+    pub fn lose_reserve(&mut self, uid: u64) {
+        if let Some(i) = self.slots.iter().position(|s| s.uid == uid) {
+            self.reserves[i] = None;
+        }
+    }
+
+    /// For tests: whether the slot holds a reserve copy.
+    #[cfg(test)]
+    pub fn has_reserve(&self, uid: u64) -> bool {
+        self.slots.iter().position(|s| s.uid == uid).is_some_and(|i| self.reserves.get(i).is_some_and(|r| r.is_some()))
+    }
+
     /// Ask the effect builder for a processor of slot `uid` with settings `e` (its processor
     /// can't take them in place). The slot's spare carries the settings when it can, so
     /// nothing is copied on the audio thread. False when the builder is not running or full.

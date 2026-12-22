@@ -134,6 +134,10 @@ pub struct Extras {
     /// The take's memory watch (ISSUES #798): when free memory was last asked, the minutes of
     /// recording it still holds, and whether the person was warned this take.
     pub rec_mem: RecMemory,
+    /// The video whose import's sound has arrived (as a new file or one already open): Convert
+    /// Preview then decodes only the pictures, wherever that file went since (saved under
+    /// another name, closed; ISSUES #782).
+    pub video_sound: Option<PathBuf>,
     /// This playback was told that an automated effect's rebuilds are refused (ISSUES #802).
     pub build_refusal_said: bool,
     pub speech_job: Option<(u64, Receiver<Result<AudioData, String>>)>,
@@ -317,6 +321,7 @@ impl Default for Extras {
             files_cols: [190.0, 60.0, 78.0, 84.0, 30.0, 40.0],
             record_ready: false,
             rec_mem: RecMemory::default(),
+            video_sound: None,
             build_refusal_said: false,
             live: LiveTake::default(),
             speech_job: None,
@@ -1199,10 +1204,18 @@ impl App {
             m.converted = true;
         }
         self.video_tex = None;
+        // the paused frame is decoded again, converted (ISSUES #784)
+        if let Some(s) = &mut self.extra.seeker {
+            s.forget(&path);
+        }
         // only the pictures when the video's sound is open; before it has arrived (the dialog
         // opens with the clip's size) the whole import again: restarted pictures-only, its
         // sound was dropped with the replaced import and never decoded (ISSUES #695)
-        let sound_here = self.file_at(&path).is_some_and(|id| !self.offline.contains_key(&id));
+        // the import's sound came (by the import's own word, not by a file at the video's path:
+        // after Save As or Close the sound was imported a second time; ISSUES #782), or a file
+        // at its path holds it
+        let sound_here = self.extra.video_sound.as_deref() == Some(path.as_path())
+            || self.file_at(&path).is_some_and(|id| !self.offline.contains_key(&id));
         let opts = crate::video::ImportOpts {
             quality,
             convert_color: true,

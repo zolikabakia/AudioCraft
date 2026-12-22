@@ -913,8 +913,11 @@ impl App {
 
     /// A panel command (`panel.<what>`, ISSUES #461) for the current panel: the request its
     /// menu item sends. None when `id` is no panel command.
-    pub(crate) fn panel_command_request(&self, id: &str) -> Option<String> {
-        let key = self.extra.current_panel.map(|p| p.title()).unwrap_or("Editor");
+    pub(crate) fn panel_command_request(&self, id: &str) -> Result<String, String> {
+        // a panel the layout no longer holds (closed, or a workspace switch or Reset took it) is
+        // no current panel: the commands brought it back (ISSUES #792)
+        let current = self.extra.current_panel.filter(|p| self.ws.layout.contains(*p));
+        let key = current.map(|p| p.title()).unwrap_or("Editor");
         let what = match id {
             "panel.undock" => "undock",
             "panel.undock_group" => "undock_group",
@@ -924,14 +927,19 @@ impl App {
             "panel.close_others" => "close_others",
             "panel.maximize" => "max",
             "panel.move_next" => {
-                // into the next group, in the order the Move To menu lists them
-                let p = crate::workspace::PanelId::from_title(key)?;
-                let (rk, gi) = crate::dock::next_group_for(&self.ws.layout, p)?;
-                return Some(format!("panel.move:{rk}:{gi}:{key}"));
+                // into the next group, in the order the Move To menu lists them; with nothing
+                // to move or nowhere to go, said so (it answered "Unknown command"; ISSUES #794)
+                let Some(p) = current else {
+                    return Err("No panel to move: click in a panel first (the editor stays where it is).".into());
+                };
+                let Some((rk, gi)) = crate::dock::next_group_for(&self.ws.layout, p) else {
+                    return Err(format!("There is no other panel group to move {key} into."));
+                };
+                return Ok(format!("panel.move:{rk}:{gi}:{key}"));
             }
-            _ => return None,
+            _ => return Err(format!("Unknown command '{id}'")),
         };
-        Some(format!("panel.{what}:{key}"))
+        Ok(format!("panel.{what}:{key}"))
     }
 
     /// Carry out a panel request (from a panel menu, or a panel command).
@@ -2674,6 +2682,11 @@ impl App {
         if transport_h > 0.0 {
             let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(trans));
             self.transport(&mut tui);
+        }
+        // a click in the editor makes the editor the "panel" the panel commands act on (Maximize
+        // reaches it again; ISSUES #793)
+        if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(body) {
+            self.extra.current_panel = None;
         }
         // the editor's edges take panel tabs dragged there as new columns or rows
         self.extra.editor_rect = body;

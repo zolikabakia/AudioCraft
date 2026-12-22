@@ -954,6 +954,20 @@ impl FrameSeeker {
         let _ = self.tx.send((path.to_path_buf(), t, info.clone(), convert));
     }
 
+    /// Forget what was asked and shown for `path`: it is being imported again (maybe re-rendered
+    /// in place) or its preview converted, so the next request decodes anew. The same path and
+    /// time counted as asked, and the old render's picture stayed (ISSUES #784).
+    pub fn forget(&mut self, path: &Path) {
+        if self.asked.as_ref().is_some_and(|(p, _)| p == path) {
+            self.asked = None;
+        }
+        if let Ok(mut l) = self.latest.lock()
+            && l.as_ref().is_some_and(|(p, _)| p == path)
+        {
+            *l = None;
+        }
+    }
+
     /// Whether `t` needs a new exact frame (it has not been asked for yet).
     pub fn wants(&self, path: &Path, t: f64, fps: f64) -> bool {
         let t = (t * fps.max(1.0)).floor() / fps.max(1.0);
@@ -1511,6 +1525,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ISSUES #790: a video whose first sound track is disabled and short, and whose second is
+    /// enabled and whole: the sound comes from the enabled track the video's reading picks, at
+    /// its full length (craft-audio's own choice, the first track, gave the short one).
+    #[test]
+    fn issue790_the_sound_is_the_track_the_video_picks() {
+        use craft_media::isobmff;
+        let d = temp("two-sounds");
+        let srcf = craft_media::FileReader::open(&fixture("h264-aac.mp4")).unwrap();
+        let file = isobmff::open(&srcf).unwrap();
+        let ai = file.tracks.iter().position(|t| t.kind == isobmff::TrackKind::Audio).unwrap();
+        let vi = file.tracks.iter().position(|t| t.kind == isobmff::TrackKind::Video).unwrap();
+        let (at, vt) = (&file.tracks[ai], &file.tracks[vi]);
+        let all = at.samples.len();
+        assert!(all > 20, "(enough sound packets: {all})");
+        let mut w = isobmff::Mp4Writer::new(std::io::Cursor::new(Vec::new()), isobmff::WriterOptions::new(isobmff::Brand::Mp4)).unwrap();
+        let pic = w.add_track(isobmff::TrackConfig::new(vt.entries[0].clone(), vt.timescale)).unwrap();
+        let short = w.add_track(isobmff::TrackConfig::new(at.entries[0].clone(), at.timescale)).unwrap();
+        let whole = w.add_track(isobmff::TrackConfig::new(at.entries[0].clone(), at.timescale)).unwrap();
+        for i in 0..vt.samples.len() {
+            let s = &vt.samples[i];
+            let data = file.read_sample(&srcf, vi, i).unwrap();
+            let cto = i32::try_from(s.pts.saturating_sub(s.dts)).unwrap_or(0);
+            w.write_sample(pic, isobmff::WriteSample { data: &data, duration: s.duration, composition_offset: cto, is_sync: s.is_sync }).unwrap();
+        }
+        for (id, n) in [(short, 10), (whole, all)] {
+            for i in 0..n {
+                let s = &at.samples[i];
+                let data = file.read_sample(&srcf, ai, i).unwrap();
+                w.write_sample(id, isobmff::WriteSample { data: &data, duration: s.duration, composition_offset: 0, is_sync: true }).unwrap();
+            }
+        }
+        let mut bytes = w.finish_faststart().unwrap().into_inner();
+        // the second track header (the short sound) disabled
+        let heads: Vec<usize> = bytes.windows(4).enumerate().filter(|(_, x)| *x == b"tkhd").map(|(i, _)| i).collect();
+        bytes[heads[1] + 7] &= !1;
+        let video = d.join("two-sounds.mp4");
+        std::fs::write(&video, &bytes).unwrap();
+        let back = craft_media::FileReader::open(&video).unwrap();
+        let parsed = isobmff::open(&back).unwrap();
+        assert!(!parsed.tracks[1].enabled && parsed.tracks[2].enabled, "(the short sound is disabled)");
+        let m = Movie::open(&video).expect("opens");
+        assert_eq!(m.audio.as_ref().map(|t| t.samples.len()), Some(all), "(the video picks the enabled sound)");
+        let got = m.decode_sound(&video, &AtomicBool::new(false)).expect("decodes").expect("a sound");
+        let want = Movie::open(&fixture("h264-aac.mp4")).unwrap().decode_sound(&fixture("h264-aac.mp4"), &AtomicBool::new(false)).unwrap().unwrap();
+        let (g, w) = (got.data.frames() as f64, want.data.frames() as f64);
+        assert!(g > 0.95 * w, "the whole track's sound: {g} frames of {w}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// ISSUES #804: a decoder slower than real time (here 60 ms a picture for 25 pictures a
     /// second, as 1080p DNxHR is) keeps up with the playhead by skipping pictures: after three
     /// seconds the picture shown is within 300 ms of the playhead (it fell further behind each
@@ -1578,6 +1641,43 @@ mod tests {
         seeker.asked = None;
         seeker.request(&p, 0.4, &info, false);
         assert_eq!(shown(&seeker, Some(&was)).as_ref(), Some(&now), "the new render's frame, from its own index");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #784: a video re-rendered in place and imported again: the import itself makes the
+    /// seeker ask again and drops the old render's picture, so the paused frame is the new
+    /// render's (nothing touches `asked` by hand).
+    #[test]
+    fn issue784_importing_again_resets_the_paused_frame() {
+        let d = temp("seeker-reimport");
+        let p = d.join("clip.mp4");
+        let (old, new) = (fixture("h264-aac.mp4"), fixture("av1-opus.mp4"));
+        std::fs::copy(&old, &p).unwrap();
+        let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
+        let now = decode_one(&Movie::open(&new).expect("opens"), 0.4, &info, false).expect("a frame").rgba;
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.app.extra.seeker = Some(FrameSeeker::new(None));
+        let wait = |h: &crate::tests_app::Harness| {
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_secs(10) {
+                if let Some(f) = h.app.extra.seeker.as_ref().and_then(|s| s.frame_for(&p, 0.4, info.fps)) {
+                    return Some(f.rgba);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            None
+        };
+        h.app.extra.seeker.as_mut().unwrap().request(&p, 0.4, &info, false);
+        let was = wait(&h).expect("(the first render's frame)");
+        std::fs::copy(&new, &p).unwrap();
+        h.app.start_video_import(p.clone(), "clip.mp4");
+        let s = h.app.extra.seeker.as_mut().unwrap();
+        assert!(s.wants(&p, 0.4, info.fps), "the import makes the paused frame be asked again");
+        assert!(s.frame_for(&p, 0.4, info.fps).is_none(), "and the old render's picture is dropped");
+        s.request(&p, 0.4, &info, false);
+        let got = wait(&h).expect("a frame");
+        assert_ne!(got, was, "(not the old render's)");
+        assert_eq!(got, now, "the new render's frame");
         let _ = std::fs::remove_dir_all(&d);
     }
 

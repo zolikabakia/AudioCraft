@@ -6148,6 +6148,38 @@ fn issue695_converting_the_preview_early_keeps_the_sound() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// ISSUES #782: Convert Preview after the video's sound was saved under another name (or
+/// closed): only the pictures are decoded again, no second copy of the sound is added.
+#[test]
+fn issue782_converting_after_save_as_adds_no_second_sound() {
+    use crate::video::VideoState;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let dir = temp("issue782");
+    let path = dir.join("clip.mp4");
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
+    h.app.start_video_import(path.clone(), "clip.mp4");
+    let done = |h: &crate::tests_app::Harness| matches!(&h.app.video, VideoState::Ready(m) if m.complete);
+    crate::tests_app::wait_for(&mut h, &done);
+    let id = h.app.file_at(&path).expect("(the sound arrived)");
+    // saved under another name: no file at the video's path any more
+    let saved = dir.join("clip-edit.wav");
+    h.app.file_mut(id).unwrap().path = Some(saved.clone());
+    assert!(h.app.file_at(&path).is_none(), "(the sound is now clip-edit.wav)");
+    let files = h.app.files.len();
+    h.app.exec("video.convert_color", &ctx).expect("converting");
+    crate::tests_app::wait_for(&mut h, &done);
+    assert_eq!(h.app.files.len(), files, "no second copy of the sound");
+    assert!(matches!(&h.app.video, VideoState::Ready(m) if m.converted && !m.frames.is_empty()), "the converted pictures came");
+    // closed: still none
+    h.app.files.retain(|f| f.id != id);
+    let files = h.app.files.len();
+    h.app.exec("video.convert_color", &ctx).expect("converting again");
+    crate::tests_app::wait_for(&mut h, &done);
+    assert_eq!(h.app.files.len(), files, "closed: not added again either");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// ISSUES #461: the panel menu's docking items are commands (found by `commands::find`, run by
 /// `App::exec`) acting on the current panel: the one last clicked in. Float, Dock, Move to the
 /// Next Group and Close act on it, and the ` key (Maximize Panel Group, as the menu shows)
@@ -10478,4 +10510,182 @@ fn issue799_frees_never_wait_behind_a_full_build_queue() {
     });
     crate::dsp::hold_builder(false);
     assert_eq!(a, 0, "freed off the audio thread");
+}
+
+/// ISSUES #781: a lost rebuild answer and the reserve copy the builder sends back with it, both
+/// taken by another thread: the slot has neither spare nor reserve. The interface's top-up makes
+/// a new reserve, so the lane is asked again past the limit (with no copy on the audio thread)
+/// and its answer taken: the automation does not freeze.
+#[test]
+fn issue781_an_answer_lost_with_its_reserve_copy_is_still_asked_again() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge.clone());
+    let uid = slot.uid;
+    let _thief = AnswerThief::start(uid);
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    let free = |eff: Effect, p: Box<dyn crate::dsp::Processor>| {
+        crate::dsp::drop_later(p);
+        crate::dsp::drop_effect_later(eff);
+    };
+    // everything for this instance (answers and refill copies) taken off the queue and dropped
+    let lose = |answers: usize, copies: usize| {
+        let (mut a, mut c) = (0, 0);
+        let start = std::time::Instant::now();
+        while (a < answers || c < copies) && start.elapsed() < std::time::Duration::from_secs(10) {
+            crate::dsp::take_built_for(uid, |tag, eff, p| {
+                if tag.refill || (tag.seq == 0) {
+                    c += 1;
+                } else {
+                    a += 1;
+                }
+                free(eff, p);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!((a, c), (answers, copies), "(the answer and the refill copy came, and were lost)");
+    };
+    // the first request's answer lost; asked again with the reserve (which asks for a refill)
+    e.set_auto_param("gains.2", 2.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
+    lose(1, 0);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    e.set_auto_param("gains.2", 3.0);
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(asked again with the reserve)");
+    // that answer and the refill copy sent with it both lost
+    lose(1, 1);
+    assert!(!chain.has_reserve(uid), "(no reserve left)");
+    // the interface's next frame tops the reserve up
+    assert!(chain.top_up_reserves(), "a reserve is made on the interface thread");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    e.set_auto_param("gains.2", 4.0);
+    let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+    assert!(sent, "asked again after both were lost");
+    assert_eq!(n, 0, "the request made again copies nothing here ({n} allocations)");
+    let mut taken = 0;
+    let start = std::time::Instant::now();
+    while taken == 0 && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
+            Ok(old) => {
+                taken += 1;
+                crate::dsp::drop_later(old);
+            }
+            Err((eff, p)) => free(eff, p),
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(taken, 1, "and its answer is taken: the lane moves on");
+}
+
+/// ISSUES #781: while a file plays, the interface tops up its live rack chain's empty reserve
+/// every frame (the copy the audio thread may not make).
+#[test]
+fn issue781_the_interface_refills_a_playing_chains_reserve() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = b4_file_with_rack(&mut h);
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let slot = EffectSlot::new(ge);
+    let uid = slot.uid;
+    h.app.file_mut(id).unwrap().rack = vec![slot];
+    h.app.play();
+    h.frames(3);
+    assert!(h.app.engine.with_rack_chain(|c| c.has_reserve(uid)), "(the playing chain has its reserve)");
+    h.app.engine.with_rack_chain(|c| c.lose_reserve(uid));
+    h.frames(1);
+    assert!(h.app.engine.with_rack_chain(|c| c.has_reserve(uid)), "the next frame refills it");
+    h.app.stop();
+}
+
+/// The first group shown with two or more tabs, and its first tab that is not active (ISSUES
+/// #791's tests click it).
+fn issue791_inactive_tab(h: &crate::tests_app::Harness) -> (crate::workspace::PanelId, crate::workspace::PanelId) {
+    let l = &h.app.ws.layout;
+    let g = [&l.left, &l.left2, &l.right, &l.right2, &l.top, &l.bottom, &l.bottom2]
+        .into_iter()
+        .flatten()
+        .find(|g| g.tabs.len() >= 2)
+        .expect("(a group with two tabs)");
+    let active = g.tabs[g.active.min(g.tabs.len() - 1)];
+    let other = *g.tabs.iter().find(|t| **t != active).unwrap();
+    (active, other)
+}
+
+/// ISSUES #791: clicking tab B of a group A|B makes B the current panel, so Close Panel closes B
+/// (it was read before the click was handled, and A closed).
+#[test]
+fn issue791_clicking_a_tab_makes_that_panel_current() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let (a, b) = issue791_inactive_tab(&h);
+    let tab = crate::tests_app::find_named(&mut h, b.title()).expect("tab B");
+    h.click(tab.center());
+    h.frames(1);
+    assert_eq!(h.app.extra.current_panel, Some(b), "the tab clicked is the current panel ({} not {})", b.title(), a.title());
+    h.app.exec("panel.close", &ctx).expect("closed");
+    assert!(!h.app.ws.layout.contains(b) && h.app.ws.layout.contains(a), "B closed, A stays");
+}
+
+/// ISSUES #792: after Close Panel the panel commands do not bring the closed panel back (it
+/// stayed the current panel); they act on the editor.
+#[test]
+fn issue792_a_closed_panel_is_not_brought_back() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    let (_, b) = issue791_inactive_tab(&h);
+    let tab = crate::tests_app::find_named(&mut h, b.title()).expect("a tab");
+    h.click(tab.center());
+    h.frames(1);
+    h.app.exec("panel.close", &ctx).expect("closed");
+    assert!(!h.app.ws.layout.contains(b), "(closed)");
+    for id in ["panel.float", "panel.undock", "panel.dock", "panel.undock_group"] {
+        let _ = h.app.exec(id, &ctx);
+        assert!(!h.app.ws.layout.contains(b), "{id} does not bring {} back", b.title());
+    }
+}
+
+/// ISSUES #793: a click in the editor after one in a panel makes the editor current again, so
+/// ` maximizes the editor (it stayed on the panel for good).
+#[test]
+fn issue793_a_click_in_the_editor_makes_it_current_again() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(2);
+    let (a, _) = issue791_inactive_tab(&h);
+    let tab = crate::tests_app::find_named(&mut h, a.title()).expect("a tab");
+    h.click(tab.center());
+    h.frames(1);
+    assert_eq!(h.app.extra.current_panel, Some(a), "(a panel is current)");
+    let ed = h.app.extra.editor_rect;
+    h.click(ed.center());
+    h.frames(1);
+    assert_eq!(h.app.extra.current_panel, None, "the editor is current again");
+    let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    h.frames_with(1, vec![key(egui::Key::Backtick)]);
+    h.frames(1);
+    assert!(h.app.ws.maximized.is_some(), "(` maximizes)");
+    assert!(!h.app.ws.layout.contains(a), "the editor is maximized, not {}'s group", a.title());
+}
+
+/// ISSUES #794: Move Panel to the Next Group with no current panel, or with nowhere to go, says
+/// why (it said "Unknown command").
+#[test]
+fn issue794_move_next_says_why_it_cannot() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(2);
+    let ctx = h.ctx.clone();
+    h.app.extra.current_panel = None;
+    let e = h.app.exec("panel.move_next", &ctx).expect_err("nothing to move");
+    assert!(e.contains("No panel to move") && !e.contains("Unknown"), "{e}");
+    // one group left in the whole layout: nowhere to go
+    let (a, _) = issue791_inactive_tab(&h);
+    let only = crate::workspace::Layout { left: vec![crate::workspace::Group { tabs: vec![a], active: 0, weight: 1.0 }], ..Default::default() };
+    h.app.ws.layout = only;
+    h.app.extra.current_panel = Some(a);
+    let e = h.app.exec("panel.move_next", &ctx).expect_err("nowhere to go");
+    assert!(e.contains("no other panel group") && !e.contains("Unknown"), "{e}");
 }

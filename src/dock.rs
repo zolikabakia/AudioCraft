@@ -1007,10 +1007,10 @@ impl App {
         )));
         gui.set_clip_rect(rect);
         let active = grp.tabs.get(grp.active).copied().unwrap_or(grp.tabs[0]);
-        // a click in a group makes its panel the one the panel commands act on (ISSUES #461)
-        if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect) {
-            self.extra.current_panel = Some(active);
-        }
+        // a click in a group makes its panel the one the panel commands act on (ISSUES #461):
+        // the tab active once the tab row has taken the click (read before it, a click on tab B
+        // of A|B made A current; ISSUES #791)
+        let pressed = ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect);
         if active == PanelId::EffectsRack {
             self.rack_rect = rect;
             self.rack_layer = Some(gui.layer_id());
@@ -1026,6 +1026,10 @@ impl App {
             let mut a = active;
             let mut row = theme::TabRow::default();
             theme::tab_header_ex(ui, &tabs, &mut a, Some(&mut row));
+            // (a tab switches when the click ends, a frame after the press)
+            if pressed || a != active {
+                self.extra.current_panel = Some(a);
+            }
             if let Some(g) = groups_mut(&mut self.ws.layout, region).get_mut(gi) {
                 // a tab dragged to a new place in its group
                 if let Some((from, to)) = row.moved {

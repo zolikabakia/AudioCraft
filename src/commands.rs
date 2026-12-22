@@ -1319,7 +1319,8 @@ impl App {
             return Err("Answer the Save Changes question first".into());
         }
         // the panel commands carry out what the panel menu's items ask (ISSUES #461)
-        if let Some(req) = self.panel_command_request(id) {
+        if matches!(id, "panel.undock" | "panel.undock_group" | "panel.float" | "panel.dock" | "panel.close" | "panel.close_others" | "panel.maximize" | "panel.move_next") {
+            let req = self.panel_command_request(id)?;
             self.run_panel_request(&req, ctx);
             return Ok(());
         }

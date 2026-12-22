@@ -630,7 +630,10 @@ fn main() -> eframe::Result<()> {
     let result = eframe::run_native(
         "AudioCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))),
+        Box::new(move |cc| {
+            WINDOW_OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))
+        }),
     );
     // the window could not open: the record that named this AudioCraft goes (the window's exit
     // never ran to remove it), and the person is told, with this start's files and those another
@@ -640,7 +643,8 @@ fn main() -> eframe::Result<()> {
     if let Err(e) = &result {
         instance::forget();
         let handed = instance::undelivered();
-        let msg = window_failed_message(&e.to_string(), &own, &handed);
+        let opened = WINDOW_OPENED.load(std::sync::atomic::Ordering::Relaxed);
+        let msg = window_failed_message(&e.to_string(), opened, &own, &handed);
         tell_window_failed(&msg, !headless);
     }
     result
@@ -648,18 +652,30 @@ fn main() -> eframe::Result<()> {
 
 /// What the person is told when the window could not open: why, and the files that were not
 /// opened (this start's own, and those another start handed over meanwhile).
-fn window_failed_message(err: &str, own: &[PathBuf], handed: &[PathBuf]) -> String {
-    let mut m = format!("AudioCraft could not open its window: {err}\n");
-    let files: Vec<&PathBuf> = own.iter().chain(handed).collect();
+/// `opened`: the window had opened (the error came later, from the running program): then this
+/// start's own files were opened, and only those handed over that no frame took are named; any
+/// later error was told as the window failing to open (ISSUES #789).
+fn window_failed_message(err: &str, opened: bool, own: &[PathBuf], handed: &[PathBuf]) -> String {
+    let mut m = if opened {
+        format!("AudioCraft stopped because of an error: {err}\n")
+    } else {
+        format!("AudioCraft could not open its window: {err}\n")
+    };
+    let files: Vec<&PathBuf> = if opened { handed.iter().collect() } else { own.iter().chain(handed).collect() };
     if !files.is_empty() {
-        m.push_str("These files were not opened:\n");
+        m.push_str(if opened { "These files handed to it were not opened yet:\n" } else { "These files were not opened:\n" });
         for p in files {
             m.push_str(&format!("  {}\n", p.display()));
         }
     }
-    m.push_str("Updating the graphics driver often helps; setting AUDIOCRAFT_RENDERER=wgpu tries the other way of drawing.\n");
+    if !opened {
+        m.push_str("Updating the graphics driver often helps; setting AUDIOCRAFT_RENDERER=wgpu tries the other way of drawing.\n");
+    }
     m
 }
+
+/// The window opened (`run_native` made the app): an error after this is no failure to open it.
+static WINDOW_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The note `msg` as `start-error.txt` in `dir` (the settings folder): it stays after the
 /// program ends. Its path, when written.
@@ -875,12 +891,26 @@ mod window_failed_tests {
         use std::path::PathBuf;
         let own = vec![PathBuf::from("song.wav")];
         let handed = vec![PathBuf::from("take two.sesx")];
-        let m = super::window_failed_message("no OpenGL", &own, &handed);
+        let m = super::window_failed_message("no OpenGL", false, &own, &handed);
         assert!(m.contains("no OpenGL") && m.contains("song.wav") && m.contains("take two.sesx"), "{m}");
         let dir = std::env::temp_dir().join(format!("ac-issue768-{}", std::process::id()));
         let note = super::write_start_note(&dir, &m).expect("the note is written");
         assert_eq!(std::fs::read_to_string(&note).unwrap(), m, "kept as it was told");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #789: an error after the window opened is told as such, not as the window failing
+    /// to open: this start's own files (opened) are not named, the handed-over ones no frame
+    /// took are, and no graphics-driver advice is given.
+    #[test]
+    fn an_error_after_the_window_opened_is_told_as_such() {
+        use std::path::PathBuf;
+        let own = vec![PathBuf::from("song.wav")];
+        let handed = vec![PathBuf::from("take two.sesx")];
+        let m = super::window_failed_message("the event loop stopped", true, &own, &handed);
+        assert!(m.contains("stopped because of an error") && m.contains("the event loop stopped"), "{m}");
+        assert!(!m.contains("could not open its window") && !m.contains("graphics driver"), "{m}");
+        assert!(!m.contains("song.wav") && m.contains("take two.sesx"), "{m}");
     }
 }
 

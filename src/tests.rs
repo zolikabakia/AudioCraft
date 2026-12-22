@@ -3381,7 +3381,7 @@ fn a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution() {
     assert!(crate::dsp::Processor::tail(&c) >= len, "its tail rings for the whole response");
     for ch in 0..2 {
         // across the head, the seam at 16384 and deep into the tail
-        for t in (0..n - lat).step_by(1009).chain([16383, 16384, 16385, 32768, 70000, 139_999, 199_999, 210_000]) {
+        for t in (0..n - lat).step_by(1009).chain([16383, 16384, 16385, 32767, 32768, 32769, 49152, 70000, 139_999, 199_999, 210_000]) {
             let want: f64 = (0..=t.min(len - 1)).map(|k| ir[ch][k] as f64 * x[ch][t - k] as f64).sum();
             let got = out[ch][t + lat] as f64;
             assert!((got - want).abs() < 3e-3, "channel {ch}, sample {t}: {got} instead of {want}");
@@ -3575,4 +3575,31 @@ fn bench_pv_stretch() {
     let t0 = std::time::Instant::now();
     let _ = dsp::pitch_range(&d, 0, n, 7.0);
     println!("pitch_range +7 st: {} ms", t0.elapsed().as_millis());
+}
+
+/// ISSUES #805: a long room's tail is worked out a slice at a time over the block after its own:
+/// at 192 kHz in 512-frame calls (the cathedral, a few seconds long), no call sums more than
+/// about twice its share of the tail's pieces (it summed them all in one call, every 32nd block,
+/// 1.2 ms; every reverb of a session in the same block). The sound is checked by
+/// `a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution`.
+#[test]
+fn a_long_rooms_tail_is_worked_out_a_slice_at_a_time() {
+    use crate::dsp::Processor;
+    let mut c = crate::fx2::Convolver::preset(192_000.0, 4, 0.4);
+    c.prepare(2);
+    let parts = c.tail_conv().expect("(a long room has a tail)").piece_count();
+    assert!(parts > 20, "(enough pieces to spread: {parts})");
+    let share = (parts * 512).div_ceil(16384);
+    let mut most = 0;
+    let mut total = 0;
+    for k in 0..200 {
+        let mut b = vec![vec![((k % 7) as f32 - 3.0) * 0.1; 512]; 2];
+        let before = c.tail_conv().unwrap().summed;
+        c.process(&mut b);
+        let n = c.tail_conv().unwrap().summed - before;
+        most = most.max(n);
+        total += n;
+    }
+    assert!(total >= parts * 5, "(the tail was worked out: {total} pieces)");
+    assert!(most <= 2 * share, "one 512-frame call summed {most} of the tail's {parts} pieces (its share is {share})");
 }

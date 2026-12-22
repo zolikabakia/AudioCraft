@@ -565,9 +565,83 @@ pub fn open_in_new_start(files: &[PathBuf]) {
     if files.is_empty() || cfg!(test) {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe).args(files).spawn();
+    let exe = std::env::current_exe();
+    let _ = open_in_new_starts_with(files, exe, crate::prefs::config_dir(), |c| c.spawn().map(drop));
+}
+
+/// The most characters of file names one new start is given: Windows takes a command line of
+/// 32,767 characters, and a longer list failed to start at all (ISSUES #787).
+const NEW_START_ROOM: usize = 24_000;
+
+/// `files` in groups that each fit one start's command line (a name longer than the room goes
+/// alone); in their order.
+fn new_start_groups(files: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+    let mut groups: Vec<Vec<PathBuf>> = vec![];
+    let mut used = 0;
+    for f in files {
+        // the name, its quotes and the space before it
+        let n = f.as_os_str().len() + 3;
+        match groups.last_mut() {
+            Some(g) if used + n <= NEW_START_ROOM => g.push(f.clone()),
+            _ => {
+                groups.push(vec![f.clone()]);
+                used = 0;
+            }
+        }
+        used += n;
     }
+    groups
+}
+
+/// The command for one new start: the files as its arguments, and none of this program's
+/// standard input and output (its error output is the in-app console's pipe, gone once this
+/// program ends: an early message in the new start panicked it; ISSUES #788).
+fn new_start_command(exe: &Path, files: &[PathBuf]) -> std::process::Command {
+    let mut c = std::process::Command::new(exe);
+    c.args(files)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    c
+}
+
+/// `open_in_new_start` with the program, the settings folder and the spawn given: one start
+/// per group (the first becomes the running AudioCraft, the others hand their files to it).
+/// Files whose start could not be spawned are named in `start-error.txt` in `note_dir`, which
+/// is returned (they were lost without a word; ISSUES #787).
+fn open_in_new_starts_with(
+    files: &[PathBuf],
+    exe: std::io::Result<PathBuf>,
+    note_dir: Option<PathBuf>,
+    mut spawn: impl FnMut(&mut std::process::Command) -> std::io::Result<()>,
+) -> Option<PathBuf> {
+    let mut lost: Vec<PathBuf> = vec![];
+    let mut why = String::new();
+    match exe {
+        Ok(exe) => {
+            for g in new_start_groups(files) {
+                if let Err(e) = spawn(&mut new_start_command(&exe, &g)) {
+                    why = e.to_string();
+                    lost.extend(g);
+                }
+            }
+        }
+        Err(e) => {
+            why = e.to_string();
+            lost.extend_from_slice(files);
+        }
+    }
+    if lost.is_empty() {
+        return None;
+    }
+    let mut msg = format!(
+        "AudioCraft was closing when these files were handed to it, and could not start again to open them ({why}):\n"
+    );
+    for p in &lost {
+        msg.push_str(&format!("  {}\n", p.display()));
+    }
+    msg.push_str("Open them with File > Open.\n");
+    crate::write_start_note(&note_dir?, &msg)
 }
 
 /// Remove the record at `p` if it still names this AudioCraft, checked just before: another
@@ -748,10 +822,51 @@ mod tests {
         let c2 = c.clone();
         std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-5".into(), tx, Arc::new(|| {}), c2));
         assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open: the hook is not armed)");
+        // the close takes the flag's lock first, as `forget` does: the answering thread holds it
+        // from its "ok" until the files are sent, so they are there (checked at once, the test
+        // could look before the send; ISSUES #785)
+        drop(c.lock());
         assert_eq!(taken_after_close(Some(&rx)), vec![f.clone()], "an answered one no frame took is given after the close");
         let _ = closing.set(c.clone());
         assert!(!hand_over_to(&info, std::slice::from_ref(&f)), "closed during the answer: told no");
         assert!(taken_after_close(Some(&rx)).is_empty(), "and nothing was queued");
+    }
+
+    /// ISSUES #787: files told "ok" at close whose new start can't be spawned are named in a
+    /// note in the settings folder; a start that spawns leaves none.
+    #[test]
+    fn files_a_new_start_could_not_open_are_named_in_a_note() {
+        let dir = std::env::temp_dir().join(format!("ac-issue787-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = vec![PathBuf::from("song.wav"), PathBuf::from("take two.sesx")];
+        let exe = || Ok(PathBuf::from("audiocraft"));
+        let mut asked = vec![];
+        let none = open_in_new_starts_with(&files, exe(), Some(dir.clone()), |c| {
+            asked.push(c.get_args().map(PathBuf::from).collect::<Vec<_>>());
+            Ok(())
+        });
+        assert!(none.is_none() && !dir.join("start-error.txt").exists(), "a start that spawns leaves no note");
+        assert_eq!(asked, vec![files.clone()], "the files are the new start's arguments");
+        let note = open_in_new_starts_with(&files, exe(), Some(dir.clone()), |_| Err(std::io::Error::other("the command line is too long")))
+            .expect("a note is written");
+        let text = std::fs::read_to_string(&note).unwrap();
+        assert!(text.contains("song.wav") && text.contains("take two.sesx") && text.contains("too long"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #787: a list too long for one command line goes to several starts, each within
+    /// the room, every file once and in order.
+    #[test]
+    fn a_long_list_of_files_is_split_over_several_starts() {
+        let files: Vec<PathBuf> = (0..2000).map(|i| PathBuf::from(format!("C:/Music/A long folder name/take number {i:05}.wav"))).collect();
+        let groups = new_start_groups(&files);
+        assert!(groups.len() > 1, "(more than one start: {})", groups.len());
+        for g in &groups {
+            let chars: usize = g.iter().map(|f| f.as_os_str().len() + 3).sum();
+            assert!(chars <= NEW_START_ROOM, "each start's list fits: {chars}");
+        }
+        assert_eq!(groups.concat(), files, "every file once, in order");
+        assert_eq!(new_start_groups(&files[..3]).len(), 1, "a short list is one start");
     }
 
     /// ISSUES #509: the foreground right goes to the recorded process only once the AudioCraft

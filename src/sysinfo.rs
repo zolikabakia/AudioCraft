@@ -38,11 +38,20 @@ const MAX_DISK_QUESTIONS: usize = 4;
 /// And for all volumes together; a volume with no question out is still asked (ISSUES #769).
 const MAX_DISK_QUESTIONS_ALL: usize = 16;
 
-/// The volume a folder is on, as far as its path tells without asking the disk (which may be
-/// the share that hangs): the drive (`C:`), the server of a network path (`\\nas`: its shares
-/// hang together), or else the root and first two folders (`/mnt/nas`). Hung questions were
-/// counted per folder, and one server's folders took every place (ISSUES #769).
+/// The volume a folder is on, as far as can be told without asking the disk (which may be the
+/// share that hangs): the drive (`C:`), the server of a network path (`\\nas`: its shares hang
+/// together), on Linux the mount point it is under (from `/proc/self/mountinfo`), or else the
+/// root and first two folders (`/mnt/nas`). Hung questions were counted per folder, and one
+/// server's folders took every place (ISSUES #769).
 fn volume_of(d: &std::path::Path) -> String {
+    volume_in(d, &mount_points())
+}
+
+/// `volume_of` with the system's mount points given: a folder under a mount point is on that
+/// mount (the deepest that holds it). Keyed on the root and two folders alone, a hung NFS mount
+/// at `/home/me/nas` and a local `/home/me/work` were one volume, and the mount's hung
+/// questions took the local folder's places (ISSUES #786).
+fn volume_in(d: &std::path::Path, mounts: &[std::path::PathBuf]) -> String {
     use std::path::{Component, Prefix};
     let mut parts = d.components();
     match parts.next() {
@@ -51,10 +60,45 @@ fn volume_of(d: &std::path::Path) -> String {
             _ => p.as_os_str().to_string_lossy().to_lowercase(),
         },
         first => {
+            if let Some(m) = mounts.iter().filter(|m| d.starts_with(m)).max_by_key(|m| m.components().count()) {
+                return format!("mount:{}", m.display());
+            }
             let rest: Vec<String> = first.into_iter().chain(parts).take(3).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
             rest.join("/")
         }
     }
+}
+
+/// The mount points `/proc/self/mountinfo` lists (Linux: read from the kernel's table, never
+/// from the mounted disks); none elsewhere.
+fn mount_points() -> Vec<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Ok(t) = std::fs::read_to_string("/proc/self/mountinfo") {
+        return parse_mountinfo(&t);
+    }
+    Vec::new()
+}
+
+/// The mount points (the fifth field) of `mountinfo` text, with its octal escapes (`\040` for a
+/// space) read back.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+fn parse_mountinfo(t: &str) -> Vec<std::path::PathBuf> {
+    let unescape = |s: &str| {
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+                out.push(((b[i + 1] - b'0') << 6) | ((b[i + 2] - b'0') << 3) | (b[i + 3] - b'0'));
+                i += 4;
+            } else {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+        std::path::PathBuf::from(String::from_utf8_lossy(&out).into_owned())
+    };
+    t.lines().filter_map(|l| l.split(' ').nth(4)).map(unescape).collect()
 }
 
 
@@ -499,6 +543,29 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(shown, Some(77), "the other folder is asked and shown");
+    }
+
+    /// ISSUES #786: on Linux a folder's volume is the mount it is under (from the mount table),
+    /// so a hung NFS mount and a local folder under one parent count apart.
+    #[test]
+    fn folders_on_different_mounts_under_one_parent_are_different_volumes() {
+        // ISSUES #786: a hung NFS mount at /home/me/nas and a local /home/me/work: two volumes
+        let info = "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n\
+                    40 22 0:50 / /home rw - ext4 /dev/sda2 rw\n\
+                    61 40 0:60 / /home/me/nas rw - nfs4 nas:/export rw\n\
+                    62 40 0:61 / /media/me/USB\\040Stick rw - vfat /dev/sdb1 rw\n";
+        let mounts = super::parse_mountinfo(info);
+        assert_eq!(mounts.len(), 4);
+        assert_eq!(mounts[3], std::path::PathBuf::from("/media/me/USB Stick"), "an escaped space is read back");
+        let v = |p: &str| super::volume_in(std::path::Path::new(p), &mounts);
+        assert_ne!(v("/home/me/nas/takes"), v("/home/me/work"), "the mount and the local folder are two volumes");
+        assert_eq!(v("/home/me/nas/takes"), v("/home/me/nas/mixes"), "one mount's folders are one volume");
+        assert_eq!(v("/home/me/work"), v("/home/you/music"), "both on /home");
+        assert_ne!(v("/media/me/USB Stick/a"), v("/media/me/other"), "a mount with a space in its name");
+        // no mount table (not Linux): the root and two folders, as before
+        let bare = |p: &str| super::volume_in(std::path::Path::new(p), &[]);
+        assert_eq!(bare("/mnt/nas/a"), bare("/mnt/nas/b"));
+        assert_ne!(bare("/mnt/nas/a"), bare("/mnt/usb/a"));
     }
 
     /// ISSUES #769: the questions about four folders of one hung server take at most four

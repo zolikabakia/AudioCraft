@@ -405,6 +405,18 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
 /// length caps it (ISSUES #689: an MP4 claiming 10 s with 12 hours of AAC decoded all of it),
 /// and Cancel stops it (#690).
 pub fn load_limited(path: &Path, max_frames: Option<usize>, cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<LoadedFile, String> {
+    load_limited_track(path, max_frames, cancel, None)
+}
+
+/// `load_limited` of the sound track `track` (counted among the file's sound tracks in file
+/// order, as craft-audio counts them; None: its own choice, the first): a video's sound is the
+/// track the video's own reading picked (ISSUES #790).
+pub fn load_limited_track(
+    path: &Path,
+    max_frames: Option<usize>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    track: Option<usize>,
+) -> Result<LoadedFile, String> {
     use craft_audio::{AudioError, Container, DecodeOptions, Decoder, ReadSeekSource, SampleFormat};
     let ext = path
         .extension()
@@ -415,7 +427,11 @@ pub fn load_limited(path: &Path, max_frames: Option<usize>, cancel: Option<&std:
     let file_len = file.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
     let source = ReadSeekSource::new(file).map_err(|e| e.to_string())?;
     let hint = (!ext.is_empty()).then_some(ext.as_str());
-    let mut dec = Decoder::open(source, hint, &DecodeOptions::default()).map_err(|e| match e {
+    let opts = match track {
+        Some(t) => DecodeOptions::default().with_track(t),
+        None => DecodeOptions::default(),
+    };
+    let mut dec = Decoder::open(source, hint, &opts).map_err(|e| match e {
         AudioError::Unsupported(m) => format!("Unsupported format: {m}"),
         e => e.to_string(),
     })?;

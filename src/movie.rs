@@ -489,6 +489,18 @@ impl Movie {
         }
     }
 
+    /// The chosen sound track as craft-audio counts tracks: the sound tracks before it in the file
+    /// (MP4, MOV, Matroska, WebM and Ogg); None for the other containers.
+    fn sound_ordinal(&self) -> Option<usize> {
+        let t = self.audio.as_ref()?;
+        match &self.store {
+            Store::Mp4(f) => Some(f.tracks.iter().take(t.index).filter(|x| x.kind == craft_media::isobmff::TrackKind::Audio).count()),
+            Store::Mkv(f) => Some(f.tracks.iter().take(t.index).filter(|x| x.kind == craft_media::matroska::TrackKind::Audio).count()),
+            Store::Ogg(f) => Some(f.streams.iter().take(t.index).filter(|s| s.codec.codec_id().is_audio()).count()),
+            _ => None,
+        }
+    }
+
     /// The sound, decoded whole: craft-audio's own readers for MP4, MOV, Matroska, WebM and Ogg
     /// (they apply the encoder delay and the end trim), packet by packet for AVI and MPEG.
     /// `None` when the video has no sound CraftLibs reads.
@@ -500,7 +512,9 @@ impl Movie {
         let most_secs = crate::video::audio_cap(self.duration, 0.0);
         if matches!(self.store, Store::Mp4(_) | Store::Mkv(_) | Store::Ogg(_)) {
             let rate = t.params.sample_rate.unwrap_or(48_000).max(1) as f64;
-            match crate::audio::load_limited(path, Some((most_secs * rate) as usize), Some(cancel)) {
+            // the track chosen here (enabled tracks first, #701), not craft-audio's own first
+            // one: the sound came from another track, cut at this one's rate (ISSUES #790)
+            match crate::audio::load_limited_track(path, Some((most_secs * rate) as usize), Some(cancel), self.sound_ordinal()) {
                 Ok(l) => return sound_rate_checked(l).map(Some),
                 Err(e) if e == "cancelled" => return Err(e),
                 Err(_) => {}

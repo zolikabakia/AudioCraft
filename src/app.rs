@@ -2627,6 +2627,12 @@ impl App {
     pub fn start_video_import(&mut self, path: PathBuf, name: &str) {
         self.video = crate::video::VideoState::Loading(path.clone());
         self.video_tex = None;
+        // its sound is still to come (ISSUES #782)
+        self.extra.video_sound = None;
+        // the paused frame is decoded again from the file as it is now (ISSUES #784)
+        if let Some(s) = &mut self.extra.seeker {
+            s.forget(&path);
+        }
         self.status = format!("Importing video {name}...");
         let opts = crate::video::ImportOpts {
             quality: self.prefs.video_quality,
@@ -2677,6 +2683,7 @@ impl App {
                 }
                 VideoMsg::Audio(prepared, has) => {
                     let label = if has { "Video" } else { "Video (no audio)" };
+                    self.extra.video_sound = Some(event.path.clone());
                     // the video imported again: its sound is already open (with any edits,
                     // and the session's clips pointing at it), so that file stays as it is
                     match self.file_at(&event.path) {
@@ -4900,6 +4907,9 @@ The take is still open; save it with File > Save As."
         }
         if playing {
             self.watch_build_refusals();
+            // a lost rebuild answer whose refill copy was lost with it leaves no reserve: the
+            // copy is made here, never on the audio thread (ISSUES #781)
+            self.engine.top_up_reserves();
         }
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position

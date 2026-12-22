@@ -9,6 +9,36 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.1 (2026-12-22)
+
+### Fixed
+A fix run over the open and part-fixed issues (ISSUES #461, #694, #695, #701, #765-#769,
+#781-#794, #805), each with a test that fails without it.
+- **Automation no longer freezes when a rebuild answer and its reserve copy are both lost
+  (#781):** the interface refills the reserve each frame while playing.
+- **The overview cache sees a rewrite of a file's middle (#783):** the file is fingerprinted
+  whole (or by blocks spread through a large one), not only by its ends.
+- **Files handed over while AudioCraft closes:** a long list goes to several new starts; a start
+  that can't be spawned leaves a note naming the files (#787); the new start no longer shares the
+  closing program's output (#788); #785's test no longer races.
+- **An error after the window opened** is told as such, not as the window failing to open
+  (#789).
+- **Linux: a hung network mount no longer blanks the free-space readout of local folders beside
+  it** (#786): folders are grouped by their mount point.
+- **Videos:** importing a video again (re-rendered in place) shows its new paused frame (#784);
+  Convert Preview after saving or closing the video's sound no longer imports the sound a second
+  time (#782); the sound comes from the same track the video's picture choice picks, at full
+  length (#790).
+- **Panel commands:** clicking a tab makes that panel current (#791); a closed panel is not
+  brought back (#792); a click in the editor makes it current again, so Maximize reaches it (#793);
+  Move Panel to the Next Group says why it can't (#794).
+- **Convolution Reverb's long rooms spread their tail's work over the block after it (#805):** no
+  more spike every 32nd block; the sound is the same (checked against direct convolution).
+
+### Notes
+- #667 (min/max-only overviews) needs craft-libs; #338, #747, #748 and #763 could not be
+  reproduced (repeat runs and the CI logs); each has a dated note in the issues list.
+
 ## 0.38.0 (2026-12-22)
 
 ### Changed

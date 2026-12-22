@@ -1244,15 +1244,18 @@ impl IrParts {
     }
 
     /// Like [`IrParts::new`], with a long response's tail cut off into big pieces: the first
-    /// `TAIL_BLOCK` samples in `block` pieces (heard after `block`), the rest in `TAIL_BLOCK`
-    /// pieces. The same sound, in about half the work for a 6 s room.
+    /// `2 × TAIL_BLOCK` samples in `block` pieces (heard after `block`), the rest in `TAIL_BLOCK`
+    /// pieces. The same sound, in about half the work for a 6 s room. The tail starts two of its
+    /// blocks in, so each of its blocks has a whole block of time to be worked out, a slice at a
+    /// time (see `Convolver::slices`).
     pub fn split(ir: &[Vec<f32>], block: usize) -> IrParts {
         let len = ir.iter().map(|c| c.len()).max().unwrap_or(0);
         if block >= TAIL_BLOCK || len < 12 * TAIL_BLOCK {
             return IrParts::new(ir, block);
         }
-        let head: Vec<Vec<f32>> = ir.iter().map(|c| c[..c.len().min(TAIL_BLOCK)].to_vec()).collect();
-        let rest: Vec<Vec<f32>> = ir.iter().map(|c| c.get(TAIL_BLOCK..).map(|t| t.to_vec()).unwrap_or_default()).collect();
+        let cut = 2 * TAIL_BLOCK;
+        let head: Vec<Vec<f32>> = ir.iter().map(|c| c[..c.len().min(cut)].to_vec()).collect();
+        let rest: Vec<Vec<f32>> = ir.iter().map(|c| c.get(cut..).map(|t| t.to_vec()).unwrap_or_default()).collect();
         let mut parts = IrParts::new(&head, block);
         parts.tail = Some(std::sync::Arc::new(IrParts::new(&rest, TAIL_BLOCK)));
         parts
@@ -1319,6 +1322,17 @@ pub struct Convolver {
     /// they allocated on the audio thread (REVIEW item 38).
     spec: Vec<num_complex::Complex<f32>>,
     acc: [(Vec<f32>, Vec<f32>); 2],
+    /// A long response's tail (`IrParts::split`): each block's output is worked out over the
+    /// block after it, a few pieces at each call, and plays the block after that (two blocks
+    /// late, which the tail's start two blocks into the response makes up). Worked out whole when
+    /// its block filled, every 32nd 512-frame block took 1.2 ms at 192 kHz, all of a session's
+    /// reverbs in the same block (ISSUES #805).
+    slices: bool,
+    /// The pieces of the block being worked out already summed (`None`: none being worked out).
+    job: Option<usize>,
+    /// For tests: pieces summed so far, every channel's counted once.
+    #[cfg(test)]
+    pub summed: usize,
 }
 
 #[derive(Clone)]
@@ -1332,6 +1346,11 @@ struct ConvCh {
     head: usize,
     /// The wet sound of the block now playing (worked out when the block before it filled).
     out: Vec<f32>,
+    /// Sliced (`Convolver::slices`): the sums of the block being worked out (real and imaginary
+    /// parts), and its result, which plays after the block now playing.
+    acc_re: Vec<f32>,
+    acc_im: Vec<f32>,
+    next: Vec<f32>,
 }
 
 impl Convolver {
@@ -1355,7 +1374,11 @@ impl Convolver {
 
     fn with_parts(ir: std::sync::Arc<IrParts>, kind: Option<u8>, mix: f32) -> Self {
         let n = 2 * ir.block;
-        let tail = ir.tail.clone().map(|t| Box::new(Convolver::with_parts(t, None, 1.0)));
+        let tail = ir.tail.clone().map(|t| {
+            let mut c = Convolver::with_parts(t, None, 1.0);
+            c.slices = true;
+            Box::new(c)
+        });
         Convolver {
             fwd: crate::fft::forward(n),
             inv: crate::fft::inverse(n),
@@ -1370,6 +1393,10 @@ impl Convolver {
             fill: 0,
             spec: vec![],
             acc: [(vec![], vec![]), (vec![], vec![])],
+            slices: false,
+            job: None,
+            #[cfg(test)]
+            summed: 0,
         }
     }
 
@@ -1377,22 +1404,34 @@ impl Convolver {
     /// recent blocks times the response's pieces (`bins` values, real and imaginary apart),
     /// into `ar` and `ai` (kept, so nothing is allocated).
     fn accumulate(ir: &IrParts, ch: &mut ConvCh, ci: usize, x: impl Fn(usize) -> num_complex::Complex<f32>, ar: &mut Vec<f32>, ai: &mut Vec<f32>) {
-        let b = ir.block;
-        let bins = b + 1;
-        let parts = ir.parts();
-        let irc = ci % ir.re.len().max(1);
-        ch.head = (ch.head + 1) % parts;
-        for k in 0..bins {
-            let v = x(k);
-            ch.fdl_re[ch.head][k] = v.re;
-            ch.fdl_im[ch.head][k] = v.im;
-        }
+        let bins = ir.block + 1;
+        Self::push_spectrum(ir, ch, x);
         ar.clear();
         ar.resize(bins, 0.0);
         ai.clear();
         ai.resize(bins, 0.0);
+        Self::sum_parts(ir, ch, ci, ar, ai, 0, usize::MAX);
+    }
+
+    /// Channel `ch`'s newest block's spectrum into its delay line.
+    fn push_spectrum(ir: &IrParts, ch: &mut ConvCh, x: impl Fn(usize) -> num_complex::Complex<f32>) {
+        let parts = ir.parts();
+        ch.head = (ch.head + 1) % parts;
+        for k in 0..=ir.block {
+            let v = x(k);
+            ch.fdl_re[ch.head][k] = v.re;
+            ch.fdl_im[ch.head][k] = v.im;
+        }
+    }
+
+    /// Add pieces `from..to` of the response times the matching blocks of the delay line into
+    /// `ar` and `ai`.
+    fn sum_parts(ir: &IrParts, ch: &ConvCh, ci: usize, ar: &mut [f32], ai: &mut [f32], from: usize, to: usize) {
+        let bins = ir.block + 1;
+        let parts = ir.parts();
+        let irc = ci % ir.re.len().max(1);
         let (hre, him) = (&ir.re[irc], &ir.im[irc]);
-        for p in 0..hre.len() {
+        for p in from..to.min(hre.len()) {
             let slot = (ch.head + parts - p) % parts;
             let (xr, xi) = (&ch.fdl_re[slot][..bins], &ch.fdl_im[slot][..bins]);
             let (hr, hi) = (&hre[p][..bins], &him[p][..bins]);
@@ -1401,6 +1440,18 @@ impl Convolver {
                 ai[k] += xr[k] * hi[k] + xi[k] * hr[k];
             }
         }
+    }
+
+    /// For tests: the tail's convolver (a long room's).
+    #[cfg(test)]
+    pub fn tail_conv(&self) -> Option<&Convolver> {
+        self.tail.as_deref()
+    }
+
+    /// For tests: the pieces of the response one block sums.
+    #[cfg(test)]
+    pub fn piece_count(&self) -> usize {
+        self.ir.parts()
     }
 
     /// A block of channels `c0` and `c1` (when there is one) is in: one transform carries both
@@ -1458,6 +1509,106 @@ impl Convolver {
 }
 
 impl Convolver {
+    /// Sliced: a block filled. The one being worked out is finished (what is left of it) and
+    /// plays from now on; the new block is transformed and its pieces wait for the next calls.
+    fn slice_start(&mut self) {
+        use num_complex::Complex;
+        self.slice_finish();
+        let nc = self.ch.len();
+        for ch in self.ch.iter_mut() {
+            std::mem::swap(&mut ch.out, &mut ch.next);
+        }
+        let (b, n) = (self.ir.block, 2 * self.ir.block);
+        let mut work = std::mem::take(&mut self.work);
+        let mut c = 0;
+        while c < nc {
+            let pair = (c + 1 < nc).then_some(c + 1);
+            work.clear();
+            match pair {
+                Some(d) => work.extend(self.ch[c].input.iter().zip(self.ch[d].input.iter()).map(|(x, y)| Complex::new(*x, *y))),
+                None => work.extend(self.ch[c].input.iter().map(|x| Complex::new(*x, 0.0))),
+            }
+            self.fwd.process(&mut work);
+            Self::push_spectrum(&self.ir, &mut self.ch[c], |k| crate::fft::unpack_pair(&work, k).0);
+            if let Some(d) = pair {
+                Self::push_spectrum(&self.ir, &mut self.ch[d], |k| crate::fft::unpack_pair(&work, k).1);
+            }
+            c += 2;
+        }
+        for ch in self.ch.iter_mut() {
+            ch.input.copy_within(b..n, 0);
+            ch.acc_re.iter_mut().for_each(|v| *v = 0.0);
+            ch.acc_im.iter_mut().for_each(|v| *v = 0.0);
+        }
+        self.work = work;
+        self.job = Some(0);
+    }
+
+    /// Sliced: sum the pieces of the block being worked out up to the share `fill` of the block
+    /// stands for (all of them by the block's end), then transform it back.
+    fn slice_advance(&mut self, fill: usize) {
+        let Some(done) = self.job else { return };
+        let parts = self.ir.parts();
+        let want = (parts * fill).div_ceil(self.ir.block.max(1)).min(parts);
+        if want > done {
+            #[cfg(test)]
+            {
+                self.summed += want - done;
+            }
+            for (ci, ch) in self.ch.iter_mut().enumerate() {
+                let (mut ar, mut ai) = (std::mem::take(&mut ch.acc_re), std::mem::take(&mut ch.acc_im));
+                Self::sum_parts(&self.ir, ch, ci, &mut ar, &mut ai, done, want);
+                ch.acc_re = ar;
+                ch.acc_im = ai;
+            }
+            self.job = Some(want);
+        }
+        if want >= parts {
+            self.slice_back();
+        }
+    }
+
+    /// Sliced: whatever is left of the block being worked out, now.
+    fn slice_finish(&mut self) {
+        if self.job.is_some() {
+            self.slice_advance(self.ir.block);
+        }
+    }
+
+    /// Sliced: the summed spectra back to sound, into each channel's `next`.
+    fn slice_back(&mut self) {
+        use num_complex::Complex;
+        let (b, n) = (self.ir.block, 2 * self.ir.block);
+        let nc = self.ch.len();
+        let mut work = std::mem::take(&mut self.work);
+        let iu = Complex::new(0.0f32, 1.0);
+        let scale = 1.0 / n as f32;
+        let mut c = 0;
+        while c < nc {
+            let pair = (c + 1 < nc).then_some(c + 1);
+            work.clear();
+            work.resize(n, Complex::default());
+            for k in 0..=b {
+                let y0 = Complex::new(self.ch[c].acc_re[k], self.ch[c].acc_im[k]);
+                let y1 = pair.map(|d| Complex::new(self.ch[d].acc_re[k], self.ch[d].acc_im[k])).unwrap_or_default();
+                work[k] = y0 + iu * y1;
+                if k > 0 && k < b {
+                    work[n - k] = y0.conj() + iu * y1.conj();
+                }
+            }
+            self.inv.process(&mut work);
+            for (slot, ch) in [Some(c), pair].into_iter().enumerate() {
+                let Some(ch) = ch else { continue };
+                for (o, z) in self.ch[ch].next.iter_mut().zip(work[b..n].iter()) {
+                    *o = if slot == 0 { z.re } else { z.im } * scale;
+                }
+            }
+            c += 2;
+        }
+        self.work = work;
+        self.job = None;
+    }
+
     /// The frequency delay lines for `nc` channels (several MB for a long room). Every channel
     /// starts together, so they fill their blocks together (in pairs).
     fn fit_channels(&mut self, nc: usize) {
@@ -1470,9 +1621,13 @@ impl Convolver {
                 fdl_im: vec![vec![0.0; bins]; parts],
                 head: 0,
                 out: vec![0.0; b],
+                acc_re: vec![0.0; bins],
+                acc_im: vec![0.0; bins],
+                next: vec![0.0; b],
             })
             .collect();
         self.fill = 0;
+        self.job = None;
     }
 }
 
@@ -1481,7 +1636,8 @@ const PREPARED_BLOCK: usize = 8192;
 
 impl Processor for Convolver {
     fn latency(&self) -> usize {
-        self.ir.block
+        // sliced, a block's output plays one block later (see `slices`)
+        if self.slices { 2 * self.ir.block } else { self.ir.block }
     }
     fn prepare(&mut self, channels: usize) {
         if self.ir.parts() == 0 || self.ir.re.is_empty() {
@@ -1566,11 +1722,21 @@ impl Processor for Convolver {
             self.fill += take;
             if self.fill == b {
                 self.fill = 0;
-                let mut c = 0;
-                while c < nc {
-                    self.block_out_pair(c, (c + 1 < nc).then_some(c + 1));
-                    c += 2;
+                if self.slices {
+                    self.slice_start();
+                } else {
+                    #[cfg(test)]
+                    {
+                        self.summed += self.ir.parts();
+                    }
+                    let mut c = 0;
+                    while c < nc {
+                        self.block_out_pair(c, (c + 1 < nc).then_some(c + 1));
+                        c += 2;
+                    }
                 }
+            } else if self.slices {
+                self.slice_advance(self.fill);
             }
             i += take;
         }

@@ -198,6 +198,43 @@ fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
     assert_eq!(std::fs::metadata(&h).unwrap().len(), before.unwrap().0, "(the same length)");
     let _ = peaks_for_since(&h, &first, before);
     assert!(load(&h, &first).is_none(), "nothing is saved for the file rewritten within one tick");
+    // ISSUES #783: only the middle rewritten (gain on part of a long take), at the same length
+    // and change time, both ends unchanged: nothing is saved either
+    let m = dir.join("middle.wav");
+    let long = crate::dsp::gen_tone(8000, 1, 60.0, 220.0, crate::dsp::Wave::Sine, -6.0);
+    crate::audio::save_wav(&m, &long, 16, false).unwrap();
+    let before = stamp(&m);
+    let then = std::fs::metadata(&m).unwrap().modified().unwrap();
+    let mut edited = long.clone();
+    edited.ch[0][300_000..340_000].iter_mut().for_each(|v| *v *= 0.5);
+    crate::audio::save_wav(&m, &edited, 16, false).unwrap();
+    std::fs::OpenOptions::new().append(true).open(&m).unwrap().set_modified(then).unwrap();
+    assert_eq!(std::fs::metadata(&m).unwrap().len(), before.unwrap().0, "(the same length)");
+    let _ = peaks_for_since(&m, &long, before);
+    assert!(load(&m, &long).is_none(), "nothing is saved for the file whose middle was rewritten");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #783: a file past the whole-file limit is fingerprinted from blocks spread through it,
+/// so a rewrite of its middle longer than their spacing changes the stamp; the same file read
+/// twice gives the same stamp.
+#[test]
+fn issue783_spread_blocks_see_a_rewrite_of_the_middle() {
+    let dir = std::env::temp_dir().join(format!("ac-issue783-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join("long.bin");
+    let len = 40 << 20;
+    let mut bytes: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&f, &bytes).unwrap();
+    let small = 1 << 20;
+    let a = stamp_with(&f, small);
+    assert!(a.is_some() && a == stamp_with(&f, small), "the same file, the same stamp");
+    let then = std::fs::metadata(&f).unwrap().modified().unwrap();
+    // 1 MB in the middle changed (the blocks are 160 KB apart here)
+    bytes[20 << 20..21 << 20].iter_mut().for_each(|b| *b = b.wrapping_add(1));
+    std::fs::write(&f, &bytes).unwrap();
+    std::fs::OpenOptions::new().append(true).open(&f).unwrap().set_modified(then).unwrap();
+    assert_ne!(stamp_with(&f, small), a, "a rewrite of the middle changes the stamp");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -265,29 +302,56 @@ pub fn peaks_for(path: &Path, data: &AudioData) -> Peaks {
     peaks_for_since(path, data, stamp(path))
 }
 
-/// A file's size, last change and a fingerprint of its ends, read before it is decoded. None
-/// when any of them can't be read (then nothing is saved). The time alone missed a same-length
-/// rewrite within one tick of it (2 s on FAT32 and exFAT, coarse on some network shares), and a
-/// file whose time can't be read compared equal to itself rewritten (ISSUES #766).
+/// A file's size, last change and a fingerprint of its contents, read before it is decoded.
+/// None when any of them can't be read (then nothing is saved). The time alone missed a
+/// same-length rewrite within one tick of it (2 s on FAT32 and exFAT, coarse on some network
+/// shares), and a file whose time can't be read compared equal to itself rewritten (ISSUES
+/// #766).
 pub type Stamp = Option<(u64, std::time::SystemTime, u64)>;
 
-/// How much of each end of the file the stamp's fingerprint reads.
-const STAMP_ENDS: u64 = 64 * 1024;
+/// A file up to this size is fingerprinted whole.
+const STAMP_WHOLE: u64 = 64 << 20;
+/// A larger file: this many blocks of `STAMP_BLOCK` bytes, spread evenly from its first byte to
+/// its last. Its two ends alone missed an edit of the middle (gain on 10 s of a long WAV, same
+/// header and length; ISSUES #783); spread blocks catch any rewrite longer than their spacing
+/// (4 MB in a 1 GB file) for 16 MB read, which the decode has usually just brought into the
+/// system's cache.
+const STAMP_BLOCKS: u64 = 256;
+const STAMP_BLOCK: u64 = 64 * 1024;
 
 /// `path`'s `Stamp` now.
 pub fn stamp(path: &Path) -> Stamp {
+    stamp_with(path, STAMP_WHOLE)
+}
+
+/// `stamp`, fingerprinting files up to `whole` bytes whole (tests take the spread blocks on a
+/// small file).
+fn stamp_with(path: &Path, whole: u64) -> Stamp {
     use std::hash::Hasher;
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
     let meta = f.metadata().ok()?;
     let (len, modified) = (meta.len(), meta.modified().ok()?);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    let mut buf = Vec::with_capacity(STAMP_ENDS as usize);
-    for at in [0, len.saturating_sub(STAMP_ENDS)] {
-        buf.clear();
+    let mut buf = vec![0u8; STAMP_BLOCK as usize];
+    let mut read = |f: &mut std::fs::File, at: u64, n: u64, h: &mut std::collections::hash_map::DefaultHasher| -> Option<()> {
         f.seek(SeekFrom::Start(at)).ok()?;
-        (&mut f).take(STAMP_ENDS).read_to_end(&mut buf).ok()?;
-        h.write(&buf);
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(STAMP_BLOCK) as usize;
+            f.read_exact(&mut buf[..k]).ok()?;
+            h.write(&buf[..k]);
+            left -= k as u64;
+        }
+        Some(())
+    };
+    if len <= whole {
+        read(&mut f, 0, len, &mut h)?;
+    } else {
+        let span = len.saturating_sub(STAMP_BLOCK);
+        for k in 0..STAMP_BLOCKS {
+            read(&mut f, span * k / (STAMP_BLOCKS - 1), STAMP_BLOCK.min(len), &mut h)?;
+        }
     }
     Some((len, modified, h.finish()))
 }
