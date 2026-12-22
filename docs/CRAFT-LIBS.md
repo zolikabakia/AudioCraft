@@ -7,8 +7,8 @@ these crates yet, so the exact source is recorded here.
 | | |
 |---|---|
 | Source | `vendor/craft-libs`: the whole craft-libs repository at that commit (its workspace `Cargo.toml`, licences, `crates/`, `vendor/`, docs and design files), without its `.git` folder, fetched from github.com/storytold/craft-libs |
-| Commit | `d3625865919f5d5737c812bca7faf667d1168bc5` (main, 2026-12-13; before it `1f5cb949`, 2026-11-25) |
-| Forks it pins | `storytold/egui` at `dab3e05b3ee4636814834c5d846e12ebcf133dc6` and `storytold/winit` at `60d49bec0ab21a0f085dd0f89587771d42fdeda4`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
+| Commit | `2c4ea92cb158b3d4b69b1b8a5289540c07e23821` (main, 2026-12-22; before it `d3625865`, 2026-12-13, and `1f5cb949`, 2026-11-25) |
+| Forks it pins | `storytold/egui` at `3825167ffcd80f99c1c72993f084d7cd86c50ba9` and `storytold/winit` at `60d49bec0ab21a0f085dd0f89587771d42fdeda4`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
 | How it is linked | Cargo `path` dependencies. The crates inherit `version`, `edition`, `license`, `rust-version`, `lints` and some dependency versions from the craft-libs workspace `Cargo.toml`. Cargo resolves those from the craft-libs folder, so the folder must stay whole. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
 
@@ -290,6 +290,41 @@ egui fork (`b9770908` to `dab3e05b`) and the winit fork (`a517b384` to `60d49bec
 - `tools/craftui-compare` (a separate tool, never part of the offline build) got the same fork
   revisions; its lockfile refreshes the next time it is built online.
 
+## Update to 2c4ea92c (2026-12-22)
+
+craft-libs moved from `d3625865` (2026-12-13) to `2c4ea92cb158b3d4b69b1b8a5289540c07e23821` (main,
+2026-12-22, 26,410 commits later; it includes `0f806238`), and with it the egui fork (`dab3e05b` to
+`3825167f`). The winit fork stays at `60d49bec`. The copy was made with `git archive` (exactly the
+commit's files, no `.git`); the old copy was first checked to be `d3625865` unchanged.
+
+- **What broke:** nothing at compile time: AudioCraft builds against the new crates with no
+  error or warning. One thing broke at run time, found by a test: craft-theme renamed two colour
+  roles, and a theme file naming an unknown role is refused whole, which would have put every
+  craft window (Preferences, Help, the effect windows, the menus' craft parts) back in craft-ui's
+  own greys. `accent.solid` (the accent as authored) is now `accent.indicator`, and
+  `text.on_accent` (its ink) is now `text.on_accent_indicator`; `theme::craft_theme_json` writes
+  the new names. Text on accent fills (`text.on_accent_fill`, formerly `text.on_strong`) was not
+  set by AudioCraft and stays craft's white, as before.
+- **Dependencies:** `vendor/crates` was vendored again (661 to 666 crates; 702 to 708 locked
+  packages, none removed and no version changed). New: `craft-theme-store` (a craft crate the
+  theme crate now uses), `base64`, `core_detect`, `encoding_rs` ((Apache-2.0 OR MIT) AND
+  BSD-3-Clause), `fmv-macos-events` and `multiversion_no_op`. `THIRD-PARTY-LICENSES.txt` picks them
+  up (`scripts/third-party-licenses.py`: 707 crates).
+- **Look:** the six main screenshots (Waveform, Multitrack and Mixer, each empty and with
+  `--demo`) were taken with the old and the new build and compared pixel by pixel: 0.10 to 0.32 %
+  of pixels differ, and only in two strips. In the menu bar the titles from the sixth ink block on
+  sit 1 pixel further right; in the status bar the right-aligned readouts move by a few pixels as
+  the live RAM and disk-free numbers change. Everything between the two bars is identical in all
+  six. The README images were not retaken (what they show did not change).
+- **Sound:** every audio, codec, effect and golden test passes unchanged (1037 tests).
+  `audiocraft --stress` gives the same 43 rows with the same verdicts and no problem; its figures
+  are within run-to-run spread of the last report (B2's 64-track session 1.34 ms a block against
+  1.29 ms, every sample of the recording cases bit-exact, the extra devices 0 frames off).
+- **Tests:** none corrected; `every_audiocraft_theme_makes_a_craft_theme` is the one that found
+  the renamed roles.
+- `tools/craftui-compare` got the same egui revision; its lockfile refreshes the next time it is
+  built online.
+
 ## Where the move onto craft-libs stands
 
 - **On craft-libs:** audio files (`craft-audio`, `craft-media`), video pictures and sound and
@@ -374,6 +409,9 @@ and why); the look may become craft-libs'.
     80 ms for 20 min, against about 185 ms in one part); an opened file gets one whole overview,
     off the window's thread, which is the one the cache saves. craft's in-memory `peaks::Peaks`
     (exact min/max, f64 squares) is not used: it can't be saved, and holds 5 times the memory.
+  - **2026-12-22, not offered yet (#667):** at `2c4ea92c` craft-audio's `peak_file` still keeps
+    min, max and mean square in every bucket, with no min/max-only option (`peak_file.rs` is
+    unchanged since `d3625865`), so the overview's unused third still can't be dropped through it.
     Checked by screenshot (Waveform and Multitrack with `--demo`); the tests check exact ranges,
     ranges across parts, a damaged or foreign cache file refused, and the old files pruned.
 - [~] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
@@ -393,6 +431,8 @@ and why); the look may become craft-libs'.
     without a reason; it waits for the person's choice.
 - [ ] **5. Use `vendor/craft-libs/crates/audio-dsp` itself**, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
+  - **2026-12-22: still blocked** at `2c4ea92c`: `crates/audio-dsp/src/fft.rs` and the crate's
+    `lib.rs` (`pub(crate) mod fft`) are unchanged since `d3625865`, and no other public FFT came.
   - **2026-12-13: blocked.** At the pinned commit `d3625865` craft-audio-dsp's `fft` is still
     `pub(crate)`, and the only public FFT in craft-libs is the Opus decoder's own; the copy stays.
 - [x] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a

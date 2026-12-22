@@ -19,15 +19,15 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 # craft-ui is built against storytold's egui fork (see craft-libs docs/craft-framework.md 3.7)
 [patch.crates-io]
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_extras = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }

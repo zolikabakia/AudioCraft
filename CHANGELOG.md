@@ -9,6 +9,22 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.0 (2026-12-22)
+
+### Changed
+- **craft-libs moved to main `2c4ea92c`** (2026-12-22; it was `d3625865`, 2026-12-13), with the
+  storytold egui fork at `3825167f` (winit stays at `60d49bec`). `vendor/craft-libs` is the new
+  commit whole and `vendor/crates` was vendored again (five crates added, none removed), so
+  `cargo build --offline --locked` works as before. Nothing in AudioCraft's own code needed
+  changing to compile.
+- AudioCraft's colours for the craft windows use craft-theme's new names for the accent and its
+  ink (`accent.indicator`, `text.on_accent_indicator`); with the old names the new craft-theme
+  refused the whole theme and those windows would have lost AudioCraft's colours.
+- Look and sound are unchanged: the six main screenshots differ only by 1 pixel in the menu bar
+  and in the status bar's live readouts; every audio test passes unchanged, and
+  `audiocraft --stress` reports the same results. Details in `docs/CRAFT-LIBS.md`
+  ("Update to 2c4ea92c").
+
 ## 0.37.1 (2026-12-22)
 
 ### Fixed

@@ -555,8 +555,8 @@ AudioCraft reads and writes audio files with crates from **craft-libs** (storyto
 bundled. AIFF files are written by `craft-audio`, and the waveform overview and its media cache
 are `craft-audio`'s peaks (`peak_file`). Sessions are read with `craft-xml`, every save goes
 through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
-copy in `vendor/craft-libs` at commit `d3625865919f5d5737c812bca7faf667d1168bc5` (main,
-2026-12-13; see `docs/CRAFT-LIBS.md`),
+copy in `vendor/craft-libs` at commit `2c4ea92cb158b3d4b69b1b8a5289540c07e23821` (main,
+2026-12-22; see `docs/CRAFT-LIBS.md`),
 licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs

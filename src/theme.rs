@@ -1552,7 +1552,8 @@ pub fn craft_theme_json() -> String {
     let roles: [(&str, Color32); 23] = [
         ("accent.border", accent_border),
         ("accent.soft", soft),
-        ("accent.solid", primary()),
+        // craft-theme calls the accent as authored `accent.indicator` (it was `accent.solid`)
+        ("accent.indicator", primary()),
         ("accent.text", accent()),
         ("line.border", menu_edge()),
         ("line.control_edge", menu_edge()),
@@ -1570,7 +1571,8 @@ pub fn craft_theme_json() -> String {
         ("text.faint", faint),
         ("text.muted", text_dim()),
         ("text.normal", text()),
-        ("text.on_accent", on_accent),
+        // the marks on it (it was `text.on_accent`); text on accent fills stays craft's white
+        ("text.on_accent_indicator", on_accent),
         ("text.on_selected", strong()),
         ("surface.chrome", panel_header()),
     ];
