@@ -165,6 +165,8 @@ Review of the fix run (`3f47dda1..1c9eeaaa`), medium `/code-review` by parts, by
 
 Fix run 5, 2026-12-21: the builder (0.36.67-0.36.68) fixed #795 and tested the rests of #691 and #774; validated at `31b5363a` by this review session: #691 (the room check undone in turn in the MP4, MKV and AVI paths) and #774 (the remaining `media_loaded = None` undone) fail their tests; #795 by CI (Linux tests job red before, green after), which completes #510: 4 moved to FIXED.md.
 
+Stress test, 2026-12-21: the builder added `audiocraft --stress [OUT]` (0.37.0, `src/stress.rs`, at `664a225e`) and ran it on this computer (32 threads, 39 GB free, Ableton Live running too). Passed: 64 channels at 192 kHz float through the real recording path bit-exact (worst 32-frame callback 63 µs of 167 µs), losses from a stalled interface or a missing pool helper reported as aligned silence, a 3-minute take, RF64 past 4 GB read back bit-exact, 202 effect settings automated each block and in jumps with no NaN, denormal slowdown or lost tail (#528 holds for every effect), 131 panel controls used during playback, a long small video in sync. Found and filed without fixes: #796-#804 (two lost blocks with several devices, device drift, no warning near the memory limit, one-thread live playback, allocations on the audio thread, delay-time automation clicks, silent skipped lanes, Rack Effect Undo, slow 1080p DNxHR playback). Its timings use simulated devices. Checked by this review session: the 5 stress tests pass, and CI's Build and Review are green on all four platforms.
+
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
 
