@@ -6294,11 +6294,13 @@ fn issue803_undo_takes_back_a_rack_effect_window_edit() {
         Some(Effect::Amplify { gain_db }) => gain_db,
         other => panic!("{other:?}"),
     };
-    let before: std::collections::HashSet<u64> = w.controls().into_iter().map(|c| c.0).collect();
     w.app.rack_window = Some((t, 0));
     w.frames(2);
-    let slider = w.controls().into_iter().find(|c| !before.contains(&c.0) && c.1 == egui::accesskit::Role::Slider).expect("the gain slider");
-    w.drag(slider.2.center(), egui::vec2(60.0, 0.0));
+    // the window's own write of an edit (`rack_windows`: `rack_set(t, slots, None)`, no history
+    // step); a mouse drag on the slider landed elsewhere on CI's machines
+    let mut slots = w.app.rack_get(t).expect("the rack").1;
+    slots[0].effect = Effect::Amplify { gain_db: 7.5 };
+    w.app.rack_set(t, slots, None);
     w.frames(2);
     let moved = gain(&w);
     assert!(moved != 0.0, "(the drag moved the gain)");
