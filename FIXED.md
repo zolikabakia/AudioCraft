@@ -1,16 +1,16 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUES(51).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUES(54).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-21: 771 fixed**: 743 numbered issues (27 High, 292 Medium, 424 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-22: 776 fixed**: 748 numbered issues (27 High, 294 Medium, 427 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 38 | 34 | 79 |
+| Audio engine | 7 | 39 | 36 | 82 |
 | Security and network | 2 | 24 | 35 | 61 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 80 | 74 | 163 |
-| Effects and plug-ins | 6 | 37 | 48 | 91 |
+| Files: open, import, export | 9 | 81 | 74 | 164 |
+| Effects and plug-ins | 6 | 37 | 49 | 92 |
 | Interface | 1 | 55 | 78 | 134 |
 | Tests and startup | 0 | 10 | 68 | 78 |
 | Build and release | 0 | 12 | 20 | 32 |
@@ -18,11 +18,11 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUE
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **292** | **424** | **743** |
+| **All numbered** | **27** | **294** | **427** | **748** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (79: 7 High, 38 Medium, 34 Low)
+## Audio engine (82: 7 High, 39 Medium, 36 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -511,6 +511,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, part 1); brought in by #593's fix (0.36.26)
 - **Fixed:** 2026-12-20, 0.36.29: a list effect's rebuild waits for its answer by time (`LOST_AFTER`, 500 ms), not by calls; a request made again after that carries a reserve copy made on the interface thread (`fill_spares`), so nothing is copied on the audio thread; and the answer to the request a newer one replaced is still taken (unless the newer one's came first), so a moving lane no longer freezes the effect. Tests: `issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied`, `issue593_a_lost_rebuild_answer_is_asked_again` (rewritten for time, keeping its checks: first request out, asked again after a while and not never, answers freed; now also no allocation per call)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the time limit set to 0, and separately the reserve copy thrown away (a copy on the audio thread) → the test fails
+### 796. With several input devices at small buffers, a block is lost when their callbacks wait on each other for the engine lock (Medium)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.37.1: each input device's callback has a ring of its own (`InputState`, made with the stream: half a second, at most 16 MB): a block that finds the engine's lock held (another device's callback, the render, the interface) is kept there in order and goes into the take, before the next block, by the next callback that has the lock; only what finds no room in the ring is owed as silence, as before (src/engine.rs `lock_for_input`). Tests: `an_input_block_never_waits_long_and_the_take_keeps_its_timing` (a block that missed the lock is kept, not owed) and `blocks_missed_before_record_never_start_the_take_with_silence` (with the ring small and large), src/engine.rs; `stress::tests::part_a_short` (a hold within the ring loses nothing). Stress re-run (2026-12-22): A3 three devices at 64-frame buffers: device 0 all 1,920,000 frames exact, no overrun (in 0.37.0 a block was lost about once in four takes); A2 the interface holding the lock 205 ms (within the ring): 122,880,000 samples bit-exact; past the ring (783 ms) the loss is silent in place and reported, as before.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: mutation at the call site: the ring path off in `lock_for_input` (src/engine.rs:1069) fails `an_input_block_never_waits_long_and_the_take_keeps_its_timing` ("kept, not owed") and `stress::tests::part_a_short` ("a short hold costs nothing")
+
+### 797. Extra input devices drift against the main one: their clocks are not followed, only cut or padded at the end (Low)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.37.1: each input device's frame count is fitted against the time its blocks arrive (`ClockFit` in `RecBuf`, noted in `lock_for_input` when the lock is had: Welford sums, nothing stored or allocated; of each 0.1 s of blocks only the least late one counts, since a block can arrive late but never early). At Stop `follow_clocks` takes each extra device's rate against the main device's (the ratio of the fits) and, when its drift over the take is clear of the fit's scatter and more than 2 frames, resamples its channels to the main clock (4-point Catmull-Rom, src/engine.rs). The stress test's simulated devices now pace each block from the exact rate (a period rounded to whole nanoseconds ran them 1-2 ppm off their stated clock). Tests: `a_device_clock_fit_ignores_late_blocks` (src/engine.rs: 10 s at +100 ppm with a burst of late blocks: within 0.05 ppm) and `stress::tests::part_a_short` (a device 5000 ppm fast: every sample within a sample of its own time, the end too). Stress re-run: A3 at +100 / -100 ppm for 10 s: all 30,715,760 and 30,715,728 samples of the extra devices within a sample of their own time, 0 frames off at the end (it was 192 frames, 360 ms an hour).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: both parts by mutation: the `follow_clocks` call removed (engine.rs:2827) fails `part_a_short` ("followed", the end 240 frames off); every block fitted without the window (`ClockFit::block`) fails `a_device_clock_fit_ignores_late_blocks`
+
+### 798. Near the memory limit a take turns into silence with no warning until Stop, and the join at Stop asks for memory unchecked (Low)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.37.1: while recording, the status bar shows how long the free memory still lets the take go on ("12 minutes left (memory)", asked once a second: free memory less 256 MB and the join's one channel, at the take's channels and rate); at 5 minutes left the person is told once; below 15 seconds, or when the take's chunks can't be had at all, the take stops and is kept, with a message (src/app.rs `watch_recording_memory`, src/layout.rs). At Stop `RecBuf::take` asks for each channel's memory with `try_reserve_exact` and gives the take back unjoined when it fails (`Unjoined`); the app then writes it from its chunks to the recordings folder as a 32-bit float WAV (RF64 past 4 GB) and says where (src/engine.rs, src/app.rs `keep_unjoined_take`). Tests: `issue798_a_take_near_the_memory_limit_is_warned_then_stopped_and_kept` and `issue798_a_take_too_large_to_join_is_saved_to_a_file` (src/tests_review.rs; free memory and a refused join set per thread). Stress re-run: A4 64 channels at 192 kHz, 2.76 GB a minute, about 13 minutes with 38.4 GB free; the row is now information (the warning, the stop and the checked join are in place).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: both parts by mutation: the memory watch call removed (app.rs:4894) fails at "the minutes left are known"; `finish_recording` back on the unchecked `stop_recording()` fails at "the person is told where the take went"; the real `try_reserve_exact` refusal in `RecBuf::take` by a read (the test reaches it through its hook)
+
 ## Security and network (61: 2 High, 24 Medium, 35 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
@@ -1300,7 +1318,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (163: 9 High, 80 Medium, 74 Low)
+## Files: open, import, export (164: 9 High, 81 Medium, 74 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2319,7 +2337,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUE
 - **Fixed:** 0.36.66 (src/movie.rs): the sound packets are no longer one boxed reader each: `sound_packets` returns `SoundPackets` (an AVI stream's frames found across its chunks, or a track and its sample count) and `read_sound` reads packet i; MP4 and Matroska files ask for the room of their sample tables (`room_for_samples`, through `audio::ensure_room`) before copying them, and refuse a file that states more than memory holds; `finish` asks for the room of the picture times before sorting them (without it the rate stays 25). The store's tables are still copied once (reading them in place would mean another `Movie` design). Test: `movie::tests::issue691_sound_packets_cost_nothing_a_packet`: for an MP4 (95 packets) listing the packets allocates at most 2 times, and the last packet reads; an AVI's framed MP3 too. The room checks by reading.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutations: `room_for_samples` removed from `open_mp4`, then from `open_mkv`, then `finish`'s room check forced true → the new test fails each time; the one-reader-a-packet half was proven at `1c9eeaaa`
 
-## Effects and plug-ins (91: 6 High, 37 Medium, 48 Low)
+### 804. A 1080p DNxHR video plays at about 16 frames a second: the picture falls 1-2 seconds behind the sound and never catches up (Medium)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.37.1: the playback stream follows the playhead (`PlayStream::clock`); a picture that would show more than a frame late is skipped when a key frame lies ahead, and the decoder jumps to the key frame due once it is decoded and converted (the playhead plus running averages of both costs; `Pictures::key_before`, src/video.rs, src/movie.rs). With no key frame ahead (long-GOP H.264) the late picture is shown as before. Test: `issue804_a_slow_decoder_keeps_up_with_the_playhead` (src/video.rs: a DNxHR clip decoded 60 ms a picture at 25 fps: the picture within 100 ms of the playhead at the median after the first second; 145 ms with jumps aimed at the playhead itself). Stress re-run: C2 1080p DNxHR at normal speed 76 ms behind at the median, 135 ms at the 99th percentile (it was 1.1 s and 2.1 s), 46 pictures skipped; 2x speed 164 / 244 ms (1.5 / 3.9 s); scrubbing 272 / 675 ms (1.5 / 3.4 s); half speed 12 ms. The low-resolution H.264 clip is unchanged (12 ms). Decoding at the panel's size was not done.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: mutation at the call site: the jump turned off (video.rs:1078) fails at "0.767 s behind the playhead at the median"; the test is timing-based (see #812)
+
+## Effects and plug-ins (92: 6 High, 37 Medium, 49 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -2882,6 +2906,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(51).md](ISSUE
 - **Fixed:** 2026-12-20, 0.36.15: the rest (#737): the test draws the effect's settings panel (`Effect::ui`) with the range switched to 180° and a point at +300°: it reports a change and fits the point. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Fixed:** 2026-12-13, working tree on `main` (not committed yet, 0.32.10): `dsp::fit_phase_points` clamps the points and reports a moved one as a change. Test: `issue536_phase_range_switch_counts_as_a_change`
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: mutation at the call site: `Effect::ui` ignoring `fit_phase_points`'s change → the test fails
+
+### 802. An automation lane that can't be applied is skipped without a word (Low)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.37.1: `lanes::lane_problem` tells why a lane can't be applied ("setting not found", "its slot holds another effect", "its effect was removed"); the lane picker marks such lanes with the reason, and when Multitrack playback starts the status line names them ("Automation not applied: Track 1: Gone (setting not found) and 2 more ..."). A rebuild refused by the effect builder (its queue full) is noted on the builder; after a second of refusals the status line says the effect is held at its last setting, once a playback (src/lanes.rs, src/app.rs, src/dsp.rs `builds_refused_for`). Tests: `issue802_a_lane_that_cant_be_applied_is_marked_and_named_at_play` and `issue802_a_refused_rebuild_is_said_after_a_second` (src/tests_review.rs). Stress re-run: B4 is ok: "the lane list marks it: setting not found; playback names it: Track 1: Gone (setting not found)".
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: all three parts by mutation: `say_lane_problems` removed (app.rs:3923), `watch_build_refusals` removed (app.rs:4902) and the refusal not noted in `send_build` (dsp.rs:4780) each fail their test
 
 ## Interface (134: 1 High, 55 Medium, 78 Low)
 

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-22: 51 open issues** (0 High, 9 Medium, 42 Low; 31 open, 11 fixed in part, 9 fixed and not verified yet).
+**On 2026-12-22: 54 open issues** (0 High, 10 Medium, 44 Low; 39 open, 15 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,11 +15,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 766 | Audio engine | Low | #653's stamp (size, modification time) misses a same-size rewrite within one time tick | Fixed in part | 2026-12-21 | 2026-12-21 |
 | 781 | Audio engine | Medium | A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again | Open | 2026-12-21 |  |
 | 783 | Audio engine | Low | #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview | Open | 2026-12-21 |  |
-| 796 | Audio engine | Medium | With several input devices at small buffers, a block is lost when their callbacks wait on each other for the engine lock | Fixed | 2026-12-21 | 2026-12-22 |
-| 797 | Audio engine | Low | Extra input devices drift against the main one: their clocks are not followed, only cut or padded at the end | Fixed | 2026-12-21 | 2026-12-22 |
-| 798 | Audio engine | Low | Near the memory limit a take turns into silence with no warning until Stop, and the join at Stop asks for memory unchecked | Fixed | 2026-12-21 | 2026-12-22 |
-| 799 | Audio engine | Medium | Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time | Fixed | 2026-12-21 | 2026-12-22 |
-| 800 | Audio engine | Medium | Two effects allocate on the audio thread: the FFT Filter while its lane moves, and Automatic Phase Correction always | Fixed | 2026-12-21 | 2026-12-22 |
+| 799 | Audio engine | Medium | Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time | Fixed in part | 2026-12-21 | 2026-12-22 |
+| 800 | Audio engine | Medium | Two effects allocate on the audio thread: the FFT Filter while its lane moves, and Automatic Phase Correction always | Fixed in part | 2026-12-21 | 2026-12-22 |
+| 806 | Audio engine | Medium | The allocation count misses #799's pool workers, and each worker grows its scratch buffers during playback | Open | 2026-12-22 |  |
+| 807 | Audio engine | Medium | The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback | Open | 2026-12-22 |  |
+| 809 | Audio engine | Low | #800's one-request-out rule and Phase Correction's retune have no test that fails without them | Open | 2026-12-22 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 767 | Security and network | Low | A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) | Fixed in part | 2026-12-21 | 2026-12-21 |
 | 768 | Security and network | Low | When the window can't open, the list of lost hand-over files goes into the in-app capture pipe and never reaches the person (the rest of #346) | Fixed in part | 2026-12-21 | 2026-12-21 |
@@ -35,18 +35,19 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 782 | Files: open, import, export | Low | Convert Preview after Save As (or closing) the video's sound imports the sound a second time | Open | 2026-12-21 |  |
 | 784 | Files: open, import, export | Low | A video re-rendered in place and imported again still shows the old render's stopped-playhead frame: nothing resets the seeker | Open | 2026-12-21 |  |
 | 790 | Files: open, import, export | Low | A video's sound can come from another track than the one #701's order picks, or be cut short | Open | 2026-12-21 |  |
-| 804 | Files: open, import, export | Medium | A 1080p DNxHR video plays at about 16 frames a second: the picture falls 1-2 seconds behind the sound and never catches up | Fixed | 2026-12-21 | 2026-12-22 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
-| 801 | Effects and plug-ins | Medium | Automating a delay time clicks: Delay, Echo, Analog Delay times, Chorus and Flanger depth and reverb pre-delay jump each block instead of gliding | Fixed | 2026-12-21 | 2026-12-22 |
-| 802 | Effects and plug-ins | Low | An automation lane that can't be applied is skipped without a word | Fixed | 2026-12-21 | 2026-12-22 |
+| 801 | Effects and plug-ins | Medium | Automating a delay time clicks: Delay, Echo, Analog Delay times, Chorus and Flanger depth and reverb pre-delay jump each block instead of gliding | Fixed in part | 2026-12-21 | 2026-12-22 |
 | 805 | Effects and plug-ins | Low | Convolution Reverb does a long impulse response's work in one block of 32: a 64-track 192 kHz session with ~14 of them runs over the block's deadline every 85 ms | Open | 2026-12-22 |  |
+| 810 | Effects and plug-ins | Low | #801's test can't tell a Chorus or Flanger depth jump, or a Center Channel level jump, from a glide | Open | 2026-12-22 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 461 | Interface | Low | The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing | Fixed in part | 2026-12-08 | 2026-12-21 |
 | 791 | Interface | Low | Clicking tab B in a group A|B makes A the current panel, so Close and Float Panel act on A | Open | 2026-12-21 |  |
 | 792 | Interface | Low | After Close Panel (or a workspace switch or Reset) the panel commands bring the closed panel back | Open | 2026-12-21 |  |
 | 793 | Interface | Low | Maximize (`) can never reach the editor again once a panel was clicked | Open | 2026-12-21 |  |
 | 794 | Interface | Low | panel.move_next with no current panel or no other group says "Unknown command" | Open | 2026-12-21 |  |
-| 803 | Interface | Medium | Undo doesn't restore an effect setting changed in a file's Rack Effect window | Fixed | 2026-12-21 | 2026-12-22 |
+| 803 | Interface | Medium | Undo doesn't restore an effect setting changed in a file's Rack Effect window | Fixed in part | 2026-12-21 | 2026-12-22 |
+| 811 | Interface | Medium | While the Rack Effect window has keyboard focus, its edits make no Undo step until Undo is pressed: an audio edit in between takes the rack change into its own step | Open | 2026-12-22 |  |
+| 813 | Interface | Low | The lane picker walks the effect's parameter list as JSON every frame for each shown lane | Open | 2026-12-22 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
@@ -54,6 +55,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 785 | Tests and startup | Low | #767's test `a_close_during_a_hand_over_answers_no` races | Open | 2026-12-21 |  |
+| 808 | Tests and startup | Low | Test switches kept per thread (OWN_BUILDER, BUILD_REFUSED_TEST, LOST_AFTER_TEST) don't reach #799's pool workers | Open | 2026-12-22 |  |
+| 812 | Tests and startup | Low | #804's test depends on timing, and its comment says 300 ms where the assert is 100 ms | Open | 2026-12-22 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -62,7 +65,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Open | 2026-11-26 |  |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Open | 2026-12-08 |  |
 
-## Audio engine (10: 5 Medium, 5 Low)
+## Audio engine (10: 6 Medium, 4 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -117,51 +120,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Also hash a few blocks spread through the file (or the whole file when it is small). **Test:** rewrite only the middle at the same length and change time: nothing is saved.
 
-### - [x] 796. With several input devices at small buffers, a block is lost when their callbacks wait on each other for the engine lock (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 0.37.1: each input device's callback has a ring of its own (`InputState`, made with the stream: half a second, at most 16 MB): a block that finds the engine's lock held (another device's callback, the render, the interface) is kept there in order and goes into the take, before the next block, by the next callback that has the lock; only what finds no room in the ring is owed as silence, as before (src/engine.rs `lock_for_input`). Tests: `an_input_block_never_waits_long_and_the_take_keeps_its_timing` (a block that missed the lock is kept, not owed) and `blocks_missed_before_record_never_start_the_take_with_silence` (with the ring small and large), src/engine.rs; `stress::tests::part_a_short` (a hold within the ring loses nothing). Stress re-run (2026-12-22): A3 three devices at 64-frame buffers: device 0 all 1,920,000 frames exact, no overrun (in 0.37.0 a block was lost about once in four takes); A2 the interface holding the lock 205 ms (within the ring): 122,880,000 samples bit-exact; past the ring (783 ms) the loss is silent in place and reported, as before.
-- **Note:** 2026-12-22: the fixer's own check, not a validation: with the ring switched off (every missed block owed), the engine test fails at "kept, not owed" and `part_a_short` at "a short hold costs nothing"; with the fix both pass.
-- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
-
-`src/engine.rs` (`lock_for_input`, `input_wait`): every input device's callback takes the one engine lock and waits at most three quarters of its own block (250 µs at 64 frames, 192 kHz) before giving the block up (written as silence, the take marked as having lost input). With three devices (32 + 16 + 16 channels at 192 kHz, 64-frame buffers) the others' callbacks held the lock long enough: one device's block waited 381 µs and was lost, about once in four 10-second takes (case A3; in one full run the main device lost samples instead). In another full run, with Ableton Live running on the same computer, a callback holding the lock was held up for 8 to 15 ms and all three devices lost blocks at once (about 3,000 frames on the main device): any holder's delay costs every device. (The simulated devices' threads run at normal priority; a driver's run raised, so a real system sees this less often.) The loss is reported at Stop, but the take has holes on those channels.
-
-**Reproduce:** `audiocraft --stress OUT`, row "A3 three devices": "NOT all of its … frames exact (… silence …); overrun reported: true" (run it a few times).
-
-**Fix:** Let input devices not wait on one another: each device's samples into a lock-free ring of its own that the take drains, or a lock per input device for the take's channels, so only the interface's long holds can cost input. **Test:** three simulated devices at 32-frame buffers for 60 s: every channel bit-exact.
-
-### - [x] 797. Extra input devices drift against the main one: their clocks are not followed, only cut or padded at the end (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.37.1: each input device's frame count is fitted against the time its blocks arrive (`ClockFit` in `RecBuf`, noted in `lock_for_input` when the lock is had: Welford sums, nothing stored or allocated; of each 0.1 s of blocks only the least late one counts, since a block can arrive late but never early). At Stop `follow_clocks` takes each extra device's rate against the main device's (the ratio of the fits) and, when its drift over the take is clear of the fit's scatter and more than 2 frames, resamples its channels to the main clock (4-point Catmull-Rom, src/engine.rs). The stress test's simulated devices now pace each block from the exact rate (a period rounded to whole nanoseconds ran them 1-2 ppm off their stated clock). Tests: `a_device_clock_fit_ignores_late_blocks` (src/engine.rs: 10 s at +100 ppm with a burst of late blocks: within 0.05 ppm) and `stress::tests::part_a_short` (a device 5000 ppm fast: every sample within a sample of its own time, the end too). Stress re-run: A3 at +100 / -100 ppm for 10 s: all 30,715,760 and 30,715,728 samples of the extra devices within a sample of their own time, 0 frames off at the end (it was 192 frames, 360 ms an hour).
-- **Note:** 2026-12-22: the fixer's own check, not a validation: with `follow_clocks` not called at Stop, `part_a_short` fails ("followed: 1794 of 95896, the end 240 frames off"); with every block fitted (no window minimum), `a_device_clock_fit_ignores_late_blocks` fails (19.8 ppm off); with the fix both pass, and three full-size A3 runs gave 0 frames off.
-- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
-
-`src/engine.rs` (`even_out`, `stop_recording`): an extra input device's channels are taken sample by sample as it delivers them and, at Stop, cut or padded with silence to the main device's length. Nothing follows its clock, so a device 100 ppm fast or slow (common between two interfaces without word clock) drifts 360 ms an hour against the main device's channels, and the drift grows through the take (case A3: 192 frames in 10 s at ±100 ppm; each channel is exact against its own device).
-
-**Reproduce:** `audiocraft --stress OUT`, rows "A3 three devices" (192 frames cut and padded) and "A3 clock drift between devices".
-
-**Fix:** Resample each extra device's channels to the main device's clock (measure its rate against the main device's over the take and correct continuously), or at least say in Preferences > Audio Hardware that extra devices must share a clock (word clock), and show the measured drift after a take. **Test:** a simulated extra device at +100 ppm for 60 s: its channels line up with the main device's within a sample at the end.
-
-### - [x] 798. Near the memory limit a take turns into silence with no warning until Stop, and the join at Stop asks for memory unchecked (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.37.1: while recording, the status bar shows how long the free memory still lets the take go on ("12 minutes left (memory)", asked once a second: free memory less 256 MB and the join's one channel, at the take's channels and rate); at 5 minutes left the person is told once; below 15 seconds, or when the take's chunks can't be had at all, the take stops and is kept, with a message (src/app.rs `watch_recording_memory`, src/layout.rs). At Stop `RecBuf::take` asks for each channel's memory with `try_reserve_exact` and gives the take back unjoined when it fails (`Unjoined`); the app then writes it from its chunks to the recordings folder as a 32-bit float WAV (RF64 past 4 GB) and says where (src/engine.rs, src/app.rs `keep_unjoined_take`). Tests: `issue798_a_take_near_the_memory_limit_is_warned_then_stopped_and_kept` and `issue798_a_take_too_large_to_join_is_saved_to_a_file` (src/tests_review.rs; free memory and a refused join set per thread). Stress re-run: A4 64 channels at 192 kHz, 2.76 GB a minute, about 13 minutes with 38.4 GB free; the row is now information (the warning, the stop and the checked join are in place).
-- **Note:** 2026-12-22: the fixer's own check, not a validation: with the memory watch not called, the first test fails ("the minutes left are known"); with `finish_recording` using the unchecked stop, the second fails ("the person is told where the take went"); with the fix both pass.
-- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
-
-`src/engine.rs` (`RecBuf::chunk`, `RecBuf::take`), `src/app.rs` (`finish_recording`): 64 channels at 192 kHz take 2.76 GB a minute (measured; the copy at Stop adds about 6 %), so this computer (about 37 GB free) records about 12 minutes. As the memory runs out, the chunks that can't be had are written as silence (try_reserve) and the loss is only said after Stop (`rec_overrun`): the person records on into silence without knowing. At Stop each channel's block is asked for with `Vec::with_capacity` (no check), so with too little left the program ends instead of keeping the take.
-
-**Reproduce:** `audiocraft --stress OUT`, rows "A4 long take", "A4 the copy at Stop" and "A4 how long this computer can record".
-
-**Fix:** While recording, show the minutes left at the free memory (status bar), warn well before it runs out, and stop the take cleanly when the pool can't be refilled; at Stop use `try_reserve_exact` per channel and keep the chunks as they are (or save them) when it fails. **Test:** a take with the free memory reported as nearly none: a warning while recording, and Stop keeps what was recorded.
-
 ### - [x] 799. Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #806, #807
 - **Fixed:** 0.37.1: live playback renders tracks on a pool of real-time workers (`LivePool` in src/session.rs: logical processors - 1, at most 15, started once on the interface thread with the chain cache; raised priority, spin then park; the audio thread takes tracks too and waits for the last; nothing started or allocated per block). Tracks with a hosted plug-in, or clips with effects of their own, stay on the audio thread. Frees from the audio thread now go to a dropper thread with a queue of its own (4096 slots): they shared the builder's queue, which 64 tracks' rebuild requests kept full, so each replaced processor was freed on the audio thread. Tests: `issue799_live_tracks_render_on_the_pool_and_sound_the_same` (the workers render tracks, the sound is the same as on one thread) and `issue799_frees_never_wait_behind_a_full_build_queue` (src/tests_review.rs). Stress re-run: B2 64 tracks x 10 effects at 192 kHz: mean 1.29 ms of a 2.67 ms block (it was 9.6 ms), real-time headroom 2.06x (about 132 such tracks fit; it was 0.28x, about 18), 0 allocations on the audio thread (it was 13,618). 23 of 750 blocks are still over the deadline: every 32nd, where the session's Convolution Reverbs all transform their long partition at once (#805).
 - **Note:** 2026-12-22: the fixer's own check, not a validation: with the pool switched off, the first test fails ("the pool's workers rendered tracks: 0"; 20 runs with 4 threads passed with it on); with frees put back into the build queue's place (freed here when it is full), the second fails (4 frees on the audio thread); with the fix both pass.
 - **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Note:** 2026-12-22, validation (the review session, not the fixer) at `6be3a6ef`: pool creation off (session.rs:2451), `drop_later` and `drop_effect_later` freeing on the calling thread each fail their test; the claim/busy/generation protocol read, no race. Not covered: the pool's workers are not counted for allocations and grow their scratch on first use (#806); the audio thread spins without limit on the workers, a stall on Linux and macOS (#807)
 
 `src/session.rs` (`ChainCache::parallel`, `render_mix`): offline renders (export, mixdown) spread the tracks over the cores, but live playback renders every track and its effects on the audio thread alone. A 192 kHz session of 64 tracks, each with ten built-in effects and two lanes moving, took 9.6 ms on average (27 ms at the 99.9th percentile) per 512-frame block of 2.67 ms: 0.28 of real time, so about 18 such tracks fit on this 32-thread computer and the rest glitches. Pre-rendering helps only tracks whose sound doesn't change (no lanes moving).
 
@@ -171,16 +136,47 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 800. Two effects allocate on the audio thread: the FFT Filter while its lane moves, and Automatic Phase Correction always (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #809
 - **Fixed:** 0.37.1: a live chain has one rebuild request out at a time for any effect (`Chain::request_rebuild`: a lane moving each block asked for a processor a block, the builder fell behind and what its queue could not take was freed on the audio thread); the FFT Filter's new processor swaps its impulse response into the playing one (`Fir::retune_mut`) instead of replacing it; Automatic Phase Correction keeps its processor when only its settings move (`retune`) and makes its history at full length in `prepare` (src/dsp.rs, src/fx2.rs, src/fx3.rs). Together with #799's dropper. Test: `issue800_live_effects_with_moving_lanes_allocate_nothing` (src/tests_review.rs: every built-in effect alone on a track with lanes on four settings, 100 blocks after a warm-up: no allocation). Stress re-run: B2's session 0 allocations on the audio thread in 750 blocks (13,618 in 0.37.0).
 - **Note:** 2026-12-22: the fixer's own check, not a validation: with the one-request-out rule removed, 9 effects allocate; with the FFT Filter swap removed, it allocates 225 times; with Phase Correction's `retune` removed, 336; with its old `prepare` length, 84; with the fix none.
 - **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Note:** 2026-12-22, validation (the review session, not the fixer) at `6be3a6ef`: the FFT Filter swap back on the cloning `retune` (fx2.rs:982) fails ("FFT Filter: 225"); Phase Correction's old `prepare` length (fx3.rs:946) fails (56). Not proven: the one-request-out rule (dsp.rs:5263) and Phase Correction's `retune` (fx3.rs:938): with either undone the test still passes (#809)
 
 `src/dsp.rs` (and the effects' processors): the live path is meant to allocate nothing on the audio thread (REVIEW items 22, 295). Rendering one track at 48 kHz, 512-frame blocks, after a warm-up: an FFT Filter with a lane moving allocated 108 times in 50 blocks, and Automatic Phase Correction 28 times in 50 blocks with no lane at all. In the 64-track session the audio thread allocated 13,618 times in 750 blocks.
 
 **Reproduce:** `audiocraft --stress OUT`, row "B2 …": "… allocations on the audio thread" (any session with either effect playing).
 
 **Fix:** Find the allocations (the FFT Filter's rebuild for a moved point, Automatic Phase Correction's per-block buffers) and keep their buffers between blocks or hand the work to the effect builder. **Test:** each built-in effect, alone on a track with a lane on each setting, renders 100 blocks with no allocation after the first few.
+
+### - [ ] 806. The allocation count misses #799's pool workers, and each worker grows its scratch buffers during playback (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #799
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+`src/alloc_count.rs` counts per thread. Since #799 the live tracks render on `LivePool` workers, so the stress test's B2 "0 allocations on the audio thread" and `part_b_short`'s assert no longer see the track rendering at all: part of the drop from 13,618 to 0 is work moved to threads nobody counts. Each worker's `Scratch::default()` also grows its buffers on first use (src/session.rs `LivePool::work`), which allocates in the middle of playback.
+
+**Fix:** Count the pool's workers with the audio thread (mark them like the audio thread), size each worker's scratch when the pool is made. **Test:** B2 small with two or more tracks: no allocations on the audio thread or any worker after the first block.
+
+### - [ ] 807. The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #799
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+`LivePool::render` (src/session.rs) waits with `while busy != 0 { spin_loop() }`. `raise_priority` works only on Windows, so on Linux and macOS a worker at normal priority that is pre-empted mid-track holds up the audio callback for as long as the scheduler keeps it off; before #799 that track ran on the audio thread itself. Case: Linux, a loaded machine, two or more pooled tracks: dropouts.
+
+**Fix:** Raise the workers' priority on Linux and macOS too (or join the audio thread's work group), and bound the wait: past the block's budget the audio thread renders the unclaimed tracks itself or outputs silence for them and reports it. **Test:** a worker held up on purpose: the callback returns within its deadline.
+
+### - [ ] 809. #800's one-request-out rule and Phase Correction's retune have no test that fails without them (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #800
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+With the one-request-out rule switched off (src/dsp.rs:5263) the #800 test passes 5 of 5 runs, as does `part_b_short`; with Phase Correction's `retune` returning false (src/fx3.rs:938) it passes 3 of 3. The builder's note claimed 9 effects and 336 allocations; that is not reproduced, likely because the dropper now takes the frees. Both parts read as harmless, but nothing guards them.
+
+**Fix:** **Test:** fill the builder's queue (several lanes moving at once) and count the audio thread's allocations with the rule on and off; and a Phase Correction lane that moves: no allocations.
 
 ## Security and network (8: 8 Low)
 
@@ -275,7 +271,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (0)
 
-## Files: open, import, export (8: 1 Medium, 7 Low)
+## Files: open, import, export (7: 7 Low)
 
 ### - [x] 694. After a video is re-rendered in place and imported again, the stopped-playhead frame uses the old index (unconfirmed) (Low)
 
@@ -351,19 +347,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Decode the track `Movie.audio` names (or have craft-audio take that track). **Test:** a file whose enabled sound track is not the first: that track's sound, at full length.
 
-### - [x] 804. A 1080p DNxHR video plays at about 16 frames a second: the picture falls 1-2 seconds behind the sound and never catches up (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 0.37.1: the playback stream follows the playhead (`PlayStream::clock`); a picture that would show more than a frame late is skipped when a key frame lies ahead, and the decoder jumps to the key frame due once it is decoded and converted (the playhead plus running averages of both costs; `Pictures::key_before`, src/video.rs, src/movie.rs). With no key frame ahead (long-GOP H.264) the late picture is shown as before. Test: `issue804_a_slow_decoder_keeps_up_with_the_playhead` (src/video.rs: a DNxHR clip decoded 60 ms a picture at 25 fps: the picture within 100 ms of the playhead at the median after the first second; 145 ms with jumps aimed at the playhead itself). Stress re-run: C2 1080p DNxHR at normal speed 76 ms behind at the median, 135 ms at the 99th percentile (it was 1.1 s and 2.1 s), 46 pictures skipped; 2x speed 164 / 244 ms (1.5 / 3.9 s); scrubbing 272 / 675 ms (1.5 / 3.4 s); half speed 12 ms. The low-resolution H.264 clip is unchanged (12 ms). Decoding at the panel's size was not done.
-- **Note:** 2026-12-22: the fixer's own check, not a validation: with no jump, the test's lag is 1.13 s; with the jump aimed at the playhead itself, 145 ms at the median; with the fix it passes (four runs).
-- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
-
-`src/video.rs` (`PlayStream`): a 1920×1080 DNxHR LB clip at 25 fps (made by the stress test with CraftLibs' encoder) decodes slower than real time here, and the stream shows every picture in turn instead of skipping to the one due: at normal speed 97 pictures in 6 s, the picture 1.1 s behind the playhead at the median and 2.1 s at the 99th percentile (2× speed: 1.5 and 3.9 s; scrubbing: 1.5 and 3.4 s). At half speed it keeps up (13 ms). A long low-resolution H.264 clip keeps up at every speed (12 ms median), with a restart each time a scrub goes back.
-
-**Reproduce:** `audiocraft --stress OUT`, rows "C2 high-resolution clip, playhead …".
-
-**Fix:** When the stream falls more than a frame or two behind, skip to the picture due (decode only from the key frame before it, or drop pictures), and decode the preview at the panel's size where the codec allows (DNx, ProRes and MJPEG can decode at reduced resolution). **Test:** the 1080p DNxHR clip at normal speed: the picture within 100 ms of the playhead after the first second.
-
 ## Effects and plug-ins (4: 1 Medium, 3 Low)
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
@@ -378,29 +361,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 801. Automating a delay time clicks: Delay, Echo, Analog Delay times, Chorus and Flanger depth and reverb pre-delay jump each block instead of gliding (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #810
 - **Fixed:** 0.37.1: delay times glide (a one-pole over about 30 ms, per sample) with interpolated reads from lines made long enough for the whole range beforehand (`GlideLine`, `glide`, `read_behind` in src/dsp.rs): Delay, Echo and Analog Delay times, Chorus/Flanger depth and base delay (`ModDelay`), Studio, Full and Surround Reverb pre-delay taps; the Center Channel Extractor's level glides and its settings move without a rebuild (src/fx2.rs). Test: `stress::tests::issue801_moved_delays_glide` (each of these settings moved every block over a tone: no jump between neighbouring samples more than three times the largest the effect makes held at either end of its range). Stress re-run: B3 "clicks from settings moved each block": none of the 202 settings (in 0.37.0 Analog Delay Time 152 %, Chorus Depth 75 %, Delay Time 29 % ... of the peak). B3's measure now compares with the same effect held still, so FFT Filter points and Mastering High (flagged in 0.37.0) are not counted as clicks.
 - **Note:** 2026-12-22: the fixer's own check, not a validation: with the glide made instant, the test fails for Delay, Analog Delay, Echo, Studio and Surround Reverb; with the Center Channel's `retune` removed it fails there; with ModDelay's old line resizing it fails for Chorus and Flanger; with the fix it passes.
 - **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Note:** 2026-12-22, validation (the review session, not the fixer) at `6be3a6ef`: the glide made instant (`glide()`, dsp.rs:5804) fails for Delay, Analog Delay time and spread, Echo, Studio and Surround Reverb (Full Reverb is the same processor, by a read). Not proven: the Chorus and Flanger depth and Center Channel level glides: with the glide instant the test still passes (#810)
 
 `src/dsp.rs` (the delay-line effects' `set_auto` / `update`): a delay time moved by automation is taken as a new read position each block (64 frames), so the output jumps. Moved smoothly from its lowest to its highest value and back each half second over a tone, the largest jump between neighbouring samples reached (as a share of the output's peak; unchanged: 4-6 %): Analog Delay Time 152 %, Chorus Depth 75 %, Flanger Depth 65 %, Chorus/Flanger Depth 64 %, Echo Left 55 %, Analog Delay Spread 45 %, Studio Reverb Predelay 46 %, Full Reverb Predelay 40 %, Echo Right 39 %, Delay Time 29 %, FFT Filter points 24 %, Mastering High 35 %, and five more. No effect lost its state (tails ring on, #528 holds) and none gave NaN, infinite or subnormal samples.
 
 **Reproduce:** `audiocraft --stress OUT`, row "B3 clicks from settings moved each block".
 
 **Fix:** Glide delay times per sample toward the new value (a one-pole or a ramp over the block) with interpolated reads, as hardware delays do, and ramp other settings that change the sound abruptly. **Test:** each of these settings moved each block: no jump between neighbouring samples above twice the unchanged output's.
-
-### - [x] 802. An automation lane that can't be applied is skipped without a word (Low)
-
-- **Status:** Fixed
-- **Fixed:** 0.37.1: `lanes::lane_problem` tells why a lane can't be applied ("setting not found", "its slot holds another effect", "its effect was removed"); the lane picker marks such lanes with the reason, and when Multitrack playback starts the status line names them ("Automation not applied: Track 1: Gone (setting not found) and 2 more ..."). A rebuild refused by the effect builder (its queue full) is noted on the builder; after a second of refusals the status line says the effect is held at its last setting, once a playback (src/lanes.rs, src/app.rs, src/dsp.rs `builds_refused_for`). Tests: `issue802_a_lane_that_cant_be_applied_is_marked_and_named_at_play` and `issue802_a_refused_rebuild_is_said_after_a_second` (src/tests_review.rs). Stress re-run: B4 is ok: "the lane list marks it: setting not found; playback names it: Track 1: Gone (setting not found)".
-- **Note:** 2026-12-22: the fixer's own check, not a validation: with the play-start check not called, the first test fails (nothing named) and the second at "forgotten at play start"; with the refusal watch not called, the second fails; with the refusal not noted in `send_build`, it fails at "the refusals are noted"; with the fix both pass.
-- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
-
-`src/session.rs` (the lanes in `render_mix`): a lane naming a setting its effect no longer has (the effect was changed after the lane was drawn) is skipped (`if !s.effect.set_auto_param(path, v) { continue; }`), as is a lane whose slot now holds another effect, and a rebuild the effect builder refuses is asked again every block without end. In each case the sound simply stays unautomated: neither the lane, the effect nor the status line says so.
-
-**Reproduce:** `audiocraft --stress OUT`, row "B4 a lane naming a setting its effect no longer has".
-
-**Fix:** Mark such lanes in the track's automation list (greyed, "setting not found" / "slot holds another effect") and say so once in the status line when playback finds them; report a rebuild refused for a second. **Test:** a lane on a missing setting: the lane shows the problem, and the status line names it when playback starts.
 
 ### - [ ] 805. Convolution Reverb does a long impulse response's work in one block of 32: a 64-track 192 kHz session with ~14 of them runs over the block's deadline every 85 ms (Low)
 
@@ -413,7 +384,17 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Spread the long partition's transform over the blocks before it is needed (non-uniform partitioned convolution with the large partitions computed a block at a time, or on a worker thread a partition ahead), and stagger the instances' phases. **Test:** a Convolution Reverb with a 2 s impulse at 192 kHz: no 512-frame block takes more than three times the median.
 
-## Interface (7: 1 Medium, 6 Low)
+### - [ ] 810. #801's test can't tell a Chorus or Flanger depth jump, or a Center Channel level jump, from a glide (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #801
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+With `glide()` made instant (src/dsp.rs:5804) the #801 test still passes for Chorus depth, Flanger depth and the Center Channel level: its measure can't separate them from the held-still LFO. What fails instead is the old ModDelay line resize and the removed Center Channel `retune` (src/fx2.rs:681), so the glide itself is shown only by reading. Full Reverb has no case of its own.
+
+**Fix:** **Test:** a measure that catches a step in those three (e.g. the LFO stopped and the depth stepped: the output's largest sample-to-sample change), failing with the glide instant; a Full Reverb case.
+
+## Interface (9: 2 Medium, 7 Low)
 
 ### - [ ] 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
 
@@ -479,10 +460,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 803. Undo doesn't restore an effect setting changed in a file's Rack Effect window (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #811
 - **Fixed:** 0.37.1: a file keeps its rack with each history step (`AudioFile::rack_hist`); an edit in a Rack Effect window becomes an "Effects Rack" step when the drag or edit ends (`rack_catch_up`, from the frame and before Undo), with the same audio, so Undo and Redo restore effect settings; a file whose saved step and current step share the audio, markers and format is not marked changed by it (src/app.rs, src/layout.rs). Test: `issue803_undo_takes_back_a_rack_effect_window_edit` (src/tests_review.rs: with the Rack Effect window open, Amplify's gain changed through the window's own write, `rack_set(t, slots, None)`; Undo: the old gain; Redo: the new one; the file stays saved. A mouse drag on the slider, as first written, missed it on CI's machines; the stress test's C1 drives the real sliders). Stress re-run: C1 "Undo and Redo of effect panel changes": of 36 changes, Undo and Redo restored all (in 0.37.0 none in ten effects).
 - **Note:** 2026-12-22: the fixer's own check, not a validation: with the catch-up removed, Undo leaves the gain at 7.5 dB and the test fails; with the old `dirty()`, "a rack edit leaves the file saved" fails; with the fix it passes.
 - **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Note:** 2026-12-22, validation (the review session, not the fixer) at `6be3a6ef`: both catch-up calls removed (layout.rs:472, app.rs:3175) or the rack restore on Undo removed (app.rs:801) fail at "Undo brings the old gain back". Not proven: the new `dirty()`: the test checks it before any step exists; while the Rack Effect window has keyboard focus no step is made until Undo (#811)
 
 `src/rack.rs`, `src/dsp.rs` (`Effect::ui`): a slider or number changed in the Rack Effect window of a file's rack changes the effect at once, but makes no history step: Edit > Undo answers "Ready" and the setting stays (Amplify's Gain 0 → 12 dB, Undo: still 12 dB; Phaser's Stages 8 → 12, Undo: still 12). Driving every built-in effect's panel, Undo restored none of the changes in Amplify, Parametric Equalizer, DeHummer, Phaser, Graphic Equalizer, Notch Filter, Scientific Filter, Loudness Meter, Loudness Radar Meter and Automatic Pitch Correction. Changes stick and nothing panicked; frames stayed under 9 ms and the sound played on without a gap.
 
@@ -490,7 +472,27 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Record a rack step when a panel drag or edit ends (one step per gesture, as track racks in a session do, or a rack history of the file's own), so Undo and Redo restore effect settings. **Test:** Amplify's Gain dragged in the Rack Effect window, Undo: the old gain; Redo: the new one.
 
-## Tests and startup (7: 1 Medium, 6 Low)
+### - [ ] 811. While the Rack Effect window has keyboard focus, its edits make no Undo step until Undo is pressed: an audio edit in between takes the rack change into its own step (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #803
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+The per-frame `rack_catch_up(down)` does not run while `typing` is true, and a probe shows `typing=true` while the Rack Effect window is open. So the step is made only by Undo's own catch-up. #803's test checks "a rack edit leaves the file saved" (`dirty()`) before any step exists and passes for the wrong reason (`saved_pos != Some(hist_pos)` put back still passes). In the app, an audio edit made while the window keeps focus swallows the rack change into its step.
+
+**Fix:** Make the catch-up independent of keyboard focus (on the window's change, not on the frame's typing state). **Test:** a rack edit with the window focused, then an audio edit: two steps; Undo once takes back only the audio edit; `dirty()` checked after the step exists.
+
+### - [ ] 813. The lane picker walks the effect's parameter list as JSON every frame for each shown lane (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #802
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+`lanes::select_combo` calls `lane_problem` → `auto_params()`, a serde_json walk, every frame for each shown lane. It is on the interface thread, so a cost, not a real-time problem.
+
+**Fix:** Work out the lane problems when the lanes or the chain change and keep them. **Test:** none needed beyond the #802 tests; a count of `auto_params` calls per frame.
+
+## Tests and startup (9: 1 Medium, 8 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -576,6 +578,26 @@ test hold the file the way the save looks at it, or make the save fail the same 
 `src/instance.rs:751`: the server writes "ok" before `tx.send`, and `taken_after_close` uses `try_iter`, which doesn't wait, so the test can check before the file arrives.
 
 **Fix:** Wait for the file (a bounded `recv_timeout`) before checking. **Test:** the test passes 50 runs in a row under load.
+
+### - [ ] 808. Test switches kept per thread (OWN_BUILDER, BUILD_REFUSED_TEST, LOST_AFTER_TEST) don't reach #799's pool workers (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #799
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+`src/dsp.rs:4736-4760`: these test switches are thread-locals. In a test with two or more live tracks the pooled tracks run on workers, use the global builder and ignore the switches, so such a test quietly measures something else. Today's #800 and #802 tests use one track and are not affected.
+
+**Fix:** Give the switches to the session or chain instead of the thread, or make the pool honour them. **Test:** a two-track test with `BUILD_REFUSED_TEST` set: both tracks see the refusal.
+
+### - [ ] 812. #804's test depends on timing, and its comment says 300 ms where the assert is 100 ms (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #804
+- **Note:** 2026-12-22: came back after a fix: left out of the next fix run, as the person asked
+
+The #804 test sleeps 60 ms per step and asserts the median lag over 3 s is under 100 ms, so it can fail on a loaded CI machine; its doc comment still says "within 300 ms after three seconds".
+
+**Fix:** Drive the player with a fake clock instead of sleeps (or allow margin as on CI), and make the comment match the assert.
 
 ## Build and release (0)
 
