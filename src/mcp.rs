@@ -1152,16 +1152,14 @@ impl App {
             if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") || m.get("id").is_none_or(|id| id.is_null()) {
                 continue;
             }
-            let p = m.get("params").cloned().unwrap_or(Value::Null);
-            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = p.get("arguments").cloned().unwrap_or(Value::Null);
-            let lvl = call_level(name, &args);
+            let (name, args) = tool_call(m).unwrap_or_default();
+            let lvl = call_level(&name, &args);
             if lvl.is_some_and(|l| l >= 2 && l <= self.prefs.mcp_level) {
-                let d = self.mcp_describe(name, &args);
+                let d = self.mcp_describe(&name, &args);
                 changes.push(d.clone());
                 steps.push(d);
             } else if lvl == Some(1) {
-                let d = self.mcp_describe(name, &args);
+                let d = self.mcp_describe(&name, &args);
                 moves.push(d.clone());
                 steps.push(d);
             }
@@ -1360,8 +1358,7 @@ impl App {
             "ping" => ok(json!({})),
             "tools/list" => ok(json!({"tools": tool_list()})),
             "tools/call" => {
-                let p = m.get("params").cloned().unwrap_or(Value::Null);
-                let Some(name) = p.get("name").and_then(|v| v.as_str()).map(str::to_string) else {
+                let Some((name, given)) = tool_call(m) else {
                     return Some(rpc_error(&id, -32602, "tools/call needs params.name"));
                 };
                 // a tool that does not exist is a protocol error (the assistant asked wrongly),
@@ -1370,10 +1367,10 @@ impl App {
                     self.mcp_log(format!("unknown tool {name}"));
                     return Some(rpc_error(&id, -32602, &format!("unknown tool: {name}")));
                 }
-                let args = match p.get("arguments") {
-                    None | Some(Value::Null) => json!({}),
-                    Some(a) if a.is_object() => a.clone(),
-                    Some(_) => return Some(rpc_error(&id, -32602, "arguments must be an object")),
+                let args = match given {
+                    Value::Null => json!({}),
+                    a if a.is_object() => a,
+                    _ => return Some(rpc_error(&id, -32602, "arguments must be an object")),
                 };
                 let r = self.mcp_call(&name, &args, ctx);
                 if r.is_ok() && call_level(&name, &args).is_some_and(|l| l >= 2) {
@@ -1407,13 +1404,7 @@ impl App {
 
     /// Whether every change in `msg` can be undone with Ctrl+Z: a save writes to disk, and the
     /// open file's rack and markers are in no history (REVIEW item 85).
-    /// For tests outside this module: `mcp_undoable`.
-    #[cfg(test)]
-    pub(crate) fn mcp_undoable_for_test(&self, msg: &Value) -> bool {
-        self.mcp_undoable(msg)
-    }
-
-    fn mcp_undoable(&self, msg: &Value) -> bool {
+    pub(crate) fn mcp_undoable(&self, msg: &Value) -> bool {
         let msgs: Vec<&Value> = match msg.as_array() {
             Some(a) => a.iter().collect(),
             None => vec![msg],
@@ -2356,10 +2347,7 @@ impl App {
             crate::app::Mode::Waveform => "Waveform",
             crate::app::Mode::Multitrack => "Multitrack",
         };
-        let sel = match self.mode {
-            crate::app::Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
-            crate::app::Mode::Waveform => self.cur().and_then(|f| f.selection),
-        };
+        let sel = self.active_selection();
         json!({
             "editor": mode,
             "playing": self.is_playing(),
@@ -2518,15 +2506,21 @@ pub(crate) fn while_dragging(dragging: bool, held: usize, edit: bool) -> Held {
     }
 }
 
+/// A `tools/call` message's tool name and arguments (`Null` when it gives none); None when it
+/// names no tool.
+fn tool_call(m: &Value) -> Option<(String, Value)> {
+    let p = m.get("params")?;
+    let name = p.get("name")?.as_str()?.to_string();
+    Some((name, p.get("arguments").cloned().unwrap_or(Value::Null)))
+}
+
 /// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
 fn is_edit(msg: &Value) -> bool {
     // a notification (no id) never runs a tool: it is no edit (REVIEW item 91)
     let one = |m: &Value| {
         m.get("id").is_some_and(|id| !id.is_null()) && m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && {
-            let p = m.get("params").cloned().unwrap_or(Value::Null);
-            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = p.get("arguments").cloned().unwrap_or(Value::Null);
-            call_level(name, &args).is_some_and(|l| l >= 2)
+            let (name, args) = tool_call(m).unwrap_or_default();
+            call_level(&name, &args).is_some_and(|l| l >= 2)
         }
     };
     match msg.as_array() {
@@ -3055,14 +3049,9 @@ fn shown_value(v: &Value) -> String {
     }
 }
 
-/// hh:mm:ss of the local day (for the activity log), without a date library.
+/// hh:mm:ss UTC now (for the activity log): the console's clock.
 fn chrono_like_now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let d = secs % 86_400;
-    format!("{:02}:{:02}:{:02} UTC", d / 3600, d / 60 % 60, d % 60)
+    format!("{} UTC", crate::console::clock(crate::console::now_secs()))
 }
 
 #[cfg(test)]

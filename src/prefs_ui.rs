@@ -4,6 +4,7 @@
 //! switch at once.
 
 use crate::app::{App, Dialog};
+use crate::fx_ui::{pick, pick_index};
 use crate::prefs::{self, CATEGORIES, Prefs};
 use crate::sysui::Ask;
 use crate::theme;
@@ -237,13 +238,6 @@ fn num_field<T: PrefNumber>(ui: &mut egui::Ui, label: &str, v: &mut T, lo: f64, 
     if let Some(x) = n {
         *v = T::from_f64(crate::audio::fit(x, lo, hi));
     }
-}
-
-/// A craft select over a preference's choices.
-fn pick<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui, label: &str, v: &mut T, entries: Vec<Entry<T>>) {
-    craft_ui::pickers::Select::new(label.to_owned(), Bind::bound(&mut *v), &entries)
-        .sizing(craft_ui::contract::Sizing::Content)
-        .show(ui);
 }
 
 /// A craft text field over a preference; `hint` shows while it is empty, `rows` > 1 makes it
@@ -612,15 +606,7 @@ impl App {
                 );
                 ui.horizontal(|ui| {
                     pref_label(ui, "Auto-scroll during playback");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in ["Page by page", "Centered", "Off"].iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_scroll", &mut p.auto_scroll_mode, __entries);
-                    }
+                    pick_index(ui, "pf_scroll", &mut p.auto_scroll_mode, &["Page by page", "Centered", "Off"]);
                 });
                 check(ui, &mut p.return_on_stop, "Return playhead to start position on stop");
                 check(ui, &mut p.open_last_session, "Open the last session on start-up");
@@ -633,15 +619,7 @@ impl App {
                         "Where the first imported file is",
                         "Where the last file was saved",
                     ];
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in names.iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_dsv", &mut p.default_save_mode, __entries);
-                    }
+                    pick_index(ui, "pf_dsv", &mut p.default_save_mode, &names);
                 });
                 if p.default_save_mode == 0 {
                     ui.horizontal(|ui| {
@@ -762,15 +740,7 @@ impl App {
             "Control Surface" => {
                 ui.horizontal(|ui| {
                     pref_label(ui, "Device class");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for n in ["None", "Mackie Control", "Generic MIDI"] {
-                                __entries.push(Entry::new(n.to_string(), (n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_cs", &mut p.control_surface, __entries);
-                    }
+                    pick(ui, "pf_cs", &mut p.control_surface, ["None", "Mackie Control", "Generic MIDI"].iter().map(|n| Entry::new(n.to_string(), n.to_string())).collect());
                 });
                 note(ui, "No control surface is connected.");
                 self.mcp_prefs(ui, p);
@@ -1097,15 +1067,7 @@ impl App {
                 check(ui, &mut p.auto_crossfade, "Create crossfades automatically where clips overlap");
                 ui.horizontal(|ui| {
                     pref_label(ui, "Default crossfade curve");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in prefs::CROSSFADE_CURVES.iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_xf", &mut p.default_crossfade_curve, __entries);
-                    }
+                    pick_index(ui, "pf_xf", &mut p.default_crossfade_curve, &prefs::CROSSFADE_CURVES);
                 });
                 check(ui, &mut p.clip_fade_points_smooth, "Smooth curves through fade points");
                 check(ui, &mut p.play_overlap, "Play overlapped portions of clips");
@@ -1162,27 +1124,11 @@ impl App {
                 section(ui, "Spectral Frequency Display");
                 ui.horizontal(|ui| {
                     pref_label(ui, "Windowing function");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in prefs::SPEC_WINDOWS.iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_win", &mut p.spec_window, __entries);
-                    }
+                    pick_index(ui, "pf_win", &mut p.spec_window, &prefs::SPEC_WINDOWS);
                 });
                 ui.horizontal(|ui| {
                     pref_label(ui, "Resolution");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for r in prefs::SPEC_RESOLUTIONS {
-                                __entries.push(Entry::new(r, (format!("{} bands", r / 2)).to_string()));
-                            }
-                        
-                        pick(ui, "pf_res", &mut p.spec_resolution, __entries);
-                    }
+                    pick(ui, "pf_res", &mut p.spec_resolution, prefs::SPEC_RESOLUTIONS.iter().map(|r| Entry::new(*r, format!("{} bands", r / 2))).collect());
                 });
                 slider(
                     ui,
@@ -1201,15 +1147,7 @@ impl App {
                 section(ui, "Spectral Pitch Display");
                 ui.horizontal(|ui| {
                     pref_label(ui, "Resolution");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for r in prefs::PITCH_RESOLUTIONS {
-                                __entries.push(Entry::new(r, (format!("{} bands", r / 2)).to_string()));
-                            }
-                        
-                        pick(ui, "pf_pres", &mut p.pitch_resolution, __entries);
-                    }
+                    pick(ui, "pf_pres", &mut p.pitch_resolution, prefs::PITCH_RESOLUTIONS.iter().map(|r| Entry::new(*r, format!("{} bands", r / 2))).collect());
                 });
                 slider(
                     ui,
@@ -1241,15 +1179,7 @@ impl App {
                 ui.horizontal(|ui| {
                     pref_label(ui, "Time format");
                     let all = crate::app::TimeFormat::ALL;
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, (_, n)) in all.iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_tf", &mut p.time_format, __entries);
-                    }
+                    pick(ui, "pf_tf", &mut p.time_format, all.iter().enumerate().map(|(i, (_, n))| Entry::new(i as u8, n.to_string())).collect());
                 });
                 note(
                     ui,
@@ -1260,15 +1190,7 @@ impl App {
                 check(ui, &mut p.video_preview, "Show video preview");
                 ui.horizontal(|ui| {
                     pref_label(ui, "Preview quality");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in ["Low", "Medium", "High"].iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_vq", &mut p.video_quality, __entries);
-                    }
+                    pick_index(ui, "pf_vq", &mut p.video_quality, &["Low", "Medium", "High"]);
                 });
                 note(
                     ui,
@@ -1276,15 +1198,7 @@ impl App {
                 );
                 ui.horizontal(|ui| {
                     pref_label(ui, "Preview resolution");
-                    {
-                        let mut __entries = Vec::new();
-
-                            for (i, n) in crate::video::RES_NAMES.iter().enumerate() {
-                                __entries.push(Entry::new(i as u8, (*n).to_string()));
-                            }
-                        
-                        pick(ui, "pf_vres", &mut p.video_resolution, __entries);
-                    }
+                    pick_index(ui, "pf_vres", &mut p.video_resolution, &crate::video::RES_NAMES);
                 });
                 note(
                     ui,
@@ -1329,28 +1243,10 @@ impl App {
             .spacing(vec2(12.0, 6.0))
             .show(ui, |ui| {
                 pref_text(ui, "Default Output");
-                {
-                        let mut __entries = Vec::new();
-
-                        __entries.push(Entry::new(def.clone(), (def.as_str()).to_string()));
-                        for d in &outs {
-                            __entries.push(Entry::new(d.clone(), (d).to_string()));
-                        }
-                    
-                        pick(ui, "outdev", &mut out_choice, __entries);
-                    }
+                pick(ui, "outdev", &mut out_choice, std::iter::once(&def).chain(&outs).map(|d| Entry::new(d.clone(), d.clone())).collect());
                 ui.end_row();
                 pref_text(ui, "Default Input");
-                {
-                        let mut __entries = Vec::new();
-
-                        __entries.push(Entry::new(def.clone(), (def.as_str()).to_string()));
-                        for d in &ins {
-                            __entries.push(Entry::new(d.clone(), (d).to_string()));
-                        }
-                    
-                        pick(ui, "indev", &mut in_choice, __entries);
-                    }
+                pick(ui, "indev", &mut in_choice, std::iter::once(&def).chain(&ins).map(|d| Entry::new(d.clone(), d.clone())).collect());
                 ui.end_row();
                 pref_text(ui, "Current Output");
                 crate::cw::label(ui, &self.engine.out_device_name);
@@ -1583,16 +1479,8 @@ impl App {
             });
             ui.horizontal(|ui| {
                 pref_label(ui, "Assistants may");
-                {
-                        let mut __entries = Vec::new();
-
-                        for (i, (name, tip)) in crate::mcp::LEVELS.iter().enumerate() {
-                            let _ = tip; // the chosen level's description shows under the picker
-                            __entries.push(Entry::new(i as u8, (*name).to_string()));
-                        }
-                    
-                        pick(ui, "pf_mcp_level", &mut p.mcp_level, __entries);
-                    }
+                // (the chosen level's description shows under the picker)
+                pick(ui, "pf_mcp_level", &mut p.mcp_level, crate::mcp::LEVELS.iter().enumerate().map(|(i, (name, _))| Entry::new(i as u8, name.to_string())).collect());
             });
             note(ui, crate::mcp::LEVELS[p.mcp_level.min(3) as usize].1);
             check(ui, &mut p.mcp_confirm, "Ask me before each change");

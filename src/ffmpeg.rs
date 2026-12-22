@@ -41,7 +41,6 @@ pub fn looks_runnable(p: &Path) -> bool {
     f.seek(SeekFrom::Start(at)).is_ok() && f.read_exact(&mut sig).is_ok() && &sig == b"PE\0\0"
 }
 
-
 pub(crate) fn exe_name() -> &'static str {
     if cfg!(windows) {
         "ffmpeg.exe"
@@ -235,7 +234,6 @@ pub fn run_bounded(exe: &Path, args: &[&str], limit: std::time::Duration, cap: u
     }
     status.filter(|s| s.success()).map(|_| String::from_utf8_lossy(&text).to_string())
 }
-
 
 /// Where downloaded decoders are installed (one sub-folder per build), in the person's own
 /// data folder. None without one: a relative `XDG_DATA_HOME`/`LOCALAPPDATA` (resolved against

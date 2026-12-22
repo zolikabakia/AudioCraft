@@ -823,17 +823,7 @@ fn offline_session(name: &str) -> (crate::tests_app::Harness, u64, PathBuf) {
     (h, fid, d)
 }
 
-fn wait_relinks(h: &mut crate::tests_app::Harness) {
-    let start = std::time::Instant::now();
-    while start.elapsed() < crate::tests_app::WAIT_DEADLINE {
-        h.frames(1);
-        if h.app.extra.relinks.is_empty() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the relinks never arrived");
-}
+use crate::tests_app::wait_relinks;
 
 #[test]
 fn relink_reads_on_a_worker_and_swaps_in_when_it_arrives() {

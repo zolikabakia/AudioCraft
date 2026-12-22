@@ -99,6 +99,9 @@ pub struct Shared {
     pub scope: std::collections::VecDeque<[f32; 2]>,
     /// Audio processing load, percent of the time each output buffer lasts.
     pub dsp_load: f32,
+    /// Blocks played late because the track workers took longer than the block (ISSUES #807):
+    /// dropouts, shown with the load.
+    pub late_blocks: u64,
     cache: ChainCache,
     pub(crate) scratch: Vec<Vec<f32>>,
     tmp: Vec<Vec<f32>>,
@@ -162,6 +165,7 @@ impl Shared {
             scrub_fresh: true,
             scope: std::collections::VecDeque::with_capacity(SCOPE_LEN),
             dsp_load: 0.0,
+            late_blocks: 0,
             cache: ChainCache::live(),
             scratch: vec![],
             tmp: vec![],
@@ -588,6 +592,7 @@ impl Shared {
                         &mut self.tmp,
                         &mut self.track_meters,
                     );
+                    self.late_blocks += self.cache.take_late() as u64;
                     for c in 0..2 {
                         out[c][done..done + len].copy_from_slice(&part[c]);
                     }
@@ -1298,19 +1303,21 @@ pub fn out_total(out_channels: usize, chans: usize) -> usize {
     out_channels.max(chans).clamp(1, MAX_CHANNELS)
 }
 
+/// A sample format the input and output callbacks read and write.
+fn usable_format(f: cpal::SampleFormat) -> bool {
+    matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
+}
+
 /// The device format with the most channels at the default format's rate. Windows' shared mode
 /// lists only the system's mix format; other systems list every layout a multichannel interface
 /// has. The default format wins ties, and among the rest the default's sample type comes first.
 pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>) -> cpal::SupportedStreamConfig {
     let rate = default.sample_rate();
     let fmt = default.sample_format();
-    let ours = |f: cpal::SampleFormat| {
-        matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
-    };
     let best = ranges
         .into_iter()
         .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
-        .filter(|r| ours(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .filter(|r| usable_format(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
         .filter(|r| r.channels() > default.channels())
         .max_by_key(|r| (r.channels(), r.sample_format() == fmt));
     match best {
@@ -1322,13 +1329,10 @@ pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<It
 /// The format with the most channels that runs at `rate` (an extra device must match the main
 /// device's rate), or none.
 pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>, rate: u32) -> Option<cpal::SupportedStreamConfig> {
-    let ours = |f: cpal::SampleFormat| {
-        matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
-    };
     ranges
         .into_iter()
         .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
-        .filter(|r| ours(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .filter(|r| usable_format(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
         .max_by_key(|r| (r.channels(), r.sample_format() == cpal::SampleFormat::F32))
         .map(|r| r.with_sample_rate(rate))
 }
@@ -1879,10 +1883,6 @@ impl Engine {
         }
     }
 
-    /// Silence everything the effects still hold, with the slow part outside the engine's lock
-    /// (REVIEW item 2: built-in effects are rebuilt and plug-ins fed up to 4 s of silence, and
-    /// the audio callbacks waited on the lock all that time). The chains are taken out under a
-    /// short lock (playback pauses meanwhile), emptied here, and put back.
     /// Every live chain's empty rebuild reserves refilled, here on the interface thread (ISSUES
     /// #781; see `Chain::top_up_reserves`). The copies are of the settings a slot holds with
     /// lists (an EQ's bands, a curve's points): small, made under the lock.
@@ -1892,12 +1892,22 @@ impl Engine {
         s.cache.top_up_reserves();
     }
 
+    /// For tests: the session's live chains.
+    #[cfg(test)]
+    pub(crate) fn with_cache<R>(&self, f: impl FnOnce(&mut ChainCache) -> R) -> R {
+        f(&mut self.lock().cache)
+    }
+
     /// For tests: the file rack's live chain.
     #[cfg(test)]
     pub(crate) fn with_rack_chain<R>(&self, f: impl FnOnce(&mut Chain) -> R) -> R {
         f(&mut self.lock().rack)
     }
 
+    /// Silence everything the effects still hold, with the slow part outside the engine's lock
+    /// (REVIEW item 2: built-in effects are rebuilt and plug-ins fed up to 4 s of silence, and
+    /// the audio callbacks waited on the lock all that time). The chains are taken out under a
+    /// short lock (playback pauses meanwhile), emptied here, and put back.
     pub fn flush_effects(&self) {
         self.flush_effects_then(|_| {});
     }

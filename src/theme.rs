@@ -1605,7 +1605,7 @@ pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
     static CACHE: std::sync::Mutex<Option<(String, Option<std::sync::Arc<craft_theme::ThemeDef>>)>> =
         std::sync::Mutex::new(None);
     let json = craft_theme_json();
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = crate::console::lock(&CACHE);
     if let Some((key, theme)) = cache.as_ref()
         && *key == json {
             return theme.clone();

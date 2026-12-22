@@ -509,6 +509,19 @@ pub fn on_left_edge(r: Rect, lanes: Rect, pp: Pos2) -> bool {
     (pp.x - r.left() < 7.0) || (lanes.left() - r.left() > 0.0 && pp.x < lanes.left() + 7.0)
 }
 
+/// The height of a clip's header strip (its name), above its body.
+const CLIP_HEADER: f32 = 15.0;
+
+/// A clip rectangle's body: what lies under its header.
+fn clip_body(r: Rect) -> Rect {
+    Rect::from_min_max(pos2(r.left(), r.top() + CLIP_HEADER), r.max)
+}
+
+/// The body of clip `id`'s rectangle among `hits` (rectangle, clip id, track).
+fn hit_body(hits: &[(Rect, u64, usize)], id: u64) -> Option<Rect> {
+    hits.iter().find(|h| h.1 == id).map(|h| clip_body(h.0))
+}
+
 /// The order clips are tried under the pointer `pp`: the clips containing it first, then those
 /// it is only near (within a clip's reach past its edges); topmost first in each. Where two
 /// clips touch, the pointer just inside one clip takes that clip's edge, not its neighbour's.
@@ -558,7 +571,9 @@ pub fn on_right_edge(r: Rect, lanes: Rect, pp: Pos2) -> bool {
 
 /// Height of a clip-volume envelope point, on the original's scale: the clip's own level sits
 /// 65% of the way up, the top is +6 dB and the bottom is silence (the same scale the session
-/// files store, so lines look where the original draws them).
+/// files store, so lines look where the original draws them). Automation lanes in dB use the
+/// same scale (0 dB at 65 % of the height, +6 dB at the top, silence at the bottom), as the
+/// original's lanes do.
 pub fn env_y(body: Rect, db: f32) -> f32 {
     let n = crate::sesx::env_key_value(db) as f32;
     body.bottom() - 3.0 - n * (body.height() - 6.0).max(1.0)
@@ -576,17 +591,6 @@ pub fn pan_at(body: Rect, y: f32) -> f32 {
 pub fn env_db_at(body: Rect, y: f32) -> f32 {
     let n = ((body.bottom() - 3.0 - y) / (body.height() - 6.0).max(1.0)).clamp(0.0, 1.0);
     ((crate::sesx::env_key_db(n as f64) * 10.0).round() / 10.0).clamp(-96.0, 6.1)
-}
-
-/// Screen y for a dB value on an automation lane: the same scale as clip volume lines (0 dB at
-/// 65 % of the height, +6 dB at the top, silence at the bottom), like the original's lanes.
-pub fn auto_y(r: Rect, db: f32) -> f32 {
-    env_y(r, db)
-}
-
-/// dB value under a point on an automation lane.
-pub fn auto_db_at(r: Rect, y: f32) -> f32 {
-    env_db_at(r, y)
 }
 
 /// Clip volume line colour and pan line colour (the original's yellow and blue).
@@ -687,7 +691,7 @@ fn paint_auto_env(
     } else {
         base.gamma_multiply(0.45)
     };
-    let y_of = |v: f32| if pan { pan_y(r, v) } else { auto_y(r, v) };
+    let y_of = |v: f32| if pan { pan_y(r, v) } else { env_y(r, v) };
     let pts = env_line(env, hs, x_of, &y_of, r.left(), r.right(), 0.0);
     p.add(egui::Shape::line(
         pts.clone(),
@@ -719,7 +723,7 @@ fn fade_point_at(
     hits: &[(Rect, u64, usize)],
 ) -> Option<usize> {
     let r = hits.iter().find(|h| h.1 == id)?.0;
-    let body_top = r.top() + 15.0;
+    let body_top = r.top() + CLIP_HEADER;
     let (efin, efout, _, _) = eff.get(&id).copied()?;
     let c = s.clip_mut(id)?;
     let (len, x) = if out {
@@ -1018,7 +1022,7 @@ pub fn automation_combo(
     let mut changed = false;
     // each track's picker keeps its own identity (every track can show "Read")
     let w = (ui.available_width() - 4.0).max(40.0);
-    ui.push_id(id, |ui| crate::cmenu::combo(ui, w, (cur).to_string(), |ui| { 
+    ui.push_id(id, |ui| crate::cmenu::combo(ui, w, (cur).to_string(), |ui| {
             for i in [0usize, 1, 4, 2, 3] {
                 if crate::cmenu::radio(ui, true, *mode as usize == i, &*(names[i]), "").clicked() {
                     *mode = i as u8;
@@ -2437,6 +2441,7 @@ impl App {
                 .collect();
             let out_label = s.route_label(&s.tracks[ti].io.output);
             let send_label = s.route_label(&s.tracks[ti].send.target);
+            let revision = s.revision;
             let tr = &mut s.tracks[ti];
             let mut touched = false;
             hui.spacing_mut().item_spacing.y = 3.0;
@@ -3059,7 +3064,7 @@ impl App {
                                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
                         );
                         sui.set_clip_rect(lclip);
-                        if crate::lanes::select_combo(&mut sui, ("autoparam", ti), tr) {
+                        if crate::lanes::select_combo(&mut sui, ("autoparam", ti), tr, revision) {
                             touched = true;
                         }
                         crate::cw::text_as(&mut sui, "Select:", crate::cw::Look::new().muted());
@@ -3329,7 +3334,7 @@ impl App {
                         wavec
                     };
                     cp.rect_filled(cr, 0.0, body_col);
-                    let hb = Rect::from_min_max(cr.min, pos2(cr.right(), cr.top() + 15.0));
+                    let hb = Rect::from_min_max(cr.min, pos2(cr.right(), cr.top() + CLIP_HEADER));
                     cp.rect_filled(hb, 0.0, if sel { lighter(headc, 0.22) } else { headc });
                     // a grouped clip shows its group's number before its name (ISSUES.md #320)
                     let mut name_x = cr.left() + 5.0;
@@ -3430,7 +3435,7 @@ impl App {
                         .get(&c.id)
                         .copied()
                         .unwrap_or((c.fade_in, c.fade_out, false, false));
-                    let body_top = cr.top() + 15.0;
+                    let body_top = cr.top() + CLIP_HEADER;
                     let cc = &c.curves;
                     let curve = |a: f64, b: f64, rising: bool, x: bool| -> Vec<egui::Pos2> {
                         let (pts, hs) = if rising {
@@ -3611,7 +3616,7 @@ impl App {
                     }
                     let kclip = key_clip(cr, tracks_rect);
                     if show_env {
-                        let body = Rect::from_min_max(pos2(cr.left(), cr.top() + 15.0), cr.max);
+                        let body = clip_body(cr);
                         let g = c.gain_db;
                         let pts = env_line(
                             &c.env,
@@ -3641,7 +3646,7 @@ impl App {
                         });
                     }
                     if show_pan {
-                        let body = Rect::from_min_max(pos2(cr.left(), cr.top() + 15.0), cr.max);
+                        let body = clip_body(cr);
                         // a little see-through so the zero line under a centred pan line still shows
                         let pcol = Color32::from_rgba_unmultiplied(90, 165, 255, 190);
                         let pts = env_line(
@@ -4098,7 +4103,7 @@ impl App {
                         .get(id)
                         .copied()
                         .unwrap_or((c.fade_in, c.fade_out, false, false));
-                    let body_top = r.top() + 15.0;
+                    let body_top = r.top() + CLIP_HEADER;
                     if pp.y < body_top - 2.0 || pp.y > r.bottom() {
                         continue;
                     }
@@ -4169,16 +4174,16 @@ impl App {
                 if (pp.x - fo).abs() < 9.0 && (pp.y - hy).abs() < 9.0 {
                     return (Hit::FadeOut(*id), track);
                 }
-                if show_pan && pp.y > r.top() + 15.0 {
-                    let body = Rect::from_min_max(pos2(r.left(), r.top() + 15.0), r.max);
+                if show_pan && pp.y > r.top() + CLIP_HEADER {
+                    let body = clip_body(*r);
                     for (i, (et, ep)) in c.pan_env.iter().enumerate() {
                         if pos2(x_of(c.start + et), pan_y(body, *ep)).distance(pp) < 9.0 {
                             return (Hit::PanPoint(*id, i), track);
                         }
                     }
                 }
-                if show_env && pp.y > r.top() + 15.0 {
-                    let body = Rect::from_min_max(pos2(r.left(), r.top() + 15.0), r.max);
+                if show_env && pp.y > r.top() + CLIP_HEADER {
+                    let body = clip_body(*r);
                     for (i, (et, ed)) in c.env.iter().enumerate() {
                         if pos2(x_of(c.start + et), env_y(body, *ed + c.gain_db)).distance(pp) < 9.0
                         {
@@ -4194,8 +4199,8 @@ impl App {
                         return (Hit::EnvLine(*id), track);
                     }
                 }
-                if show_pan && pp.y > r.top() + 15.0 {
-                    let body = Rect::from_min_max(pos2(r.left(), r.top() + 15.0), r.max);
+                if show_pan && pp.y > r.top() + CLIP_HEADER {
+                    let body = clip_body(*r);
                     let ly = pan_y(
                         body,
                         crate::session::env_db(&c.pan_env, t_of(pp.x) - c.start),
@@ -4210,7 +4215,7 @@ impl App {
                     Some(true) => return (Hit::RightEdge(*id), track),
                     None => {}
                 }
-                if pp.y < r.top() + 15.0 {
+                if pp.y < r.top() + CLIP_HEADER {
                     return (Hit::Header(*id), track);
                 }
                 return (Hit::Body(*id), track);
@@ -4386,9 +4391,7 @@ impl App {
                         }
                     }
                     (Hit::PanLine(id), _) => {
-                        let body_y = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body_y = hit_body(&hits, id);
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
                                 let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
@@ -4407,9 +4410,7 @@ impl App {
                         }
                     }
                     (Hit::EnvLine(id), _) => {
-                        let body_y = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body_y = hit_body(&hits, id);
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
                                 let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
@@ -4791,9 +4792,7 @@ impl App {
                         }
                     }
                     MDrag::Env { id, idx } => {
-                        let body = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body)
                             && idx < c.env.len() {
                                 let lo = if idx > 0 { c.env[idx - 1].0 } else { 0.0 };
@@ -4819,9 +4818,7 @@ impl App {
                     }
                     MDrag::FadePt { id, out, idx } => {
                         let (efin, efout) = eff.get(&id).map(|e| (e.0, e.1)).unwrap_or((0.0, 0.0));
-                        let body = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
                             let (pts, len, x) = if out {
                                 (
@@ -4852,9 +4849,7 @@ impl App {
                         }
                     }
                     MDrag::PanEnv { id, idx } => {
-                        let body = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body)
                             && idx < c.pan_env.len() {
                                 let lo = if idx > 0 { c.pan_env[idx - 1].0 } else { 0.0 };
@@ -5003,9 +4998,7 @@ impl App {
                         }
                     }
                     (Hit::EnvLine(id), _) => {
-                        let body = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
                             let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                             let d = env_db_at(body, pp.y) - c.gain_db;
@@ -5021,9 +5014,7 @@ impl App {
                         s.clear_selected_clips();
                     }
                     (Hit::PanLine(id), _) => {
-                        let body = hits.iter().find(|h| h.1 == id).map(|h| {
-                            Rect::from_min_max(pos2(h.0.left(), h.0.top() + 15.0), h.0.max)
-                        });
+                        let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
                             let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
                             let idx = curves::insert_key(
@@ -5590,7 +5581,7 @@ impl App {
                                     &mut s.master.vol_env,
                                     &mut s.master.vol_h,
                                     snap_master(pp.x),
-                                    auto_db_at(ar, pp.y),
+                                    env_db_at(ar, pp.y),
                                 );
                                 s.master_selected = true;
                                 s.touch();
@@ -5611,7 +5602,7 @@ impl App {
                                     &mut s.master.vol_env,
                                     &mut s.master.vol_h,
                                     snap_master(pp.x),
-                                    auto_db_at(ar, pp.y),
+                                    env_db_at(ar, pp.y),
                                 );
                                 s.master_selected = true;
                                 s.touch();
@@ -5638,7 +5629,7 @@ impl App {
                                     &mut s.master.vol_env,
                                     idx,
                                     snap_master(pp.x),
-                                    auto_db_at(ar, pp.y),
+                                    env_db_at(ar, pp.y),
                                 );
                                 s.touch();
                             }

@@ -2461,7 +2461,7 @@ fn issue660_a_wide_files_overview_is_built_in_parts() {
     d.ch[2][300_001] = -0.99;
     let p = crate::audio::Peaks::build(&d);
     assert!(p.whole().is_none(), "built in parts");
-    assert!(p.covers(&d), "(the parts cover the audio)");
+    assert!(p.fits(&d), "(the parts cover the audio)");
     let brute = |c: usize, a: usize, b: usize| {
         let s = &d.ch[c][a..b];
         (s.iter().copied().fold(f32::MAX, f32::min), s.iter().copied().fold(f32::MIN, f32::max))
@@ -2906,8 +2906,8 @@ fn item56_a_damaged_peak_cache_is_refused() {
     d.ch[0].iter_mut().enumerate().for_each(|(i, s)| *s = ((i % 480) as f32 / 480.0) - 0.5);
     let peaks = crate::audio::Peaks::build_whole(&d);
     let id = SourceIdentity::new(1234, None, 7, 48000, 1, d.frames() as u64);
-    let bytes = crate::peakcache::encode_for_test(&id, &peaks).expect("encoded");
-    let back = crate::peakcache::decode_for_test(&bytes, &id).expect("whole bytes read back");
+    let bytes = crate::peakcache::encode(&id, &peaks).expect("encoded");
+    let back = crate::peakcache::decode(std::io::Cursor::new(&bytes[..]), &id).expect("whole bytes read back");
     assert!(back.whole().is_some() && back.whole() == peaks.whole(), "the same peaks come back");
     // the level count (offset 68) claiming far more levels
     let mut huge = bytes.clone();
@@ -2916,16 +2916,16 @@ fn item56_a_damaged_peak_cache_is_refused() {
     // itself that is refused, not the checksum (ISSUES #721)
     let fnv = huge[..88].iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3));
     huge[88..96].copy_from_slice(&fnv.to_le_bytes());
-    assert!(crate::peakcache::decode_for_test(&huge, &id).is_none());
+    assert!(crate::peakcache::decode(std::io::Cursor::new(&huge[..]), &id).is_none());
     let mut cut = bytes.clone();
     cut.truncate(bytes.len() / 2);
-    assert!(crate::peakcache::decode_for_test(&cut, &id).is_none());
+    assert!(crate::peakcache::decode(std::io::Cursor::new(&cut[..]), &id).is_none());
     let mut flipped = bytes.clone();
     let last = flipped.len() - 3;
     flipped[last] ^= 0x40;
-    assert!(crate::peakcache::decode_for_test(&flipped, &id).is_none());
+    assert!(crate::peakcache::decode(std::io::Cursor::new(&flipped[..]), &id).is_none());
     let other = SourceIdentity::new(1235, None, 7, 48000, 1, d.frames() as u64);
-    assert!(crate::peakcache::decode_for_test(&bytes, &other).is_none());
+    assert!(crate::peakcache::decode(std::io::Cursor::new(&bytes[..]), &other).is_none());
 }
 
 /// REVIEW item 233: one entry of another kind never empties Open Recent.
@@ -3064,11 +3064,14 @@ fn item257_rack_actions_are_commands() {
     h.app.mode = crate::app::Mode::Waveform;
     let ctx = h.ctx.clone();
     let Some(id) = h.app.cur().map(|f| f.id) else { panic!("a file") };
-    let before = h.app.cur().unwrap().history.len();
     if let Some(f) = h.app.file_mut(id) {
         f.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -6.0 })];
         f.rack_power = true;
     }
+    // the rack's change becomes its own step on the next frame, as an edit in the rack does
+    // (ISSUES #811: an audio edit makes it first if no frame did)
+    h.frames(1);
+    let before = h.app.cur().unwrap().history.len();
     h.app.rack_entire = true;
     h.app.exec("rack.apply", &ctx).expect("applied");
     let f = h.app.file(id).unwrap();
@@ -4330,7 +4333,7 @@ fn issue324_midi_devices_and_lights() {
     // Preferences > Audio Hardware paints the MIDI choices
     h.app.open_prefs("Audio Hardware");
     h.frames(4);
-    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    let raw = h.raw();
     let (app, frame) = (&mut h.app, &mut h.frame);
     let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
     let mut texts: Vec<String> = vec![];
@@ -4352,7 +4355,7 @@ fn issue324_midi_devices_and_lights() {
 
 /// Texts a frame paints that a baseline frame did not (by text and place), with their rects.
 fn dialog_texts(h: &mut crate::tests_app::Harness, baseline: &[(String, egui::Rect)]) -> Vec<(String, egui::Rect)> {
-    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
+    let raw = h.raw();
     let (app, frame) = (&mut h.app, &mut h.frame);
     let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
     let mut v = vec![];
@@ -4592,7 +4595,7 @@ fn issue369_long_peaks_are_built_in_order() {
     let d = crate::audio::AudioData { rate: 48_000, ch };
     let p = crate::audio::Peaks::build(&d);
     assert!(n > 2 * edge && p.whole().is_none(), "built in parts");
-    assert!(p.covers(&d), "and the overview is what `range` reads");
+    assert!(p.fits(&d), "and the overview is what `range` reads");
     let brute = |c: usize, a: usize, b: usize| {
         let part = &d.ch[c][a..b];
         (part.iter().copied().fold(f32::MAX, f32::min), part.iter().copied().fold(f32::MIN, f32::max))
@@ -5000,7 +5003,7 @@ fn issue662_a_transient_stays_in_its_own_column() {
     ch[2_641_440] = 1.0;
     let d = crate::audio::AudioData { rate: 48_000, ch: vec![ch] };
     let p = crate::audio::Peaks::build(&d);
-    assert!(p.covers(&d));
+    assert!(p.fits(&d));
     assert_eq!(p.range(&d, 0, 2_021_940, 2_621_940), Some((0.0, 0.0)), "the spike is 19,500 frames past the range");
     assert_eq!(p.range(&d, 0, 2_621_940, 3_221_940).map(|r| r.1), Some(1.0), "and is drawn in its own");
 }
@@ -5354,7 +5357,7 @@ fn issue651_more_than_256_channels_get_an_overview() {
     let n = 48_000;
     let d = crate::audio::AudioData { rate: 48_000, ch: (0..300).map(|c| (0..n).map(|i| ((i * (c + 1)) % 97) as f32 / 97.0 - 0.5).collect()).collect() };
     for p in [crate::audio::Peaks::build(&d), crate::audio::Peaks::build_whole(&d)] {
-        assert!(!p.is_empty() && p.covers(&d), "the overview covers all 300 channels");
+        assert!(!p.is_empty() && p.fits(&d), "the overview covers all 300 channels");
         assert!(p.whole().is_none(), "two groups are not one saved file");
         for c in [0usize, 255, 256, 299] {
             let part = &d.ch[c][..];
@@ -7055,11 +7058,8 @@ fn a_short_track_hides_its_lane_from_the_lane_header() {
 /// A slider named `name` in the window (by its accessibility role, not its number field).
 fn find_slider(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     let update = out.platform_output.accesskit_update?;
     update.nodes.iter().find_map(|(_, n)| {
         if n.label() != Some(name) || n.role() != egui::accesskit::Role::Slider {
@@ -8071,11 +8071,8 @@ fn issue616_esc_in_another_field_keeps_preferences_open() {
 /// The number box (SpinButton) named `name`, as accessibility sees it.
 fn spin_box(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)), ..Default::default() };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     let upd = out.platform_output.accesskit_update?;
     upd.nodes.iter().find_map(|(_, n)| {
         if n.role() != egui::accesskit::Role::SpinButton || n.label() != Some(name) {
@@ -9257,9 +9254,9 @@ fn issue496_waveform_marker_commands_are_not_promised_undo() {
     h.app.switch_mode(crate::app::Mode::Waveform);
     let call = |id: &str| serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_command", "arguments": {"id": id}}});
     for id in ["marker.delete", "marker.add", "process.mark_audio", "rack.power"] {
-        assert!(!h.app.mcp_undoable_for_test(&call(id)), "{id}");
+        assert!(!h.app.mcp_undoable(&call(id)), "{id}");
     }
-    assert!(h.app.mcp_undoable_for_test(&call("process.reverse")), "an edit still has its undo");
+    assert!(h.app.mcp_undoable(&call("process.reverse")), "an edit still has its undo");
 }
 
 /// ISSUES #499: a request that waited past the limit gets an error answer, never an empty one.
@@ -10688,4 +10685,459 @@ fn issue794_move_next_says_why_it_cannot() {
     h.app.extra.current_panel = Some(a);
     let e = h.app.exec("panel.move_next", &ctx).expect_err("nowhere to go");
     assert!(e.contains("no other panel group") && !e.contains("Unknown"), "{e}");
+}
+
+/// A live session of `n` tracks, each with a tone clip and two effects that build nothing while
+/// they play (#806 and #807's tests).
+fn pool_session(n: usize) -> (crate::session::Mix, u32) {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48_000u32;
+    let mut s = crate::session::Session::new("pool", rate, n);
+    let mut files = Vec::new();
+    for (t, tr) in s.tracks.iter_mut().enumerate() {
+        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 2.0, 110.0 + 20.0 * t as f32, crate::dsp::Wave::Sawtooth, -18.0)));
+        tr.clips.push(crate::session::Clip {
+            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 2.0, gain_db: 0.0, muted: false,
+            // a pan envelope renders the clip on its own (a worker's clip buffers)
+            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![(0.0, -0.5), (2.0, 0.5)], rack: vec![], speed: 1.0,
+            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+        });
+        // a part-wet rack keeps its dry sound (a worker's dry buffers)
+        tr.fx.mix = 0.7;
+        tr.rack = ["Studio Reverb", "Delay"]
+            .iter()
+            .map(|name| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *name).expect("effect")))
+            .collect();
+    }
+    (s.snapshot(&|id| files.get(id as usize - 1).cloned()), rate)
+}
+
+/// ISSUES #806: the live pool's workers count with the audio thread, and make their buffers
+/// when the pool starts: after the first block neither the audio thread nor any worker
+/// allocates (a worker's scratch grew on its first tracks, in the middle of playback, and no
+/// count saw it).
+#[test]
+fn issue806_the_pools_workers_allocate_nothing_while_playing() {
+    let (mix, rate) = pool_session(16);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    assert!(cache.pool.is_some(), "(a pool)");
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    let block = |cache: &mut crate::session::ChainCache, out: &mut Vec<Vec<f32>>, tmp: &mut Vec<Vec<f32>>, peaks: &mut Vec<[f32; 2]>, k: usize| {
+        crate::session::render_mix(&mix, cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, out, tmp, peaks)
+    };
+    // the first block, without the pool, makes the tracks' own buffers on this thread; from
+    // the next on, the workers render tracks with the buffers made for them with the pool
+    let pool = cache.pool.take();
+    block(&mut cache, &mut out, &mut tmp, &mut peaks, 0);
+    cache.pool = pool;
+    let workers_before = crate::alloc_count::audio_workers();
+    // (this thread's list of the pooled tracks is made on its first pooled block)
+    block(&mut cache, &mut out, &mut tmp, &mut peaks, 1);
+    let mut here = 0;
+    for k in 2..60 {
+        let ((), a) = crate::alloc_count::count(|| block(&mut cache, &mut out, &mut tmp, &mut peaks, k));
+        here += a;
+    }
+    let by_workers = cache.pool.as_ref().map_or(0, |p| p.by_workers());
+    let workers = crate::alloc_count::audio_workers() - workers_before;
+    assert!(by_workers > 0, "(the workers rendered tracks: {by_workers})");
+    assert_eq!((here, workers), (0, 0), "no allocation on the audio thread or a worker after the first block");
+}
+
+/// ISSUES #807: a worker held up mid-track (put aside by the system) makes the audio thread wait
+/// past the block's time: the block is counted as late (a dropout) for the person, instead of
+/// passing unseen; with the workers on time none is.
+#[test]
+fn issue807_a_worker_held_past_the_block_is_counted_as_late() {
+    let (mix, rate) = pool_session(16);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    let mut render = |cache: &mut crate::session::ChainCache, k: usize| {
+        crate::session::render_mix(&mix, cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks)
+    };
+    for k in 0..5 {
+        render(&mut cache, k);
+    }
+    let _ = cache.take_late();
+    cache.pool.as_ref().expect("(a pool)").hold_workers(30);
+    let before = cache.pool.as_ref().unwrap().by_workers();
+    for k in 5..15 {
+        render(&mut cache, k);
+    }
+    cache.pool.as_ref().unwrap().hold_workers(0);
+    assert!(cache.pool.as_ref().unwrap().by_workers() > before, "(a held worker took tracks)");
+    assert!(cache.take_late() > 0, "a block that waited past its time is counted as late");
+}
+
+/// ISSUES #807: late blocks reach the person: the engine's count rising while playing is said
+/// once in the console.
+#[test]
+fn issue807_late_blocks_are_said_in_the_console() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.play();
+    h.frames(1);
+    h.app.engine.lock().late_blocks += 3;
+    let before = crate::console::added();
+    h.frames(1);
+    h.app.stop();
+    let said = crate::console::lines().iter().rev().take((crate::console::added() - before) as usize + 5).any(|l| l.text.contains("3 late block"));
+    assert!(said, "the late blocks are said");
+    assert_eq!(h.app.extra.late_seen, h.app.engine.lock().late_blocks, "and not said again");
+}
+
+/// ISSUES #811: a Rack Effect window edit made while the window has the keyboard focus is a step
+/// of its own: the frame makes it (it waited for Undo), and an audio edit after it is a second
+/// step, so Undo once takes back only the audio edit; the file stays saved through the rack step.
+#[test]
+fn issue811_a_rack_edit_is_its_own_step_before_an_audio_edit() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut w = crate::stress::Window::new(48_000);
+    let id = w.app.current.expect("the demonstration file");
+    let t = crate::rack::RackTarget::File(id);
+    w.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
+    w.frames(2);
+    {
+        let f = w.app.file_mut(id).unwrap();
+        f.saved_pos = Some(f.hist_pos);
+    }
+    let gain = |w: &crate::stress::Window| match w.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
+        Some(Effect::Amplify { gain_db }) => gain_db,
+        other => panic!("{other:?}"),
+    };
+    w.app.rack_window = Some((t, 0));
+    w.frames(2);
+    // the window's own write of an edit, with a text field holding the keyboard focus
+    let field = w.controls().into_iter().find(|c| c.1 == egui::accesskit::Role::TextInput).expect("(a text field)");
+    w.click(field.2.center());
+    w.frames(1);
+    assert!(w.ctx.text_edit_focused(), "(a text field has the keyboard focus)");
+    let mut slots = w.app.rack_get(t).expect("the rack").1;
+    slots[0].effect = Effect::Amplify { gain_db: 6.0 };
+    w.app.rack_set(t, slots, None);
+    let steps = w.app.file(id).unwrap().history.len();
+    w.frames(1);
+    let f = w.app.file(id).unwrap();
+    assert_eq!(f.history.len(), steps + 1, "the frame makes the rack's step");
+    assert!(!f.dirty(), "the rack step leaves the file saved (checked with the step made)");
+    // an audio edit after it: a step of its own
+    let mut d = (*f.data).clone();
+    d.ch[0].iter_mut().for_each(|v| *v *= 0.5);
+    w.app.file_mut(id).unwrap().push("Amplify", d);
+    let f = w.app.file(id).unwrap();
+    assert_eq!(f.history.len(), steps + 2, "two steps: the rack's and the edit's");
+    let ctx = w.ctx.clone();
+    w.app.exec("edit.undo", &ctx).expect("undo");
+    w.frames(1);
+    assert_eq!(gain(&w), 6.0, "Undo once takes back only the audio edit");
+    w.app.exec("edit.undo", &ctx).expect("undo");
+    w.frames(1);
+    assert_eq!(gain(&w), 0.0, "and again the rack edit");
+}
+
+/// ISSUES #811: an audio edit right after a rack edit, before any frame looked, is still two
+/// steps (the edit no longer takes the rack change into its own).
+#[test]
+fn issue811_an_audio_edit_right_after_a_rack_edit_is_a_second_step() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.app.add_file("t.wav".into(), None, crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0), 16, false, "New File");
+    let f = h.app.file_mut(id).unwrap();
+    f.rack = vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })];
+    f.rack_catch_up(false);
+    let steps = f.history.len();
+    f.rack[0].effect = Effect::Amplify { gain_db: 6.0 };
+    let mut d = (*f.data).clone();
+    d.ch[0].iter_mut().for_each(|v| *v *= 0.5);
+    f.push("Amplify", d);
+    assert_eq!(f.history.len(), steps + 2, "the rack's step, then the edit's");
+    assert_eq!(f.history[steps].0, "Effects Rack");
+    f.goto_history(steps);
+    assert!(matches!(f.rack[0].effect, Effect::Amplify { gain_db } if gain_db == 6.0), "Undo of the edit keeps the rack edit");
+}
+
+/// A live session of `n` tracks, each with a tone clip and `e` on a lane that moves every block
+/// (#808 and #809's tests).
+fn lane_session(n: usize, e: &crate::dsp::Effect, path: Option<&str>) -> (crate::session::Mix, u32) {
+    use crate::dsp::EffectSlot;
+    let rate = 48_000u32;
+    let mut s = crate::session::Session::new("lanes", rate, n);
+    let mut files = Vec::new();
+    let (path, label, lo, hi) = match path {
+        Some(p) => e.auto_params().into_iter().find(|x| x.0 == p).map(|x| (x.0, x.1, x.3, x.4)).expect("the setting"),
+        None => e.auto_params().into_iter().next().map(|x| (x.0, x.1, x.3, x.4)).expect("a setting"),
+    };
+    for (t, tr) in s.tracks.iter_mut().enumerate() {
+        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 2.0, 110.0 + 20.0 * t as f32, crate::dsp::Wave::Sine, -18.0)));
+        tr.clips.push(crate::session::Clip {
+            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 2.0, gain_db: 0.0, muted: false,
+            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+        });
+        tr.rack = vec![EffectSlot::new(e.clone())];
+        let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
+        tr.auto.params[i].env = vec![(0.0, lo), (2.0, hi)];
+    }
+    (s.snapshot(&|id| files.get(id as usize - 1).cloned()), rate)
+}
+
+/// ISSUES #808: with several live tracks the pool's workers render with the audio thread's test
+/// switches: every track's rebuild request goes to the test's own builder and is refused (the
+/// workers used the shared builder, and the test measured something else).
+#[test]
+fn issue808_the_pools_workers_take_the_tests_switches() {
+    use crate::dsp::Effect;
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let e = Effect::all_defaults()
+        .into_iter()
+        .find(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) && !e.glides_when_automated() && !e.auto_params().is_empty())
+        .expect("an effect rebuilt when automated");
+    let tracks = 16;
+    let (mix, rate) = lane_session(tracks, &e, None);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    crate::dsp::BUILD_REFUSED_TEST.with(|c| c.set(true));
+    let (_, before) = crate::dsp::builder_counts();
+    let blocks = 6;
+    for k in 0..blocks {
+        crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, &mut out, &mut tmp, &mut peaks);
+    }
+    crate::dsp::BUILD_REFUSED_TEST.with(|c| c.set(false));
+    let (_, after) = crate::dsp::builder_counts();
+    assert!(cache.pool.as_ref().is_some_and(|p| p.by_workers() > 0), "(the workers rendered tracks)");
+    assert_eq!(after - before, tracks * blocks, "every track's request, on every block, went to the test's builder and was refused");
+}
+
+/// ISSUES #809 (#800's one-request-out rule): a lane moving every block while the effect builder
+/// has not answered sends one request, not one per block (a request a block filled the
+/// builder's queue, and what it could not take was freed on the audio thread).
+#[test]
+fn issue809_a_moving_lane_has_one_rebuild_request_out() {
+    use crate::dsp::Effect;
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let e = Effect::all_defaults()
+        .into_iter()
+        .find(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) && !e.glides_when_automated() && !e.holds_lists() && !e.auto_params().is_empty())
+        .expect("an effect rebuilt when automated");
+    let (mix, rate) = lane_session(1, &e, None);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    crate::dsp::hold_builder(true);
+    let (before, _) = crate::dsp::builder_counts();
+    for k in 0..20 {
+        crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, &mut out, &mut tmp, &mut peaks);
+    }
+    let (after, _) = crate::dsp::builder_counts();
+    crate::dsp::hold_builder(false);
+    assert_eq!(after - before, 1, "{}: one request out while the builder works, not one per block", e.name());
+}
+
+/// ISSUES #809 (#800's Phase Correction `retune`): a rebuild answer for a moved setting that
+/// keeps the search range keeps the running processor and what it learned: the channels stay
+/// lined up right after it (replaced, it started over with the channels apart).
+#[test]
+fn issue809_phase_correction_keeps_what_it_learned_through_a_rebuild() {
+    use crate::dsp::{Chain, Effect, EffectSlot};
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let slot = EffectSlot::new(Effect::PhaseCorrection { max_ms: 5.0 });
+    let uid = slot.uid;
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    chain.prepare(2);
+    let mut seed = 99u32;
+    let mut noise: Vec<f32> = (0..48_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        })
+        .collect();
+    noise.iter_mut().for_each(|v| *v *= 0.5);
+    let lag = 20;
+    let mut at = lag;
+    let mut block = |chain: &mut Chain| {
+        let l: Vec<f32> = noise[at..at + 512].to_vec();
+        let r: Vec<f32> = noise[at - lag..at - lag + 512].to_vec();
+        at += 512;
+        let mut b = vec![l, r];
+        chain.process(&mut b);
+        // how far apart the two channels still are
+        b[0].iter().zip(&b[1]).map(|(x, y)| (x - y).abs()).sum::<f32>() / 512.0
+    };
+    let mut apart = 1.0;
+    for _ in 0..40 {
+        apart = block(&mut chain);
+    }
+    assert!(apart < 0.01, "(it learned the lag: {apart})");
+    // the range nudged within the same number of samples: a rebuild answer comes and is taken
+    let e = Effect::PhaseCorrection { max_ms: 5.01 };
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "(asked)");
+    let mut taken = false;
+    let start = std::time::Instant::now();
+    while !taken && start.elapsed() < std::time::Duration::from_secs(10) {
+        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
+            Ok(old) => {
+                taken = true;
+                crate::dsp::drop_later(old);
+            }
+            Err((eff, p)) => {
+                crate::dsp::drop_later(p);
+                crate::dsp::drop_effect_later(eff);
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(taken, "(the answer was taken)");
+    let after = block(&mut chain);
+    assert!(after < 0.01, "the channels stay lined up after the rebuild: {after}");
+}
+
+/// ISSUES #813: the lane picker keeps what it worked out about each lane: drawn again with the
+/// session unchanged it walks no effect's settings; after a change (a new revision) it looks
+/// again.
+#[test]
+fn issue813_the_lane_picker_keeps_its_lane_checks() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut s = crate::session::Session::new("lanes", 48_000, 1);
+    let e = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("Delay");
+    let tr = &mut s.tracks[0];
+    tr.rack = vec![EffectSlot::new(e.clone())];
+    for (path, label, _, lo, hi) in e.auto_params().into_iter().take(2) {
+        let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
+        tr.auto.params[i].env = vec![(0.0, lo)];
+        tr.auto.params[i].shown = true;
+    }
+    tr.auto.param = 2;
+    tr.auto.sel = tr.auto.params[0].key.clone();
+    let ctx = egui::Context::default();
+    let draw = |s: &mut crate::session::Session| {
+        let rev = s.revision;
+        let before = crate::dsp::AUTO_PARAMS_CALLS.with(|c| c.get());
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                crate::lanes::select_combo(ui, "lanes", &mut s.tracks[0], rev);
+            });
+        });
+        out.textures_delta.clear();
+        crate::dsp::AUTO_PARAMS_CALLS.with(|c| c.get()) - before
+    };
+    assert!(draw(&mut s) > 0, "(the first frame looks)");
+    assert_eq!(draw(&mut s), 0, "a frame with nothing changed walks no effect's settings");
+    s.touch();
+    assert!(draw(&mut s) > 0, "after a change it looks again");
+}
+
+/// ISSUES #814 (#781's top-up for the multitrack chains): while a session plays, a track's and
+/// the Master's live chains whose rebuild reserve was lost get it back on the next frame.
+#[test]
+fn issue814_the_interface_refills_the_sessions_chains_reserves() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, true);
+    let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
+    let (on_track, on_master) = (EffectSlot::new(ge.clone()), EffectSlot::new(ge));
+    let (tu, mu) = (on_track.uid, on_master.uid);
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        s.tracks[0].rack = vec![on_track];
+        s.master.rack = vec![on_master];
+        s.touch();
+    }
+    h.app.play();
+    h.frames(3);
+    let has = |h: &crate::tests_app::Harness| {
+        h.app.engine.with_cache(|c| (c.chains.first().is_some_and(|x| x.1.has_reserve(tu)), c.master.1.has_reserve(mu)))
+    };
+    assert_eq!(has(&h), (true, true), "(the playing chains have their reserves)");
+    h.app.engine.with_cache(|c| {
+        if let Some(x) = c.chains.first_mut() {
+            x.1.lose_reserve(tu);
+        }
+        c.master.1.lose_reserve(mu);
+    });
+    assert_eq!(has(&h), (false, false), "(lost)");
+    h.frames(1);
+    assert_eq!(has(&h), (true, true), "the next frame refills the track's and the Master's");
+    h.app.stop();
+}
+
+/// ISSUES #818: with overviews not saved (Preferences), opening a file reads it for the decode
+/// only: no stamp of it is taken (it was read once more for nothing); with them saved the stamp
+/// is taken as before.
+#[test]
+fn issue818_no_stamp_is_read_when_overviews_are_not_saved() {
+    let dir = temp("issue818");
+    let wav = dir.join("take.wav");
+    crate::audio::save_wav(&wav, &AudioData { rate: 48000, ch: vec![vec![0.25; 48000]] }, 16, false).unwrap();
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None));
+        }
+    }
+    let _restore = Restore;
+    let open = |on: bool| {
+        crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(on)));
+        let mut h = crate::tests_app::Harness::new(false, false);
+        let before = crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst);
+        h.app.open_path(&wav);
+        let id = h.app.files.last().map(|f| f.id).expect("the file appears");
+        crate::tests_app::wait_for(&mut h, &|h| h.app.file(id).is_some_and(|f| !f.importing));
+        crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst) - before
+    };
+    assert_eq!(open(false), 0, "overviews not saved: no stamp read");
+    assert!(open(true) > 0, "(saved: the stamp is read)");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #819 (#782's clearing): a video imported again after its first sound was closed, and
+/// converted before the new import's sound came: the whole import runs, so the sound arrives
+/// (with the first import's word kept, only the pictures were decoded and the sound was lost).
+#[test]
+fn issue819_converting_a_reimported_video_early_keeps_its_sound() {
+    use crate::video::{VideoInfo, VideoMedia, VideoState};
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let dir = temp("issue819");
+    let path = dir.join("clip.mp4");
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
+    h.app.start_video_import(path.clone(), "clip.mp4");
+    let done = |h: &crate::tests_app::Harness| matches!(&h.app.video, VideoState::Ready(m) if m.complete);
+    crate::tests_app::wait_for(&mut h, &done);
+    let first = h.app.file_at(&path).expect("(the first sound arrived)");
+    // its sound closed, the video imported again; Convert before the new sound came
+    h.app.files.retain(|f| f.id != first);
+    h.app.start_video_import(path.clone(), "clip.mp4");
+    h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 })));
+    h.app.exec("video.convert_color", &ctx).expect("converting");
+    crate::tests_app::wait_for(&mut h, &done);
+    assert!(h.app.file_at(&path).is_some(), "the new import's sound arrived");
+    assert_eq!(h.app.files.iter().filter(|f| f.path.as_deref() == Some(path.as_path())).count(), 1, "once");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #819 (Convert Preview's forget): converting the preview makes the paused frame be
+/// asked again (decoded converted), and drops the unconverted one.
+#[test]
+fn issue819_converting_the_preview_asks_the_paused_frame_again() {
+    use crate::video::{FrameSeeker, VideoInfo, VideoMedia, VideoState};
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4");
+    let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
+    h.app.extra.seeker = Some(FrameSeeker::new(None));
+    h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), info.clone())));
+    h.app.extra.seeker.as_mut().unwrap().request(&path, 0.4, &info, false);
+    let start = std::time::Instant::now();
+    while h.app.extra.seeker.as_ref().unwrap().frame_for(&path, 0.4, info.fps).is_none() && start.elapsed() < std::time::Duration::from_secs(10) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!h.app.extra.seeker.as_ref().unwrap().wants(&path, 0.4, info.fps), "(asked and shown)");
+    h.app.exec("video.convert_color", &ctx).expect("converting");
+    let s = h.app.extra.seeker.as_ref().unwrap();
+    assert!(s.wants(&path, 0.4, info.fps), "the paused frame is asked again");
+    assert!(s.frame_for(&path, 0.4, info.fps).is_none(), "and the unconverted one is dropped");
 }

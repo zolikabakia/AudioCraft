@@ -76,26 +76,16 @@ pub fn load(path: &Path, data: &AudioData) -> Option<Peaks> {
 /// The peaks a cache file's bytes hold, if they belong to `source` and are whole (craft's reader
 /// checks the identity, the layout the header implies, the sizes and every checksum before
 /// anything is kept; REVIEW item 56).
-fn decode<R: std::io::Read + std::io::Seek>(reader: R, source: &SourceIdentity) -> Option<Peaks> {
+pub(crate) fn decode<R: std::io::Read + std::io::Seek>(reader: R, source: &SourceIdentity) -> Option<Peaks> {
     let levels = PeakFile::open(reader, source).ok()?.read_all().ok()?;
     Some(Peaks::from_whole(Some(levels)))
 }
 
 /// A cache file's bytes for `peaks` of `source`.
-fn encode(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>> {
+pub(crate) fn encode(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>> {
     let mut b = Vec::new();
     peaks.whole()?.write_to(source, &mut b).ok()?;
     Some(b)
-}
-
-/// For tests: the bytes of a cache file, and reading them back.
-#[cfg(test)]
-pub fn encode_for_test(source: &SourceIdentity, peaks: &Peaks) -> Option<Vec<u8>> {
-    encode(source, peaks)
-}
-#[cfg(test)]
-pub fn decode_for_test(bytes: &[u8], source: &SourceIdentity) -> Option<Peaks> {
-    decode(std::io::Cursor::new(bytes), source)
 }
 
 /// ISSUES #373: peaks saved while "clip float files on open" was off are not shown once it is on
@@ -144,7 +134,7 @@ fn issue663_a_non_finite_sample_shows_zoomed_out() {
     store(&f, &d, &built);
     let cached = load(&f, &d).expect("read back from the cache");
     for (what, p) in [("built", &built), ("cached", &cached)] {
-        assert!(p.covers(&d), "({what}: the overview is what range reads)");
+        assert!(p.fits(&d), "({what}: the overview is what range reads)");
         let r = |c: usize| p.range(&d, c, 0, n).expect("a range");
         assert!(r(0).1 >= 1.0, "{what}: +inf reaches the top: {:?}", r(0));
         assert!(r(1).0 <= -1.0, "{what}: -inf reaches the bottom: {:?}", r(1));
@@ -319,8 +309,14 @@ const STAMP_WHOLE: u64 = 64 << 20;
 const STAMP_BLOCKS: u64 = 256;
 const STAMP_BLOCK: u64 = 64 * 1024;
 
+/// For tests: stamps made, on any thread (ISSUES #818).
+#[cfg(test)]
+pub static STAMPS_TEST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// `path`'s `Stamp` now.
 pub fn stamp(path: &Path) -> Stamp {
+    #[cfg(test)]
+    STAMPS_TEST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     stamp_with(path, STAMP_WHOLE)
 }
 

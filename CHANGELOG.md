@@ -9,6 +9,36 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.2 (2026-12-22)
+
+### Fixed
+Fix run, cycle 2 (ISSUES #806-#819, and the parts of #694, #765, #768, #781, #784, #789,
+#799-#801, #803 and #805 they finish), each with a test that fails without it.
+- **Track workers (#806, #807, #808):** the live pool's workers make their buffers before
+  playback and count with the audio thread in the allocation checks; they ask for the audio
+  thread's urgency on Linux and macOS too; the audio thread's wait for them gives the processor
+  away after a short spin, and a block they made late is counted as a dropout (shown in the CPU
+  readout's tip and the console). Test switches reach the workers.
+- **Rack Effect window edits (#811):** each is its own Undo step even while the window has the
+  keyboard focus, and before any audio edit made after it.
+- **Long rooms (#817):** several Convolution Reverbs no longer do their heavy work in the same
+  block; each works at its own place in the block (the sound is unchanged, bit for bit).
+- **Video (#816):** a decode running when a video is imported again no longer brings the old
+  render's paused frame back.
+- **The window (#815):** it counts as open only once its first frame was shown, so a driver that
+  fails at the first frame gets the right message.
+- **Overviews (#818):** with peak files off, an opened file is no longer read once more for the
+  cache's stamp.
+- **The lane picker (#813)** no longer walks the effects' settings every frame.
+- Tests for #809, #810, #812, #814 and #819, and #804's test with a margin on CI.
+
+### Changed
+- Cleanup with no change in behaviour or sound: the dropdown lists of effects and Preferences
+  through `fx_ui::pick_index`/`pick`, one poison-tolerant lock helper, the console's clock for
+  the BWF and MCP times, shared colours, the clip header height and body in the Multitrack
+  view, `App::active_selection`, `mcp::tool_call`, the export's AAC block step, the convolver's
+  transform pairs, the test harness's frame pass, misplaced doc comments and whitespace.
+
 ## 0.38.1 (2026-12-22)
 
 ### Fixed

@@ -1827,10 +1827,7 @@ impl App {
 
             // ---- transport -------------------------------------------------------------------
             "transport.play_selection" => {
-                let sel = match self.mode {
-                    Mode::Waveform => self.cur().and_then(|f| f.selection),
-                    Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
-                };
+                let sel = self.active_selection();
                 let Some((a, b)) = sel.filter(|(a, b)| b - a > 0.001) else {
                     return Err("Make a time selection first, then choose Play Selection.".into());
                 };

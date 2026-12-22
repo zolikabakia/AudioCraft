@@ -963,7 +963,6 @@ impl Workspaces {
     }
 }
 
-
 /// The next id after the highest in use, or (when that is the largest there is, from a damaged
 /// or imported workspaces.json) the first one free: `max + 1` overflowed (REVIEW item 235).
 pub(crate) fn free_id(ids: impl Iterator<Item = u64>) -> u64 {

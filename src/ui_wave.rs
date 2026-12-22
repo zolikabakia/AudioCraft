@@ -646,7 +646,7 @@ impl App {
                 self.files.iter().map(|f| (f.id, f.name.clone())).collect();
             let cur_name = self.cur().map(|f| f.name.clone()).unwrap_or_default();
             let mut sel = fid;
-            crate::cmenu::combo(&mut sui, 220.0, (cur_name).to_string(), |ui| { 
+            crate::cmenu::combo(&mut sui, 220.0, (cur_name).to_string(), |ui| {
                     for (id, n) in &names {
                         crate::cmenu::value(ui, &mut sel, *id, n);
                     }

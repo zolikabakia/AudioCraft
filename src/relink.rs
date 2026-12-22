@@ -558,7 +558,7 @@ impl App {
                                 ui.end_row();
                                 for (i, r) in st.rows.iter_mut().enumerate() {
                                     crate::cw::label(ui, &r.name);
-                                    crate::cw::text_as(ui, 
+                                    crate::cw::text_as(ui,
                                             r.expected
                                                 .parent()
                                                 .map(|p| p.display().to_string())
@@ -584,7 +584,7 @@ impl App {
                                                 .get(r.pick)
                                                 .map(|p| p.display().to_string())
                                                 .unwrap_or_default();
-                                            crate::cmenu::combo(ui, 260.0, (shown).to_string(), |ui| { 
+                                            crate::cmenu::combo(ui, 260.0, (shown).to_string(), |ui| {
                                                     for (k, p) in r.found.iter().enumerate() {
                                                         crate::cmenu::value(ui, &mut r.pick, k, &(p.display().to_string()));
                                                     }

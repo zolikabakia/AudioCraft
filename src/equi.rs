@@ -18,14 +18,7 @@ fn GRID() -> Color32 {
 fn GRID_MAJOR() -> Color32 {
     crate::theme::gray(78)
 }
-#[allow(non_snake_case)]
-fn LABEL() -> Color32 {
-    crate::theme::gray(150)
-}
-/// Values: the theme's value blue (ISSUES.md #318).
-fn value_col() -> Color32 {
-    crate::theme::info()
-}
+use crate::fx_ui::{LABEL, value_col};
 
 /// The nine-band layout: HP, low shelf, five peaks, high shelf, LP.
 pub fn standard_bands() -> Vec<EqBand> {

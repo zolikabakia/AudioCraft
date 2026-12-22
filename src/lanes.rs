@@ -90,6 +90,36 @@ pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
     }
 }
 
+/// `lane_problem`, kept between frames: worked out again only when the session changed (its
+/// `revision`) or what the answer depends on did (the lane, its effect's name, the rack's
+/// instances). The lane picker asked every frame for each shown lane, walking the effect's
+/// settings each time (ISSUES #813). Interface thread only.
+pub fn lane_problem_kept(tr: &Track, p: &AutoParam, revision: u64) -> Option<&'static str> {
+    use std::hash::{Hash, Hasher};
+    thread_local! {
+        static KEPT: std::cell::RefCell<std::collections::HashMap<u64, Option<&'static str>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (revision, tr.id, &p.key, &p.fx_name).hash(&mut h);
+    for s in &tr.rack {
+        (s.uid, s.effect.name()).hash(&mut h);
+    }
+    let key = h.finish();
+    if let Some(v) = KEPT.with(|k| k.borrow().get(&key).copied()) {
+        return v;
+    }
+    let v = lane_problem(tr, p);
+    KEPT.with(|k| {
+        let mut k = k.borrow_mut();
+        // old sessions' answers go now and then (a handful of lanes per track at a time)
+        if k.len() > 4096 {
+            k.clear();
+        }
+        k.insert(key, v);
+    });
+    v
+}
+
 /// Every lane with keyframes in the session that can't be applied, as "Track: Lane (why)"
 /// (ISSUES #802; tracks whose automation is off are left out: none of their lanes play).
 pub fn session_lane_problems(s: &crate::session::Session) -> Vec<String> {
@@ -288,7 +318,7 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
     for (slot, name, params, glides) in effects {
         crate::cmenu::submenu(ui, &name, |ui| {
             if !glides && !params.is_empty() {
-                crate::cw::text_as(ui, 
+                crate::cw::text_as(ui,
                         "\u{26a0} This effect restarts on every automated change: its sound (tails, smoothing) resets while the value moves. Fine for steps, not for slow sweeps."
                     , crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
                 crate::cmenu::sep(ui);
@@ -321,6 +351,7 @@ pub fn select_combo(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     tr: &mut Track,
+    revision: u64,
 ) -> bool {
     let mut touched = false;
     let cur = match tr.auto.param {
@@ -330,12 +361,12 @@ pub fn select_combo(
             .params
             .iter()
             .find(|p| p.key == tr.auto.sel)
-            .map(|p| if lane_problem(tr, p).is_some() { format!("\u{26a0} {}", p.label) } else { p.label.clone() })
+            .map(|p| if lane_problem_kept(tr, p, revision).is_some() { format!("\u{26a0} {}", p.label) } else { p.label.clone() })
             .unwrap_or_else(|| "Volume".into()),
         _ => "Volume".to_string(),
     };
     // each lane's picker keeps its own identity (two lanes can show the same choice)
-    ui.push_id(id, |ui| crate::cmenu::combo(ui, 110.0, (cur).to_string(), |ui| { 
+    ui.push_id(id, |ui| crate::cmenu::combo(ui, 110.0, (cur).to_string(), |ui| {
             if crate::cmenu::radio(ui, true, tr.auto.param == 0, "Volume", "").clicked() {
                 tr.auto.param = 0;
                 tr.auto.show_vol = true;
@@ -352,7 +383,7 @@ pub fn select_combo(
                 .params
                 .iter()
                 .filter(|p| p.shown)
-                .map(|p| match lane_problem(tr, p) {
+                .map(|p| match lane_problem_kept(tr, p, revision) {
                     Some(why) => (p.key.clone(), format!("\u{26a0} {} ({why}: not applied)", p.label)),
                     None => (p.key.clone(), p.label.clone()),
                 })

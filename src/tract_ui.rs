@@ -15,14 +15,7 @@ fn PLOT() -> Color32 {
 fn GRID() -> Color32 {
     crate::theme::gray(48)
 }
-#[allow(non_snake_case)]
-fn LABEL() -> Color32 {
-    crate::theme::gray(150)
-}
-/// Values: the theme's value blue (ISSUES.md #318).
-fn value_col() -> Color32 {
-    crate::theme::info()
-}
+use crate::fx_ui::{LABEL, value_col};
 
 pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
     // the tract seen from the side: glottis at the left, lips at the right, nose above

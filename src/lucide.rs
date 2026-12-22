@@ -375,7 +375,7 @@ fn arc(
     let cx = cp * cxp - sp * cyp + (x1 + x2) / 2.0;
     let cy = sp * cxp + cp * cyp + (y1 + y2) / 2.0;
     let ang = |ux: f32, uy: f32, vx: f32, vy: f32| {
-        
+
         (ux * vy - uy * vx).atan2(ux * vx + uy * vy)
     };
     let t1 = ang(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);

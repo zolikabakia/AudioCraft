@@ -5,7 +5,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(cfg!(test));
 
@@ -20,10 +20,34 @@ thread_local! {
     static COUNT: Cell<usize> = const { Cell::new(0) };
 }
 
+thread_local! {
+    /// This thread does the audio thread's work (a live pool's worker): its allocations count
+    /// in `AUDIO_WORKERS` too (ISSUES #806).
+    static AUDIO_WORKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Allocations made on every thread marked with `mark_audio_worker`, together.
+static AUDIO_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
 fn note() {
     if ENABLED.load(Ordering::Relaxed) {
         let _ = COUNT.try_with(|c| c.set(c.get() + 1));
+        if AUDIO_WORKER.try_with(Cell::get).unwrap_or(false) {
+            AUDIO_WORKERS.fetch_add(1, Ordering::Relaxed);
+        }
     }
+}
+
+/// Mark this thread as doing the audio thread's work: its allocations count in
+/// `audio_workers` (the live pool's workers render tracks the audio thread waits for; counted
+/// per thread only, the stress test and the tests saw none of them; ISSUES #806).
+pub fn mark_audio_worker() {
+    let _ = AUDIO_WORKER.try_with(|c| c.set(true));
+}
+
+/// Allocations, reallocations and frees made so far on the threads marked as audio workers.
+pub fn audio_workers() -> usize {
+    AUDIO_WORKERS.load(Ordering::Relaxed)
 }
 
 // SAFETY: every call is passed straight on to the system allocator; only a counter is added.

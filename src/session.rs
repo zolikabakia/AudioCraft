@@ -2411,6 +2411,12 @@ impl ChainCache {
         self.pre_done = 0;
     }
 
+    /// Blocks whose wait for the live pool's workers outlasted the block, since the last look
+    /// (see `LivePool::take_late`).
+    pub fn take_late(&self) -> usize {
+        self.pool.as_ref().map_or(0, LivePool::take_late)
+    }
+
     /// Every chain's empty reserves refilled (interface thread; see `Chain::top_up_reserves`).
     pub fn top_up_reserves(&mut self) {
         for (_, c) in self.chains.iter_mut() {
@@ -2665,6 +2671,8 @@ pub fn render_mix(
                 sigs: (sigs.as_mut_ptr(), sigs.len()),
                 live: cache.route_direct,
                 wrap: cache.loop_range,
+                #[cfg(test)]
+                tests: crate::dsp::test_switches(),
             };
             let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
             pool.render(ctx, &mut scratch);
@@ -2718,7 +2726,7 @@ pub fn render_mix(
             while !rest.is_empty() {
                 slots.push(std::sync::Mutex::new(Some(rest.drain(..per.min(rest.len())).collect::<Vec<_>>())));
             }
-            let take = |m: &std::sync::Mutex<Option<Vec<_>>>| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let take = |m: &std::sync::Mutex<Option<Vec<_>>>| crate::console::lock(m).take();
             std::thread::scope(|sc| {
                 let handles: Vec<_> = slots
                     .iter()
@@ -3054,6 +3062,9 @@ pub(crate) struct BlockCtx {
     sigs: (*mut Option<TrackSignal>, usize),
     live: bool,
     wrap: Option<(f64, f64)>,
+    /// For tests: the audio thread's builder switches, set on a worker before it renders.
+    #[cfg(test)]
+    tests: crate::dsp::TestSwitches,
 }
 
 impl BlockCtx {
@@ -3071,6 +3082,8 @@ impl BlockCtx {
         sigs: (std::ptr::null_mut(), 0),
         live: true,
         wrap: None,
+        #[cfg(test)]
+        tests: crate::dsp::TestSwitches::NONE,
     };
 
     /// Render the block's `k`th pooled track.
@@ -3112,6 +3125,15 @@ struct PoolInner {
     ctx: std::cell::UnsafeCell<BlockCtx>,
     /// Tracks the workers rendered (the tests look).
     by_workers: std::sync::atomic::AtomicUsize,
+    /// Blocks whose wait for the workers outlasted the block's own time (a dropout; ISSUES #807).
+    late: std::sync::atomic::AtomicUsize,
+    /// Workers that made their buffers and are waiting for blocks (`LivePool::new` waits for
+    /// all of them).
+    ready: std::sync::atomic::AtomicUsize,
+    /// For tests: each worker holds every track it claimed this long first (a worker put aside
+    /// mid-track by the system).
+    #[cfg(test)]
+    hold_ms: std::sync::atomic::AtomicU64,
 }
 
 // SAFETY: `ctx` is written only by the audio thread before it publishes a generation in `job`,
@@ -3145,6 +3167,10 @@ impl LivePool {
             quit: std::sync::atomic::AtomicBool::new(false),
             ctx: std::cell::UnsafeCell::new(BlockCtx::EMPTY),
             by_workers: std::sync::atomic::AtomicUsize::new(0),
+            late: std::sync::atomic::AtomicUsize::new(0),
+            ready: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            hold_ms: std::sync::atomic::AtomicU64::new(0),
         });
         let mut threads = Vec::new();
         for i in 0..workers {
@@ -3153,6 +3179,12 @@ impl LivePool {
             if let Ok(h) = spawned {
                 threads.push(h.thread().clone());
             }
+        }
+        // every worker's buffers made before the pool is used (ISSUES #806): a short wait here,
+        // on the interface thread, never one in the middle of playback
+        let start = std::time::Instant::now();
+        while inner.ready.load(std::sync::atomic::Ordering::SeqCst) < threads.len() && start.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::yield_now();
         }
         (!threads.is_empty()).then_some(LivePool { inner, workers: threads })
     }
@@ -3181,7 +3213,12 @@ impl LivePool {
         use std::sync::atomic::Ordering::SeqCst;
         crate::engine::flush_denormals_to_zero();
         raise_priority();
-        let mut scratch = Scratch::default();
+        // its buffers made now, before the pool is used, not in the middle of playback; from
+        // then on it does the audio thread's work, and its allocations count with it (ISSUES
+        // #806)
+        let mut scratch = Scratch::with_room(POOL_FRAMES);
+        crate::alloc_count::mark_audio_worker();
+        inner.ready.fetch_add(1, SeqCst);
         let mut clips = std::collections::HashMap::new();
         let mut seen = 0u64;
         let mut idle = 0u32;
@@ -3207,6 +3244,14 @@ impl LivePool {
                 // until `busy` is 0 again (see `PoolInner`)
                 unsafe {
                     let ctx = *inner.ctx.get();
+                    #[cfg(test)]
+                    {
+                        crate::dsp::set_test_switches(ctx.tests);
+                        let ms = inner.hold_ms.load(SeqCst);
+                        if ms > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(ms));
+                        }
+                    }
                     ctx.render_one(k, &mut scratch, &mut clips);
                 }
                 inner.by_workers.fetch_add(1, SeqCst);
@@ -3232,14 +3277,41 @@ impl LivePool {
         for w in &self.workers {
             w.unpark();
         }
+        let began = std::time::Instant::now();
         let mut clips = std::collections::HashMap::new();
         while let Some(k) = LivePool::claim(&self.inner, g) {
             // SAFETY: this thread published the block and claimed track `k` of it
             unsafe { ctx.render_one(k, scratch, &mut clips) };
         }
+        // the tracks the workers claimed: a short spin, then the processor is offered to them
+        // (on a busy machine a worker put aside may be waiting for this very core); a wait past
+        // the block's own time is a dropout, counted for the person (ISSUES #807). Leaving a
+        // claimed track behind is not possible: its worker is still writing its chain, buffer
+        // and signal, and the next block reuses those lists
+        let budget = std::time::Duration::from_secs_f64(ctx.n as f64 / f64::from(ctx.rate.max(1.0)));
+        let mut spins = 0u32;
         while self.inner.busy.load(SeqCst) != 0 {
-            std::hint::spin_loop();
+            if spins < 256 {
+                spins += 1;
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
         }
+        if began.elapsed() > budget {
+            self.inner.late.fetch_add(1, SeqCst);
+        }
+    }
+
+    /// Blocks whose wait for the workers outlasted the block (taken: the count starts again).
+    pub fn take_late(&self) -> usize {
+        self.inner.late.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For tests: every worker holds each track it claims `ms` milliseconds first.
+    #[cfg(test)]
+    pub fn hold_workers(&self, ms: u64) {
+        self.inner.hold_ms.store(ms, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Tracks the workers rendered so far (the tests look).
@@ -3258,8 +3330,10 @@ impl Drop for LivePool {
     }
 }
 
-/// The live pool's workers run at the audio thread's urgency where the system allows (Windows):
-/// a worker put aside mid-track holds the block up.
+/// The live pool's workers run at the audio thread's urgency where the system allows: a worker
+/// put aside mid-track holds the block up. Windows: time-critical; Linux: the real-time FIFO
+/// class at a low priority when the system lets this user have it (rtkit, an audio group),
+/// else unchanged; macOS: the user-interactive class (ISSUES #807: Windows only before).
 fn raise_priority() {
     #[cfg(windows)]
     {
@@ -3267,6 +3341,46 @@ fn raise_priority() {
         // SAFETY: plain calls on this thread's own pseudo-handle; failure leaves it as it was
         unsafe {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: plain calls on this thread's own handle with a filled-in parameter; a refusal
+        // (no real-time rights) leaves the thread as it was
+        unsafe {
+            let lo = libc::sched_get_priority_min(libc::SCHED_FIFO);
+            if lo >= 0 {
+                let p = libc::sched_param { sched_priority: lo + 1 };
+                libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO, &p);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // pthread/qos.h: QOS_CLASS_USER_INTERACTIVE
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
+        }
+        // SAFETY: a plain call on this thread with a valid class; a refusal leaves it as it was
+        unsafe {
+            pthread_set_qos_class_self_np(0x21, 0);
+        }
+    }
+}
+
+/// The block size each pool worker's buffers are made for when the pool starts (a larger
+/// block grows them once).
+const POOL_FRAMES: usize = 8192;
+
+impl Scratch {
+    /// Scratch with room for blocks of `frames` (a clip's two channels and a rack's dry two),
+    /// made beforehand: a pool worker's grew on its first tracks, in the middle of playback
+    /// (ISSUES #806).
+    fn with_room(frames: usize) -> Scratch {
+        Scratch {
+            cbuf: (0..2).map(|_| Vec::with_capacity(frames)).collect(),
+            dry: (0..2).map(|_| Vec::with_capacity(frames)).collect(),
+            ..Default::default()
         }
     }
 }

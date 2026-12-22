@@ -3603,3 +3603,37 @@ fn a_long_rooms_tail_is_worked_out_a_slice_at_a_time() {
     assert!(total >= parts * 5, "(the tail was worked out: {total} pieces)");
     assert!(most <= 2 * share, "one 512-frame call summed {most} of the tail's {parts} pieces (its share is {share})");
 }
+
+/// ISSUES #817: a session's long-room reverbs fill their tail blocks together, but each does its
+/// transforms and sums at its own place in the block after: with 14 of them in 512-frame calls
+/// at 192 kHz the most work in any call (pieces summed, and each transform counted as four
+/// pieces) is at most twice the mean (they all did it in the same calls); and they sound
+/// exactly alike, sample for sample.
+#[test]
+fn several_long_rooms_spread_their_work_over_the_calls() {
+    use crate::dsp::Processor;
+    let mut rooms: Vec<crate::fx2::Convolver> = (0..14).map(|_| crate::fx2::Convolver::preset(192_000.0, 4, 0.4)).collect();
+    for r in rooms.iter_mut() {
+        r.prepare(2);
+    }
+    let work = |rs: &[crate::fx2::Convolver]| -> usize { rs.iter().map(|r| r.tail_conv().map_or(0, |t| t.summed) + 4 * r.tail_ffts()).sum() };
+    let mut per_call = Vec::new();
+    let mut outs: Vec<Vec<f32>> = vec![Vec::new(); rooms.len()];
+    for k in 0..160 {
+        let input: Vec<Vec<f32>> = (0..2).map(|c| (0..512).map(|i| (((k * 512 + i) as f32) * 0.013 + c as f32).sin() * 0.3).collect()).collect();
+        let before = work(&rooms);
+        for (r, o) in rooms.iter_mut().zip(outs.iter_mut()) {
+            let mut b = input.clone();
+            r.process(&mut b);
+            o.extend_from_slice(&b[0]);
+        }
+        per_call.push(work(&rooms) - before);
+    }
+    // from the first filled tail block on
+    let steady = &per_call[32..];
+    let mean = steady.iter().sum::<usize>() as f64 / steady.len() as f64;
+    let most = *steady.iter().max().unwrap_or(&0) as f64;
+    assert!(mean > 0.0, "(the tails worked)");
+    assert!(most <= 2.0 * mean, "the most work in one call is {most} against a mean of {mean:.1}");
+    assert!(outs.iter().all(|o| o.iter().zip(&outs[0]).all(|(a, b)| a.to_bits() == b.to_bits())), "every instance sounds the same");
+}

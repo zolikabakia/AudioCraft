@@ -630,10 +630,7 @@ fn main() -> eframe::Result<()> {
     let result = eframe::run_native(
         "AudioCraft",
         options,
-        Box::new(move |cc| {
-            WINDOW_OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
-            Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))
-        }),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))),
     );
     // the window could not open: the record that named this AudioCraft goes (the window's exit
     // never ran to remove it), and the person is told, with this start's files and those another
@@ -643,11 +640,16 @@ fn main() -> eframe::Result<()> {
     if let Err(e) = &result {
         instance::forget();
         let handed = instance::undelivered();
-        let opened = WINDOW_OPENED.load(std::sync::atomic::Ordering::Relaxed);
+        let opened = window_shown();
         let msg = window_failed_message(&e.to_string(), opened, &own, &handed);
         tell_window_failed(&msg, !headless);
     }
     result
+}
+
+/// One indented line per file, for a message naming files that were not opened.
+pub(crate) fn file_lines<'a>(files: impl IntoIterator<Item = &'a PathBuf>) -> String {
+    files.into_iter().map(|p| format!("  {}\n", p.display())).collect()
 }
 
 /// What the person is told when the window could not open: why, and the files that were not
@@ -664,9 +666,7 @@ fn window_failed_message(err: &str, opened: bool, own: &[PathBuf], handed: &[Pat
     let files: Vec<&PathBuf> = if opened { handed.iter().collect() } else { own.iter().chain(handed).collect() };
     if !files.is_empty() {
         m.push_str(if opened { "These files handed to it were not opened yet:\n" } else { "These files were not opened:\n" });
-        for p in files {
-            m.push_str(&format!("  {}\n", p.display()));
-        }
+        m.push_str(&file_lines(files));
     }
     if !opened {
         m.push_str("Updating the graphics driver often helps; setting AUDIOCRAFT_RENDERER=wgpu tries the other way of drawing.\n");
@@ -674,8 +674,28 @@ fn window_failed_message(err: &str, opened: bool, own: &[PathBuf], handed: &[Pat
     m
 }
 
-/// The window opened (`run_native` made the app): an error after this is no failure to open it.
+/// The window showed its first frame (see `note_window_shown`): an error after this is no
+/// failure to open it.
 static WINDOW_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The app's second frame began, so its first was presented: the window is open. Set when the
+/// app was made, before anything was shown, a driver failing at the first present was reported
+/// as "stopped because of an error", without the renderer advice and the files not opened
+/// (ISSUES #815).
+pub(crate) fn note_window_shown() {
+    WINDOW_OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the window showed its first frame.
+pub(crate) fn window_shown() -> bool {
+    WINDOW_OPENED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// For tests: as before any window.
+#[cfg(test)]
+pub(crate) fn forget_window_shown() {
+    WINDOW_OPENED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// The note `msg` as `start-error.txt` in `dir` (the settings folder): it stays after the
 /// program ends. Its path, when written.
@@ -897,6 +917,26 @@ mod window_failed_tests {
         let note = super::write_start_note(&dir, &m).expect("the note is written");
         assert_eq!(std::fs::read_to_string(&note).unwrap(), m, "kept as it was told");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #815: the window counts as open only once its first frame was shown (the app's
+    /// second frame begins): made, or drawing its first frame, a failure is still the window
+    /// failing to open, with the renderer advice and every file named.
+    #[test]
+    fn the_window_counts_as_open_after_its_first_frame() {
+        super::forget_window_shown();
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let shot = std::env::temp_dir().join(format!("audiocraft-test-shot-815-{}.png", std::process::id()));
+        let app = crate::app::App::new(&cc, Some(shot), false, false, vec![]);
+        assert!(!super::window_shown(), "made: not open yet");
+        let mut h = crate::tests_app::Harness::from_app(ctx, app);
+        h.frames(1);
+        assert!(!super::window_shown(), "its first frame drawn: not shown yet");
+        let m = super::window_failed_message("the surface could not be configured", super::window_shown(), &[std::path::PathBuf::from("song.wav")], &[]);
+        assert!(m.contains("could not open its window") && m.contains("song.wav") && m.contains("AUDIOCRAFT_RENDERER"), "{m}");
+        h.frames(1);
+        assert!(super::window_shown(), "the second frame begins: the first was shown");
     }
 
     /// ISSUES #789: an error after the window opened is told as such, not as the window failing

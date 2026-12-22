@@ -20,8 +20,9 @@ fn GRID() -> Color32 {
 fn GRID_MAJOR() -> Color32 {
     crate::theme::gray(72)
 }
+/// Scale labels and captions beside an effect's controls.
 #[allow(non_snake_case)]
-fn LABEL() -> Color32 {
+pub(crate) fn LABEL() -> Color32 {
     crate::theme::gray(150)
 }
 #[allow(non_snake_case)]
@@ -268,6 +269,11 @@ pub fn pick<T: Clone + PartialEq + Send + Sync + 'static>(
         .sizing(craft_ui::contract::Sizing::Content)
         .show(ui);
     *v != before
+}
+
+/// `pick` over `names`, the choice being its index (`v`); true when it changed.
+pub fn pick_index(ui: &mut egui::Ui, label: &str, v: &mut u8, names: &[&str]) -> bool {
+    pick(ui, label, v, names.iter().enumerate().map(|(i, n)| craft_ui::contract::Entry::new(i as u8, n.to_string())).collect())
 }
 
 /// A craft segmented choice over an effect parameter; true when the choice changed.

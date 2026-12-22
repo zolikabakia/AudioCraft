@@ -56,17 +56,18 @@ static FILE: Mutex<Option<(String, std::fs::File)>> = Mutex::new(None);
 /// The last status bar message noted (it is noted once, not every frame).
 static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// `m` locked, a poisoned lock taken as it is (a panic elsewhere never stops this thread).
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Seconds since 1970 (0 if the clock is before it).
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// hh:mm:ss of `secs` (UTC).
-fn clock(secs: u64) -> String {
+pub(crate) fn clock(secs: u64) -> String {
     let d = secs % 86_400;
     format!("{:02}:{:02}:{:02}", d / 3600, d / 60 % 60, d % 60)
 }

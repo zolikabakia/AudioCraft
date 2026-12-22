@@ -260,7 +260,7 @@ pub(crate) struct Closing {
 
 impl Closing {
     fn lock(&self) -> std::sync::MutexGuard<'_, bool> {
-        self.flag.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::console::lock(&self.flag)
     }
 }
 
@@ -457,7 +457,7 @@ static EARLY: std::sync::Mutex<Option<(Receiver<Vec<PathBuf>>, WakeSlot)>> = std
 /// A wake-up that repaints the window in `slot` once there is one.
 fn wake_from(slot: WakeSlot) -> Arc<dyn Fn() + Send + Sync> {
     Arc::new(move || {
-        if let Some(c) = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+        if let Some(c) = crate::console::lock(&slot).as_ref() {
             c.request_repaint();
         }
     })
@@ -476,7 +476,7 @@ pub fn listen_early() -> Claimed {
     let Some(path) = info_path() else { return Claimed::Failed };
     match start_at(&path, wake_from(slot.clone())) {
         Ok(rx) => {
-            *EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((rx, slot));
+            *crate::console::lock(&EARLY) = Some((rx, slot));
             Claimed::Ours
         }
         Err(c) => c,
@@ -509,7 +509,7 @@ fn start_at_with(
     // no thread to serve: the record goes again (it named a listener that never answers, so
     // every later start waited for it; ISSUES #381)
     let closing: Arc<Closing> = Arc::default();
-    *CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(closing.clone());
+    *crate::console::lock(&CLOSING) = Some(closing.clone());
     if spawn(Box::new(move || serve_with(listener, token, proof, tx, wake, closing))).is_err() {
         forget_at(path);
         return Err(Claimed::Failed);
@@ -524,8 +524,8 @@ pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
     if cfg!(test) {
         return None;
     }
-    if let Some((rx, slot)) = EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
-        *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
+    if let Some((rx, slot)) = crate::console::lock(&EARLY).take() {
+        *crate::console::lock(&slot) = Some(ctx.clone());
         ctx.request_repaint();
         return Some(rx);
     }
@@ -535,7 +535,7 @@ pub fn listen(ctx: egui::Context) -> Option<Receiver<Vec<PathBuf>>> {
 /// The files handed over before the window existed that no window took (the window could not
 /// open): named to the person, so none is lost without a word (ISSUES #346).
 pub fn undelivered() -> Vec<PathBuf> {
-    match EARLY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+    match crate::console::lock(&EARLY).take() {
         Some((rx, _)) => rx.try_iter().flatten().collect(),
         None => Vec::new(),
     }
@@ -545,7 +545,7 @@ pub fn undelivered() -> Vec<PathBuf> {
 pub fn forget() {
     // the listener answers "no" from now on: this AudioCraft takes no more files (ISSUES #506)
     // (under the flag's lock: a hand-over being answered finishes first; ISSUES #767)
-    if let Some(c) = CLOSING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+    if let Some(c) = crate::console::lock(&CLOSING).as_ref() {
         *c.lock() = true;
     }
     if let Some(p) = info_path() {
@@ -637,9 +637,7 @@ fn open_in_new_starts_with(
     let mut msg = format!(
         "AudioCraft was closing when these files were handed to it, and could not start again to open them ({why}):\n"
     );
-    for p in &lost {
-        msg.push_str(&format!("  {}\n", p.display()));
-    }
+    msg.push_str(&crate::file_lines(&lost));
     msg.push_str("Open them with File > Open.\n");
     crate::write_start_note(&note_dir?, &msg)
 }
@@ -852,6 +850,21 @@ mod tests {
         let text = std::fs::read_to_string(&note).unwrap();
         assert!(text.contains("song.wav") && text.contains("take two.sesx") && text.contains("too long"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ISSUES #819 (#787's caller): a list too long for one command line, given to
+    /// `open_in_new_starts_with`, is spawned as several starts, every file once.
+    #[test]
+    fn a_long_list_is_spawned_as_several_starts() {
+        let files: Vec<PathBuf> = (0..2000).map(|i| PathBuf::from(format!("C:/Music/A long folder name/take number {i:05}.wav"))).collect();
+        let mut starts: Vec<Vec<PathBuf>> = vec![];
+        let note = open_in_new_starts_with(&files, Ok(PathBuf::from("audiocraft")), None, |c| {
+            starts.push(c.get_args().map(PathBuf::from).collect());
+            Ok(())
+        });
+        assert!(note.is_none(), "(every start spawned)");
+        assert!(starts.len() > 1, "several starts: {}", starts.len());
+        assert_eq!(starts.concat(), files, "every file once, in order");
     }
 
     /// ISSUES #787: a list too long for one command line goes to several starts, each within

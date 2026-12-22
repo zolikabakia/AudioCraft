@@ -769,10 +769,6 @@ impl Effect {
         }
     }
 
-    /// The effect's automatable parameters: (path, label, value, min, max). Every continuous
-    /// setting is found from the effect's own stored fields (including nested ones such as EQ
-    /// bands, "bands.1.gain_db"); whole-number and on/off settings are left out. Plug-in
-    /// parameters are listed by name.
     /// Whether automating this effect's settings keeps its sound (tails, filter memory) while
     /// they move. The few that don't restart on each change; the automation menu says so.
     pub fn glides_when_automated(&self) -> bool {
@@ -811,7 +807,13 @@ impl Effect {
         v
     }
 
+    /// The effect's automatable parameters: (path, label, value, min, max). Every continuous
+    /// setting is found from the effect's own stored fields (including nested ones such as EQ
+    /// bands, "bands.1.gain_db"); whole-number and on/off settings are left out. Plug-in
+    /// parameters are listed by name.
     pub fn auto_params(&self) -> Vec<(String, String, f32, f32, f32)> {
+        #[cfg(test)]
+        AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
         let mut out = vec![];
         if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
             // a plug-in's own range for each setting where it is known (as set_effect uses), not
@@ -1426,12 +1428,7 @@ impl Effect {
                 crate::equi::response_view(ui, &[biquad], rate, 24.0, 0.0);
                 ui.horizontal(|ui| {
                     crate::fx_ui::label(ui, "Type");
-                    let mut __entries = Vec::new();
-
-                        for k in FilterKind::ALL {
-                            __entries.push(craft_ui::contract::Entry::new(k, (k.name()).to_string()));
-                        }
-                    ch |= crate::fx_ui::pick(ui, "Type", kind, __entries);
+                    ch |= crate::fx_ui::pick(ui, "Type", kind, FilterKind::ALL.iter().map(|k| craft_ui::contract::Entry::new(*k, k.name().to_string())).collect());
                 });
                 let uses_gain = kind.uses_gain();
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
@@ -3080,7 +3077,7 @@ impl Effect {
                         });
                     }
                 }
-                crate::fx_ui::note(ui, 
+                crate::fx_ui::note(ui,
                         "Readings come from the audio playing through this effect.",
                     );
             }
@@ -3187,26 +3184,10 @@ impl Effect {
                                     );
                                 };
                                 lab(ui, "Scale:");
-                                {
-                        let mut __entries = Vec::new();
-
-                                        for (i, n) in
-                                            ["Major", "Minor", "Chromatic"].iter().enumerate()
-                                        {
-                                            __entries.push(craft_ui::contract::Entry::new(i as u8, (*n).to_string()));
-                                        }
-                        ch |= crate::fx_ui::pick(ui, "ap_scale", scale, __entries);
-                    }
+                                ch |= crate::fx_ui::pick_index(ui, "ap_scale", scale, &["Major", "Minor", "Chromatic"]);
                                 ui.end_row();
                                 lab(ui, "Key:");
-                                {
-                        let mut __entries = Vec::new();
-
-                                        for (i, n) in KEYS.iter().enumerate() {
-                                            __entries.push(craft_ui::contract::Entry::new(i as u8, (*n).to_string()));
-                                        }
-                        ch |= crate::fx_ui::pick(ui, "ap_key", key, __entries);
-                    }
+                                ch |= crate::fx_ui::pick_index(ui, "ap_key", key, &KEYS);
                                 ui.end_row();
                                 lab(ui, "Attack:");
                                 ch |= scale_slider(
@@ -3236,24 +3217,10 @@ impl Effect {
                                 );
                                 ui.end_row();
                                 lab(ui, "Reference Channel:");
-                                {
-                        let mut __entries = Vec::new();
-
-                                        for (i, n) in ["Left", "Right", "Both"].iter().enumerate() {
-                                            __entries.push(craft_ui::contract::Entry::new(i as u8, (*n).to_string()));
-                                        }
-                        ch |= crate::fx_ui::pick(ui, "ap_ref", ref_channel, __entries);
-                    }
+                                ch |= crate::fx_ui::pick_index(ui, "ap_ref", ref_channel, &["Left", "Right", "Both"]);
                                 ui.end_row();
                                 lab(ui, "FFT Size:");
-                                {
-                        let mut __entries = Vec::new();
-
-                                        for n in [1024u32, 2048, 4096, 8192] {
-                                            __entries.push(craft_ui::contract::Entry::new(n, (format!("{n}")).to_string()));
-                                        }
-                        ch |= crate::fx_ui::pick(ui, "ap_fft", fft, __entries);
-                    }
+                                ch |= crate::fx_ui::pick(ui, "ap_fft", fft, [1024u32, 2048, 4096, 8192].map(|n| craft_ui::contract::Entry::new(n, n.to_string())).to_vec());
                                 ui.end_row();
                                 lab(ui, "Calibration A4:");
                                 ch |= crate::fx_ui::number(ui, "Calibration A4", a4, 410.0, 470.0, 0.1, "Hz");
@@ -3311,7 +3278,7 @@ impl Effect {
                         5.0,
                     )
                 });
-                crate::fx_ui::note(ui, 
+                crate::fx_ui::note(ui,
                         "Finds how far one channel lags the other and lines them up.",
                     );
             }
@@ -3397,30 +3364,12 @@ impl Effect {
             }
             Effect::ConvolutionReverb { kind, mix } => {
                 ch |= crate::fx_ui::bank(ui, "Impulse", |ui| {
-                    let mut b = {
-                        let mut __entries = Vec::new();
-
-                            
-                            for (k, n) in [
-                                "Small Room",
-                                "Medium Hall",
-                                "Large Hall",
-                                "Plate",
-                                "Cathedral",
-                            ]
-                            .iter()
-                            .enumerate()
-                            {
-                                __entries.push(craft_ui::contract::Entry::new(k as u8, (*n).to_string()));
-                            }
-                            
-                        crate::fx_ui::pick(ui, "conv_ir", kind, __entries)
-                    };
+                    let mut b = crate::fx_ui::pick_index(ui, "conv_ir", kind, &["Small Room", "Medium Hall", "Large Hall", "Plate", "Cathedral"]);
                     ui.add_space(12.0);
                     b |= crate::fx_ui::knob(ui, "Mix", &mut *mix, 0.0, 1.0, "", false, 0.3);
                     b
                 });
-                crate::fx_ui::note(ui, 
+                crate::fx_ui::note(ui,
                         "Adds about 85 ms of delay while playing live; processing is exact.",
                     );
             }
@@ -3706,24 +3655,10 @@ impl Effect {
                         });
                         ui.end_row();
                         lab(ui, "Channel:");
-                        {
-                        let mut __entries = Vec::new();
-
-                                for (i, n) in ["Both", "Left", "Right"].iter().enumerate() {
-                                    __entries.push(craft_ui::contract::Entry::new(i as u8, (*n).to_string()));
-                                }
-                        ch |= crate::fx_ui::pick(ui, "phase_ch", channel, __entries);
-                    }
+                        ch |= crate::fx_ui::pick_index(ui, "phase_ch", channel, &["Both", "Left", "Right"]);
                         ui.end_row();
                         lab(ui, "FFT Size:");
-                        {
-                        let mut __entries = Vec::new();
-
-                                for n in [1024u32, 2048, 4096, 8192] {
-                                    __entries.push(craft_ui::contract::Entry::new(n, (format!("{n}")).to_string()));
-                                }
-                        ch |= crate::fx_ui::pick(ui, "phase_fft", fft, __entries);
-                    }
+                        ch |= crate::fx_ui::pick(ui, "phase_fft", fft, [1024u32, 2048, 4096, 8192].map(|n| craft_ui::contract::Entry::new(n, n.to_string())).to_vec());
                         ui.end_row();
                     });
                 ch |= fit_phase_points(points, *range360);
@@ -4627,6 +4562,11 @@ pub struct EffectBuilder {
     /// For tests: the builder waits while this is set (its queue then fills).
     #[cfg(test)]
     hold: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// For tests: requests sent to it, and requests it refused.
+    #[cfg(test)]
+    sent: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    refusals: std::sync::atomic::AtomicUsize,
 }
 
 /// A processor the builder made: the instance it is for, its settings, and the processor.
@@ -4727,6 +4667,10 @@ fn spawn_builder() -> Option<EffectBuilder> {
             drops,
             #[cfg(test)]
             hold,
+            #[cfg(test)]
+            sent: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            refusals: std::sync::atomic::AtomicUsize::new(0),
         })
 }
 
@@ -4738,6 +4682,55 @@ thread_local! {
     pub static LOST_AFTER_TEST: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
     /// For tests: rebuilds asked on this thread find the builder's queue full (ISSUES #802).
     pub static BUILD_REFUSED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: `Effect::auto_params` calls made on this thread (ISSUES #813).
+    pub static AUTO_PARAMS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// For tests: this thread's builder switches (its own builder, a refused queue, the time an
+/// answer is waited for), to be set on another thread that does this thread's work: the live
+/// pool's workers rendered with none of them, and a test with several tracks measured the
+/// shared builder instead (ISSUES #808).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TestSwitches {
+    own: Option<&'static EffectBuilder>,
+    refused: bool,
+    lost_after: Option<std::time::Duration>,
+}
+
+#[cfg(test)]
+impl std::fmt::Debug for EffectBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EffectBuilder")
+    }
+}
+
+#[cfg(test)]
+impl TestSwitches {
+    /// No switch set.
+    pub const NONE: TestSwitches = TestSwitches { own: None, refused: false, lost_after: None };
+}
+
+/// For tests: this thread's switches (see `TestSwitches`).
+#[cfg(test)]
+pub fn test_switches() -> TestSwitches {
+    TestSwitches {
+        own: OWN_BUILDER.with(|c| c.get()),
+        refused: BUILD_REFUSED_TEST.with(|c| c.get()),
+        lost_after: LOST_AFTER_TEST.with(|c| c.get()),
+    }
+}
+
+/// For tests: take on `t`'s switches on this thread.
+#[cfg(test)]
+pub fn set_test_switches(t: TestSwitches) {
+    OWN_BUILDER.with(|c| c.set(t.own));
+    BUILD_REFUSED_TEST.with(|c| c.set(t.refused));
+    LOST_AFTER_TEST.with(|c| c.set(t.lost_after));
 }
 
 /// For tests: requests made on this thread go to a builder of its own, and only this thread
@@ -4770,6 +4763,11 @@ fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
     let sent = if BUILD_REFUSED_TEST.with(|c| c.get()) { Err(std::sync::mpsc::TrySendError::Full(job)) } else { b.jobs.try_send(job) };
     #[cfg(not(test))]
     let sent = b.jobs.try_send(job);
+    #[cfg(test)]
+    match &sent {
+        Ok(()) => b.sent.fetch_add(1, Relaxed),
+        Err(_) => b.refusals.fetch_add(1, Relaxed),
+    };
     match sent {
         Ok(()) => {
             b.refused_since.store(0, Relaxed);
@@ -4831,6 +4829,12 @@ pub fn hold_builder(on: bool) {
     if let Some(b) = effect_builder() {
         b.hold.store(on, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// For tests: requests this thread's builder took and refused so far.
+#[cfg(test)]
+pub fn builder_counts() -> (usize, usize) {
+    effect_builder().map_or((0, 0), |b| (b.sent.load(std::sync::atomic::Ordering::Relaxed), b.refusals.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
 /// For tests: fill this thread's builder's queue with requests (true once it refuses one).

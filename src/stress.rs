@@ -943,6 +943,16 @@ fn stress_session(sc: &Scale, secs: f64, lanes: bool) -> (crate::session::Sessio
     (s, files)
 }
 
+/// On this (an audio) thread: denormals flushed, the effect builder running, and `mix`'s live
+/// chains made at `rate`, as playback sets them up.
+fn live_cache(mix: &crate::session::Mix, rate: f32) -> crate::session::ChainCache {
+    crate::engine::flush_denormals_to_zero();
+    crate::dsp::start_effect_builder();
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(mix, rate);
+    cache
+}
+
 /// B2: the session played through the live path (`render_mix` with the live chain cache and the
 /// effect builder), block by block, timed against each block's deadline, with lanes moving.
 pub fn part_b_session(sc: &Scale) -> Vec<Row> {
@@ -953,14 +963,17 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
     let frames = 512usize;
     let blocks = (secs * sc.rate as f64 / frames as f64) as usize;
     let handle = std::thread::Builder::new().name("stress-audio".into()).spawn(move || {
-        crate::engine::flush_denormals_to_zero();
-        crate::dsp::start_effect_builder();
-        let mut cache = crate::session::ChainCache::live();
-        cache.sync(&mix, rate);
+        let mut cache = live_cache(&mix, rate);
         let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
         let mut ns = Vec::with_capacity(blocks);
         let (mut allocs, mut bad) = (0usize, 0usize);
+        // the pool's workers render tracks for this thread: their allocations count too, from
+        // the same block on (ISSUES #806)
+        let mut workers_from = crate::alloc_count::audio_workers();
         for k in 0..blocks {
+            if k == 9 {
+                workers_from = crate::alloc_count::audio_workers();
+            }
             let t0 = k as f64 * frames as f64 / rate as f64;
             let started = Instant::now();
             let ((), a) = crate::alloc_count::count(|| crate::session::render_mix(&mix, &mut cache, rate, t0, frames, &mut out, &mut tmp, &mut peaks));
@@ -969,6 +982,10 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
                 allocs += a;
             }
             bad += out.iter().flatten().filter(|v| !v.is_finite()).count();
+        }
+        // over the same blocks as this thread's (none in a run of nine blocks or fewer)
+        if blocks > 9 {
+            allocs += crate::alloc_count::audio_workers().saturating_sub(workers_from);
         }
         (ns, allocs, bad)
     });
@@ -983,7 +1000,7 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
         format!("B2 {} tracks × {} effects at {} kHz, lanes moving, {frames}-frame blocks", sc.tracks, sc.chain, sc.rate / 1000),
         if t.mean_us > t.deadline_us || bad > 0 || allocs > 0 { Verdict::Problem } else { Verdict::Ok },
         format!(
-            "{}; real-time headroom {:.2}x (about {:.0} such tracks would fit); {allocs} allocations on the audio thread; {bad} NaN/inf samples out",
+            "{}; real-time headroom {:.2}x (about {:.0} such tracks would fit); {allocs} allocations on the audio thread and its track workers; {bad} NaN/inf samples out",
             t.text(),
             t.deadline_us / t.mean_us.max(1e-9),
             fits
@@ -1269,10 +1286,7 @@ pub fn part_b_rebuilds(sc: &Scale) -> Vec<Row> {
     };
     let tracks = sc.tracks;
     let handle = std::thread::spawn(move || {
-        crate::engine::flush_denormals_to_zero();
-        crate::dsp::start_effect_builder();
-        let mut cache = crate::session::ChainCache::live();
-        cache.sync(&mix, rate);
+        let mut cache = live_cache(&mix, rate);
         let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
         let period = Duration::from_secs_f64(frames as f64 / rate as f64);
         let t0 = Instant::now();
@@ -1338,17 +1352,24 @@ impl Window {
 
     /// One frame with `events`; how long it took.
     pub fn frame_with(&mut self, events: Vec<egui::Event>) -> Duration {
-        let mut raw = egui::RawInput {
+        let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
             events,
             ..Default::default()
         };
         let t = Instant::now();
+        self.pass(raw);
+        t.elapsed()
+    }
+
+    /// One frame of `raw` as eframe runs it (the raw-input hook first); its output, the GPU
+    /// uploads dropped.
+    fn pass(&mut self, mut raw: egui::RawInput) -> egui::FullOutput {
         eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut raw);
         let (app, frame) = (&mut self.app, &mut self.frame);
         let mut out = self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
         out.textures_delta.clear();
-        t.elapsed()
+        out
     }
 
     pub fn frames(&mut self, n: usize) -> Duration {
@@ -1358,11 +1379,7 @@ impl Window {
     /// The controls on screen: (id, role, rectangle).
     pub fn controls(&mut self) -> Vec<(u64, egui::accesskit::Role, egui::Rect)> {
         self.ctx.enable_accesskit();
-        let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), ..Default::default() };
-        eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut raw);
-        let (app, frame) = (&mut self.app, &mut self.frame);
-        let mut out = self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-        out.textures_delta.clear();
+        let out = self.pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), ..Default::default() });
         let Some(update) = out.platform_output.accesskit_update else { return vec![] };
         update
             .nodes
@@ -1901,6 +1918,7 @@ mod tests {
             ("Analog Delay", "spread_ms"),
             ("Echo", "left_ms"),
             ("Studio Reverb", "predelay_ms"),
+            ("Full Reverb", "predelay_ms"),
             ("Surround Reverb", "predelay_ms"),
             ("Center Channel Extractor", "hi_hz"),
             ("Center Channel Extractor", "level_db"),
@@ -1918,6 +1936,37 @@ mod tests {
         assert!(bad.is_empty(), "moved each block, these jump: {bad:?}");
     }
 
+    /// ISSUES #810: a chorus's or flanger's depth, or the Center Channel's level, that jumps (lowest and highest every 100 ms)
+    /// glides there. Measured by the output's largest second difference (how sharply it bends
+    /// from one sample to the next), which a moving sweep barely changes and a jump in a delay's
+    /// read position or a gain shows at once: within three times the one the effect makes held
+    /// at either end (#801's sample-to-sample measure could not tell a jump from the chorus's and
+    /// flanger's own sweep).
+    #[test]
+    fn issue810_a_jumping_depth_level_or_predelay_glides() {
+        crate::engine::flush_denormals_to_zero();
+        let bend = |out: &[Vec<f32>]| {
+            let peak = out.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-6);
+            out.iter().map(|c| c.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0f32, f32::max)).fold(0.0f32, f32::max) / peak
+        };
+        let cases = [
+            ("Chorus", "depth_ms"),
+            ("Flanger", "depth_ms"),
+            ("Center Channel Extractor", "level_db"),
+        ];
+        let mut bad = Vec::new();
+        for (name, path) in cases {
+            let e = builtin_effects().into_iter().find(|e| e.name() == name).unwrap_or_else(|| panic!("{name}"));
+            let (_, _, _, lo, hi) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+            let held = [lo, hi].iter().map(|v| bend(&auto_render(&e, path, lo, hi, Move::Hold(*v), 48_000, 0.6).out)).fold(1e-4f32, f32::max);
+            let jumped = bend(&auto_render(&e, path, lo, hi, Move::Jumps, 48_000, 0.6).out);
+            if jumped > 3.0 * held {
+                bad.push(format!("{name} {path}: {:.1}% (held {:.1}%)", jumped * 100.0, held * 100.0));
+            }
+        }
+        assert!(bad.is_empty(), "these jump instead of gliding: {bad:?}");
+    }
+
     /// Part B, short: effect costs, a small session through the live path, the automation
     /// sweep on a few effects, and a lane that can't be applied.
     #[test]
@@ -1933,7 +1982,7 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].verdict, Verdict::Ok, "the lane is marked and named (ISSUES #802): {rows:?}");
         let rows = part_b_session(&sc);
-        assert!(rows[0].result.contains(" 0 allocations on the audio thread"), "{rows:?}");
+        assert!(rows[0].result.contains(" 0 allocations on the audio thread and its track workers"), "{rows:?}");
     }
 
     /// Part C, short: two effect panels driven while the file plays (changes stick, nothing

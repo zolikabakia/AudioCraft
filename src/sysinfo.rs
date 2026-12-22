@@ -114,7 +114,6 @@ fn parse_mountinfo(t: &str) -> Vec<std::path::PathBuf> {
     t.lines().filter_map(|l| l.split(' ').nth(4)).map(unescape).collect()
 }
 
-
 impl Monitor {
     /// Refresh about once a second.
     pub fn tick(&mut self, path: Option<&std::path::Path>) -> Snapshot {
@@ -160,7 +159,7 @@ impl Monitor {
             self.disk = None;
         }
         let room = |d: &std::path::Path| {
-            let running = self.asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let running = crate::console::lock(&self.asking);
             let v = volume_of(d);
             let here = running.iter().filter(|r| volume_of(r) == v).count();
             here < MAX_DISK_QUESTIONS && (running.len() < MAX_DISK_QUESTIONS_ALL || here == 0)
@@ -171,11 +170,11 @@ impl Monitor {
         {
             let (tx, rx) = std::sync::mpsc::channel();
             let asking = self.asking.clone();
-            asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(d.clone());
+            crate::console::lock(&asking).push(d.clone());
             let dd = d.clone();
             // its folder leaves the list however the question ends
             let forget = move |asking: &std::sync::Mutex<Vec<std::path::PathBuf>>, d: &std::path::Path| {
-                let mut running = asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut running = crate::console::lock(asking);
                 if let Some(i) = running.iter().position(|r| r.as_path() == d) {
                     running.swap_remove(i);
                 }

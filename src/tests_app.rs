@@ -50,6 +50,11 @@ impl Harness {
         h
     }
 
+    /// A harness around an app made by the caller, no frame drawn yet.
+    pub fn from_app(ctx: egui::Context, app: App) -> Harness {
+        Harness { ctx, app, frame: eframe::Frame::_new_kittest(), size: vec2(1600.0, 1000.0), clock: None }
+    }
+
     pub fn with_size(mut self, w: f32, h: f32) -> Harness {
         self.size = vec2(w, h);
         self
@@ -62,20 +67,30 @@ impl Harness {
             if let Some(c) = self.clock.as_mut() {
                 *c += 1.0 / 60.0;
             }
-            let mut raw = egui::RawInput {
+            let raw = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 events: events.take().unwrap_or_default(),
                 time: self.clock,
                 ..Default::default()
             };
-            // as eframe does before every pass: this feeds craft-ui's root env, so the tests
-            // run the same key routing the real window does
-            eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut raw);
-            let (app, frame) = (&mut self.app, &mut self.frame);
-            let mut out = self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-            // no GPU here: the font atlas and image uploads are dropped on purpose
-            out.textures_delta.clear();
+            self.pass(raw);
         }
+    }
+
+    /// A frame's input with nothing in it but the window's size.
+    pub fn raw(&self) -> egui::RawInput {
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), ..Default::default() }
+    }
+
+    /// One frame of `raw` through the app, as eframe runs it: the raw-input hook first (it feeds
+    /// craft-ui's root env, so the tests run the same key routing the real window does). Its
+    /// output, with the GPU uploads (the font atlas, images) dropped: there is no GPU here.
+    pub fn pass(&mut self, mut raw: egui::RawInput) -> egui::FullOutput {
+        eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut raw);
+        let (app, frame) = (&mut self.app, &mut self.frame);
+        let mut out = self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+        out.textures_delta.clear();
+        out
     }
 
     pub fn frames(&mut self, n: usize) {
@@ -648,7 +663,7 @@ static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl EnvGuard {
     pub fn set(vars: &[(&str, &str)]) -> EnvGuard {
-        let held = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = crate::console::lock(&ENV_LOCK);
         let saved = vars.iter().map(|(k, _)| (k.to_string(), std::env::var_os(k))).collect();
         for (k, v) in vars {
             // SAFETY: only while the lock is held (one guard at a time), and only AudioCraft's
@@ -3537,7 +3552,7 @@ fn offline_media_keeps_its_clips_and_relinks() {
 }
 
 /// Waits (at most `WAIT_DEADLINE`) for the relinks asked for to arrive and be swapped in.
-fn wait_relinks(h: &mut Harness) {
+pub(crate) fn wait_relinks(h: &mut Harness) {
     let start = std::time::Instant::now();
     while start.elapsed() < WAIT_DEADLINE {
         h.frames(1);
@@ -7518,10 +7533,7 @@ fn dialog_labels_are_not_covered_by_their_fields() {
         make_default: false,
     });
     h.frames(20);
-    let raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
+    let raw = h.raw();
     let (app, frame) = (&mut h.app, &mut h.frame);
     let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
     let mut at = std::collections::HashMap::new();
@@ -7564,10 +7576,7 @@ fn new_session_dialog_lines_up_and_escape_cancels() {
     h.frames(2);
     h.app.dialog = Some(crate::dialogs::new_session_dialog(48000));
     h.frames(20);
-    let raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
+    let raw = h.raw();
     let (app, frame) = (&mut h.app, &mut h.frame);
     let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
     let mut texts: Vec<(String, Rect)> = Vec::new();
@@ -7706,10 +7715,7 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
     for (dlg, want) in cases {
         h.app.dialog = Some(dlg);
         h.frames(6);
-        let raw = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-            ..Default::default()
-        };
+        let raw = h.raw();
         let (app, frame) = (&mut h.app, &mut h.frame);
         let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
         let mut found = false;
@@ -7747,10 +7753,7 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
 #[test]
 fn effects_rack_shows_its_craft_controls() {
     let texts = |h: &mut Harness| -> Vec<String> {
-        let raw = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-            ..Default::default()
-        };
+        let raw = h.raw();
         let (app, frame) = (&mut h.app, &mut h.frame);
         let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
         let mut found = Vec::new();
@@ -7822,10 +7825,7 @@ fn every_preferences_page_draws_and_changes_nothing() {
         h.app.open_prefs(cat);
         let before = h.app.prefs_edit.as_ref().map(|e| e.0.clone());
         h.frames(3);
-        let raw = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-            ..Default::default()
-        };
+        let raw = h.raw();
         let (app, frame) = (&mut h.app, &mut h.frame);
         let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
         let mut texts = Vec::new();
@@ -7873,14 +7873,8 @@ fn every_effect_editor_draws_and_changes_nothing() {
 /// Every control AccessKit names `name`, with where it sits on screen.
 pub(crate) fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     let Some(update) = out.platform_output.accesskit_update else { return vec![] };
     update
         .nodes
@@ -7906,27 +7900,15 @@ fn smallest_named(h: &mut Harness, name: &str, keep: impl Fn(&Rect) -> bool) -> 
 /// Every widget named `name` in the next frame (a panel's button and a menu's item can share it).
 pub(crate) fn count_named(h: &mut Harness, name: &str) -> usize {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     out.platform_output.accesskit_update.map_or(0, |u| u.nodes.iter().filter(|(_, n)| n.label() == Some(name)).count())
 }
 
 pub(crate) fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     let update = out.platform_output.accesskit_update?;
     update.nodes.iter().find_map(|(_, n)| {
         if n.label() != Some(name) {
@@ -7943,16 +7925,13 @@ fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
     if let Some(c) = h.clock.as_mut() {
         *c += 1.0 / 60.0;
     }
-    let mut raw = egui::RawInput {
+    let raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
         events,
         time: h.clock,
         ..Default::default()
     };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let out = h.pass(raw);
     fn texts(s: &egui::Shape, into: &mut Vec<String>) {
         match s {
             egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
@@ -7985,14 +7964,8 @@ fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
 /// readers).
 fn shows_text(h: &mut Harness, part: &str) -> bool {
     h.ctx.enable_accesskit();
-    let mut raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..Default::default()
-    };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let raw = h.raw();
+    let out = h.pass(raw);
     let Some(update) = out.platform_output.accesskit_update else { return false };
     update.nodes.iter().any(|(_, n)| {
         n.label().is_some_and(|l| l.contains(part)) || n.value().is_some_and(|v| v.contains(part))
@@ -8304,7 +8277,6 @@ fn panel_menu_moves_and_docks_panels() {
     h.frames(2);
     assert!(group_of(&h, PanelId::Markers).is_some(), "Dock Panel brought Markers back");
 }
-
 
 /// Float Panel puts a panel over the main window; dragging its tab onto a docked group docks it
 /// there and the emptied float closes; closing a float puts its panels back.
@@ -8861,7 +8833,7 @@ fn a_file_dropped_on_a_panel_window_is_imported() {
 fn the_workspace_bar_has_no_app_name() {
     let mut h = Harness::new(true, false);
     h.frames(2);
-    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)), ..Default::default() };
+    let raw = h.raw();
     let (app, frame) = (&mut h.app, &mut h.frame);
     let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
     out.textures_delta.clear();
@@ -9520,15 +9492,12 @@ fn save_all_waits_for_each_question() {
 
 /// The paths drawn in one frame with `events` (the trim brackets are 4-point lines).
 fn frame_paths(h: &mut Harness, events: Vec<egui::Event>) -> Vec<(Vec<Pos2>, egui::Color32, f32)> {
-    let mut raw = egui::RawInput {
+    let raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
         events,
         ..Default::default()
     };
-    eframe::App::raw_input_hook(&mut h.app, &h.ctx, &mut raw);
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    out.textures_delta.clear();
+    let out = h.pass(raw);
     out.shapes
         .iter()
         .filter_map(|c| match &c.shape {

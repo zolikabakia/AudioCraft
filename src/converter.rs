@@ -214,10 +214,9 @@ pub fn output_path(src: &Path, folder: Option<&Path>, ext: &str, rename: bool) -
     Err("no free name for it in that folder".into())
 }
 
-/// FFmpeg's arguments for one file: its picture as H.264 (`h264`: the encoder this FFmpeg has)
-/// and its sound as AAC in MP4, or its sound alone as FLAC or 24-bit WAV. The input is only
-/// read; `out` is written. Progress goes to standard output.
-/// FFmpeg's arguments to convert `src` into `out`. Paths go as they are (a file name that isn't
+/// FFmpeg's arguments to convert `src` into `out`: its picture as H.264 (`h264`: the encoder
+/// this FFmpeg has) and its sound as AAC in MP4, or its sound alone as FLAC or 24-bit WAV. The
+/// input is only read; `out` is written. Progress goes to standard output. Paths go as they are (a file name that isn't
 /// UTF-8 reached FFmpeg changed, and couldn't be opened; ISSUES #700). `copy_picture`: the
 /// picture is H.264 or HEVC, which AudioCraft reads, so it is copied into the MP4, not encoded
 /// again (hours for a long 4K file, and 10-bit became 8-bit; ISSUES #699).
@@ -276,10 +275,6 @@ pub fn partial_path(out: &Path) -> PathBuf {
 /// What a cancelled conversion answers.
 pub const CANCELLED: &str = "cancelled";
 
-/// Run `ffmpeg` with `args` (their last one the output, here the partial file), telling
-/// `progress` how far it got from its progress report (`seconds`: the file's length, if known),
-/// stopping it when `cancel` is set. The original is never written; a failed or cancelled run
-/// leaves no file behind.
 /// The last `ERROR_KEEP` bytes of what `r` gives (read up to `ERROR_READ_CAP`), as text, with
 /// bytes that are no UTF-8 (a Latin-1 file name) shown as U+FFFD: FFmpeg's reason for a failure
 /// is its last line. Read in full, one such byte lost the whole message, and the output had no
@@ -301,6 +296,10 @@ pub fn error_tail(r: &mut impl std::io::Read) -> String {
 const ERROR_KEEP: usize = 8 * 1024;
 const ERROR_READ_CAP: usize = 64 << 20;
 
+/// Run `ffmpeg` with `args` (their last one the output, here the partial file), telling
+/// `progress` how far it got from its progress report (`seconds`: the file's length, if known),
+/// stopping it when `cancel` is set. The original is never written; a failed or cancelled run
+/// leaves no file behind.
 pub fn run_ffmpeg(ffmpeg: &Path, args: &[std::ffi::OsString], out: &Path, seconds: Option<f64>, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
     use std::io::BufRead as _;
     let partial = partial_path(out);

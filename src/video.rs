@@ -612,6 +612,37 @@ pub fn mux_audio(video: &Path, audio: &AudioData, out: &Path, start: f64, len: f
 /// What a cancelled video export answers.
 pub const MUX_CANCELLED: &str = "cancelled";
 
+/// Export Video with Mix: the next block of `audio` (at most `block` frames, from
+/// `done_frames`; silence past its channels' end) encoded as AAC into `pending`, and the
+/// encoder's last packets once all `frames` are in (`finished`).
+#[allow(clippy::too_many_arguments)]
+fn encode_next(
+    enc: &mut craft_audio::PacketEncoder,
+    audio: &AudioData,
+    chans: usize,
+    block: usize,
+    frames: usize,
+    done_frames: &mut usize,
+    finished: &mut bool,
+    pending: &mut std::collections::VecDeque<craft_audio::EncodedPacket>,
+) -> Result<(), String> {
+    let n = block.min(frames - *done_frames);
+    let from = *done_frames;
+    let chunk: Vec<Vec<f32>> = (0..chans)
+        .map(|c| {
+            let src = audio.ch.get(c).map(Vec::as_slice).unwrap_or(&[]);
+            (from..from + n).map(|j| src.get(j).copied().unwrap_or(0.0)).collect()
+        })
+        .collect();
+    pending.extend(enc.encode(&chunk, n).map_err(|e| format!("AAC: {e}"))?);
+    *done_frames += n;
+    if *done_frames >= frames {
+        pending.extend(enc.finish().map_err(|e| format!("AAC: {e}"))?);
+        *finished = true;
+    }
+    Ok(())
+}
+
 /// Export Video with Mix through CraftLibs (craft-media's MP4 demuxer and muxer, craft-audio's
 /// AAC encoder): the picture of `video` copied sample by sample from the key frame at or before
 /// `start`, an edit list showing it from `start` exactly for `len` seconds (0: to the end), and
@@ -706,19 +737,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
             let t_pic = s.dts.saturating_sub(vt.samples[first].dts) as f64 / ts;
             // sound up to this picture's time
             while !finished && (done_frames as f64 / rate as f64) <= t_pic + 0.5 {
-                let n = block.min(frames - done_frames);
-                let chunk: Vec<Vec<f32>> = (0..chans)
-                    .map(|c| {
-                        let src = audio.ch.get(c).map(Vec::as_slice).unwrap_or(&[]);
-                        (done_frames..done_frames + n).map(|j| src.get(j).copied().unwrap_or(0.0)).collect()
-                    })
-                    .collect();
-                pending.extend(enc.encode(&chunk, n).map_err(|e| format!("AAC: {e}"))?);
-                done_frames += n;
-                if done_frames >= frames {
-                    pending.extend(enc.finish().map_err(|e| format!("AAC: {e}"))?);
-                    finished = true;
-                }
+                encode_next(&mut enc, audio, chans, block, frames, &mut done_frames, &mut finished, &mut pending)?;
             }
             while let Some(p) = pending.front() {
                 if p.pts as f64 / rate as f64 > t_pic + 0.5 {
@@ -735,19 +754,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
             }
         }
         while !finished {
-            let n = block.min(frames - done_frames);
-            let chunk: Vec<Vec<f32>> = (0..chans)
-                .map(|c| {
-                    let src = audio.ch.get(c).map(Vec::as_slice).unwrap_or(&[]);
-                    (done_frames..done_frames + n).map(|j| src.get(j).copied().unwrap_or(0.0)).collect()
-                })
-                .collect();
-            pending.extend(enc.encode(&chunk, n).map_err(|e| format!("AAC: {e}"))?);
-            done_frames += n;
-            if done_frames >= frames {
-                pending.extend(enc.finish().map_err(|e| format!("AAC: {e}"))?);
-                finished = true;
-            }
+            encode_next(&mut enc, audio, chans, block, frames, &mut done_frames, &mut finished, &mut pending)?;
         }
         for p in pending {
             w.write_sample(atrack, isobmff::WriteSample { data: &p.data, duration: p.duration, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
@@ -875,7 +882,7 @@ pub fn shared_movie(path: &Path) -> Option<Arc<Movie>> {
     let meta = std::fs::metadata(path).ok()?;
     let key: MovieKey = (path.to_path_buf(), meta.len(), meta.modified().ok());
     let slot = {
-        let mut v = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut v = crate::console::lock(&OPENED);
         match v.iter().position(|(k, _)| *k == key) {
             Some(i) => {
                 let e = v.remove(i);
@@ -903,41 +910,90 @@ pub fn shared_movie(path: &Path) -> Option<Arc<Movie>> {
 
 /// Decodes the exact frame under a stopped playhead at a sharper size, newest request first.
 pub struct FrameSeeker {
-    tx: Sender<(PathBuf, f64, VideoInfo, bool)>,
+    tx: Sender<SeekJob>,
     latest: Arc<Mutex<Option<(PathBuf, VideoFrame)>>>,
     pub asked: Option<(PathBuf, f64)>,
+    /// Goes up at each `forget`: a decode asked before it drops its picture (ISSUES #816).
+    era: Arc<std::sync::atomic::AtomicU64>,
+    /// For tests: the worker waits after a decode while this is set, and counts the jobs it
+    /// finished.
+    #[cfg(test)]
+    hold: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(test)]
+    done: Arc<std::sync::atomic::AtomicUsize>,
 }
+
+/// One frame asked of the seeker: the clip, the time, its size, whether to convert the colour,
+/// and the seeker's era when it was asked.
+type SeekJob = (PathBuf, f64, VideoInfo, bool, u64);
 
 impl FrameSeeker {
     pub fn new(ctx: Option<egui::Context>) -> Self {
-        let (tx, rx) = mpsc::channel::<(PathBuf, f64, VideoInfo, bool)>();
+        let (tx, rx) = mpsc::channel::<SeekJob>();
         let latest: Arc<Mutex<Option<(PathBuf, VideoFrame)>>> = Arc::new(Mutex::new(None));
         let out = latest.clone();
+        let era = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let now = era.clone();
+        #[cfg(test)]
+        let (hold, done) = (Arc::new(std::sync::atomic::AtomicBool::new(false)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        #[cfg(test)]
+        let (held, finished) = (hold.clone(), done.clone());
         // no thread: no seeking previews, never a panic (ISSUES #413)
         let _ = crate::par::spawn("frame-seeker", move || {
             while let Ok(mut job) = rx.recv() {
                 while let Ok(newer) = rx.try_recv() {
                     job = newer;
                 }
-                let (path, t, info, convert) = job;
+                let (path, t, info, convert, asked_in) = job;
                 let Some(m) = shared_movie(&path) else { continue };
                 // a decoder panic skips this frame; the seeker keeps answering (ISSUES #686)
                 let frame = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_one(&m, t, &info, convert))).ok().flatten();
+                #[cfg(test)]
+                while held.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
                 if let Some(f) = frame {
-                    if let Ok(mut l) = out.lock() {
-                        *l = Some((path, f));
-                    }
-                    if let Some(c) = &ctx {
+                    // a picture asked before a `forget` (the old render's) is dropped: checked
+                    // under the lock `forget` takes, so it never lands after it
+                    let kept = out.lock().ok().map(|mut l| {
+                        let current = now.load(std::sync::atomic::Ordering::SeqCst) == asked_in;
+                        if current {
+                            *l = Some((path, f));
+                        }
+                        current
+                    });
+                    if kept == Some(true)
+                        && let Some(c) = &ctx
+                    {
                         c.request_repaint();
                     }
                 }
+                #[cfg(test)]
+                finished.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         });
         Self {
             tx,
             latest,
             asked: None,
+            era,
+            #[cfg(test)]
+            hold,
+            #[cfg(test)]
+            done,
         }
+    }
+
+    /// For tests: the worker waits after each decode while `on`.
+    #[cfg(test)]
+    pub fn hold(&self, on: bool) {
+        self.hold.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// For tests: the jobs the worker finished.
+    #[cfg(test)]
+    pub fn done(&self) -> usize {
+        self.done.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn request(&mut self, path: &Path, t: f64, info: &VideoInfo, convert: bool) {
@@ -951,20 +1007,22 @@ impl FrameSeeker {
             return;
         }
         self.asked = Some((path.to_path_buf(), t));
-        let _ = self.tx.send((path.to_path_buf(), t, info.clone(), convert));
+        let era = self.era.load(std::sync::atomic::Ordering::SeqCst);
+        let _ = self.tx.send((path.to_path_buf(), t, info.clone(), convert, era));
     }
 
     /// Forget what was asked and shown for `path`: it is being imported again (maybe re-rendered
     /// in place) or its preview converted, so the next request decodes anew. The same path and
     /// time counted as asked, and the old render's picture stayed (ISSUES #784).
     pub fn forget(&mut self, path: &Path) {
-        if self.asked.as_ref().is_some_and(|(p, _)| p == path) {
-            self.asked = None;
-        }
-        if let Ok(mut l) = self.latest.lock()
-            && l.as_ref().is_some_and(|(p, _)| p == path)
-        {
-            *l = None;
+        // every decode asked before now drops its picture (ISSUES #816), whatever its video:
+        // so whatever was asked is asked again when it is wanted
+        self.asked = None;
+        if let Ok(mut l) = self.latest.lock() {
+            self.era.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if l.as_ref().is_some_and(|(p, _)| p == path) {
+                *l = None;
+            }
         }
     }
 
@@ -1575,9 +1633,11 @@ mod tests {
     }
 
     /// ISSUES #804: a decoder slower than real time (here 60 ms a picture for 25 pictures a
-    /// second, as 1080p DNxHR is) keeps up with the playhead by skipping pictures: after three
-    /// seconds the picture shown is within 300 ms of the playhead (it fell further behind each
-    /// second), and pictures still come.
+    /// second, as 1080p DNxHR is) keeps up with the playhead by skipping pictures: from the first
+    /// second on, the picture shown is within 100 ms of the playhead at the median (it fell
+    /// further behind each second), and pictures still come. On a CI machine, whose load adds to
+    /// every wait, within 200 ms: still far from the 1.1 s it fell behind without the jumps
+    /// (ISSUES #812).
     #[test]
     fn issue804_a_slow_decoder_keeps_up_with_the_playhead() {
         let d = temp("slow-decode");
@@ -1602,8 +1662,10 @@ mod tests {
         let median = lags.get(lags.len() / 2).copied().unwrap_or(f64::INFINITY);
         assert!(shown > 10, "(pictures came: {shown})");
         // the issue's aim: within 100 ms of the playhead after the first second (it fell 1.1 s
-        // behind at the median, and 134 ms with jumps aimed at the playhead itself)
-        assert!(median < 0.1, "the picture keeps up: {median:.3} s behind the playhead at the median");
+        // behind at the median, and 145 ms with jumps aimed at the playhead itself); a shared CI
+        // machine gets twice that (ISSUES #812)
+        let most = if std::env::var_os("CI").is_some() { 0.2 } else { 0.1 };
+        assert!(median < most, "the picture keeps up: {median:.3} s behind the playhead at the median (at most {most} s)");
         drop(s);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1679,6 +1741,34 @@ mod tests {
         assert_ne!(got, was, "(not the old render's)");
         assert_eq!(got, now, "the new render's frame");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #816: a decode already running when the seeker forgets a video (it is imported
+    /// again) does not put the old render's picture back: the paused frame stays empty until a
+    /// new request is answered.
+    #[test]
+    fn issue816_a_decode_running_at_forget_drops_its_picture() {
+        let p = fixture("h264-aac.mp4");
+        let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
+        let mut seeker = FrameSeeker::new(None);
+        let wait_done = |seeker: &FrameSeeker, n: usize| {
+            let start = std::time::Instant::now();
+            while seeker.done() < n && start.elapsed() < std::time::Duration::from_secs(10) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(seeker.done() >= n, "(the worker finished)");
+        };
+        seeker.hold(true);
+        seeker.request(&p, 0.4, &info, false);
+        // the decode runs (held after it), then the video is imported again
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        seeker.forget(&p);
+        seeker.hold(false);
+        wait_done(&seeker, 1);
+        assert!(seeker.frame_for(&p, 0.4, info.fps).is_none(), "the old decode's picture is dropped");
+        seeker.request(&p, 0.4, &info, false);
+        wait_done(&seeker, 2);
+        assert!(seeker.frame_for(&p, 0.4, info.fps).is_some(), "the new request is answered");
     }
 
     /// ISSUES #683: a cut that starts after the first key-frame interval (key frames each second:

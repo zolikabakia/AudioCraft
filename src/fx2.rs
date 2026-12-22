@@ -1330,9 +1330,20 @@ pub struct Convolver {
     slices: bool,
     /// The pieces of the block being worked out already summed (`None`: none being worked out).
     job: Option<usize>,
-    /// For tests: pieces summed so far, every channel's counted once.
+    /// Sliced: the block being worked out waits for its forward transform (made at `phase`).
+    fft_due: bool,
+    /// Sliced: how far into the block after its own this instance transforms a filled block;
+    /// it then sums its pieces over the next half block and transforms back. Each instance has
+    /// its own (`next_phase`), so a session's reverbs, which fill their blocks together, do
+    /// their transforms on different calls (ISSUES #817). The same work in the same order: the
+    /// sound does not change, only the call it is done in.
+    phase: usize,
+    /// For tests: pieces summed so far, every channel's counted once, and transforms made (a
+    /// pair's forward or inverse).
     #[cfg(test)]
     pub summed: usize,
+    #[cfg(test)]
+    pub ffts: usize,
 }
 
 #[derive(Clone)]
@@ -1351,6 +1362,9 @@ struct ConvCh {
     acc_re: Vec<f32>,
     acc_im: Vec<f32>,
     next: Vec<f32>,
+    /// Sliced: the two blocks of input as they were when the block filled, for the forward
+    /// transform made later (`Convolver::phase`).
+    snap: Vec<f32>,
 }
 
 impl Convolver {
@@ -1377,6 +1391,7 @@ impl Convolver {
         let tail = ir.tail.clone().map(|t| {
             let mut c = Convolver::with_parts(t, None, 1.0);
             c.slices = true;
+            c.phase = next_phase(c.ir.block);
             Box::new(c)
         });
         Convolver {
@@ -1395,8 +1410,12 @@ impl Convolver {
             acc: [(vec![], vec![]), (vec![], vec![])],
             slices: false,
             job: None,
+            fft_due: false,
+            phase: 0,
             #[cfg(test)]
             summed: 0,
+            #[cfg(test)]
+            ffts: 0,
         }
     }
 
@@ -1448,6 +1467,12 @@ impl Convolver {
         self.tail.as_deref()
     }
 
+    /// For tests: the transforms (a pair's forward or inverse) the tail made so far.
+    #[cfg(test)]
+    pub fn tail_ffts(&self) -> usize {
+        self.tail.as_ref().map_or(0, |t| t.ffts)
+    }
+
     /// For tests: the pieces of the response one block sums.
     #[cfg(test)]
     pub fn piece_count(&self) -> usize {
@@ -1457,22 +1482,10 @@ impl Convolver {
     /// A block of channels `c0` and `c1` (when there is one) is in: one transform carries both
     /// (the first in the real part, the second in the imaginary part) there and back.
     fn block_out_pair(&mut self, c0: usize, c1: Option<usize>) {
-        use num_complex::Complex;
         let b = self.ir.block;
         let n = 2 * b;
         let mut work = std::mem::take(&mut self.work);
-        work.clear();
-        {
-            let a = &self.ch[c0].input;
-            match c1 {
-                Some(c) => {
-                    let bb = &self.ch[c].input;
-                    work.extend(a.iter().zip(bb.iter()).map(|(x, y)| Complex::new(*x, *y)));
-                }
-                None => work.extend(a.iter().map(|x| Complex::new(*x, 0.0))),
-            }
-        }
-        self.fwd.process(&mut work);
+        forward_pair(&self.fwd, &mut work, &self.ch[c0].input, c1.map(|c| self.ch[c].input.as_slice()));
         let mut spec = std::mem::take(&mut self.spec);
         spec.clear();
         spec.extend_from_slice(&work);
@@ -1481,25 +1494,13 @@ impl Convolver {
         if let Some(c) = c1 {
             Self::accumulate(&self.ir, &mut self.ch[c], c, |k| crate::fft::unpack_pair(&spec, k).1, &mut a1.0, &mut a1.1);
         }
-        let iu = Complex::new(0.0f32, 1.0);
-        for k in 0..=b {
-            let y0 = Complex::new(a0.0[k], a0.1[k]);
-            let y1k = if c1.is_some() { Complex::new(a1.0[k], a1.1[k]) } else { Complex::default() };
-            work[k] = y0 + iu * y1k;
-            if k > 0 && k < b {
-                work[n - k] = y0.conj() + iu * y1k.conj();
-            }
-        }
-        self.inv.process(&mut work);
-        let scale = 1.0 / n as f32;
+        inverse_pair(&self.inv, &mut work, b, (&a0.0, &a0.1), c1.map(|_| (a1.0.as_slice(), a1.1.as_slice())));
         // overlap-save: the second half is the clean result; the current block becomes the
         // previous one
         for (slot, c) in [Some(c0), c1].into_iter().enumerate() {
             let Some(c) = c else { continue };
             let ch = &mut self.ch[c];
-            for (o, z) in ch.out.iter_mut().zip(work[b..n].iter()) {
-                *o = if slot == 0 { z.re } else { z.im } * scale;
-            }
+            write_half(&work, b, slot, &mut ch.out);
             ch.input.copy_within(b..n, 0);
         }
         self.work = work;
@@ -1508,27 +1509,82 @@ impl Convolver {
     }
 }
 
+/// `a` (and `b`, in the imaginary part, when given) into `work` and transformed forward: one
+/// transform carries two channels.
+fn forward_pair(fwd: &crate::fft::Fft, work: &mut Vec<num_complex::Complex<f32>>, a: &[f32], b: Option<&[f32]>) {
+    use num_complex::Complex;
+    work.clear();
+    match b {
+        Some(bb) => work.extend(a.iter().zip(bb.iter()).map(|(x, y)| Complex::new(*x, *y))),
+        None => work.extend(a.iter().map(|x| Complex::new(*x, 0.0))),
+    }
+    fwd.process(work);
+}
+
+/// Two channels' summed spectra (`y0`, and `y1` when given; real and imaginary parts apart, `b
+/// + 1` bins each) into `work` as one conjugate-symmetric pair, transformed back.
+fn inverse_pair(inv: &crate::fft::Fft, work: &mut [num_complex::Complex<f32>], b: usize, y0: (&[f32], &[f32]), y1: Option<(&[f32], &[f32])>) {
+    use num_complex::Complex;
+    let n = 2 * b;
+    let iu = Complex::new(0.0f32, 1.0);
+    for k in 0..=b {
+        let a = Complex::new(y0.0[k], y0.1[k]);
+        let c = y1.map(|(re, im)| Complex::new(re[k], im[k])).unwrap_or_default();
+        work[k] = a + iu * c;
+        if k > 0 && k < b {
+            work[n - k] = a.conj() + iu * c.conj();
+        }
+    }
+    inv.process(work);
+}
+
+/// The clean half of an inverse pair (`slot` 0: the real part's channel, 1: the imaginary
+/// part's) into `out`, scaled.
+fn write_half(work: &[num_complex::Complex<f32>], b: usize, slot: usize, out: &mut [f32]) {
+    let scale = 1.0 / (2 * b) as f32;
+    for (o, z) in out.iter_mut().zip(work[b..2 * b].iter()) {
+        *o = if slot == 0 { z.re } else { z.im } * scale;
+    }
+}
+
+/// A new sliced tail's `phase` (see `Convolver::phase`): spread over the first half of the
+/// block after its own by the golden ratio, so any number of instances fall apart evenly.
+fn next_phase(block: usize) -> usize {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let k = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let frac = (k.wrapping_mul(2_654_435_761) % 4096) as usize;
+    frac * (block / 2) / 4096
+}
+
 impl Convolver {
     /// Sliced: a block filled. The one being worked out is finished (what is left of it) and
-    /// plays from now on; the new block is transformed and its pieces wait for the next calls.
+    /// plays from now on; the new block is kept as it is, to be transformed at `phase`, and its
+    /// pieces summed after it.
     fn slice_start(&mut self) {
-        use num_complex::Complex;
         self.slice_finish();
-        let nc = self.ch.len();
+        let (b, n) = (self.ir.block, 2 * self.ir.block);
         for ch in self.ch.iter_mut() {
             std::mem::swap(&mut ch.out, &mut ch.next);
+            ch.snap.copy_from_slice(&ch.input);
+            ch.input.copy_within(b..n, 0);
         }
-        let (b, n) = (self.ir.block, 2 * self.ir.block);
+        self.fft_due = true;
+        self.job = Some(0);
+    }
+
+    /// Sliced: the kept block transformed, its spectrum into each channel's delay line, the
+    /// sums started.
+    fn slice_forward(&mut self) {
+        let nc = self.ch.len();
         let mut work = std::mem::take(&mut self.work);
         let mut c = 0;
         while c < nc {
             let pair = (c + 1 < nc).then_some(c + 1);
-            work.clear();
-            match pair {
-                Some(d) => work.extend(self.ch[c].input.iter().zip(self.ch[d].input.iter()).map(|(x, y)| Complex::new(*x, *y))),
-                None => work.extend(self.ch[c].input.iter().map(|x| Complex::new(*x, 0.0))),
+            forward_pair(&self.fwd, &mut work, &self.ch[c].snap, pair.map(|d| self.ch[d].snap.as_slice()));
+            #[cfg(test)]
+            {
+                self.ffts += 1;
             }
-            self.fwd.process(&mut work);
             Self::push_spectrum(&self.ir, &mut self.ch[c], |k| crate::fft::unpack_pair(&work, k).0);
             if let Some(d) = pair {
                 Self::push_spectrum(&self.ir, &mut self.ch[d], |k| crate::fft::unpack_pair(&work, k).1);
@@ -1536,20 +1592,34 @@ impl Convolver {
             c += 2;
         }
         for ch in self.ch.iter_mut() {
-            ch.input.copy_within(b..n, 0);
             ch.acc_re.iter_mut().for_each(|v| *v = 0.0);
             ch.acc_im.iter_mut().for_each(|v| *v = 0.0);
         }
         self.work = work;
-        self.job = Some(0);
+        self.fft_due = false;
     }
 
-    /// Sliced: sum the pieces of the block being worked out up to the share `fill` of the block
-    /// stands for (all of them by the block's end), then transform it back.
+    /// Sliced: `fill` frames into the block after the one being worked out: its transform once
+    /// `phase` is reached, then its pieces summed up to the share of the half block after
+    /// `phase` that `fill` stands for, and the transform back once all are in.
     fn slice_advance(&mut self, fill: usize) {
         let Some(done) = self.job else { return };
+        if self.fft_due {
+            if fill < self.phase {
+                return;
+            }
+            self.slice_forward();
+        }
         let parts = self.ir.parts();
-        let want = (parts * fill).div_ceil(self.ir.block.max(1)).min(parts);
+        let span = (self.ir.block / 2).max(1);
+        let want = (parts * fill.saturating_sub(self.phase)).div_ceil(span).min(parts);
+        self.sum_to(done, want);
+    }
+
+    /// Sliced: pieces `done..want` of the block being worked out summed (the transform back
+    /// once all are in).
+    fn sum_to(&mut self, done: usize, want: usize) {
+        let parts = self.ir.parts();
         if want > done {
             #[cfg(test)]
             {
@@ -1570,38 +1640,33 @@ impl Convolver {
 
     /// Sliced: whatever is left of the block being worked out, now.
     fn slice_finish(&mut self) {
-        if self.job.is_some() {
-            self.slice_advance(self.ir.block);
+        let Some(done) = self.job else { return };
+        if self.fft_due {
+            self.slice_forward();
         }
+        self.sum_to(done, self.ir.parts());
     }
 
     /// Sliced: the summed spectra back to sound, into each channel's `next`.
     fn slice_back(&mut self) {
-        use num_complex::Complex;
-        let (b, n) = (self.ir.block, 2 * self.ir.block);
+        let b = self.ir.block;
         let nc = self.ch.len();
         let mut work = std::mem::take(&mut self.work);
-        let iu = Complex::new(0.0f32, 1.0);
-        let scale = 1.0 / n as f32;
+        work.resize(2 * b, num_complex::Complex::default());
         let mut c = 0;
         while c < nc {
             let pair = (c + 1 < nc).then_some(c + 1);
-            work.clear();
-            work.resize(n, Complex::default());
-            for k in 0..=b {
-                let y0 = Complex::new(self.ch[c].acc_re[k], self.ch[c].acc_im[k]);
-                let y1 = pair.map(|d| Complex::new(self.ch[d].acc_re[k], self.ch[d].acc_im[k])).unwrap_or_default();
-                work[k] = y0 + iu * y1;
-                if k > 0 && k < b {
-                    work[n - k] = y0.conj() + iu * y1.conj();
-                }
+            {
+                let (y0, y1) = (&self.ch[c], pair.map(|d| &self.ch[d]));
+                inverse_pair(&self.inv, &mut work, b, (&y0.acc_re, &y0.acc_im), y1.map(|y| (y.acc_re.as_slice(), y.acc_im.as_slice())));
             }
-            self.inv.process(&mut work);
+            #[cfg(test)]
+            {
+                self.ffts += 1;
+            }
             for (slot, ch) in [Some(c), pair].into_iter().enumerate() {
                 let Some(ch) = ch else { continue };
-                for (o, z) in self.ch[ch].next.iter_mut().zip(work[b..n].iter()) {
-                    *o = if slot == 0 { z.re } else { z.im } * scale;
-                }
+                write_half(&work, b, slot, &mut self.ch[ch].next);
             }
             c += 2;
         }
@@ -1624,10 +1689,12 @@ impl Convolver {
                 acc_re: vec![0.0; bins],
                 acc_im: vec![0.0; bins],
                 next: vec![0.0; b],
+                snap: vec![0.0; 2 * b],
             })
             .collect();
         self.fill = 0;
         self.job = None;
+        self.fft_due = false;
     }
 }
 

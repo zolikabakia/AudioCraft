@@ -138,6 +138,8 @@ pub struct Extras {
     /// Preview then decodes only the pictures, wherever that file went since (saved under
     /// another name, closed; ISSUES #782).
     pub video_sound: Option<PathBuf>,
+    /// The late blocks (dropouts) already told in the console (ISSUES #807).
+    pub late_seen: u64,
     /// This playback was told that an automated effect's rebuilds are refused (ISSUES #802).
     pub build_refusal_said: bool,
     pub speech_job: Option<(u64, Receiver<Result<AudioData, String>>)>,
@@ -322,6 +324,7 @@ impl Default for Extras {
             record_ready: false,
             rec_mem: RecMemory::default(),
             video_sound: None,
+            late_seen: 0,
             build_refusal_said: false,
             live: LiveTake::default(),
             speech_job: None,
@@ -782,7 +785,7 @@ impl App {
                     if t.io.monitor && !t.mute {
                         monitors.push(crate::engine::Monitor {
                             chans: input_channels(&t.io.input),
-                            gain: 10f32.powf(t.volume_db / 20.0),
+                            gain: crate::audio::undb(t.volume_db),
                             pan: t.pan,
                         });
                     }
@@ -1305,10 +1308,7 @@ impl App {
         if sound_len <= 0.0 {
             return Err("There is no sound to export: open a file or add clips to the session.".into());
         }
-        let sel = match self.mode {
-            crate::app::Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
-            crate::app::Mode::Waveform => self.cur().and_then(|f| f.selection),
-        };
+        let sel = self.active_selection();
         let (a0, a1) = match sel {
             Some((a, b)) if b - a > 0.001 => (a.max(0.0), b.min(sound_len).max(a)),
             _ => (0.0, sound_len),

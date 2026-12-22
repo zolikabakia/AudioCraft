@@ -454,14 +454,14 @@ impl AudioFile {
     /// looked up, or the path changed since), `Some(None)` when it could not be found. No disk.
     pub fn kept_identity(&self) -> Option<Option<crate::library::FileId>> {
         let p = self.path.as_deref()?;
-        let kept = self.disk_id.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = crate::console::lock(&self.disk_id);
         kept.as_ref().filter(|(q, _)| q == p).map(|(_, v)| *v)
     }
 
     /// Keep `v` as this file's disk identity (looked up elsewhere: an import worker).
     pub fn keep_identity(&self, v: Option<crate::library::FileId>) {
         if let Some(p) = self.path.as_deref() {
-            *self.disk_id.lock().unwrap_or_else(|e| e.into_inner()) = Some((p.to_path_buf(), v));
+            *crate::console::lock(&self.disk_id) = Some((p.to_path_buf(), v));
         }
     }
 
@@ -703,6 +703,10 @@ impl AudioFile {
             self.refused_edit = true;
             return;
         }
+        // a rack change not in the history yet (the Rack Effect window's edit) is a step of its
+        // own first: the audio edit took it into its step, and Undo of the edit undid both
+        // (ISSUES #811)
+        self.rack_catch_up(false);
         let data = Arc::new(data);
         self.drop_saved_past_pos();
         self.history.truncate(self.hist_pos + 1);
@@ -2767,7 +2771,6 @@ impl App {
         }
     }
 
-
     /// Show a message. A question on screen (a Sample Rate Mismatch, another message, the
     /// Save Changes prompt) is never replaced: the message waits and comes after it.
     pub fn message(&mut self, title: &str, body: &str) {
@@ -3716,11 +3719,17 @@ impl App {
             *v = (0.0, dur.max(0.001));
         }
     }
-    pub fn zoom_selection(&mut self) {
-        let sel = match self.mode {
+    /// The time selection of the editor shown: the current file's (Waveform) or the session's
+    /// (Multitrack).
+    pub fn active_selection(&self) -> Option<(f64, f64)> {
+        match self.mode {
             Mode::Waveform => self.cur().and_then(|f| f.selection),
             Mode::Multitrack => self.session.as_ref().and_then(|s| s.selection),
-        };
+        }
+    }
+
+    pub fn zoom_selection(&mut self) {
+        let sel = self.active_selection();
         if let (Some((a, b)), Some((v, _))) = (sel, self.view_mut())
             && b > a {
                 *v = (a, b);
@@ -3949,6 +3958,20 @@ impl App {
     /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
     /// second (its queue full) is held at its last setting; the person is told once a playback
     /// (ISSUES #802).
+    /// Blocks the track workers made late since the last look: said once in the console (the
+    /// CPU readout's hover keeps the count; ISSUES #807).
+    fn watch_late_blocks(&mut self) {
+        let late = self.engine.lock().late_blocks;
+        if late > self.extra.late_seen {
+            crate::console::log(
+                crate::console::Level::Warn,
+                "playback",
+                &format!("{} late block(s): the tracks' work took longer than the audio buffer (a dropout)", late - self.extra.late_seen),
+            );
+            self.extra.late_seen = late;
+        }
+    }
+
     fn watch_build_refusals(&mut self) {
         if self.extra.build_refusal_said || !crate::dsp::builds_refused_for().is_some_and(|d| d.as_secs_f64() >= 1.0) {
             return;
@@ -4907,6 +4930,7 @@ The take is still open; save it with File > Save As."
         }
         if playing {
             self.watch_build_refusals();
+            self.watch_late_blocks();
             // a lost rebuild answer whose refill copy was lost with it leaves no reserve: the
             // copy is made here, never on the audio thread (ISSUES #781)
             self.engine.top_up_reserves();

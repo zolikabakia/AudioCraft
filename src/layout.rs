@@ -318,6 +318,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frame_count += 1;
+        // a frame after the first began, so the first was presented: the window is open
+        // (counted in frames, not passes: one frame can run this twice; ISSUES #815)
+        if ctx.cumulative_frame_nr() >= 1 {
+            crate::note_window_shown();
+        }
         // a number field confirmed with Enter last frame is left: the keys go to the editor, as
         // a click elsewhere gives them (or nowhere, without an editor)
         if crate::cw::take_leave_field(&ctx) {
@@ -469,7 +474,9 @@ impl eframe::App for App {
             && let Some(f) = self.cur_mut()
         {
             f.marker_catch_up(down);
-            f.rack_catch_up(down);
+            // the rack's step waits for the pointer only: the Rack Effect window holds the
+            // keyboard focus while open, and its edits waited for Undo (ISSUES #811)
+            f.rack_catch_up(ctx.input(|i| i.pointer.any_down()));
         }
         self.close_guard(&ctx);
         self.dialogs(&ctx);
@@ -2584,11 +2591,16 @@ impl App {
                 if on[5] {
                     // the audio engine's load, like a DAW's CPU meter: how much of each audio
                     // buffer's time goes into working it out
-                    let load = self.engine.lock().dsp_load;
-                    let tone = if load > 80.0 { Some(Tone::Bad) } else if load > 50.0 { Some(Tone::Warn) } else { None };
+                    let (load, late) = {
+                        let s = self.engine.lock();
+                        (s.dsp_load, s.late_blocks)
+                    };
+                    let tone = if load > 80.0 { Some(Tone::Bad) } else if load > 50.0 || late > 0 { Some(Tone::Warn) } else { None };
                     let r = status_text(ui, &format!("CPU {load:.0}%"), tone, false);
                     let whole = sys.cpu.map(|c| format!("{c:.1}%")).unwrap_or_else(|| "-".into());
-                    r.on_hover_text(format!("Audio engine load: {load:.1}% of each buffer's time\nWhole program: {whole} of the processor"));
+                    // blocks the track workers made late (ISSUES #807)
+                    let late = if late > 0 { format!("\nLate blocks (dropouts): {late}, the tracks' work took longer than the buffer") } else { String::new() };
+                    r.on_hover_text(format!("Audio engine load: {load:.1}% of each buffer's time\nWhole program: {whole} of the processor{late}"));
                     sep(ui);
                     // keep the reading fresh while nothing else redraws
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));

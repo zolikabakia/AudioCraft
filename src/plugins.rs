@@ -742,7 +742,7 @@ fn param_widget(ui: &mut egui::Ui, pi: &ParamInfo, v: &mut f32) -> egui::Respons
         }
         Unit::Choice if !pi.choices.is_empty() => {
             let mut idx = (*v).round().max(0.0) as usize;
-            let r = crate::cmenu::combo(ui, 160.0, (pi.choices.get(idx).copied().unwrap_or("?")).to_string(), |ui| { 
+            let r = crate::cmenu::combo(ui, 160.0, (pi.choices.get(idx).copied().unwrap_or("?")).to_string(), |ui| {
                     for (i, c) in pi.choices.iter().enumerate() {
                         crate::cmenu::value(ui, &mut idx, i, c);
                     }

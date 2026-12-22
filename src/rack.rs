@@ -965,7 +965,7 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     crate::cw::text_as(ui, "Presets:", crate::cw::Look::new().muted());
-                    crate::cmenu::combo(ui, 260.0, current.to_string(), |ui| { 
+                    crate::cmenu::combo(ui, 260.0, current.to_string(), |ui| {
                             if let Some(d) = &default
                                 && crate::cmenu::radio(ui, true, current == "(Default)", "(Default)", "")
                                     .clicked()

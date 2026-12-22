@@ -26,7 +26,7 @@ pub struct DecodeSlot;
 impl DecodeSlot {
     pub fn take() -> DecodeSlot {
         let (m, cv) = &DECODING;
-        let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
+        let mut n = crate::console::lock(m);
         while *n >= MAX_DECODES {
             n = cv.wait(n).unwrap_or_else(|e| e.into_inner());
         }
@@ -38,7 +38,7 @@ impl DecodeSlot {
 impl Drop for DecodeSlot {
     fn drop(&mut self) {
         let (m, cv) = &DECODING;
-        let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
+        let mut n = crate::console::lock(m);
         *n = n.saturating_sub(1);
         cv.notify_one();
     }
@@ -95,13 +95,15 @@ impl ImportQueue {
     /// `start`, whose worker first waits for `gate` (tests: an import made to land after
     /// something else, ISSUES #776; None: at once).
     fn start_gated(&mut self, id: u64, path: PathBuf, ctx: Option<egui::Context>, gate: Option<mpsc::Receiver<()>>) {
+        let saving = crate::prefs::save_peak_files();
         self.start_with(id, path.clone(), ctx, move || {
             if let Some(g) = gate {
                 let _ = g.recv();
             }
             // the file as it is before the decode: an overview built for it is kept only if the
-            // file is still that one afterwards (ISSUES #653)
-            let before = crate::peakcache::stamp(&path);
+            // file is still that one afterwards (ISSUES #653); with overviews not saved, not
+            // read for it at all (ISSUES #818)
+            let before = if saving { crate::peakcache::stamp(&path) } else { None };
             let loaded = audio::load(&path)
                 .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
             // Peaks are much larger than a waveform pixel column and are built once, here,
@@ -120,8 +122,9 @@ impl ImportQueue {
     /// A relink: `path` read for file `id` on a worker, refused when shorter than `need`
     /// seconds (the longest its clips reach), with its peaks built there too.
     pub fn start_relink(&mut self, id: u64, path: PathBuf, need: Option<f64>, ctx: Option<egui::Context>) {
+        let saving = crate::prefs::save_peak_files();
         self.start_with(id, path.clone(), ctx, move || {
-            let before = crate::peakcache::stamp(&path);
+            let before = if saving { crate::peakcache::stamp(&path) } else { None };
             let loaded = audio::load(&path)
                 .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
             if let Some(need) = need

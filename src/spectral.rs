@@ -434,7 +434,7 @@ pub fn apply(d: &mut AudioData, shape: &SpecShape, chans: &[bool], op: SpecOp) {
     }
     let gain = match op {
         SpecOp::Gain(db) if db <= -120.0 => 0.0,
-        SpecOp::Gain(db) => 10f32.powf(db / 20.0),
+        SpecOp::Gain(db) => crate::audio::undb(db),
         SpecOp::Heal => 1.0,
     };
     for (ci, ch) in d.ch.iter_mut().enumerate() {
