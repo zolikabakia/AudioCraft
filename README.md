@@ -275,7 +275,9 @@ they warn you:
   without a session and an armed track (Multitrack) or an open file (Waveform; Record offers a new
   file). Armed and monitored (I) tracks show their input on their meters and in Levels before and
   during recording; **I** plays the input through the output. The take is drawn live, growing on
-  every armed track (and in the Waveform editor), while it records.
+  every armed track (and in the Waveform editor), while it records. The status bar shows how long
+  the free memory lets the take go on; AudioCraft warns at 5 minutes left and stops and keeps the
+  take before the memory runs out (a take too large to open is saved to the recordings folder).
 - **Generate > Speech** has two tabs: **System Voice** (Windows voices, espeak/flite elsewhere) and
   **Vocal Tract**, a physical voice model (glottis, tract and nose) with tongue/constriction pads,
   pitch, tenseness, vibrato and a "Say" line. Preview plays without adding a file; **Add as New

@@ -469,6 +469,7 @@ impl eframe::App for App {
             && let Some(f) = self.cur_mut()
         {
             f.marker_catch_up(down);
+            f.rack_catch_up(down);
         }
         self.close_guard(&ctx);
         self.dialogs(&ctx);
@@ -2505,6 +2506,14 @@ impl App {
             let st = if rec { "Recording" } else if playing { "Playing" } else { "Stopped" };
             let tone = if rec { Some(Tone::Bad) } else if playing { Some(Tone::Good) } else { None };
             status_text(ui, st, tone, false).on_hover_text("Transport state");
+            // how long the free memory lets the take go on (ISSUES #798)
+            if let (true, Some(m)) = (rec, self.extra.rec_mem.minutes_left) {
+                ui.add_space(8.0);
+                let low = m < crate::app::REC_WARN_MINUTES;
+                status_text(ui, &crate::app::recording_left_text(m), Some(if low { Tone::Bad } else { Tone::Info }), false).on_hover_text(
+                    "How much longer this take can go on in the memory the computer has free. Recording stops by itself before it runs out, and what was recorded is kept.",
+                );
+            }
             // an AI assistant is working in the project beside the person (MCP)
             if self.assistant_active() {
                 ui.add_space(12.0);

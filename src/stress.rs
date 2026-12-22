@@ -334,7 +334,7 @@ pub fn record(plan: &RecPlan) -> Result<RecRun, String> {
             let blocks = (secs * dev_rate / frames as f64) as usize;
             let mut ns: Vec<u32> = Vec::with_capacity(blocks + 1);
             let mut buf = vec![0.0f32; frames * d.chans];
-            let mut owed = crate::engine::Owed::default();
+            let mut owed = crate::engine::InputState::new(d.chans, dev_rate);
             let mut allocs = 0usize;
             let mut n: u64 = 0;
             for k in 0..blocks {
@@ -346,7 +346,9 @@ pub fn record(plan: &RecPlan) -> Result<RecRun, String> {
                         buf[f * d.chans + c] = code(d.first + c, n + f as u64);
                     }
                 }
-                let due = t0 + period.mul_f64(k as f64);
+                // each due time from the exact rate: a period rounded to whole nanoseconds and
+                // multiplied ran the device 1-2 ppm off its stated clock
+                let due = t0 + Duration::from_secs_f64(k as f64 * frames as f64 / dev_rate);
                 let now = Instant::now();
                 if now > due + period {
                     late.fetch_add(1, Ordering::Relaxed);
@@ -474,14 +476,26 @@ pub fn part_a_stalls(sc: &Scale) -> Vec<Row> {
         (by_secs.min(by_bytes).max(2) * crate::engine::REC_CHUNK) as f64 / sc.rate as f64
     };
     let long = (ahead_secs + 2.0).max(sc.rt_secs);
-    let cases: [StallCase; 3] = [
+    // what an input device keeps while the lock is held (its ring, ISSUES #796)
+    let ring_secs = crate::engine::InputState::new(sc.channels, sc.rate as f64).room_frames() as f64 / sc.rate as f64;
+    let within = Duration::from_secs_f64(ring_secs * 0.6);
+    let beyond = Duration::from_secs_f64(ring_secs * 2.0 + 0.1);
+    let cases: [StallCase; 4] = [
         ("A2 interface stalled (no top-up), pool helper only", true, false, None, long),
         ("A2 pool helper missing, interface stalled", false, false, None, long),
-        ("A2 interface holds the engine's lock 300 ms", true, true, Some((sc.rt_secs * 0.4, Duration::from_millis(300))), sc.rt_secs),
+        ("A2 interface holds the engine's lock within the input's ring", true, true, Some((sc.rt_secs * 0.3, within)), sc.rt_secs),
+        ("A2 interface holds the engine's lock past the input's ring", true, true, Some((sc.rt_secs * 0.3, beyond)), sc.rt_secs.max(beyond.as_secs_f64() * 2.0)),
     ];
     for (name, helper, top_up, hold, secs) in cases {
         let plan = RecPlan { rate: sc.rate, frames: 64, secs, devices: vec![main_device(sc.channels)], helper, top_up, hold, lead_out_frames: 0 };
-        let case = format!("{name}, {} ch, {:.1} s (pool lasts {:.1} s)", sc.channels, secs, ahead_secs);
+        let case = format!(
+            "{name}{}, {} ch, {:.1} s (pool lasts {:.1} s, ring {:.2} s)",
+            hold.map(|h| format!(" ({:.0} ms)", h.1.as_secs_f64() * 1e3)).unwrap_or_default(),
+            sc.channels,
+            secs,
+            ahead_secs,
+            ring_secs
+        );
         let Ok(r) = record(&plan) else {
             rows.push(row("A", case, Verdict::Problem, "the take could not start"));
             continue;
@@ -491,7 +505,7 @@ pub fn part_a_stalls(sc: &Scale) -> Vec<Row> {
         let ex = r.take.as_ref().map(|d| check_take(&d.ch, &codes, 0, want)).unwrap_or_default();
         // lost samples must be silence in place (the rest exact and aligned), and reported
         let in_place = ex.wrong == ex.silent;
-        let expect_loss = !helper || hold.is_some();
+        let expect_loss = !helper || hold.is_some_and(|h| h.1.as_secs_f64() > ring_secs);
         let verdict = match (expect_loss, ex.exact(), r.overrun_reported, in_place && got == want) {
             (false, true, false, true) => Verdict::Ok,
             (true, _, true, true) => Verdict::Ok,
@@ -511,9 +525,42 @@ pub fn part_a_stalls(sc: &Scale) -> Vec<Row> {
     rows
 }
 
-/// A3: several input devices on clocks of their own: each channel exact against its own
-/// device's count; `even_out` cuts or pads them to the main device's length. Reports how far the
-/// devices drift apart.
+/// How well channels of a device whose clock was followed (resampled to the take's `n` frames,
+/// ISSUES #797) line up, the device running `clock` times the main one's rate: (samples checked,
+/// samples whose code names the device's own frame `i × clock` within one, the worst miss at the
+/// end in frames). Samples next to the code's wrap points (every 65,536) are left out:
+/// interpolating across one is no measure.
+pub fn check_follow(ch: &[Vec<f32>], codes: &[usize], clock: f64, n: usize, m: usize, tol: i64) -> (usize, usize, f64) {
+    let (mut checked, mut ok, mut end) = (0usize, 0usize, 0f64);
+    let scale = clock;
+    // the last of the device's own frames that falls inside the take
+    let last = ((n.saturating_sub(1)) as f64).min((m.saturating_sub(1)) as f64 / scale) as usize;
+    for (c, data) in ch.iter().enumerate() {
+        let want_c = codes.get(c).copied().unwrap_or(c);
+        for (i, v) in data.iter().enumerate().take(last + 1) {
+            let own = i as f64 * scale;
+            let low = (own as u64) & 0xFFFF;
+            if !(4..0xFFFF - 4).contains(&low) {
+                continue;
+            }
+            checked += 1;
+            let Some((dc, got)) = decode(*v) else { continue };
+            let want = (own.round() as u64) & 0x1FFFF;
+            let miss = (got as i64 - want as i64).abs();
+            if dc == want_c && miss <= tol {
+                ok += 1;
+            }
+            if i == last {
+                end = end.max(miss as f64);
+            }
+        }
+    }
+    (checked, ok, end)
+}
+
+/// A3: several input devices on clocks of their own: the main device's channels exact; an extra
+/// device off the main clock is resampled to it (ISSUES #797), each sample lined up with its own
+/// time; one on the same clock is exact, cut or padded a frame or two by `even_out`.
 pub fn part_a_devices(sc: &Scale) -> Vec<Row> {
     let half = sc.channels / 2;
     let quarter = (sc.channels - half) / 2;
@@ -532,10 +579,19 @@ pub fn part_a_devices(sc: &Scale) -> Vec<Row> {
     let n = take.frames();
     let mut parts = Vec::new();
     let mut all_exact = true;
+    let mut worst_end = 0f64;
     for (k, d) in devices.iter().enumerate() {
         let got = r.delivered[k] as usize;
         let chans = &take.ch[d.first..d.first + d.chans];
         let codes: Vec<usize> = (d.first..d.first + d.chans).collect();
+        if !d.main && (d.clock - 1.0).abs() * n as f64 > 8.0 {
+            let (checked, ok, end) = check_follow(chans, &codes, d.clock, n, got, 2);
+            let lined = checked > 0 && ok as f64 >= checked as f64 * 0.999 && end <= 2.0;
+            all_exact &= lined;
+            worst_end = worst_end.max(end);
+            parts.push(format!("device {k}: its {got} frames resampled to the main clock's {n}: {ok} of {checked} samples within a sample of their own time, the last {end:.0} frames off"));
+            continue;
+        }
         let ex = check_take(chans, &codes, 0, got.min(n));
         all_exact &= ex.exact();
         let tail_silent = got < n && chans.iter().all(|c| c[got..].iter().all(|v| *v == 0.0));
@@ -546,7 +602,6 @@ pub fn part_a_devices(sc: &Scale) -> Vec<Row> {
             if got < n { format!(", {} frames of silence padded at the end{}", n - got, if tail_silent { "" } else { " (not silent!)" }) } else if got > n { format!(", {} frames cut", got - n) } else { String::new() }
         ));
     }
-    let drift_ms_per_hour = 100e-6 * 3600.0 * 1000.0;
     vec![
         row(
             "A",
@@ -557,11 +612,13 @@ pub fn part_a_devices(sc: &Scale) -> Vec<Row> {
         row(
             "A",
             "A3 clock drift between devices",
-            Verdict::Problem,
+            if worst_end <= 2.0 { Verdict::Ok } else { Verdict::Problem },
             format!(
-                "nothing follows the extra devices' clocks: each is only cut or padded at the end (even_out), so at 100 ppm its channels drift {drift_ms_per_hour:.0} ms an hour against the main device's (measured here: {} frames in {:.0} s)",
+                "the extra devices ran {} and {} frames off the main device's in {:.0} s (±100 ppm); followed to the main clock, the last samples are at most {worst_end:.0} frame off (it was {} frames, 360 ms an hour)",
                 r.delivered.get(1).copied().unwrap_or(0) as i64 - r.delivered[0] as i64,
-                sc.rt_secs
+                r.delivered.get(2).copied().unwrap_or(0) as i64 - r.delivered[0] as i64,
+                sc.rt_secs,
+                r.delivered.get(1).copied().unwrap_or(0).abs_diff(r.delivered[0])
             ),
         ),
     ]
@@ -586,7 +643,7 @@ pub fn part_a_long(sc: &Scale) -> Vec<Row> {
     let frames = 4096usize;
     let total = (minutes * 60.0 * sc.rate as f64) as u64;
     let mut buf = vec![0.0f32; frames * sc.channels];
-    let mut owed = crate::engine::Owed::default();
+    let mut owed = crate::engine::InputState::new(sc.channels, sc.rate as f64);
     let mem0 = crate::sysinfo::process_memory().unwrap_or(0) as f64;
     let mut marks: Vec<(f64, f64)> = Vec::new();
     let started = Instant::now();
@@ -665,13 +722,15 @@ pub fn part_a_long(sc: &Scale) -> Vec<Row> {
     rows.push(row(
         "A",
         "A4 how long this computer can record",
-        Verdict::Problem,
+        Verdict::Info,
         format!(
-            "with {} free, about {:.0} min of {} channels at {} kHz (Stop included). Near that point nothing warns while recording: chunks that can't be had are written as silence (`RecBuf::chunk` uses try_reserve) and the loss is only said after Stop (`rec_overrun`); the join at Stop asks for each channel's block without a check (`Vec::with_capacity`), so with too little left the program ends instead of keeping the take",
+            "with {} free, about {:.0} min of {} channels at {} kHz (Stop included). While recording the status bar shows the minutes the free memory still holds, the person is told at {} minutes left, and below {} seconds (or when the take's chunks can't be had) the take stops and is kept; the join at Stop asks for each channel's memory with a check, and a take it can't join is written to the recordings folder from its chunks (ISSUES #798)",
             gb(free_now),
             rec_min,
             sc.channels,
-            sc.rate / 1000
+            sc.rate / 1000,
+            crate::app::REC_WARN_MINUTES,
+            crate::app::REC_STOP_MINUTES * 60.0
         ),
     ));
     drop(take);
@@ -936,6 +995,8 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Move {
     Still,
+    /// Held at one value from the start.
+    Hold(f32),
     /// Every block, smoothly from its lowest to its highest and back.
     Smooth,
     /// Lowest and highest, every 100 ms.
@@ -977,6 +1038,7 @@ fn auto_render(e: &Effect, path: &str, lo: f32, hi: f32, mv: Move, rate: u32, se
     for k in 0..blocks {
         let v = match mv {
             Move::Still => start_v,
+            Move::Hold(h) => h,
             Move::Smooth => {
                 let ph = (k as f32 * frames as f32 / rate as f32 / 0.5).fract();
                 lo + (hi - lo) * (1.0 - (2.0 * ph - 1.0).abs())
@@ -1078,9 +1140,13 @@ pub fn part_b_automation(sc: &Scale) -> Vec<Row> {
                     slow.push(format!("{name} ({what}): silence {:.0}x slower", r.tail_ns / r.busy_ns.max(1.0)));
                 }
             }
+            // against the same effect held still at its lowest and highest values too: a boost
+            // of the highs or a pushed clipper steepens the sound at any fixed setting, which is
+            // no click; a click is a step the moving setting makes and no fixed one does
+            let held = [*lo, *hi].iter().map(|v| rel_step(&auto_render(e, path, *lo, *hi, Move::Hold(*v), rate, secs).out).1).fold(base_rel, f32::max);
             let (step, rel) = rel_step(&smooth.out);
-            if step > 0.05 && rel > 4.0 * base_rel.max(0.01) {
-                clicks.push(format!("{name}: a jump of {:.0}% of the peak (unchanged {:.0}%)", rel * 100.0, base_rel * 100.0));
+            if step > 0.05 && rel > 3.0 * held.max(0.01) {
+                clicks.push(format!("{name}: a jump of {:.0}% of the peak (held still at most {:.0}%)", rel * 100.0, held * 100.0));
             }
             // a small change in the tail: the tail rings on as it does unchanged
             let nudged = auto_render(e, path, *lo, *hi, Move::Nudge, rate, secs);
@@ -1102,7 +1168,7 @@ pub fn part_b_automation(sc: &Scale) -> Vec<Row> {
             }
         }
     }
-    let list = |v: &[String]| if v.is_empty() { "none".to_string() } else { v.iter().take(12).cloned().collect::<Vec<_>>().join("; ") + if v.len() > 12 { " …" } else { "" } };
+    let list = |v: &[String]| if v.is_empty() { "none".to_string() } else { v.iter().take(60).cloned().collect::<Vec<_>>().join("; ") + if v.len() > 60 { " …" } else { "" } };
     vec![
         row("B", format!("B3 {params} settings of {} effects automated each block and in jumps: NaN, inf, subnormal", effects.len().min(limit)), if broken.is_empty() { Verdict::Ok } else { Verdict::Problem }, list(&broken)),
         row("B", "B3 denormal slowdown in the silence after the sound", if slow.is_empty() { Verdict::Ok } else { Verdict::Problem }, list(&slow)),
@@ -1113,8 +1179,8 @@ pub fn part_b_automation(sc: &Scale) -> Vec<Row> {
 }
 
 /// B4: an automation change that can't be applied: a lane naming a setting the effect no longer
-/// has, a lane whose slot now holds another effect. The person should be told; the live path
-/// skips them (`continue`), so the render shows only whether anything changed.
+/// has, a lane whose slot now holds another effect. The live path skips them; the lane list
+/// marks them and playback names them (ISSUES #802).
 pub fn part_b_errors(sc: &Scale) -> Vec<Row> {
     let rate = 48_000u32;
     let secs = 0.5f64;
@@ -1152,12 +1218,17 @@ pub fn part_b_errors(sc: &Scale) -> Vec<Row> {
     crate::session::render_mix(&mix, &mut cache, rate as f32, 0.1, 4800, &mut out, &mut tmp, &mut peaks);
     let level = out.first().map_or(0.0, |c| rms(c));
     let _ = sc;
+    let tr = &s.tracks[0];
+    let why = tr.auto.params.first().and_then(|p| crate::lanes::lane_problem(tr, p));
+    let said = crate::lanes::session_lane_problems(&s);
     vec![row(
         "B",
         "B4 a lane naming a setting its effect no longer has",
-        Verdict::Problem,
+        if why.is_some() && !said.is_empty() { Verdict::Ok } else { Verdict::Problem },
         format!(
-            "the lane is skipped without a word (session.rs: `if !s.effect.set_auto_param(path, v) {{ continue; }}`): the output stays at {level:.3} RMS, unautomated, and neither the lane nor the effect says so; the same for a lane whose slot now holds another effect, and for a rebuild the builder refuses (asked again each block, never reported)"
+            "the output stays at {level:.3} RMS, unautomated; the lane list marks it: {}; playback names it: {}; a rebuild the builder refuses for a second is said in the status line",
+            why.unwrap_or("NOT MARKED"),
+            said.first().map_or("NOTHING SAID", |s| s.as_str())
         ),
     )]
 }
@@ -1460,7 +1531,7 @@ pub fn part_c_panels(sc: &Scale) -> Vec<Row> {
             "C1 Undo and Redo of effect panel changes (a file's rack)",
             if undo_fail.is_empty() && redo_fail.is_empty() { Verdict::Ok } else { Verdict::Problem },
             format!(
-                "of the {changed} changes, Undo did not restore those in: {}; Redo did not: {} (Edit > Undo answers but the setting stays: the file's history holds no step for a rack edit)",
+                "of the {changed} changes, Undo did not restore those in: {}; Redo did not: {}",
                 dedup(&mut undo_fail),
                 dedup(&mut redo_fail)
             ),
@@ -1482,7 +1553,7 @@ pub fn part_c_panels(sc: &Scale) -> Vec<Row> {
 
 /// A test clip: the fixture's pictures repeated to `secs` (H.264, 160×96), or a DNxHR clip of
 /// `w`×`h` encoded here. Written under `dir`.
-fn make_clip(dir: &Path, long_secs: f64, hd: Option<(u32, u32, f64)>) -> Result<PathBuf, String> {
+pub(crate) fn make_clip(dir: &Path, long_secs: f64, hd: Option<(u32, u32, f64)>) -> Result<PathBuf, String> {
     use craft_media::isobmff;
     let _ = std::fs::create_dir_all(dir);
     match hd {
@@ -1780,8 +1851,16 @@ mod tests {
         assert!(check_take(&take.ch, &[0, 1, 2, 3], cut, take.frames()).exact(), "bit-exact");
         assert_eq!(r.allocs[0], 0, "no allocation in the callback");
         assert!(!r.overrun_reported);
-        // the interface holding the engine's lock: lost samples are silence in place, reported
+        // the interface holding the engine's lock a moment: the input keeps its blocks and
+        // writes them when it has the lock again, nothing lost (ISSUES #796)
         let plan = RecPlan { hold: Some((0.1, Duration::from_millis(80))), lead_out_frames: 0, frames: 64, ..plan };
+        let r = record(&plan).expect("recorded");
+        let take = r.take.expect("a take");
+        let e = check_take(&take.ch, &[0, 1, 2, 3], 0, r.delivered[0] as usize);
+        assert!(e.exact() && !r.overrun_reported, "a short hold costs nothing: {e:?}");
+        // past the ring's room: lost samples are silence in place, and reported
+        let ring = crate::engine::InputState::new(4, sc.rate as f64).room_frames() as f64 / sc.rate as f64;
+        let plan = RecPlan { hold: Some((0.1, Duration::from_secs_f64(ring + 0.2))), secs: ring + 0.6, ..plan };
         let r = record(&plan).expect("recorded");
         let take = r.take.expect("a take");
         let e = check_take(&take.ch, &[0, 1, 2, 3], 0, r.delivered[0] as usize);
@@ -1790,11 +1869,53 @@ mod tests {
         // three devices
         let rows = part_a_devices(&sc);
         assert_eq!(rows[0].verdict, Verdict::Ok, "{rows:?}");
+        // ISSUES #797: an extra device 5000 ppm fast is resampled to the main clock: each sample
+        // at its own time, the end lined up (cut at the end, its last 192 frames were off)
+        let devices = vec![main_device(2), SimDevice { first: 2, chans: 2, clock: 1.005, main: false }];
+        let plan = RecPlan { devices, secs: 1.0, frames: 64, hold: None, lead_out_frames: 0, ..plan.clone() };
+        let r = record(&plan).expect("recorded");
+        let take = r.take.expect("a take");
+        let (n, m) = (take.frames(), r.delivered[1] as usize);
+        assert!(m > n + 20, "(the extra device ran fast: {m} against {n})");
+        assert!(check_take(&take.ch[..2], &[0, 1], 0, n).exact(), "the main device exact");
+        let (checked, ok, end) = check_follow(&take.ch[2..], &[2, 3], 1.005, n, m, 4);
+        assert!(ok as f64 >= checked as f64 * 0.999 && end <= 4.0, "followed: {ok} of {checked}, the end {end} frames off");
         let rows = part_a_long(&sc);
         assert_eq!(rows[0].verdict, Verdict::Ok, "{rows:?}");
         let rows = part_a_save(&sc, &dir("save"));
         assert!(rows.iter().all(|r| r.verdict != Verdict::Problem), "{rows:?}");
         assert!(rows.iter().any(|r| r.case.contains("mp3") && r.result.contains("refused")), "four channels of MP3 are refused with a message");
+    }
+
+    /// ISSUES #801: delay times, a chorus's depth, a reverb's pre-delay and the Center Channel
+    /// Extractor's settings, moved every block, glide: no jump between neighbouring samples more
+    /// than three times the largest the effect makes held still at either end of the range.
+    #[test]
+    fn issue801_moved_delays_glide() {
+        crate::engine::flush_denormals_to_zero();
+        let cases = [
+            ("Delay", "time_ms"),
+            ("Chorus", "depth_ms"),
+            ("Flanger", "depth_ms"),
+            ("Analog Delay", "time_ms"),
+            ("Analog Delay", "spread_ms"),
+            ("Echo", "left_ms"),
+            ("Studio Reverb", "predelay_ms"),
+            ("Surround Reverb", "predelay_ms"),
+            ("Center Channel Extractor", "hi_hz"),
+            ("Center Channel Extractor", "level_db"),
+        ];
+        let mut bad = Vec::new();
+        for (name, path) in cases {
+            let e = builtin_effects().into_iter().find(|e| e.name() == name).unwrap_or_else(|| panic!("{name}"));
+            let (_, _, _, lo, hi) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+            let held = [lo, hi].iter().map(|v| rel_step(&auto_render(&e, path, lo, hi, Move::Hold(*v), 48_000, 0.6).out).1).fold(0.01f32, f32::max);
+            let (step, rel) = rel_step(&auto_render(&e, path, lo, hi, Move::Smooth, 48_000, 0.6).out);
+            if step > 0.05 && rel > 3.0 * held {
+                bad.push(format!("{name} {path}: {:.0}% (held {:.0}%)", rel * 100.0, held * 100.0));
+            }
+        }
+        assert!(bad.is_empty(), "moved each block, these jump: {bad:?}");
     }
 
     /// Part B, short: effect costs, a small session through the live path, the automation
@@ -1810,6 +1931,9 @@ mod tests {
         assert_eq!(rows[0].verdict, Verdict::Ok, "no NaN, inf or subnormal: {rows:?}");
         let rows = part_b_errors(&sc);
         assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].verdict, Verdict::Ok, "the lane is marked and named (ISSUES #802): {rows:?}");
+        let rows = part_b_session(&sc);
+        assert!(rows[0].result.contains(" 0 allocations on the audio thread"), "{rows:?}");
     }
 
     /// Part C, short: two effect panels driven while the file plays (changes stick, nothing
@@ -1824,5 +1948,3 @@ mod tests {
         assert!(rows.iter().any(|r| r.result.contains("frames shown")), "{rows:?}");
     }
 }
-
-

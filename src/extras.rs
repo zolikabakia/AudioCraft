@@ -93,6 +93,14 @@ pub struct BatchRun {
     pub done: Receiver<String>,
 }
 
+/// A recording's memory watch (ISSUES #798).
+#[derive(Default, Clone, Copy)]
+pub struct RecMemory {
+    pub asked: Option<std::time::Instant>,
+    pub minutes_left: Option<f64>,
+    pub warned: bool,
+}
+
 /// What Stretch and Pitch's preview pieces were made from: (file id, audio version, selection).
 pub type StretchSource = (u64, u64, Option<(f64, f64)>);
 
@@ -123,6 +131,11 @@ pub struct Extras {
     /// Record was pressed: recording starts with Play.
     pub record_ready: bool,
     pub live: LiveTake,
+    /// The take's memory watch (ISSUES #798): when free memory was last asked, the minutes of
+    /// recording it still holds, and whether the person was warned this take.
+    pub rec_mem: RecMemory,
+    /// This playback was told that an automated effect's rebuilds are refused (ISSUES #802).
+    pub build_refusal_said: bool,
     pub speech_job: Option<(u64, Receiver<Result<AudioData, String>>)>,
     pub speech_result: Option<(u64, Arc<AudioData>)>,
     /// What to do when the running speech job finishes: 1 preview, 2 insert.
@@ -303,6 +316,8 @@ impl Default for Extras {
             video_lead: 0.0,
             files_cols: [190.0, 60.0, 78.0, 84.0, 30.0, 40.0],
             record_ready: false,
+            rec_mem: RecMemory::default(),
+            build_refusal_said: false,
             live: LiveTake::default(),
             speech_job: None,
             speech_result: None,

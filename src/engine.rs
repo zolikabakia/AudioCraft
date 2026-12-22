@@ -1047,29 +1047,97 @@ pub(crate) struct Owed {
     pub take: Option<u64>,
 }
 
-pub(crate) fn lock_for_input<'a>(
+pub(crate) fn lock_for_input<'a, T>(
     shared: &'a Mutex<Shared>,
-    frames: usize,
+    data: &[T],
+    chans: usize,
     rate: f64,
     first: usize,
-    chans: usize,
-    owed: &mut Owed,
+    st: &mut InputState,
     out_block_us: u64,
-) -> Option<std::sync::MutexGuard<'a, Shared>> {
+) -> Option<std::sync::MutexGuard<'a, Shared>>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    let frames = data.len() / chans.max(1);
+    let arrived = std::time::Instant::now();
     let Some(mut s) = lock_within(shared, input_wait(frames, rate, out_block_us)) else {
-        owed.frames = owed.frames.saturating_add(frames);
+        // kept for the next block that has the lock, in order; past the ring's room (or once
+        // something was owed, so nothing jumps ahead of that silence) owed as silence. Another
+        // device's callback holding the lock for a moment no longer costs a block (ISSUES #796)
+        if st.owed.frames == 0 && st.held + data.len() <= st.ring.capacity() {
+            for v in data {
+                st.ring.push_back(<f32 as cpal::FromSample<T>>::from_sample_(*v));
+            }
+            st.held += data.len();
+        } else {
+            st.owed.frames = st.owed.frames.saturating_add(frames);
+        }
         return None;
     };
-    // what was missed goes into the take only if that take was already recording: blocks
+    // what was kept or missed goes into the take only if that take was already recording: blocks
     // missed with nothing recording (or into another take) never start a new take with
     // silence (ISSUES.md #367)
     let now = s.recording.then(|| s.rec.id());
-    if owed.frames > 0 && now.is_some() && now == owed.take {
-        s.rec.owe(first, chans, owed.frames);
+    if now.is_some() && now == st.owed.take {
+        let n = st.ring_chans.max(1);
+        let mut c = 0usize;
+        for v in st.ring.drain(..) {
+            s.rec.push(first + c, v);
+            c = (c + 1) % n;
+        }
+        if st.owed.frames > 0 {
+            s.rec.owe(first, chans, st.owed.frames);
+        }
     }
-    owed.frames = 0;
-    owed.take = now;
+    st.ring.clear();
+    st.held = 0;
+    st.owed.frames = 0;
+    st.owed.take = now;
+    // the device's count once this block is in, against the time the block came: its clock
+    // (ISSUES #797)
+    if now.is_some() {
+        let after = s.rec.len_of(first) + frames;
+        s.rec.note_block(first, arrived, after, rate);
+    }
     Some(s)
+}
+
+/// One input device's callback state: the blocks it could not hand to the take yet (the engine's
+/// lock not had in time: another device's callback, the render or the interface held it), kept
+/// in order in a ring made with the stream, and what found no room there (owed as silence).
+pub(crate) struct InputState {
+    pub owed: Owed,
+    ring: std::collections::VecDeque<f32>,
+    /// Samples in the ring (never past its capacity, so a push never allocates).
+    held: usize,
+    ring_chans: usize,
+}
+
+impl InputState {
+    /// The most memory a device's ring holds (16 MB: a third of a second of 64 channels at 192
+    /// kHz, seconds of a stereo input).
+    pub const RING_BYTES: usize = 16 << 20;
+
+    /// The state for a device of `chans` channels at `rate`: room for half a second, at most
+    /// `RING_BYTES`. Made where the stream is built, never in its callback.
+    pub fn new(chans: usize, rate: f64) -> InputState {
+        let chans = chans.max(1);
+        let half = (rate.max(1.0) * 0.5) as usize * chans;
+        InputState::with_room(chans, half.min(InputState::RING_BYTES / 4) / chans)
+    }
+
+    /// How many frames the ring keeps.
+    pub fn room_frames(&self) -> usize {
+        self.ring.capacity() / self.ring_chans.max(1)
+    }
+
+    /// A state whose ring holds `frames` frames (the tests make small ones).
+    pub fn with_room(chans: usize, frames: usize) -> InputState {
+        let chans = chans.max(1);
+        InputState { owed: Owed::default(), ring: std::collections::VecDeque::with_capacity(frames * chans), held: 0, ring_chans: chans }
+    }
 }
 
 /// The channel count a device stream is split by: never 0, since a driver reporting no
@@ -1288,6 +1356,76 @@ pub struct RecBuf {
     ahead: usize,
     /// Samples were lost (written as silence) because no chunk was ready.
     pub overrun: bool,
+    /// Each input device's frame count against the time its blocks arrived, fitted as they
+    /// come (made beforehand, never grown here): how fast each extra device's clock ran against
+    /// the main one's (`follow_clocks`, ISSUES #797).
+    fits: Vec<ClockFit>,
+    /// When the take began (the fits' time zero).
+    t0: Option<std::time::Instant>,
+}
+
+/// The most input devices whose clocks a take follows.
+const MAX_FITS: usize = 32;
+
+/// One input device's frame count `y` (the first of its channels, missed frames included)
+/// against the time `t` its block arrived (seconds from the take's start), fitted by least
+/// squares as the blocks come (Welford's sums: no list kept, nothing allocated). A block can
+/// arrive late (the system was busy) but never early, so of each `FIT_WINDOW` of blocks only the
+/// least late one goes into the fit: a burst of late blocks (a thread starting, a busy moment)
+/// leaned a fit of every block 2 ppm off. Counts sampled at another device's blocks drift
+/// against its block grid instead (ISSUES #797: 6-11 ppm off over 10 s).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ClockFit {
+    pub first: usize,
+    /// The window being looked at: its first count and its least late block (t, y, lateness).
+    win_from: f64,
+    best: Option<(f64, f64, f64)>,
+    n: f64,
+    mt: f64,
+    my: f64,
+    ctt: f64,
+    cty: f64,
+    cyy: f64,
+}
+
+/// Seconds of blocks of which the least late one is fitted (see `ClockFit`).
+const FIT_WINDOW: f64 = 0.1;
+
+impl ClockFit {
+    /// A block arrived at `t` leaving the count at `y`, on a device of `rate` frames a second.
+    fn block(&mut self, t: f64, y: f64, rate: f64) {
+        let late = t - y / rate.max(1.0);
+        if self.best.is_none_or(|b| late < b.2) {
+            self.best = Some((t, y, late));
+        }
+        if y - self.win_from >= FIT_WINDOW * rate
+            && let Some((bt, by, _)) = self.best.take()
+        {
+            self.add(bt, by);
+            self.win_from = y;
+        }
+    }
+
+    fn add(&mut self, t: f64, y: f64) {
+        self.n += 1.0;
+        let dt = t - self.mt;
+        let dy = y - self.my;
+        self.mt += dt / self.n;
+        self.my += dy / self.n;
+        self.ctt += dt * (t - self.mt);
+        self.cty += dt * (y - self.my);
+        self.cyy += dy * (y - self.my);
+    }
+
+    /// Frames a second and the standard error of that, once six windows are in.
+    pub fn rate(&self) -> Option<(f64, f64)> {
+        if self.n < 6.0 || self.ctt <= 0.0 {
+            return None;
+        }
+        let b = self.cty / self.ctt;
+        let rss = (self.cyy - b * self.cty).max(0.0);
+        Some((b, (rss / (self.n - 2.0) / self.ctt).sqrt()))
+    }
 }
 
 #[derive(Default)]
@@ -1319,7 +1457,10 @@ impl RecBuf {
             pool: vec![],
             ahead,
             overrun: false,
+            fits: Vec::new(),
+            t0: Some(std::time::Instant::now()),
         };
+        r.fits.try_reserve_exact(MAX_FITS).ok()?;
         let want = r.chunks_wanted();
         for _ in 0..want {
             r.pool.push(RecBuf::chunk()?);
@@ -1419,6 +1560,31 @@ impl RecBuf {
         }
     }
 
+    /// A block of the device whose channels start at `first` arrived at `at` and leaves its
+    /// count at `frames` (from its input callback, holding the lock: never allocates; past
+    /// `MAX_FITS` devices nothing is noted).
+    pub fn note_block(&mut self, first: usize, at: std::time::Instant, frames: usize, rate: f64) {
+        let t0 = *self.t0.get_or_insert(at);
+        let t = at.saturating_duration_since(t0).as_secs_f64();
+        if let Some(f) = self.fits.iter_mut().find(|f| f.first == first) {
+            f.block(t, frames as f64, rate);
+        } else if self.fits.len() < self.fits.capacity() {
+            let mut f = ClockFit { first, ..Default::default() };
+            f.block(t, frames as f64, rate);
+            self.fits.push(f);
+        }
+    }
+
+    /// Each input device's fit (see `note_block`).
+    pub fn clock_fits(&self) -> &[ClockFit] {
+        &self.fits
+    }
+
+    /// Frames in channel `c` so far: stored, then owed as silence.
+    pub fn len_of(&self, c: usize) -> usize {
+        self.chans.get(c).map_or(0, |ch| ch.len())
+    }
+
     /// Append one sample to channel `c` (from an input callback: never allocates). Samples that
     /// found no room before are written first, as silence.
     pub fn push(&mut self, c: usize, v: f32) {
@@ -1458,21 +1624,128 @@ impl RecBuf {
     }
 
     /// The take as plain channels: everything stored, then the silence still owed (so every
-    /// channel is as long as the time it recorded).
-    pub fn take(self) -> Vec<Vec<f32>> {
-        self.chans
-            .into_iter()
-            .map(|c| {
-                let n = c.chunks.len();
-                let mut out = Vec::with_capacity(n.saturating_sub(1) * REC_CHUNK + c.fill + c.missed);
-                for (i, k) in c.chunks.iter().enumerate() {
-                    let len = if i + 1 == n { c.fill } else { REC_CHUNK };
-                    out.extend_from_slice(&k[..len.min(k.len())]);
+    /// channel is as long as the time it recorded). Channel by channel, each one's chunks given
+    /// back as soon as it is joined (the copy costs one channel more, not a second take); a
+    /// channel whose memory can't be had stops the join and every sample is kept as it is, to be
+    /// written to a file (`Unjoined`, ISSUES #798: the join asked unchecked, and with too little
+    /// memory left the program ended instead of keeping the take).
+    pub fn take(self) -> Result<Vec<Vec<f32>>, Unjoined> {
+        let mut joined: Vec<Vec<f32>> = Vec::new();
+        let mut rest = self.chans.into_iter();
+        if joined.try_reserve_exact(rest.len()).is_err() {
+            return Err(Unjoined { joined, rest: rest.collect(), rate: 0, skip: 0 });
+        }
+        while let Some(c) = rest.next() {
+            let n = c.chunks.len();
+            let mut out: Vec<f32> = Vec::new();
+            #[cfg(test)]
+            let refused = JOIN_REFUSED_AT_TEST.with(|r| r.get()) == Some(joined.len());
+            #[cfg(not(test))]
+            let refused = false;
+            if refused || out.try_reserve_exact(c.len()).is_err() {
+                let mut left = vec![c];
+                left.extend(rest);
+                return Err(Unjoined { joined, rest: left, rate: 0, skip: 0 });
+            }
+            for (i, k) in c.chunks.iter().enumerate() {
+                let len = if i + 1 == n { c.fill } else { REC_CHUNK };
+                out.extend_from_slice(&k[..len.min(k.len())]);
+            }
+            out.resize(out.len() + c.missed, 0.0);
+            joined.push(out);
+        }
+        Ok(joined)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the channel whose join "finds no memory" on this thread (ISSUES #798).
+    pub static JOIN_REFUSED_AT_TEST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+impl RecChannel {
+    /// Samples in this channel: stored, then owed as silence.
+    fn len(&self) -> usize {
+        let n = self.chunks.len();
+        n.saturating_sub(1) * REC_CHUNK + if n == 0 { 0 } else { self.fill } + self.missed
+    }
+
+    /// Sample `i` (silence past what was stored).
+    fn at(&self, i: usize) -> f32 {
+        let n = self.chunks.len();
+        let stored = n.saturating_sub(1) * REC_CHUNK + if n == 0 { 0 } else { self.fill };
+        if i >= stored {
+            return 0.0;
+        }
+        self.chunks.get(i / REC_CHUNK).and_then(|k| k.get(i % REC_CHUNK)).copied().unwrap_or(0.0)
+    }
+}
+
+/// A take whose join at Stop found no memory: the channels joined so far and the rest still in
+/// their chunks, every sample kept. `write_wav` streams it to a file with no copy of the take
+/// (ISSUES #798).
+pub struct Unjoined {
+    joined: Vec<Vec<f32>>,
+    rest: Vec<RecChannel>,
+    /// The take's rate and the frames recorded before the timeline moved (`cut_lead`), set by
+    /// `stop_recording_checked`.
+    pub rate: u32,
+    skip: usize,
+}
+
+impl std::fmt::Debug for Unjoined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Unjoined({} channels, {} frames)", self.channels(), self.frames())
+    }
+}
+
+impl Unjoined {
+    pub fn channels(&self) -> usize {
+        self.joined.len() + self.rest.len()
+    }
+
+    /// Frames the file will hold (the longest channel, less the lead cut).
+    pub fn frames(&self) -> usize {
+        let a = self.joined.iter().map(|c| c.len()).max().unwrap_or(0);
+        let b = self.rest.iter().map(|c| c.len()).max().unwrap_or(0);
+        a.max(b).saturating_sub(self.skip)
+    }
+
+    fn sample(&self, c: usize, i: usize) -> f32 {
+        match self.joined.get(c) {
+            Some(v) => v.get(i).copied().unwrap_or(0.0),
+            None => self.rest.get(c - self.joined.len()).map(|r| r.at(i)).unwrap_or(0.0),
+        }
+    }
+
+    /// Write the take as a 32-bit float WAV (RF64 past 4 GB) at `path`, sample by sample through
+    /// a small buffer; the frames written. A file left half written is removed.
+    pub fn write_wav(&self, path: &std::path::Path) -> Result<usize, String> {
+        use std::io::Write;
+        let chs = u16::try_from(self.channels()).map_err(|_| "too many channels for a WAV file".to_string())?;
+        let n = self.frames();
+        let head = craft_audio::wav_float_header(self.rate, chs, n as u64).map_err(|e| e.to_string())?;
+        let write = || -> std::io::Result<()> {
+            let f = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+            w.write_all(&head)?;
+            for i in self.skip..self.skip + n {
+                for c in 0..usize::from(chs) {
+                    w.write_all(&self.sample(c, i).to_le_bytes())?;
                 }
-                out.resize(out.len() + c.missed, 0.0);
-                out
-            })
-            .collect()
+            }
+            w.into_inner().map_err(|e| e.into_error())?.sync_all()
+        };
+        match write() {
+            Ok(()) => Ok(n),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    let _ = std::fs::remove_file(path);
+                }
+                Err(e.to_string())
+            }
+        }
     }
 }
 
@@ -1487,6 +1760,66 @@ pub fn cut_lead(rec: &mut [Vec<f32>], wait: usize, out_rate: u32, rec_rate: u32)
     for c in rec.iter_mut() {
         c.drain(..k.min(c.len()));
     }
+}
+
+/// The extra input devices' channels (`extra`: first channel and count of each) brought to the
+/// main device's clock: each device's frames a second are fitted to its blocks' arrival times
+/// (`fits`, see `ClockFit`), an extra device's rate against the main one's is the ratio, and a
+/// device whose drift over the take comes to more than 2 frames (and is clear of the fits'
+/// scatter) has its channels resampled to that rate, sample `i` of the take from its own sample
+/// `i × rate`. Cut or padded at the end only, a device drifted through the take: 360 ms an hour at
+/// 100 ppm (ISSUES #797). Devices on one clock (word clock) are left to `even_out`.
+pub fn follow_clocks(rec: &mut [Vec<f32>], extra: &[(usize, usize)], fits: &[ClockFit]) {
+    let Some(n) = rec.first().map(|c| c.len()) else {
+        return;
+    };
+    let Some((main, main_se)) = fits.iter().find(|f| f.first == 0).and_then(|f| f.rate()) else {
+        return;
+    };
+    if main <= 0.0 {
+        return;
+    }
+    for &(first, count) in extra {
+        let Some((own, own_se)) = fits.iter().find(|f| f.first == first).and_then(|f| f.rate()) else {
+            continue;
+        };
+        let rate = own / main;
+        let stderr = rate * ((own_se / own.max(1e-9)).powi(2) + (main_se / main).powi(2)).sqrt();
+        if !rate.is_finite() || (rate - 1.0).abs() <= 4.0 * stderr || (rate - 1.0).abs() * n as f64 <= 2.0 || !(0.9..1.1).contains(&rate) {
+            continue;
+        }
+        for c in rec.iter_mut().skip(first).take(count) {
+            if let Some(r) = resample_to(c, n, rate) {
+                *c = r;
+            }
+        }
+    }
+}
+
+/// `n` samples of `x` read at `step` of its samples a sample (4-point Catmull-Rom between them;
+/// past its end, silence); None when the memory for it can't be had (the channel is then left to
+/// be cut or padded).
+fn resample_to(x: &[f32], n: usize, step: f64) -> Option<Vec<f32>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(n).ok()?;
+    let m = x.len();
+    if m == 0 || n == 0 {
+        return Some(out);
+    }
+    let at = |i: isize| x[i.clamp(0, m as isize - 1) as usize];
+    for i in 0..n {
+        let p = i as f64 * step;
+        // a hair past the last sample (the fit's last digits) holds it; further on is silence
+        if p > (m - 1) as f64 + 0.5 {
+            out.push(0.0);
+            continue;
+        }
+        let k = p.floor() as isize;
+        let t = (p - k as f64) as f32;
+        let (a, b, c, d) = (at(k - 1), at(k), at(k + 1), at(k + 2));
+        out.push(b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a))));
+    }
+    Some(out)
 }
 
 /// Gives every channel of a take the first channel's length: cut, or padded with silence.
@@ -2176,20 +2509,23 @@ pub(crate) fn spawn_pool_helper(shared: Arc<Mutex<Shared>>, number: u64) -> bool
 
 impl Engine {
     /// Keep a recording's chunk pool filled (call every frame while recording): the chunks
-    /// are made outside the engine lock, then handed in.
-    pub fn top_up_recording(&self) {
+    /// are made outside the engine lock, then handed in. False when the memory for them can't be
+    /// had (the take is about to turn into silence: the app stops it, ISSUES #798).
+    pub fn top_up_recording(&self) -> bool {
         let want = {
             let s = self.lock();
             if !s.recording {
-                return;
+                return true;
             }
             s.rec.chunks_wanted()
         };
         if want == 0 {
-            return;
+            return true;
         }
         let chunks: Vec<Box<[f32]>> = (0..want).map_while(|_| RecBuf::chunk()).collect();
+        let short = chunks.len() < want;
         self.lock().rec.give(chunks);
+        !short
     }
 
     fn open_input(&mut self) -> Result<(), String> {
@@ -2302,8 +2638,8 @@ impl Engine {
         let era = lost.token();
         let chans = device_channels(config.channels);
         let rate = config.sample_rate.max(1) as f64;
-        // frames of blocks given up on (the lock not had in time), owed to the take
-        let mut owed = Owed::default();
+        // blocks the lock was not had for in time, kept for the take (ISSUES #796), or owed
+        let mut owed = InputState::new(chans, rate);
         let out_block = self.out_block_us.clone();
         device
             .build_input_stream(
@@ -2337,8 +2673,8 @@ impl Engine {
         let chans = config.channels.max(1) as usize;
         let wake = self.wake.clone();
         let rate = config.sample_rate.max(1) as f64;
-        // frames of blocks given up on (the lock not had in time), owed to the take
-        let mut owed = Owed::default();
+        // blocks the lock was not had for in time, kept for the take (ISSUES #796), or owed
+        let mut owed = InputState::new(chans, rate);
         let out_block = self.out_block_us.clone();
         device
             .build_input_stream(
@@ -2361,13 +2697,13 @@ impl Engine {
 /// What an extra input device's callback does with a block (`build_extra_in`): the take's
 /// channels `first..first + chans` and their meters. A function of its own, so the stress test
 /// drives the very code the callback runs with a simulated device (`stress`).
-pub(crate) fn extra_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, first: usize, owed: &mut Owed, out_block_us: u64)
+pub(crate) fn extra_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, first: usize, owed: &mut InputState, out_block_us: u64)
 where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
 {
     // never waits on the interface longer than the block lasts (REVIEW item 2)
-    let Some(mut s) = lock_for_input(shared, data.len() / chans, rate, first, chans, owed, out_block_us) else {
+    let Some(mut s) = lock_for_input(shared, data, chans, rate, first, owed, out_block_us) else {
         return;
     };
     if s.in_peaks.len() < first + chans {
@@ -2393,13 +2729,13 @@ where
 /// What the main input device's callback does with a block (`build_in`): the take, the meters
 /// and the input monitor. A function of its own, so the stress test drives the very code the
 /// callback runs with a simulated device (`stress`).
-pub(crate) fn main_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, owed: &mut Owed, out_block_us: u64, wake: &std::sync::atomic::AtomicBool)
+pub(crate) fn main_input_block<T>(shared: &Mutex<Shared>, data: &[T], chans: usize, rate: f64, owed: &mut InputState, out_block_us: u64, wake: &std::sync::atomic::AtomicBool)
 where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
 {
     // never waits on the interface longer than the block lasts (REVIEW item 2)
-    let Some(mut s) = lock_for_input(shared, data.len() / chans, rate, 0, chans, owed, out_block_us) else {
+    let Some(mut s) = lock_for_input(shared, data, chans, rate, 0, owed, out_block_us) else {
         return;
     };
     let mut pk = [0.0f32; 2];
@@ -2458,6 +2794,12 @@ impl Engine {
     /// Stop capturing and return the take. The input stays open; the app closes it when no
     /// track is armed or monitored any more.
     pub fn stop_recording(&mut self) -> Option<AudioData> {
+        self.stop_recording_checked().and_then(|r| r.ok())
+    }
+
+    /// `stop_recording`, with a take too large to join in the memory left given back as it is
+    /// (`Unjoined`: the app writes it to a file and says so, ISSUES #798).
+    pub fn stop_recording_checked(&mut self) -> Option<Result<AudioData, Unjoined>> {
         let mut s = self.lock();
         if !s.recording {
             return None;
@@ -2467,16 +2809,26 @@ impl Engine {
         s.rec_overrun = buf.overrun;
         let rate = s.rec_rate;
         let (wait, out_rate) = (std::mem::take(&mut s.rec_wait), s.out_rate);
+        let extra = s.extra_in.clone();
         // the take is joined outside the engine lock: the audio callbacks never wait on a copy of
         // a long recording (REVIEW item 183)
         drop(s);
-        let mut rec = buf.take();
-        // the extra devices run on clocks of their own: their channels take the main device's
-        // length (cut, or padded with silence)
+        let fits = buf.clock_fits().to_vec();
+        let mut rec = match buf.take() {
+            Ok(rec) => rec,
+            Err(mut kept) => {
+                kept.rate = rate;
+                kept.skip = if out_rate == 0 { 0 } else { (wait as f64 * rate as f64 / out_rate as f64).round() as usize };
+                return if kept.frames() == 0 { None } else { Some(Err(kept)) };
+            }
+        };
+        // the extra devices run on clocks of their own: their channels follow the main device's
+        // clock (ISSUES #797), then any frame or two left over is cut or padded
+        follow_clocks(&mut rec, &extra, &fits);
         even_out(&mut rec);
         cut_lead(&mut rec, wait, out_rate, rate);
         let d = AudioData { rate, ch: rec };
-        if d.frames() == 0 { None } else { Some(d) }
+        if d.frames() == 0 { None } else { Some(Ok(d)) }
     }
 }
 
@@ -2669,25 +3021,27 @@ mod multichannel_tests {
     #[test]
     fn an_input_block_never_waits_long_and_the_take_keeps_its_timing() {
         // ISSUES.md #2: an input block whose lock is held too long is given up on in about the
-        // block's time; the next block writes it into the take as silence
+        // block's time; with no room left to keep it, the next block writes it into the take as
+        // silence (the ring here holds 100 frames, the block is 480)
+        let blk = |n: usize, v: f32| vec![v; n * 2];
         let m = Mutex::new(Shared::new());
         {
             let mut s = m.lock().unwrap();
             s.rec = RecBuf::new(2, 48000).expect("a take");
             s.recording = true;
         }
-        let mut owed = Owed::default();
+        let mut owed = InputState::with_room(2, 100);
         // the input has had the lock once while this take records
-        drop(lock_for_input(&m, 0, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+        drop(lock_for_input(&m, &blk(0, 0.0), 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
         let held = m.lock().unwrap();
         let t = std::time::Instant::now();
-        assert!(lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed, 0).is_none(), "given up on");
+        assert!(lock_for_input(&m, &blk(480, 0.5), 2, 48000.0, 0, &mut owed, 0).is_none(), "given up on");
         assert!(t.elapsed() < std::time::Duration::from_millis(200), "waited {:?}", t.elapsed());
-        assert_eq!(owed.frames, 480);
+        assert_eq!(owed.owed.frames, 480);
         drop(held);
         {
-            let mut s = lock_for_input(&m, 480, 48000.0, 0, 2, &mut owed, 0).expect("the lock");
-            assert_eq!(owed.frames, 0, "paid");
+            let mut s = lock_for_input(&m, &blk(480, 0.5), 2, 48000.0, 0, &mut owed, 0).expect("the lock");
+            assert_eq!(owed.owed.frames, 0, "paid");
             for i in 0..10 {
                 s.rec.push(0, 1.0 + i as f32);
                 s.rec.push(1, -1.0);
@@ -2695,54 +3049,99 @@ mod multichannel_tests {
         }
         let mut s = m.lock().unwrap();
         assert!(s.rec.overrun, "the take says it lost samples");
-        let ch = std::mem::take(&mut s.rec).take();
+        let ch = std::mem::take(&mut s.rec).take().expect("joined");
         assert_eq!(ch[0].len(), 490, "the missed block is silence, the timing kept");
         assert_eq!(ch[1].len(), 490);
         assert!(ch[0][..480].iter().all(|v| *v == 0.0));
         assert_eq!(ch[0][480], 1.0);
-        // not recording: nothing owed to a take
+        // ISSUES #796: a block that fits the ring is kept and written in order, nothing lost
+        s.rec = RecBuf::new(2, 48000).expect("a take");
         drop(s);
-        m.lock().unwrap().recording = false;
+        let mut kept = InputState::with_room(2, 1000);
+        drop(lock_for_input(&m, &blk(0, 0.0), 2, 48000.0, 0, &mut kept, 0).expect("the lock"));
         let held = m.lock().unwrap();
-        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).is_none());
+        let interleaved: Vec<f32> = (0..64).flat_map(|i| [i as f32, -(i as f32)]).collect();
+        assert!(lock_for_input(&m, &interleaved, 2, 48000.0, 0, &mut kept, 0).is_none(), "given up on");
+        assert_eq!(kept.owed.frames, 0, "kept, not owed");
         drop(held);
-        assert!(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).is_some());
-        assert_eq!(owed.frames, 0);
+        drop(lock_for_input(&m, &blk(0, 0.0), 2, 48000.0, 0, &mut kept, 0).expect("the lock"));
+        let mut s = m.lock().unwrap();
+        assert!(!s.rec.overrun, "nothing lost");
+        let ch = std::mem::take(&mut s.rec).take().expect("joined");
+        assert_eq!(ch[0], (0..64).map(|i| i as f32).collect::<Vec<_>>(), "the kept block, in order");
+        assert_eq!(ch[1], (0..64).map(|i| -(i as f32)).collect::<Vec<_>>(), "on its own channel");
+        // not recording: nothing owed to a take
+        s.recording = false;
+        drop(s);
+        let held = m.lock().unwrap();
+        assert!(lock_for_input(&m, &blk(64, 0.5), 2, 48000.0, 0, &mut owed, 0).is_none());
+        drop(held);
+        assert!(lock_for_input(&m, &blk(64, 0.5), 2, 48000.0, 0, &mut owed, 0).is_some());
+        assert_eq!(owed.owed.frames, 0);
+    }
+
+    /// ISSUES #797: a device's clock is fitted to the least late block of each window, so a
+    /// burst of late blocks (a thread starting, a busy moment) leaves the rate where it is; a fit
+    /// of every block was 2 ppm off. 10 s of a 192 kHz device 100 ppm fast in 64-frame blocks,
+    /// its first 200 blocks 5 ms late and every 7th block a little late.
+    #[test]
+    fn a_device_clock_fit_ignores_late_blocks() {
+        let rate = 192_000.0 * 1.0001;
+        let mut f = ClockFit::default();
+        let blocks = (10.0 * rate / 64.0) as usize;
+        for k in 1..=blocks {
+            let y = (k * 64) as f64;
+            let mut t = y / rate;
+            if k <= 200 {
+                t += 0.005;
+            }
+            if k % 7 == 0 {
+                t += 40e-6;
+            }
+            f.block(t, y, 192_000.0);
+        }
+        let (got, se) = f.rate().expect("a rate");
+        let ppm = (got / rate - 1.0) * 1e6;
+        assert!(ppm.abs() < 0.05, "{got} frames a second against {rate}: {ppm:.3} ppm (stderr {se:.2e})");
     }
 
     #[test]
     fn blocks_missed_before_record_never_start_the_take_with_silence() {
         // ISSUES.md #367: blocks missed while nothing records are not written into the take
-        // that starts meanwhile; blocks missed during a take go into that take only
-        let m = Mutex::new(Shared::new());
-        let mut owed = Owed::default();
-        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
-        let held = m.lock().unwrap();
-        assert!(lock_for_input(&m, 512, 48000.0, 0, 2, &mut owed, 0).is_none());
-        drop(held);
-        {
+        // that starts meanwhile (neither as silence nor as kept samples); blocks missed during a
+        // take go into that take only
+        let blk = |n: usize| vec![0.25f32; n * 2];
+        for room in [100usize, 10_000] {
+            let m = Mutex::new(Shared::new());
+            let mut owed = InputState::with_room(2, room);
+            drop(lock_for_input(&m, &blk(64), 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
+            let held = m.lock().unwrap();
+            assert!(lock_for_input(&m, &blk(512), 2, 48000.0, 0, &mut owed, 0).is_none());
+            drop(held);
+            {
+                let mut s = m.lock().unwrap();
+                s.rec = RecBuf::new(2, 48000).expect("a take");
+                s.recording = true;
+            }
+            drop(lock_for_input(&m, &blk(64), 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
+            assert_eq!(owed.owed.frames, 0);
             let mut s = m.lock().unwrap();
-            s.rec = RecBuf::new(2, 48000).expect("a take");
-            s.recording = true;
+            let ch = std::mem::take(&mut s.rec).take().expect("joined");
+            assert!(ch[0].is_empty(), "the take starts with real input, not {} frames from before it (room {room})", ch[0].len());
+            assert!(!s.rec.overrun);
+            // a miss during take A, then take B is recording: nothing goes into B
+            s.rec = RecBuf::new(2, 48000).expect("take A");
+            drop(s);
+            drop(lock_for_input(&m, &blk(64), 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
+            let held = m.lock().unwrap();
+            assert!(lock_for_input(&m, &blk(256), 2, 48000.0, 0, &mut owed, 0).is_none());
+            drop(held);
+            m.lock().unwrap().rec = RecBuf::new(2, 48000).expect("take B");
+            drop(lock_for_input(&m, &blk(64), 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
+            let mut s = m.lock().unwrap();
+            let ch = std::mem::take(&mut s.rec).take().expect("joined");
+            assert!(ch[0].is_empty(), "take B gets nothing of take A's miss (room {room})");
         }
-        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
-        assert_eq!(owed.frames, 0);
-        let mut s = m.lock().unwrap();
-        let ch = std::mem::take(&mut s.rec).take();
-        assert!(ch[0].is_empty(), "the take starts with real input, not {} frames of silence", ch[0].len());
-        assert!(!s.rec.overrun);
-        // a miss during take A, then take B is recording: nothing goes into B
-        s.rec = RecBuf::new(2, 48000).expect("take A");
-        drop(s);
-        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
-        let held = m.lock().unwrap();
-        assert!(lock_for_input(&m, 256, 48000.0, 0, 2, &mut owed, 0).is_none());
-        drop(held);
-        m.lock().unwrap().rec = RecBuf::new(2, 48000).expect("take B");
-        drop(lock_for_input(&m, 64, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
-        let mut s = m.lock().unwrap();
-        let ch = std::mem::take(&mut s.rec).take();
-        assert!(ch[0].is_empty(), "take B gets nothing of take A's miss");
     }
 
     #[test]
@@ -2784,7 +3183,7 @@ mod multichannel_tests {
         assert_eq!(allocs, 0, "the pushes asked for memory (REVIEW item 178)");
         assert!(!r.overrun);
         assert_eq!(caps, r.chans.iter().map(|c| c.chunks.capacity()).collect::<Vec<_>>(), "no list grew");
-        let ch = r.take();
+        let ch = r.take().expect("joined");
         assert_eq!(ch[0].len(), n);
         assert_eq!(ch[0][REC_CHUNK], REC_CHUNK as f32, "in order across a chunk boundary");
         assert_eq!(ch[1][n - 1], -((n - 1) as f32));
@@ -2809,7 +3208,7 @@ mod multichannel_tests {
             r.push(0, 7.0);
             r.push(1, 7.0);
         }
-        let ch = r.take();
+        let ch = r.take().expect("joined");
         assert_eq!(ch[0].len(), n + 10, "the full length: the gap is silence");
         assert_eq!(ch[0].len(), ch[1].len(), "channels aligned");
         assert_eq!(ch[0][cap], 0.0, "silence where input was lost");
@@ -2820,7 +3219,7 @@ mod multichannel_tests {
         for _ in 0..cap + 5 {
             r.push(0, 1.0);
         }
-        assert_eq!(r.take()[0].len(), cap + 5);
+        assert_eq!(r.take().expect("joined")[0].len(), cap + 5);
     }
 
     #[test]
@@ -2842,7 +3241,7 @@ mod multichannel_tests {
                 r.push(c, 1.0);
             }
         }
-        let ch = r.take();
+        let ch = r.take().expect("joined");
         let n = cap + 10 * REC_CHUNK + 50;
         assert!(ch.iter().all(|c| c.len() == n), "every channel at full length: {:?}", ch.iter().map(|c| c.len()).collect::<Vec<_>>());
     }

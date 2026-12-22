@@ -931,13 +931,24 @@ impl PhaseCorrection {
 }
 
 impl Processor for PhaseCorrection {
+    /// Its only setting is how far it searches: the same, nothing to take over, and what it
+    /// learned and is fading through stays (replaced, it started over and made its buffers on
+    /// the audio thread; ISSUES #800).
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        fresh.as_any().downcast_ref::<PhaseCorrection>().is_some_and(|f| f.max == self.max)
+    }
     fn prepare(&mut self, _channels: usize) {
         // the history (8192 frames kept, a block on top) and the lag search's buffers, made
         // by one search over silence here (ISSUES.md #641)
+        // the history at the length a search reads while playing (8192 frames, as silence), so
+        // the transforms planned here are the ones playing uses: planned for another length,
+        // the first search planned again on the audio thread (ISSUES #800)
         for h in self.hist.iter_mut() {
             h.reserve(8192 + 8192);
+            h.clear();
+            h.resize(8192, 0.0);
         }
-        let z = vec![0.0f32; 8192 + 8192];
+        let z = vec![0.0f32; 8192];
         let _ = Self::best_lag_with(&z, &z, self.max, &mut self.lag_scratch);
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {

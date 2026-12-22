@@ -2183,6 +2183,9 @@ pub fn sample_at(d: &AudioData, ch: usize, t: f64) -> f32 {
 /// Per-track chain cache kept by the renderer between blocks.
 #[derive(Default)]
 pub struct ChainCache {
+    /// Live playback: worker threads that render tracks beside the audio thread (made by
+    /// `sync` on the interface thread; ISSUES #799). None renders every track here.
+    pub(crate) pool: Option<LivePool>,
     pub chains: Vec<(Vec<EffectSlot>, Chain)>,
     /// The Master track's effects.
     pub master: (Vec<EffectSlot>, Chain),
@@ -2443,6 +2446,11 @@ impl ChainCache {
     }
 
     pub fn sync(&mut self, mix: &Mix, rate: f32) {
+        // live playback of more than one track: the workers that render tracks beside the audio
+        // thread, made here on the interface thread, once (ISSUES #799)
+        if self.route_direct && self.pool.is_none() && mix.tracks.len() > 1 {
+            self.pool = LivePool::new(crate::par::threads().saturating_sub(1).min(LivePool::MAX_WORKERS));
+        }
         if (self.rate - rate).abs() > 0.5 {
             self.chains.clear();
             // clip chains too: one kept with an unchanged rack played at the old rate (REVIEW 44)
@@ -2618,10 +2626,45 @@ pub fn render_mix(
     sigs.resize_with(mix.tracks.len(), || None);
     let parallel = cache.parallel && crate::par::threads() > 1 && plain.len() > 1;
     if !parallel {
-        // live playback: one track after another with the cache's own chains and buffers,
-        // nothing gathered into lists (REVIEW item 24)
+        // live playback: the tracks the pool may render (no plug-ins, no clip effects) on its
+        // workers and this thread together (ISSUES #799); the rest one after another here, with
+        // the cache's own chains and buffers, nothing gathered into lists (REVIEW item 24)
+        let mut par = std::mem::take(&mut rs.par);
+        par.clear();
+        if cache.pool.is_some() {
+            par.extend(plain.iter().copied().filter(|&ti| {
+                let plugins = cache.chains.get(ti).is_some_and(|(r, _)| r.iter().any(|s| matches!(s.effect, crate::dsp::Effect::Plugin { .. } | crate::dsp::Effect::Imported { .. })));
+                let clip_fx = mix.tracks[ti].clips.iter().any(|c| cache.clips.contains_key(&c.id));
+                !plugins && !clip_fx
+            }));
+        }
+        let pooled = par.len() >= 2;
+        if pooled && let Some(pool) = cache.pool.as_ref() {
+            let ctx = BlockCtx {
+                mix,
+                rate,
+                t0,
+                n,
+                lead_own: (lead_own.as_ptr(), lead_own.len()),
+                lead_after: (lead_after.as_ptr(), lead_after.len()),
+                tracks: (par.as_ptr(), par.len()),
+                chains: (cache.chains.as_mut_ptr(), cache.chains.len()),
+                bufs: (bufs.as_mut_ptr(), bufs.len()),
+                slot_of: (slot_of.as_ptr(), slot_of.len()),
+                sigs: (sigs.as_mut_ptr(), sigs.len()),
+                live: cache.route_direct,
+                wrap: cache.loop_range,
+            };
+            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
+            pool.render(ctx, &mut scratch);
+            cache.cbuf = scratch.cbuf;
+            cache.dry = scratch.dry;
+        }
         let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
         for &ti in plain.iter() {
+            if pooled && par.contains(&ti) {
+                continue;
+            }
             let slot = slot_of[ti];
             let chain = cache.chains.get_mut(ti);
             let sig = track_signal(mix, ti, rate, t0, n, lead_own, lead_after, chain, &mut cache.clips, &mut scratch, &mut bufs[slot], None);
@@ -2629,6 +2672,7 @@ pub fn render_mix(
         }
         cache.cbuf = scratch.cbuf;
         cache.dry = scratch.dry;
+        rs.par = par;
     } else {
         // each plain track's chains, apart from every other track's
         let mut chains: Vec<Option<&mut (Vec<EffectSlot>, Chain)>> = cache.chains.iter_mut().map(Some).collect();
@@ -2885,6 +2929,8 @@ struct RenderLists {
     busses: Vec<usize>,
     slot_of: Vec<usize>,
     sigs: Vec<Option<TrackSignal>>,
+    /// The tracks of this block the live pool may render (no plug-ins, no clip effects).
+    par: Vec<usize>,
 }
 
 /// A short stereo delay line (delay compensation between a track's output and its send). Its
@@ -2977,6 +3023,240 @@ impl Delay {
             let v = self.buf[(self.w + n - k) % n];
             v.0 != 0.0 || v.1 != 0.0
         })
+    }
+}
+
+/// One block's work for the live pool: what `track_signal` needs, as pointers into the audio
+/// thread's own lists (each track touches only its own chain, buffer and signal).
+#[derive(Clone, Copy)]
+pub(crate) struct BlockCtx {
+    mix: *const Mix,
+    rate: f32,
+    t0: f64,
+    n: usize,
+    lead_own: (*const usize, usize),
+    lead_after: (*const usize, usize),
+    tracks: (*const usize, usize),
+    chains: (*mut (Vec<EffectSlot>, Chain), usize),
+    bufs: (*mut Vec<Vec<f32>>, usize),
+    slot_of: (*const usize, usize),
+    sigs: (*mut Option<TrackSignal>, usize),
+    live: bool,
+    wrap: Option<(f64, f64)>,
+}
+
+impl BlockCtx {
+    const EMPTY: BlockCtx = BlockCtx {
+        mix: std::ptr::null(),
+        rate: 0.0,
+        t0: 0.0,
+        n: 0,
+        lead_own: (std::ptr::null(), 0),
+        lead_after: (std::ptr::null(), 0),
+        tracks: (std::ptr::null(), 0),
+        chains: (std::ptr::null_mut(), 0),
+        bufs: (std::ptr::null_mut(), 0),
+        slot_of: (std::ptr::null(), 0),
+        sigs: (std::ptr::null_mut(), 0),
+        live: true,
+        wrap: None,
+    };
+
+    /// Render the block's `k`th pooled track.
+    ///
+    /// # Safety
+    /// Only while the audio thread is inside `LivePool::render` for this context (its lists
+    /// alive and not touched elsewhere), and for a `k` no other thread claimed (the claim in
+    /// `LivePool::claim`): each track's chain, buffer and signal are its own.
+    unsafe fn render_one(&self, k: usize, scratch: &mut Scratch, clips: &mut std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)>) {
+        // SAFETY: see the function's contract; every index is checked against its list's length
+        unsafe {
+            let tracks = std::slice::from_raw_parts(self.tracks.0, self.tracks.1);
+            let slot_of = std::slice::from_raw_parts(self.slot_of.0, self.slot_of.1);
+            let (Some(&ti), mix) = (tracks.get(k), &*self.mix) else { return };
+            let Some(&slot) = slot_of.get(ti) else { return };
+            if slot >= self.bufs.1 || ti >= self.sigs.1 {
+                return;
+            }
+            let chain = if ti < self.chains.1 { Some(&mut *self.chains.0.add(ti)) } else { None };
+            let buf = &mut *self.bufs.0.add(slot);
+            scratch.live = self.live;
+            scratch.wrap = self.wrap;
+            let lo = std::slice::from_raw_parts(self.lead_own.0, self.lead_own.1);
+            let la = std::slice::from_raw_parts(self.lead_after.0, self.lead_after.1);
+            let sig = track_signal(mix, ti, self.rate, self.t0, self.n, lo, la, chain, clips, scratch, buf, None);
+            *self.sigs.0.add(ti) = Some(sig);
+        }
+    }
+}
+
+/// The live pool's shared state: the block being rendered and who works on it.
+struct PoolInner {
+    /// Generation (24 bits), track count (20 bits) and the next track to claim (20 bits): one
+    /// word, so a claim never mixes up two blocks.
+    job: std::sync::atomic::AtomicU64,
+    /// Workers between "may claim" and "done with this block's claims".
+    busy: std::sync::atomic::AtomicUsize,
+    quit: std::sync::atomic::AtomicBool,
+    ctx: std::cell::UnsafeCell<BlockCtx>,
+    /// Tracks the workers rendered (the tests look).
+    by_workers: std::sync::atomic::AtomicUsize,
+}
+
+// SAFETY: `ctx` is written only by the audio thread before it publishes a generation in `job`,
+// and read only by a worker that claimed a track of that generation, while the audio thread
+// waits for `busy` to fall to 0 before the block (and its lists) ends.
+unsafe impl Sync for PoolInner {}
+// SAFETY: as above; the raw pointers in `ctx` are only followed under that protocol.
+unsafe impl Send for PoolInner {}
+
+/// Worker threads that render tracks beside the audio thread during live playback, made once on
+/// the interface thread: a 64-track session with effects took four times its time on one thread
+/// (ISSUES #799). Per block nothing is allocated and no thread started: the audio thread
+/// publishes the block, wakes the workers, claims tracks with them, and waits only for tracks
+/// a worker already claimed.
+pub(crate) struct LivePool {
+    inner: Arc<PoolInner>,
+    workers: Vec<std::thread::Thread>,
+}
+
+impl LivePool {
+    pub const MAX_WORKERS: usize = 15;
+
+    /// A pool of `workers` threads; None for none (or when the system gives none).
+    pub fn new(workers: usize) -> Option<LivePool> {
+        if workers == 0 {
+            return None;
+        }
+        let inner = Arc::new(PoolInner {
+            job: std::sync::atomic::AtomicU64::new(0),
+            busy: std::sync::atomic::AtomicUsize::new(0),
+            quit: std::sync::atomic::AtomicBool::new(false),
+            ctx: std::cell::UnsafeCell::new(BlockCtx::EMPTY),
+            by_workers: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let mut threads = Vec::new();
+        for i in 0..workers {
+            let inner = inner.clone();
+            let spawned = std::thread::Builder::new().name(format!("audiocraft-track-{i}")).spawn(move || LivePool::work(&inner));
+            if let Ok(h) = spawned {
+                threads.push(h.thread().clone());
+            }
+        }
+        (!threads.is_empty()).then_some(LivePool { inner, workers: threads })
+    }
+
+    fn unpack(v: u64) -> (u64, usize, usize) {
+        (v >> 40, ((v >> 20) & 0xF_FFFF) as usize, (v & 0xF_FFFF) as usize)
+    }
+
+    /// Claim the next track of generation `g`: its index, or None when none is left (or another
+    /// block began).
+    fn claim(inner: &PoolInner, g: u64) -> Option<usize> {
+        use std::sync::atomic::Ordering::SeqCst;
+        loop {
+            let v = inner.job.load(SeqCst);
+            let (era, count, next) = LivePool::unpack(v);
+            if era != g || next >= count {
+                return None;
+            }
+            if inner.job.compare_exchange(v, v + 1, SeqCst, SeqCst).is_ok() {
+                return Some(next);
+            }
+        }
+    }
+
+    fn work(inner: &PoolInner) {
+        use std::sync::atomic::Ordering::SeqCst;
+        crate::engine::flush_denormals_to_zero();
+        raise_priority();
+        let mut scratch = Scratch::default();
+        let mut clips = std::collections::HashMap::new();
+        let mut seen = 0u64;
+        let mut idle = 0u32;
+        loop {
+            if inner.quit.load(SeqCst) {
+                return;
+            }
+            let g = inner.job.load(SeqCst) >> 40;
+            if g == seen {
+                // a short spin, then sleep until the next block wakes it
+                idle += 1;
+                if idle < 2000 {
+                    std::hint::spin_loop();
+                } else {
+                    std::thread::park_timeout(std::time::Duration::from_millis(50));
+                }
+                continue;
+            }
+            idle = 0;
+            inner.busy.fetch_add(1, SeqCst);
+            while let Some(k) = LivePool::claim(inner, g) {
+                // SAFETY: claimed for generation `g`, whose block the audio thread holds open
+                // until `busy` is 0 again (see `PoolInner`)
+                unsafe {
+                    let ctx = *inner.ctx.get();
+                    ctx.render_one(k, &mut scratch, &mut clips);
+                }
+                inner.by_workers.fetch_add(1, SeqCst);
+            }
+            inner.busy.fetch_sub(1, SeqCst);
+            seen = g;
+        }
+    }
+
+    /// Render the block's pooled tracks (`ctx.tracks`) with the workers; returns when every
+    /// one is done.
+    fn render(&self, ctx: BlockCtx, scratch: &mut Scratch) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let count = ctx.tracks.1.min(0xF_FFFF);
+        // SAFETY: no worker reads `ctx` now: the last block ended with `busy` at 0, and a worker
+        // reads it only after claiming a track of the generation published below
+        unsafe {
+            *self.inner.ctx.get() = ctx;
+        }
+        let g = ((self.inner.job.load(SeqCst) >> 40) + 1) & 0xFF_FFFF;
+        let g = if g == 0 { 1 } else { g };
+        self.inner.job.store((g << 40) | ((count as u64) << 20), SeqCst);
+        for w in &self.workers {
+            w.unpark();
+        }
+        let mut clips = std::collections::HashMap::new();
+        while let Some(k) = LivePool::claim(&self.inner, g) {
+            // SAFETY: this thread published the block and claimed track `k` of it
+            unsafe { ctx.render_one(k, scratch, &mut clips) };
+        }
+        while self.inner.busy.load(SeqCst) != 0 {
+            std::hint::spin_loop();
+        }
+    }
+
+    /// Tracks the workers rendered so far (the tests look).
+    #[cfg(test)]
+    pub fn by_workers(&self) -> usize {
+        self.inner.by_workers.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Drop for LivePool {
+    fn drop(&mut self) {
+        self.inner.quit.store(true, std::sync::atomic::Ordering::SeqCst);
+        for w in &self.workers {
+            w.unpark();
+        }
+    }
+}
+
+/// The live pool's workers run at the audio thread's urgency where the system allows (Windows):
+/// a worker put aside mid-track holds the block up.
+fn raise_priority() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+        // SAFETY: plain calls on this thread's own pseudo-handle; failure leaves it as it was
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        }
     }
 }
 

@@ -3902,11 +3902,11 @@ impl Effect {
                 mix,
             } => Box::new(DelayFx {
                 len: ((time_ms / 1000.0) * rate).max(1.0) as usize,
-                room: line_room(rate, 5.0),
+                room: line_room(rate, 5.0) + 2,
                 fb: feedback,
                 mix,
+                k: glide_coef(rate),
                 lines: vec![],
-                pos: 0,
             }),
             Effect::Reverb {
                 room,
@@ -4618,6 +4618,15 @@ pub type LiveEditor = (Box<dyn soundcraft_dsp::PluginEditor>, Option<Box<dyn sou
 pub struct EffectBuilder {
     jobs: std::sync::mpsc::SyncSender<BuildJob>,
     done: std::sync::Mutex<std::sync::mpsc::Receiver<Built>>,
+    /// Since when (ms on `clock_ms`, 0 for none) every rebuild asked of it was refused (its
+    /// queue full): an automated effect is held meanwhile (ISSUES #802).
+    refused_since: std::sync::atomic::AtomicU64,
+    /// To the dropper: a thread of its own that frees what the audio thread hands over, so a
+    /// free never waits behind builds.
+    drops: std::sync::mpsc::SyncSender<Dropped>,
+    /// For tests: the builder waits while this is set (its queue then fills).
+    #[cfg(test)]
+    hold: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A processor the builder made: the instance it is for, its settings, and the processor.
@@ -4646,9 +4655,18 @@ fn next_build_seq() -> u64 {
 
 enum BuildJob {
     Build(BuildTag, Effect),
-    Drop(Box<dyn Processor>),
-    DropEffect(Effect),
 }
+
+/// What the audio thread hands over to be freed (`drop_later`, `drop_effect_later`).
+enum Dropped {
+    Proc(#[allow(dead_code)] Box<dyn Processor>),
+    Effect(#[allow(dead_code)] Effect),
+}
+
+/// Room in the dropper's queue: frees went into the build queue, which a session of 64 tracks
+/// with lanes moving kept full of build requests, so every processor an answer replaced was
+/// freed on the audio thread (ISSUES #799/#800: 13,131 allocations in 750 blocks).
+const DROP_QUEUE: usize = 4096;
 
 static BUILDER: std::sync::OnceLock<Option<EffectBuilder>> = std::sync::OnceLock::new();
 
@@ -4663,10 +4681,27 @@ fn spawn_builder() -> Option<EffectBuilder> {
     // bounded: its slots are made here, so taking a built processor on the audio thread
     // never frees a block of the channel (REVIEW item 295); the builder waits when full
     let (done_tx, done) = std::sync::mpsc::sync_channel(256);
+    let (drops, dropped) = std::sync::mpsc::sync_channel::<Dropped>(DROP_QUEUE);
+    std::thread::Builder::new()
+        .name("audiocraft-effect-dropper".into())
+        .spawn(move || {
+            for d in dropped {
+                drop(d);
+            }
+        })
+        .ok()?;
+    #[cfg(test)]
+    let hold = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(test)]
+    let held = hold.clone();
     std::thread::Builder::new()
         .name("audiocraft-effect-builder".into())
         .spawn(move || {
             for job in rx {
+                #[cfg(test)]
+                while held.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
                 match job {
                     BuildJob::Build(tag, e) => {
                         // the reserve's copy, made here: never on the audio thread (#765)
@@ -4681,13 +4716,18 @@ fn spawn_builder() -> Option<EffectBuilder> {
                             return;
                         }
                     }
-                    BuildJob::Drop(p) => drop(p),
-                    BuildJob::DropEffect(e) => drop(e),
                 }
             }
         })
         .ok()
-        .map(|_| EffectBuilder { jobs, done: std::sync::Mutex::new(done) })
+        .map(|_| EffectBuilder {
+            jobs,
+            done: std::sync::Mutex::new(done),
+            refused_since: std::sync::atomic::AtomicU64::new(0),
+            drops,
+            #[cfg(test)]
+            hold,
+        })
 }
 
 #[cfg(test)]
@@ -4696,6 +4736,8 @@ thread_local! {
     static OWN_BUILDER: std::cell::Cell<Option<&'static EffectBuilder>> = const { std::cell::Cell::new(None) };
     /// For tests: the time a rebuild's answer is waited for on this thread (see `LOST_AFTER`).
     pub static LOST_AFTER_TEST: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+    /// For tests: rebuilds asked on this thread find the builder's queue full (ISSUES #802).
+    pub static BUILD_REFUSED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// For tests: requests made on this thread go to a builder of its own, and only this thread
@@ -4721,34 +4763,86 @@ fn effect_builder() -> Option<&'static EffectBuilder> {
 /// Ask for a processor of `e` (sent as it is, not copied); the effect comes back when the
 /// builder isn't running or is full.
 fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
+    use std::sync::atomic::Ordering::Relaxed;
     let Some(b) = effect_builder() else { return Err(e) };
-    match b.jobs.try_send(BuildJob::Build(tag, e)) {
-        Ok(()) => Ok(()),
-        Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) => match j {
-            BuildJob::Build(_, e) => Err(e),
-            _ => Ok(()),
-        },
+    let job = BuildJob::Build(tag, e);
+    #[cfg(test)]
+    let sent = if BUILD_REFUSED_TEST.with(|c| c.get()) { Err(std::sync::mpsc::TrySendError::Full(job)) } else { b.jobs.try_send(job) };
+    #[cfg(not(test))]
+    let sent = b.jobs.try_send(job);
+    match sent {
+        Ok(()) => {
+            b.refused_since.store(0, Relaxed);
+            Ok(())
+        }
+        Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) => {
+            // the first refusal of a run is noted (the interface says so after a second)
+            let _ = b.refused_since.compare_exchange(0, clock_ms().max(1), Relaxed, Relaxed);
+            let BuildJob::Build(_, e) = j;
+            Err(e)
+        }
     }
 }
 
-/// Hand an effect's settings over to be freed off the audio thread (freed here if the builder
-/// is not running or full).
+/// Milliseconds since the program's first look at this clock (no allocation: the audio thread
+/// calls it).
+fn clock_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// A new playback watches for refused rebuilds anew (the last one's are no news).
+pub fn forget_build_refusals() {
+    if let Some(b) = effect_builder() {
+        b.refused_since.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How long every rebuild asked of the effect builder has been refused (its queue full): an
+/// automated effect's lane is held that long (ISSUES #802). None while it takes them.
+pub fn builds_refused_for() -> Option<std::time::Duration> {
+    let since = effect_builder()?.refused_since.load(std::sync::atomic::Ordering::Relaxed);
+    (since != 0).then(|| std::time::Duration::from_millis(clock_ms().saturating_sub(since)))
+}
+
+/// Hand an effect's settings over to be freed off the audio thread, by the dropper (freed here
+/// if the builder is not running or the dropper's queue is full).
 pub fn drop_effect_later(e: Effect) {
     if let Some(b) = effect_builder()
-        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.jobs.try_send(BuildJob::DropEffect(e))
+        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Effect(e))
     {
         drop(j);
     }
 }
 
-/// Hand a processor over to be dropped off the audio thread (dropped here if the builder is
-/// not running or full).
+/// Hand a processor over to be dropped off the audio thread, by the dropper (dropped here if the
+/// builder is not running or the dropper's queue is full).
 pub fn drop_later(p: Box<dyn Processor>) {
     if let Some(b) = effect_builder()
-        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.jobs.try_send(BuildJob::Drop(p))
+        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Proc(p))
     {
         drop(j);
     }
+}
+
+/// For tests: this thread's builder waits (`on`) or goes on, so its queue can be filled.
+#[cfg(test)]
+pub fn hold_builder(on: bool) {
+    if let Some(b) = effect_builder() {
+        b.hold.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// For tests: fill this thread's builder's queue with requests (true once it refuses one).
+#[cfg(test)]
+pub fn fill_build_queue() -> bool {
+    for _ in 0..10_000 {
+        let tag = BuildTag { uid: u64::MAX, rate: 48000.0, seq: next_build_seq(), refill: false };
+        if send_build(tag, Effect::Amplify { gain_db: 0.0 }).is_err() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Every processor built since the last call, with its instance and settings.
@@ -5014,7 +5108,8 @@ impl Chain {
         } else {
             drop_effect_later(old);
         }
-        if self.procs[i].0.retune(fresh.as_ref()) {
+        let mut fresh = fresh;
+        if self.procs[i].0.retune_mut(fresh.as_mut()) {
             Ok(fresh)
         } else {
             // a new plug-in instance plays from here: open editors look again. Raised only in
@@ -5160,6 +5255,16 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
             return false;
         };
+        // one build out at a time for any effect, not one a block: a lane moving each block asked
+        // for a processor a block, the builder fell behind (a reverb takes a while to make), its
+        // queue filled, and what it could not take was freed here, on the audio thread (ISSUES
+        // #800). Refused, the lane asks again next block, so the newest settings follow the answer
+        if !e.holds_lists()
+            && self.asked.get(i).is_some_and(|a| *a != 0)
+            && !self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= lost_after())
+        {
+            return false;
+        }
         let mut spare = self.spares.get_mut(i).and_then(|x| x.take());
         // no spare while a build is out: wait for its answer (it brings the copy back) rather
         // than copying the effect here on every block (ISSUES.md #352); asked again next block.
@@ -5449,9 +5554,13 @@ impl Chain {
 /// Lets a processor be recognised by its concrete type (for [`Processor::retune`]).
 pub trait AsAny {
     fn as_any(&self) -> &dyn std::any::Any;
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 impl<T: std::any::Any> AsAny for T {
     fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
 }
@@ -5482,6 +5591,11 @@ pub trait Processor: Send + AsAny {
     /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
     /// what makes automated effect settings glide: rebuilding on every change emptied a
     /// reverb, so it fell silent for as long as its settings moved. False = rebuild.
+    /// `retune` with the fresh processor lent mutably: what the playing one lets go of (an old
+    /// filter kernel) can go into it, and is freed with it off the audio thread (ISSUES #800).
+    fn retune_mut(&mut self, fresh: &mut dyn Processor) -> bool {
+        self.retune(fresh)
+    }
     fn retune(&mut self, _fresh: &dyn Processor) -> bool {
         false
     }
@@ -5677,21 +5791,89 @@ pub(crate) fn line_room(rate: f32, secs: f32) -> usize {
     if n.is_finite() { (n as usize).clamp(1, 1 << 24) } else { 1 }
 }
 
-/// A delay line `len` long with room to grow to `room` without allocating.
-pub(crate) fn line_with_room(len: usize, room: usize) -> Vec<f32> {
-    let mut v = Vec::with_capacity(room.max(len));
-    v.resize(len, 0.0);
-    v
+/// How fast a delay time, a pre-delay or a level follows a new value: about 30 ms. Moved by
+/// automation each block, these jumped and clicked (ISSUES #801).
+pub(crate) fn glide_coef(rate: f32) -> f32 {
+    1.0 - (-1.0 / (0.03 * rate.max(1.0))).exp()
+}
+
+/// `now` a step toward `target` (`glide_coef`), never more than `most` (a delay read head moving
+/// at most one sample a sample: its pitch between none and an octave up, never a jump).
+#[inline]
+pub(crate) fn glide(now: &mut f32, target: f32, k: f32, most: f32) {
+    *now += ((target - *now) * k).clamp(-most, most);
+}
+
+/// `line` read `d` samples (between samples, linearly) behind position `w`. At a whole `d` it
+/// reads exactly that sample.
+#[inline]
+pub(crate) fn read_behind(line: &[f32], w: usize, d: f32) -> f32 {
+    let len = line.len();
+    if len == 0 {
+        return 0.0;
+    }
+    let p = (w as f64 - d as f64).rem_euclid(len as f64);
+    let i0 = (p as usize).min(len - 1);
+    let f = (p - i0 as f64) as f32;
+    let a = line[i0];
+    if f == 0.0 {
+        return a;
+    }
+    a * (1.0 - f) + line[(i0 + 1) % len] * f
+}
+
+/// A delay line whose delay glides to a new length instead of jumping (ISSUES #801): the line
+/// keeps all its room, and the read head follows the delay asked for (`set`) smoothly, reading
+/// between samples. A delay held still reads exactly what a line of that length did.
+pub(crate) struct GlideLine {
+    buf: Vec<f32>,
+    w: usize,
+    now: f32,
+    target: f32,
+}
+
+impl GlideLine {
+    /// A line with `room` samples (made here, never in the audio callback), at `delay`.
+    pub fn new(room: usize, delay: usize) -> GlideLine {
+        let len = room.max(delay + 2).max(4);
+        let d = (delay as f32).clamp(1.0, (len - 2) as f32);
+        GlideLine { buf: vec![0.0; len], w: 0, now: d, target: d }
+    }
+
+    /// Glide to `delay` samples (held inside the line).
+    pub fn set(&mut self, delay: usize) {
+        self.target = (delay as f32).clamp(1.0, (self.buf.len() - 2) as f32);
+    }
+
+    /// This step's delayed sample (read before this step's `write`).
+    #[inline]
+    pub fn read(&mut self, k: f32) -> f32 {
+        if self.now != self.target {
+            glide(&mut self.now, self.target, k, 1.0);
+            if (self.now - self.target).abs() < 1e-3 {
+                self.now = self.target;
+            }
+        }
+        read_behind(&self.buf, self.w, self.now)
+    }
+
+    #[inline]
+    pub fn write(&mut self, v: f32) {
+        self.buf[self.w] = v;
+        self.w = (self.w + 1) % self.buf.len();
+    }
 }
 
 struct DelayFx {
     len: usize,
-    /// How long the lines may grow without allocating (see `line_room`).
+    /// How long the lines are (see `line_room`): the longest time, so a new time glides within
+    /// them (ISSUES #801).
     room: usize,
     fb: f32,
     mix: f32,
-    lines: Vec<Vec<f32>>,
-    pos: usize,
+    /// `glide_coef` at its rate.
+    k: f32,
+    lines: Vec<GlideLine>,
 }
 impl Processor for DelayFx {
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
@@ -5700,37 +5882,31 @@ impl Processor for DelayFx {
         };
         self.fb = f.fb;
         self.mix = f.mix;
-        if f.len != self.len {
-            // a new delay time: the line grows or shrinks, what it holds keeps playing
-            self.len = f.len.max(1);
-            for l in self.lines.iter_mut() {
-                l.resize(self.len, 0.0);
-            }
-            self.pos %= self.len;
+        // a new delay time glides there: what the line holds keeps playing, no jump (#801)
+        self.len = f.len.max(1);
+        for l in self.lines.iter_mut() {
+            l.set(self.len);
         }
         true
     }
     fn prepare(&mut self, channels: usize) {
         while self.lines.len() < channels {
-            self.lines.push(line_with_room(self.len, self.room));
+            self.lines.push(GlideLine::new(self.room, self.len));
         }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         while self.lines.len() < buf.len() {
-            self.lines.push(line_with_room(self.len, self.room));
+            self.lines.push(GlideLine::new(self.room, self.len));
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        let mut pos = self.pos;
         for i in 0..n {
             for (c, line) in buf.iter_mut().zip(self.lines.iter_mut()) {
-                let d = line[pos];
+                let d = line.read(self.k);
                 let x = c[i];
-                line[pos] = flush_denormal(x + d * self.fb);
+                line.write(flush_denormal(x + d * self.fb));
                 c[i] = x + d * self.mix;
             }
-            pos = (pos + 1) % self.len;
         }
-        self.pos = pos;
     }
 }
 
@@ -5855,19 +6031,35 @@ struct ModDelay {
     lfo_hz: f32,
     base: f32,
     depth: f32,
+    /// The delay and the sweep's depth playing now: they glide to `base` and `depth` (moved,
+    /// they jumped and clicked; ISSUES #801).
+    base_now: f32,
+    depth_now: f32,
+    k: f32,
     fb: f32,
     mix: f32,
     phase: f32,
+    /// A quarter second each, the longest sweep: the line keeps its length, so a new depth only
+    /// moves where it is read.
     lines: Vec<Vec<f32>>,
     pos: usize,
 }
 impl ModDelay {
+    /// The line's length: a quarter second (and the delay asked for, if longer).
+    fn room(&self) -> usize {
+        line_room(self.rate, 0.25).max((self.base + self.depth + 4.0) as usize + 1)
+    }
+
     fn new(rate: f32, lfo_hz: f32, base_ms: f32, depth_ms: f32, fb: f32, mix: f32) -> Self {
+        let (base, depth) = (base_ms / 1000.0 * rate, depth_ms / 1000.0 * rate);
         ModDelay {
             rate,
             lfo_hz,
-            base: base_ms / 1000.0 * rate,
-            depth: depth_ms / 1000.0 * rate,
+            base,
+            depth,
+            base_now: base,
+            depth_now: depth,
+            k: glide_coef(rate),
             fb,
             mix,
             phase: 0.0,
@@ -5885,44 +6077,38 @@ impl Processor for ModDelay {
             return false;
         }
         self.lfo_hz = f.lfo_hz;
+        // the delay and the depth glide to their new values (ISSUES #801)
         self.base = f.base;
         self.depth = f.depth;
         self.fb = f.fb;
         self.mix = f.mix;
-        // the line is sized for the deepest sweep; keep it in step with the new settings
-        let len = (self.base + self.depth + 4.0) as usize + 1;
-        for l in self.lines.iter_mut() {
-            l.resize(len, 0.0);
-        }
-        self.pos %= len.max(1);
         true
     }
     fn prepare(&mut self, channels: usize) {
-        let len = (self.base + self.depth + 4.0) as usize + 1;
-        let room = line_room(self.rate, 0.25);
+        let room = self.room();
         while self.lines.len() < channels {
-            self.lines.push(line_with_room(len, room));
+            self.lines.push(vec![0.0; room]);
         }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let len = (self.base + self.depth + 4.0) as usize + 1;
-        // room for a quarter second: chorus and flanger sweeps change the length within it
-        // (ISSUES.md #416)
-        let room = line_room(self.rate, 0.25);
+        // a quarter second: chorus and flanger sweeps move within it (ISSUES.md #416, #801)
+        let room = self.room();
         while self.lines.len() < buf.len() {
-            self.lines.push(line_with_room(len, room));
+            self.lines.push(vec![0.0; room]);
         }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         let inc = 2.0 * PI * self.lfo_hz / self.rate;
+        // the lines' own length (made at the room of their day): the position wraps at it
+        let len = self.lines.iter().map(|l| l.len()).min().unwrap_or(room).max(1);
+        self.pos %= len;
+        let most = (len as f32 - 2.0).max(1.0);
         for i in 0..n {
+            glide(&mut self.base_now, self.base, self.k, 1.0);
+            glide(&mut self.depth_now, self.depth, self.k, 1.0);
             for (ci, (c, line)) in buf.iter_mut().zip(self.lines.iter_mut()).enumerate() {
                 let ph = self.phase + ci as f32 * PI * 0.5;
-                let d = self.base + self.depth * (0.5 + 0.5 * ph.sin());
-                let rp = (self.pos as f32 - d).rem_euclid(len as f32);
-                let i0 = rp.floor() as usize % len;
-                let i1 = (i0 + 1) % len;
-                let fr = rp - rp.floor();
-                let delayed = line[i0] * (1.0 - fr) + line[i1] * fr;
+                let d = (self.base_now + self.depth_now * (0.5 + 0.5 * ph.sin())).min(most);
+                let delayed = read_behind(line, self.pos, d);
                 let x = c[i];
                 // flushed, so a fading feedback tail never runs on in denormals (ISSUES #418)
                 line[self.pos] = flush_denormal(x + delayed * self.fb);

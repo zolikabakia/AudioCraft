@@ -366,6 +366,9 @@ pub struct AudioFile {
     /// The markers each history step had (beside `history`), so Undo and Redo bring the
     /// markers back with the audio (REVIEW item 138).
     pub marker_hist: Vec<Vec<Marker>>,
+    /// The effects rack each history step had (beside `history`), so Undo and Redo take back a
+    /// setting changed in the Rack Effect window, an effect added or removed (ISSUES #803).
+    pub rack_hist: Vec<Vec<EffectSlot>>,
     /// The bit depth and float flag each history step had (beside `history`), so Undo after
     /// Convert Sample Type saves at the old depth again (ISSUES.md #426). Steps not listed keep
     /// the file's.
@@ -415,6 +418,8 @@ impl AudioFile {
         self.marker_hist.truncate(self.hist_pos + 1);
         self.history.push(("Edit Markers".to_string(), data));
         self.marker_hist.push(self.markers.clone());
+        self.rack_hist.truncate(self.hist_pos + 1);
+        self.rack_hist.resize(self.history.len(), self.rack.clone());
         self.note_fmt();
         self.hist_pos += 1;
         // the markers are kept in the file's metadata: the file differs from what is saved
@@ -431,10 +436,12 @@ impl AudioFile {
         }
         let data = self.data.clone();
         self.drop_saved_past_pos();
+        self.rack_hist.truncate(self.hist_pos + 1);
         self.history.truncate(self.hist_pos + 1);
         self.marker_hist.truncate(self.hist_pos + 1);
         self.history.push((label.to_string(), data));
         self.marker_hist.push(self.markers.clone());
+        self.rack_hist.resize(self.history.len(), self.rack.clone());
         self.note_fmt();
         self.hist_pos += 1;
         self.fresh_step = false;
@@ -556,6 +563,7 @@ impl AudioFile {
             fades: None,
             disk_id: Default::default(),
             marker_hist: vec![vec![]],
+            rack_hist: vec![vec![]],
             fmt_hist: vec![],
             // the markers it opens with (cue points, set just after) belong to its first step
             fresh_step: true,
@@ -569,7 +577,42 @@ impl AudioFile {
         f
     }
     pub fn dirty(&self) -> bool {
-        self.saved_pos != Some(self.hist_pos)
+        let Some(s) = self.saved_pos else { return true };
+        if s == self.hist_pos {
+            return false;
+        }
+        // a step that changed only what the file doesn't keep (the effects rack): the same audio,
+        // markers and format as the saved step leave it saved (ISSUES #803)
+        let fmt = |i: usize| self.fmt_hist.get(i).copied().unwrap_or((self.bits, self.float));
+        let same_audio = self.history.get(s).zip(self.history.get(self.hist_pos)).is_some_and(|(a, b)| Arc::ptr_eq(&a.1, &b.1));
+        !(same_audio && self.marker_hist.get(s) == self.marker_hist.get(self.hist_pos) && fmt(s) == fmt(self.hist_pos))
+    }
+
+    /// Keep the effects rack in the undo history: a change since the current step (a setting in
+    /// the Rack Effect window, an effect added, removed or moved) becomes a step of its own once
+    /// no mouse button is held, so a slider's drag is one step (ISSUES #803).
+    pub fn rack_catch_up(&mut self, pointer_down: bool) {
+        if self.importing || self.hist_pos >= self.history.len() {
+            return;
+        }
+        if self.rack_hist.len() != self.history.len() {
+            self.rack_hist = vec![self.rack.clone(); self.history.len()];
+            return;
+        }
+        if self.rack_hist.get(self.hist_pos) == Some(&self.rack) || pointer_down {
+            return;
+        }
+        // a step with the same audio (shared, not copied), markers and format, and the new rack
+        let data = self.data.clone();
+        self.drop_saved_past_pos();
+        self.history.truncate(self.hist_pos + 1);
+        self.marker_hist.truncate(self.hist_pos + 1);
+        self.rack_hist.truncate(self.hist_pos + 1);
+        self.history.push(("Effects Rack".to_string(), data));
+        self.marker_hist.push(self.markers.clone());
+        self.rack_hist.push(self.rack.clone());
+        self.note_fmt();
+        self.hist_pos += 1;
     }
     pub fn refresh_peaks(&mut self) {
         let p = Arc::as_ptr(&self.data) as usize;
@@ -666,6 +709,8 @@ impl AudioFile {
         self.history.push((label.to_string(), data.clone()));
         self.marker_hist.resize(self.history.len() - 1, self.markers.clone());
         self.marker_hist.push(self.markers.clone());
+        self.rack_hist.resize(self.history.len() - 1, self.rack.clone());
+        self.rack_hist.push(self.rack.clone());
         self.note_fmt();
         self.hist_pos += 1;
         self.fresh_step = true;
@@ -682,6 +727,9 @@ impl AudioFile {
             self.history.remove(0);
             if !self.marker_hist.is_empty() {
                 self.marker_hist.remove(0);
+            }
+            if !self.rack_hist.is_empty() {
+                self.rack_hist.remove(0);
             }
             if !self.fmt_hist.is_empty() {
                 self.fmt_hist.remove(0);
@@ -745,6 +793,12 @@ impl AudioFile {
             // the markers as they were at that step
             if let Some(m) = self.marker_hist.get(pos) {
                 self.markers = m.clone();
+            }
+            // and the effects rack (ISSUES #803)
+            if self.rack_hist.len() == self.history.len()
+                && let Some(r) = self.rack_hist.get(pos)
+            {
+                self.rack = r.clone();
             }
             if let Some(&(bits, float)) = self.fmt_hist.get(pos) {
                 (self.bits, self.float) = (bits, float);
@@ -3115,6 +3169,11 @@ impl App {
             }
             return;
         }
+        if let Some(f) = self.cur_mut() {
+            // a rack change not yet recorded (a slider released this very frame) gets its step
+            // first, so this Undo takes back exactly that change (ISSUES #803)
+            f.rack_catch_up(false);
+        }
         if let Some(f) = self.cur_mut()
             && f.hist_pos > 0 {
                 let p = f.hist_pos - 1;
@@ -3861,9 +3920,34 @@ impl App {
                     set(&mut self.engine.lock());
                 }
                 self.play_origin = start;
+                self.say_lane_problems();
             }
         }
         self.was_playing = true;
+    }
+
+    /// At play start (Multitrack): the lanes that can't be applied are named in the status line
+    /// (ISSUES #802: they were skipped without a word), and a refused rebuild is watched for anew.
+    fn say_lane_problems(&mut self) {
+        self.extra.build_refusal_said = false;
+        crate::dsp::forget_build_refusals();
+        let Some(sess) = &self.session else { return };
+        let bad = crate::lanes::session_lane_problems(sess);
+        if let Some(first) = bad.first() {
+            let more = if bad.len() > 1 { format!(" and {} more", bad.len() - 1) } else { String::new() };
+            self.status = format!("Automation not applied: {first}{more}. Draw the lane again on the effect's setting, or delete it.");
+        }
+    }
+
+    /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
+    /// second (its queue full) is held at its last setting; the person is told once a playback
+    /// (ISSUES #802).
+    fn watch_build_refusals(&mut self) {
+        if self.extra.build_refusal_said || !crate::dsp::builds_refused_for().is_some_and(|d| d.as_secs_f64() >= 1.0) {
+            return;
+        }
+        self.extra.build_refusal_said = true;
+        self.status = "Automation held: the computer is too busy to rebuild an automated effect, so it stays at its last setting.".into();
     }
 
     /// Play with pre-roll and post-roll (Preferences > Playback and Recording): the selection
@@ -4049,9 +4133,67 @@ The take is still open; save it with File > Save As."
         }
     }
 
-    fn finish_recording(&mut self) {
-        let Some(rec) = self.engine.stop_recording() else {
+    /// Follow the memory a recording uses (ISSUES #798; each frame while recording): the minutes
+    /// of recording the free memory still holds show in the status bar; below
+    /// `REC_WARN_MINUTES` the person is told once; below `REC_STOP_MINUTES`, or when the take's
+    /// chunks can't be had at all (`refilled` false), the take is stopped and kept before it
+    /// turns into silence. Free memory is asked at most once a second.
+    fn watch_recording_memory(&mut self, refilled: bool) {
+        let now = std::time::Instant::now();
+        let due = self.extra.rec_mem.asked.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 1.0);
+        if due {
+            self.extra.rec_mem.asked = Some(now);
+            self.extra.rec_mem.minutes_left = self.recording_minutes_left();
+        }
+        let left = self.extra.rec_mem.minutes_left;
+        if !refilled || left.is_some_and(|m| m < REC_STOP_MINUTES) {
+            self.stop();
+            self.message(
+                "Recording stopped",
+                "The computer's memory is nearly full, so recording stopped before the take turned into silence. What was recorded is kept.\nClose other programs or files to record longer.",
+            );
             return;
+        }
+        if let Some(m) = left
+            && m < REC_WARN_MINUTES
+            && !self.extra.rec_mem.warned
+        {
+            self.extra.rec_mem.warned = true;
+            self.message(
+                "Memory running low",
+                &format!(
+                    "The computer's memory holds only about {} more of this recording. Recording stops by itself before it runs out, and what was recorded is kept.\nClose other programs or files to record longer.",
+                    minutes_text(m)
+                ),
+            );
+        }
+    }
+
+    /// The minutes of recording the free memory still holds at this take's channels and rate
+    /// (32-bit float samples, less `REC_MEMORY_SPARE` for the rest of the program and the one
+    /// channel the join at Stop copies at a time). None when it can't be told.
+    pub(crate) fn recording_minutes_left(&self) -> Option<f64> {
+        let (chans, rate, frames) = {
+            let s = self.engine.lock();
+            (s.rec.channels(), s.rec_rate, s.rec.frames())
+        };
+        let per_min = chans as f64 * rate as f64 * 4.0 * 60.0;
+        if per_min <= 0.0 {
+            return None;
+        }
+        let free = crate::sysinfo::available_memory()? as f64;
+        let join = frames as f64 * 4.0;
+        Some(((free - REC_MEMORY_SPARE - join) / per_min).max(0.0))
+    }
+
+    fn finish_recording(&mut self) {
+        let rec = match self.engine.stop_recording_checked() {
+            None => return,
+            Some(Ok(rec)) => rec,
+            Some(Err(kept)) => {
+                self.keep_unjoined_take(&kept);
+                return;
+            }
         };
         if self.engine.lock().rec_overrun {
             self.message(
@@ -4060,6 +4202,36 @@ The take is still open; save it with File > Save As."
             );
         }
         self.place_take(rec);
+    }
+
+    /// A take too large to join in the memory left (ISSUES #798) is written straight to the
+    /// recordings folder from its chunks, and the person told where; it is not opened (there is
+    /// no memory for it).
+    fn keep_unjoined_take(&mut self, kept: &crate::engine::Unjoined) {
+        self.recording_file = None;
+        self.recording_at = None;
+        self.punch = None;
+        let dir = self.prefs.recordings_dir();
+        let saved = unique_take_path(&dir, "Recording").and_then(|p| kept.write_wav(&p).map(|n| (p, n)));
+        match saved {
+            Ok((path, frames)) => {
+                let mins = frames as f64 / kept.rate.max(1) as f64 / 60.0;
+                self.status = format!("Recording saved to {}", path.display());
+                self.message(
+                    "Recording saved to a file",
+                    &format!(
+                        "The take ({}, {} channels) is too large to open with the memory left, so it was saved as it is to\n{}\nOpen it once more memory is free (close other programs or files).",
+                        minutes_text(mins),
+                        kept.channels(),
+                        path.display()
+                    ),
+                );
+            }
+            Err(e) => self.message(
+                "Could not keep the recording",
+                &format!("The take is too large to open with the memory left, and it could not be saved to {}: {e}", dir.display()),
+            ),
+        }
     }
 
     /// A finished take goes where it was recorded: the armed tracks' clips (Multitrack), or
@@ -4718,7 +4890,16 @@ The take is still open; save it with File > Save As."
         };
         // a take's chunks are made here, never in the input callback
         if rec {
-            self.engine.top_up_recording();
+            let refilled = self.engine.top_up_recording();
+            self.watch_recording_memory(refilled);
+            if !self.is_recording() {
+                return;
+            }
+        } else {
+            self.extra.rec_mem = Default::default();
+        }
+        if playing {
+            self.watch_build_refusals();
         }
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position
@@ -6255,6 +6436,32 @@ impl App {
             // atomically: a crash mid-write never empties the list (REVIEW item 8)
             let _ = crate::audio::write_atomic(&path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
         }
+    }
+}
+
+/// Below this many minutes of recording left in the free memory the person is told (ISSUES #798).
+pub const REC_WARN_MINUTES: f64 = 5.0;
+/// Below this many the take is stopped and kept.
+pub const REC_STOP_MINUTES: f64 = 0.25;
+/// Memory left aside for the rest of the program when telling how long a take can go on.
+pub const REC_MEMORY_SPARE: f64 = 256.0 * 1024.0 * 1024.0;
+
+/// The status bar's readout while recording: "12 minutes left (memory)" (ISSUES #798).
+pub fn recording_left_text(m: f64) -> String {
+    format!("{} left (memory)", minutes_text(m))
+}
+
+/// "about 12 minutes", "40 seconds", "2 h 5 min": a stretch of recording time for a message.
+pub fn minutes_text(m: f64) -> String {
+    let m = m.max(0.0);
+    if m < 1.0 {
+        format!("{} seconds", (m * 60.0).round() as u64)
+    } else if m < 120.0 {
+        let n = m.floor() as u64;
+        format!("{n} minute{}", if n == 1 { "" } else { "s" })
+    } else {
+        let t = m.floor() as u64;
+        format!("{} h {} min", t / 60, t % 60)
     }
 }
 

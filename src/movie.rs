@@ -731,6 +731,11 @@ impl<'a> Pictures<'a> {
         self.m.video.as_ref().map(|t| t.samples.as_slice()).unwrap_or(&[])
     }
 
+    /// The last key frame shown at or before `t`: its sample and time (nothing allocated).
+    pub fn key_before(&self, t: f64) -> Option<(usize, f64)> {
+        self.samples().iter().enumerate().rev().find(|(_, x)| x.key && x.pts <= t + 1e-6).map(|(i, x)| (i, x.pts))
+    }
+
     /// Start again at the last key frame shown at or before `t`.
     pub fn seek(&mut self, t: f64) {
         let s = self.samples();

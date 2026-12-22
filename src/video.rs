@@ -987,6 +987,9 @@ pub struct PlayStream {
     start: f64,
     rx: Receiver<VideoFrame>,
     cancel: Arc<AtomicBool>,
+    /// The playhead as `advance` last saw it (an f64's bits), for the decoder: a picture already
+    /// late is not sent, and the decoder jumps to a key frame nearer the playhead (ISSUES #804).
+    clock: Arc<std::sync::atomic::AtomicU64>,
     pending: Option<VideoFrame>,
     /// The frame showing now.
     pub current: Option<VideoFrame>,
@@ -1018,7 +1021,16 @@ impl PlayStream {
     /// Start decoding at `t` (already including any lead for the decoder's warm-up) with a frame
     /// width (panel-sized) and frame rate (lowered when the computer can't keep up).
     pub fn launch(path: &Path, t: f64, info: &VideoInfo, convert: bool, width: u32, fps: f64, ctx: Option<egui::Context>) -> PlayStream {
+        Self::launch_with(path, t, info, convert, width, fps, ctx, std::time::Duration::ZERO)
+    }
+
+    /// `launch`, each picture's decoding made `slow` longer (the tests: a decoder slower than
+    /// real time on any computer).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn launch_with(path: &Path, t: f64, info: &VideoInfo, convert: bool, width: u32, fps: f64, ctx: Option<egui::Context>, slow: std::time::Duration) -> PlayStream {
         let (tx, rx) = mpsc::sync_channel::<VideoFrame>(6);
+        let clock = Arc::new(std::sync::atomic::AtomicU64::new(t.max(0.0).to_bits()));
+        let playhead = clock.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let c2 = cancel.clone();
         let p2 = path.to_path_buf();
@@ -1036,18 +1048,47 @@ impl PlayStream {
             let Ok(mut pics) = Pictures::new(&m) else { return };
             pics.seek(start);
             let period = 1.0 / fps;
+            let frame = 1.0 / m.fps.max(1.0);
             let mut next = start - 0.5 / m.fps.max(1.0);
-            while let Some(f) = pics.next_frame() {
+            // what a picture takes to decode and to convert for the panel (running averages)
+            let (mut decode, mut convert_s) = (0.0f64, 0.0f64);
+            let ease = |avg: f64, v: f64| if avg == 0.0 { v } else { 0.8 * avg + 0.2 * v };
+            loop {
+                let began = std::time::Instant::now();
+                let Some(f) = pics.next_frame() else { break };
                 if c2.load(Ordering::Relaxed) {
                     return;
                 }
+                if !slow.is_zero() {
+                    std::thread::sleep(slow);
+                }
+                decode = ease(decode, began.elapsed().as_secs_f64());
                 // pictures before the start, or between the frames of a lowered rate, are skipped
                 if f.time + 1e-6 < next {
                     continue;
                 }
+                // behind the playhead (a decoder slower than real time: 1080p DNxHR): where a key
+                // frame lies between the late picture and the playhead, the decoder jumps there
+                // and the late picture is not converted or sent, so the picture keeps up with the
+                // sound by skipping pictures instead of falling further behind; with no key frame
+                // to jump to yet, the late picture is shown (ISSUES #804). The jump aims where the
+                // playhead will be once that picture is decoded and converted: aimed at the
+                // playhead itself, it was always a picture or three late (134 ms at 1080p)
+                let now = f64::from_bits(playhead.load(Ordering::Relaxed));
+                if now + convert_s - f.time > frame
+                    && let Some((k, at)) = pics.key_before(now + decode + convert_s)
+                    && at > f.time + frame
+                {
+                    pics.seek_index(k);
+                    next = at - 0.5 * frame;
+                    continue;
+                }
                 next = f.time.max(next) + period * 0.999;
+                let began = std::time::Instant::now();
+                let pic = panel_frame(&f, w, h, convert);
+                convert_s = ease(convert_s, began.elapsed().as_secs_f64());
                 // blocks while the interface is a few frames behind: the decoder never runs away
-                if tx.send(panel_frame(&f, w, h, convert)).is_err() {
+                if tx.send(pic).is_err() {
                     return;
                 }
                 if let Some(c) = &ctx {
@@ -1061,6 +1102,7 @@ impl PlayStream {
             start,
             rx,
             cancel,
+            clock,
             pending: None,
             current: None,
             serial: 0,
@@ -1107,6 +1149,7 @@ impl PlayStream {
 
     /// Advance to the frame due at `t`; true when the showing frame changed.
     pub fn advance(&mut self, t: f64) -> bool {
+        self.clock.store(t.to_bits(), Ordering::Relaxed);
         let mut changed = false;
         loop {
             if self.pending.is_none() {
@@ -1465,6 +1508,40 @@ mod tests {
         let of = isobmff::open(&o).unwrap();
         let pic = of.tracks.iter().find(|t| t.kind == isobmff::TrackKind::Video).expect("a picture track");
         assert_eq!(pic.samples.len(), all, "the export copies the track the preview shows");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ISSUES #804: a decoder slower than real time (here 60 ms a picture for 25 pictures a
+    /// second, as 1080p DNxHR is) keeps up with the playhead by skipping pictures: after three
+    /// seconds the picture shown is within 300 ms of the playhead (it fell further behind each
+    /// second), and pictures still come.
+    #[test]
+    fn issue804_a_slow_decoder_keeps_up_with_the_playhead() {
+        let d = temp("slow-decode");
+        // DNxHR, as in the issue: every picture is a key frame
+        let clip = crate::stress::make_clip(&d, 0.0, Some((320, 180, 10.0))).expect("a clip");
+        let m = Movie::open(&clip).expect("opens");
+        let info = VideoInfo { duration: m.duration, width: m.width, height: m.height, fps: m.fps };
+        let mut s = PlayStream::launch_with(&clip, 0.0, &info, false, 160, info.fps, None, std::time::Duration::from_millis(60));
+        let start = std::time::Instant::now();
+        let (mut shown, mut lags) = (0, vec![]);
+        while start.elapsed() < std::time::Duration::from_secs(3) {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            let t = start.elapsed().as_secs_f64();
+            if s.advance(t) {
+                shown += 1;
+            }
+            if t > 1.0 {
+                lags.push(s.behind(t));
+            }
+        }
+        lags.sort_by(f64::total_cmp);
+        let median = lags.get(lags.len() / 2).copied().unwrap_or(f64::INFINITY);
+        assert!(shown > 10, "(pictures came: {shown})");
+        // the issue's aim: within 100 ms of the playhead after the first second (it fell 1.1 s
+        // behind at the median, and 134 ms with jumps aimed at the playhead itself)
+        assert!(median < 0.1, "the picture keeps up: {median:.3} s behind the playhead at the median");
+        drop(s);
         let _ = std::fs::remove_dir_all(&d);
     }
 

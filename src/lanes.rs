@@ -63,6 +63,47 @@ pub fn static_value(tr: &Track, key: &str) -> Option<f32> {
     }
 }
 
+/// Why a lane can't be applied to the track's sound (ISSUES #802: such a lane was skipped
+/// without a word): its effect slot is empty, holds another effect than the lane was drawn for,
+/// or the effect has no such setting. None for a lane that applies.
+pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
+    match p.key.as_str() {
+        "mute" | "rack.in" | "rack.out" | "rack.mix" | "rack.power" => None,
+        k => {
+            if k.starts_with("eq.") {
+                return static_value(tr, k).is_none().then_some("the Track EQ has no such setting");
+            }
+            let Some((slot, path)) = k.strip_prefix("fx.").and_then(|r| r.split_once('.')) else {
+                return Some("unknown setting");
+            };
+            let Some(s) = slot.parse::<usize>().ok().and_then(|i| tr.rack.get(i)) else {
+                return Some("its effect was removed");
+            };
+            if s.effect.name() != p.fx_name {
+                return Some("its slot holds another effect");
+            }
+            if !s.effect.auto_params().iter().any(|q| q.0 == path) {
+                return Some("setting not found");
+            }
+            None
+        }
+    }
+}
+
+/// Every lane with keyframes in the session that can't be applied, as "Track: Lane (why)"
+/// (ISSUES #802; tracks whose automation is off are left out: none of their lanes play).
+pub fn session_lane_problems(s: &crate::session::Session) -> Vec<String> {
+    let mut out = vec![];
+    for t in s.tracks.iter().filter(|t| t.io.automation != 0) {
+        for p in t.auto.params.iter().filter(|p| !p.env.is_empty()) {
+            if let Some(why) = lane_problem(t, p) {
+                out.push(format!("{}: {} ({why})", t.name, p.label));
+            }
+        }
+    }
+    out
+}
+
 /// The parameter's value at time `t` (its automation, or its fixed value).
 pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> f32 {
     if !p.env.is_empty() {
@@ -289,7 +330,7 @@ pub fn select_combo(
             .params
             .iter()
             .find(|p| p.key == tr.auto.sel)
-            .map(|p| p.label.clone())
+            .map(|p| if lane_problem(tr, p).is_some() { format!("\u{26a0} {}", p.label) } else { p.label.clone() })
             .unwrap_or_else(|| "Volume".into()),
         _ => "Volume".to_string(),
     };
@@ -305,12 +346,16 @@ pub fn select_combo(
                 tr.auto.show_pan = true;
                 touched = true;
             }
+            // a lane that can't be applied says why (ISSUES #802)
             let shown: Vec<(String, String)> = tr
                 .auto
                 .params
                 .iter()
                 .filter(|p| p.shown)
-                .map(|p| (p.key.clone(), p.label.clone()))
+                .map(|p| match lane_problem(tr, p) {
+                    Some(why) => (p.key.clone(), format!("\u{26a0} {} ({why}: not applied)", p.label)),
+                    None => (p.key.clone(), p.label.clone()),
+                })
                 .collect();
             if !shown.is_empty() {
                 crate::cmenu::sep(ui);

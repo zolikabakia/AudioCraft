@@ -9,6 +9,41 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.37.1 (2026-12-22)
+
+### Fixed
+The findings of the 0.37.0 stress test (ISSUES #796 to #804), each with a test that fails
+without it; `audiocraft --stress` now reports no problem.
+- **Several input devices no longer lose blocks waiting on each other (#796):** each device's
+  callback keeps a block that finds the engine busy in a ring of its own (half a second) and
+  hands it to the take, in order, with its next block.
+- **Extra input devices follow the main device's clock (#797):** each device's rate is measured
+  against the arrival of its blocks while recording, and at Stop an extra device that drifted
+  is resampled to the main clock (±100 ppm over 10 s: 0 frames off at the end; it was 192).
+- **Recording near the memory limit (#798):** the status bar shows how long the free memory lets
+  the take go on, a warning comes at 5 minutes left, and the take stops and is kept before the
+  memory runs out; a take too large to open at Stop is saved to the recordings folder instead
+  of ending the program.
+- **Live playback renders tracks in parallel (#799):** a pool of real-time workers renders the
+  tracks beside the audio thread (64 tracks × 10 effects at 192 kHz: 1.3 ms of a 2.7 ms block;
+  it was 9.6 ms). What the audio thread frees goes to a thread of its own.
+- **No allocations on the audio thread with lanes moving (#800):** one rebuild request out at a
+  time per effect; the FFT Filter and Automatic Phase Correction keep their processors when only
+  their settings move.
+- **Automated delay times glide (#801):** Delay, Echo, Analog Delay, Chorus, Flanger, the reverbs'
+  pre-delay and the Center Channel Extractor move smoothly instead of clicking every block.
+- **Lanes that can't be applied are shown (#802):** the lane picker marks them with the reason,
+  playback names them in the status line, and an effect whose rebuilds are refused for a second
+  is reported.
+- **Undo takes back a Rack Effect window edit (#803)** in the Waveform editor; Redo restores it.
+- **High-resolution video keeps up with the sound (#804):** a decoder slower than real time skips
+  to the picture due (1080p DNxHR: 76 ms behind at the median; it was 1.1 s).
+
+### Changed
+- `audiocraft --stress`: its simulated input devices keep their stated clocks exactly, and its
+  click and lane rows measure what the app now does. New finding: ISSUES #805 (Convolution Reverb
+  does a long impulse's work in one block of 32).
+
 ## 0.37.0 (2026-12-21)
 
 ### Added

@@ -6188,6 +6188,131 @@ fn issue461_panel_menu_items_are_commands() {
     assert!(!h.app.ws.layout.contains(PanelId::Files), "Close Panel closes it");
 }
 
+/// ISSUES #799: live playback renders tracks on the pool's workers beside the audio thread, and
+/// the sound is the same, sample for sample, as one track after another on one thread.
+#[test]
+fn issue799_live_tracks_render_on_the_pool_and_sound_the_same() {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48_000u32;
+    let effects: Vec<Effect> = Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })).collect();
+    let mut s = crate::session::Session::new("pool", rate, 8);
+    let mut files = Vec::new();
+    for (t, tr) in s.tracks.iter_mut().enumerate() {
+        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 1.0, 110.0 + 30.0 * t as f32, crate::dsp::Wave::Sawtooth, -12.0)));
+        tr.clips.push(crate::session::Clip {
+            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
+            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+        });
+        tr.rack = (0..3).map(|k| EffectSlot::new(effects[(t * 3 + k) % effects.len()].clone())).collect();
+    }
+    let mix = s.snapshot(&|id| files.get(id as usize - 1).cloned());
+    let render = |pool: bool| {
+        let mut cache = crate::session::ChainCache::live();
+        cache.sync(&mix, rate as f32);
+        if !pool {
+            cache.pool = None;
+        }
+        let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+        let mut all: Vec<f32> = Vec::new();
+        for k in 0..40 {
+            crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks);
+            all.extend(out[0].iter().chain(out[1].iter()));
+        }
+        (all, cache.pool.as_ref().map_or(0, |p| p.by_workers()))
+    };
+    let (alone, none) = render(false);
+    let (pooled, by_workers) = render(true);
+    assert_eq!(none, 0, "(no pool, no workers)");
+    assert!(by_workers > 0, "the pool's workers rendered tracks: {by_workers}");
+    assert!(alone.iter().any(|v| v.abs() > 0.01), "(there is sound)");
+    assert!(alone.iter().zip(&pooled).all(|(a, b)| a.to_bits() == b.to_bits()), "the same sound, sample for sample");
+}
+
+/// ISSUES #800: every built-in effect, alone on a track with lanes moving on its settings,
+/// plays through the live path with no allocation on the audio thread after the first blocks
+/// (the FFT Filter's rebuilt curve freed its old one there; Automatic Phase Correction's
+/// history grew there when nothing had prepared it).
+#[test]
+fn issue800_live_effects_with_moving_lanes_allocate_nothing() {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48_000u32;
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let mut offenders = Vec::new();
+    for e in Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })) {
+        let mut s = crate::session::Session::new("alloc", rate, 1);
+        let data = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 3.0, 220.0, crate::dsp::Wave::Sawtooth, -12.0));
+        let tr = &mut s.tracks[0];
+        tr.clips.push(crate::session::Clip {
+            id: 7, file_id: 1, name: "t".into(), start: 0.0, offset: 0.0, len: 3.0, gain_db: 0.0, muted: false,
+            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+        });
+        tr.rack = vec![EffectSlot::new(e.clone())];
+        for (path, label, _, lo, hi) in e.auto_params().into_iter().take(4) {
+            let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
+            tr.auto.params[i].env = vec![(0.0, lo), (3.0, hi)];
+        }
+        let mix = s.snapshot(&|_| Some(data.clone()));
+        let mut cache = crate::session::ChainCache::live();
+        cache.sync(&mix, rate as f32);
+        let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+        let mut total = 0;
+        for k in 0..120 {
+            let ((), a) = crate::alloc_count::count(|| crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, &mut out, &mut tmp, &mut peaks));
+            if k >= 20 {
+                total += a;
+            }
+            // the builder's answers arrive between blocks, as they do while playing
+            if k % 4 == 0 {
+                std::thread::sleep(std::time::Duration::from_micros(300));
+            }
+        }
+        if total > 0 {
+            offenders.push(format!("{}: {total}", e.name()));
+        }
+    }
+    assert!(offenders.is_empty(), "allocations on the audio thread: {offenders:?}");
+}
+
+/// ISSUES #803: a setting dragged in a file's Rack Effect window is one undo step: Undo brings the
+/// old value back and Redo the new one, and the file stays saved (the rack is not in the file).
+#[test]
+fn issue803_undo_takes_back_a_rack_effect_window_edit() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut w = crate::stress::Window::new(48_000);
+    let id = w.app.current.expect("the demonstration file");
+    let t = crate::rack::RackTarget::File(id);
+    w.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
+    w.frames(2);
+    {
+        let f = w.app.file_mut(id).unwrap();
+        f.saved_pos = Some(f.hist_pos);
+    }
+    let gain = |w: &crate::stress::Window| match w.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
+        Some(Effect::Amplify { gain_db }) => gain_db,
+        other => panic!("{other:?}"),
+    };
+    let before: std::collections::HashSet<u64> = w.controls().into_iter().map(|c| c.0).collect();
+    w.app.rack_window = Some((t, 0));
+    w.frames(2);
+    let slider = w.controls().into_iter().find(|c| !before.contains(&c.0) && c.1 == egui::accesskit::Role::Slider).expect("the gain slider");
+    w.drag(slider.2.center(), egui::vec2(60.0, 0.0));
+    w.frames(2);
+    let moved = gain(&w);
+    assert!(moved != 0.0, "(the drag moved the gain)");
+    assert!(!w.app.file(id).unwrap().dirty(), "a rack edit leaves the file saved");
+    let ctx = w.ctx.clone();
+    w.app.exec("edit.undo", &ctx).expect("undo");
+    w.frames(1);
+    assert_eq!(gain(&w), 0.0, "Undo brings the old gain back");
+    assert!(!w.app.file(id).unwrap().dirty(), "and the file is still saved");
+    w.app.exec("edit.redo", &ctx).expect("redo");
+    w.frames(1);
+    assert_eq!(gain(&w), moved, "Redo the new one");
+}
+
 /// ISSUES.md #540: the rack slot menu's Cut Effects cuts the effect and leaves the audio.
 #[test]
 fn issue540_the_rack_menu_acts_on_the_rack() {
@@ -8288,7 +8413,7 @@ fn issue360_a_listed_vst3_loads_only_from_a_folder_in_use() {
 /// still given up on.
 #[test]
 fn issue340_an_input_block_waits_out_one_output_block() {
-    use crate::engine::{Owed, RecBuf, Shared, input_wait, lock_for_input};
+    use crate::engine::{InputState, RecBuf, Shared, input_wait, lock_for_input};
     use std::sync::{Arc, Mutex};
     // a 256-frame input block alone waits 4 ms; with 10.7 ms output blocks it waits those out
     assert!(input_wait(256, 48000.0, 0) < std::time::Duration::from_millis(5));
@@ -8300,8 +8425,9 @@ fn issue340_an_input_block_waits_out_one_output_block() {
         s.rec = RecBuf::new(2, 48000).expect("a take");
         s.recording = true;
     }
-    let mut owed = Owed::default();
-    drop(lock_for_input(&m, 0, 48000.0, 0, 2, &mut owed, 0).expect("the lock"));
+    // a ring too small to keep the block: only waiting saves it
+    let mut owed = InputState::with_room(2, 16);
+    drop(lock_for_input(&m, &[0.0f32; 0], 2, 48000.0, 0, &mut owed, 0).expect("the lock"));
     // the render holds the lock for 8 ms of a 40 ms output block (a busy mix)
     let (held, go) = (Arc::new(std::sync::Barrier::new(2)), m.clone());
     let h2 = held.clone();
@@ -8311,9 +8437,9 @@ fn issue340_an_input_block_waits_out_one_output_block() {
         std::thread::sleep(std::time::Duration::from_millis(8));
     });
     held.wait();
-    let got = lock_for_input(&m, 256, 48000.0, 0, 2, &mut owed, 40_000);
+    let got = lock_for_input(&m, &[0.1f32; 512], 2, 48000.0, 0, &mut owed, 40_000);
     assert!(got.is_some(), "the input waited for the render");
-    assert_eq!(owed.frames, 0, "nothing owed as silence");
+    assert_eq!(owed.owed.frames, 0, "nothing owed as silence");
     drop(got);
     render.join().unwrap();
 }
@@ -10135,4 +10261,219 @@ fn issue472_an_env_guard_with_a_key_twice_restores_the_original() {
         assert_eq!(std::env::var(key).ok().as_deref(), Some("second"));
     }
     assert!(std::env::var_os(key).is_none(), "back to unset");
+}
+
+/// Starts a 2-channel take into a new file `a.wav` (simulated input at 48 kHz) and stores
+/// `frames` of input in it (channel c holds `0.1 × (c + 1)`): (harness, file id, recordings folder).
+fn issue798_recording(name: &str, frames: usize, chans: usize) -> (crate::tests_app::Harness, u64, PathBuf) {
+    let dir = temp(name);
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.prefs.recordings_folder = dir.to_string_lossy().into();
+    let id = h.app.add_file("a.wav".into(), None, AudioData { rate: 48000, ch: vec![vec![0.0; 4800]; chans] }, 32, true, "New File");
+    h.app.engine.simulate_input(chans, &[], 48000);
+    h.app.engine.begin_take(false).expect("a take");
+    h.app.recording_at = Some((0.0, None));
+    h.app.recording_file = Some(id);
+    {
+        let mut s = h.app.engine.lock();
+        for _ in 0..frames {
+            for c in 0..chans {
+                s.rec.push(c, 0.1 * (c + 1) as f32);
+            }
+        }
+    }
+    (h, id, dir)
+}
+
+/// ISSUES #798: near the memory limit the person is warned while recording (the minutes left
+/// show in the status bar), and before the memory runs out the take is stopped and kept.
+#[test]
+fn issue798_a_take_near_the_memory_limit_is_warned_then_stopped_and_kept() {
+    let (mut h, id, dir) = issue798_recording("issue798a", 9600, 2);
+    let per_min = 2.0 * 48000.0 * 4.0 * 60.0;
+    let free = |m: f64| Some((crate::app::REC_MEMORY_SPARE + 9600.0 * 4.0 + m * per_min) as u64);
+    // plenty of memory: no warning
+    crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(free(60.0)));
+    h.frames(1);
+    assert!(h.app.is_recording(), "still recording");
+    assert!(h.app.dialog.is_none(), "no warning with an hour left");
+    let left = h.app.extra.rec_mem.minutes_left.expect("the minutes left are known");
+    assert!((left - 60.0).abs() < 0.5, "an hour left: {left}");
+    assert_eq!(crate::app::recording_left_text(left), "60 minutes left (memory)");
+    // three minutes left: told once, still recording
+    crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(free(3.0)));
+    h.app.extra.rec_mem.asked = None;
+    h.frames(1);
+    assert!(h.app.is_recording(), "a warning does not stop the take");
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Message(t, b)) => {
+            assert_eq!(t, "Memory running low");
+            assert!(b.contains("3 minutes"), "{b}");
+        }
+        _ => panic!("warned while recording"),
+    }
+    h.app.dialog = None;
+    h.app.extra.rec_mem.asked = None;
+    h.frames(1);
+    assert!(h.app.dialog.is_none(), "told once a take");
+    // almost none left: the take stops and is kept in the file recorded into
+    crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(free(0.1)));
+    h.app.extra.rec_mem.asked = None;
+    h.frames(1);
+    crate::sysinfo::FREE_MEMORY_TEST.with(|c| c.set(None));
+    assert!(!h.app.is_recording(), "stopped before the memory ran out");
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Message(t, _)) => assert_eq!(t, "Recording stopped"),
+        _ => panic!("the person is told the take stopped"),
+    }
+    let f = h.app.file(id).expect("the file");
+    assert_eq!(f.data.frames(), 4800 + 9600, "the take is kept");
+    assert_eq!(f.data.ch[1][100], 0.2, "as recorded");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #798: a take whose join at Stop finds no memory is written to the recordings folder
+/// whole (every channel, every sample), and the person is told where, instead of the program
+/// ending.
+#[test]
+fn issue798_a_take_too_large_to_join_is_saved_to_a_file() {
+    let n = crate::engine::REC_CHUNK + 1000;
+    let (mut h, id, dir) = issue798_recording("issue798b", n, 3);
+    crate::engine::JOIN_REFUSED_AT_TEST.with(|c| c.set(Some(1)));
+    h.app.stop();
+    crate::engine::JOIN_REFUSED_AT_TEST.with(|c| c.set(None));
+    assert!(!h.app.is_recording());
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Message(t, b)) => {
+            assert_eq!(t, "Recording saved to a file");
+            assert!(b.contains("3 channels"), "{b}");
+        }
+        _ => panic!("the person is told where the take went"),
+    }
+    assert_eq!(h.app.file(id).map(|f| f.data.frames()), Some(4800), "nothing went into the file");
+    let wav = dir.join("Recording.wav");
+    let got = crate::audio::load(&wav).expect("the take's file opens");
+    assert_eq!((got.data.rate, got.data.channels(), got.data.frames()), (48000, 3, n));
+    for c in 0..3 {
+        let want = 0.1 * (c + 1) as f32;
+        assert!(got.data.ch[c].iter().all(|v| *v == want), "channel {c} kept whole");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #802: a lane that can't be applied (its setting is gone, its slot holds another
+/// effect, its effect was removed) is marked with the reason, and the status line names it when
+/// playback starts; a lane that applies is neither.
+#[test]
+fn issue802_a_lane_that_cant_be_applied_is_marked_and_named_at_play() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, true);
+    let fx: Vec<Effect> = Effect::all_defaults().into_iter().filter(|e| e.auto_params().len() >= 2).take(2).collect();
+    let (a, b) = (fx[0].clone(), fx[1].clone());
+    let (path, label, _, lo, hi) = a.auto_params()[0].clone();
+    {
+        let s = h.app.session.as_mut().expect("the demo session");
+        let tr = &mut s.tracks[0];
+        tr.io.automation = 1;
+        tr.rack = vec![EffectSlot::new(a.clone()), EffectSlot::new(a.clone())];
+        for key in [format!("fx.0.{path}"), "fx.0.no_such_setting".into(), format!("fx.1.{path}"), format!("fx.2.{path}")] {
+            let i = tr.auto.param_mut(&key, &label, a.name(), lo, hi);
+            tr.auto.params[i].env = vec![(0.0, lo), (1.0, hi)];
+            tr.auto.params[i].shown = true;
+        }
+        // slot 1 now holds another effect than its lane was drawn for
+        tr.rack[1] = EffectSlot::new(b.clone());
+    }
+    let tr = &h.app.session.as_ref().unwrap().tracks[0];
+    let why: Vec<Option<&str>> = tr.auto.params.iter().map(|p| crate::lanes::lane_problem(tr, p)).collect();
+    assert_eq!(
+        why,
+        [None, Some("setting not found"), Some("its slot holds another effect"), Some("its effect was removed")],
+        "each lane's reason"
+    );
+    let name = tr.name.clone();
+    h.app.status.clear();
+    h.app.play();
+    let st = h.app.status.clone();
+    h.app.stop();
+    assert!(st.starts_with(&format!("Automation not applied: {name}: {label} (setting not found) and 2 more")), "{st}");
+    // with only good lanes, playback says nothing of them
+    {
+        let tr = &mut h.app.session.as_mut().unwrap().tracks[0];
+        tr.auto.params.truncate(1);
+    }
+    h.app.status.clear();
+    h.app.play();
+    let st = h.app.status.clone();
+    h.app.stop();
+    assert!(!st.contains("Automation not applied"), "{st}");
+}
+
+/// ISSUES #802: an automated effect whose rebuilds the effect builder refuses (its queue full)
+/// is held at its last setting; after a second of refusals the status line says so.
+#[test]
+fn issue802_a_refused_rebuild_is_said_after_a_second() {
+    use crate::dsp::{Effect, EffectSlot};
+    let rate = 48_000u32;
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.play();
+    h.app.status.clear();
+    let e = Effect::all_defaults()
+        .into_iter()
+        .find(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) && !e.glides_when_automated() && !e.auto_params().is_empty())
+        .expect("an effect rebuilt when automated");
+    let mut s = crate::session::Session::new("refused", rate, 1);
+    let data = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 1.0, 220.0, crate::dsp::Wave::Sine, -12.0));
+    let tr = &mut s.tracks[0];
+    tr.clips.push(crate::session::Clip {
+        id: 7, file_id: 1, name: "t".into(), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
+        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
+        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
+    });
+    tr.rack = vec![EffectSlot::new(e.clone())];
+    let (path, label, _, lo, hi) = e.auto_params()[0].clone();
+    let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
+    tr.auto.params[i].env = vec![(0.0, lo), (1.0, hi)];
+    let mix = s.snapshot(&|_| Some(data.clone()));
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    crate::dsp::BUILD_REFUSED_TEST.with(|c| c.set(true));
+    for k in 0..8 {
+        crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, &mut out, &mut tmp, &mut peaks);
+    }
+    crate::dsp::BUILD_REFUSED_TEST.with(|c| c.set(false));
+    assert!(crate::dsp::builds_refused_for().is_some(), "{}: the refusals are noted", e.name());
+    h.frames(1);
+    assert!(!h.app.status.contains("Automation held"), "not before a second: {}", h.app.status);
+    std::thread::sleep(std::time::Duration::from_millis(1050));
+    h.frames(1);
+    assert!(h.app.status.starts_with("Automation held"), "{}", h.app.status);
+    // a new playback starts afresh
+    h.app.stop();
+    h.app.play();
+    assert!(crate::dsp::builds_refused_for().is_none(), "forgotten at play start");
+    h.app.stop();
+}
+
+/// ISSUES #799/#800: with the effect builder's queue full of build requests (64 tracks with lanes
+/// moving), what the audio thread hands over to be freed still goes to the dropper: nothing is
+/// freed on the audio thread (13,131 frees in 750 blocks of the stress test's session).
+#[test]
+fn issue799_frees_never_wait_behind_a_full_build_queue() {
+    use crate::dsp::Effect;
+    crate::dsp::use_own_builder();
+    crate::dsp::hold_builder(true);
+    assert!(crate::dsp::fill_build_queue(), "the build queue fills while the builder waits");
+    let e = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("Delay");
+    let p = e.make(48000.0);
+    let settings = Effect::all_defaults().into_iter().find(|e| e.holds_lists()).expect("an effect with lists");
+    let ((), a) = crate::alloc_count::count(|| {
+        crate::dsp::drop_later(p);
+        crate::dsp::drop_effect_later(settings);
+    });
+    crate::dsp::hold_builder(false);
+    assert_eq!(a, 0, "freed off the audio thread");
 }

@@ -113,13 +113,15 @@ impl Processor for Phaser {
 /// Delay with a darkening, saturating feedback path (tape/analog character) and stereo spread.
 pub struct AnalogDelay {
     len: [usize; 2],
-    /// How long the lines may grow without allocating (an automated time, #416).
+    /// How long the lines are: the longest time and spread, so a new time glides within them
+    /// (ISSUES #416, #801).
     room: usize,
     fb: f32,
     mix: f32,
     drive: f32,
-    lines: Vec<Vec<f32>>,
-    pos: Vec<usize>,
+    /// `glide_coef` at its rate.
+    k: f32,
+    lines: Vec<crate::dsp::GlideLine>,
     lp: Vec<BqState>,
     filt: Biquad,
 }
@@ -143,8 +145,8 @@ impl AnalogDelay {
             fb: feedback.clamp(0.0, 0.97),
             mix: mix.clamp(0.0, 1.0),
             drive: drive.max(0.0),
+            k: crate::dsp::glide_coef(rate),
             lines: vec![],
-            pos: vec![],
             lp: vec![],
             filt: Biquad::new(FilterKind::LowPass, rate, tone_hz.max(200.0), 0.707, 0.0),
         }
@@ -154,9 +156,8 @@ impl AnalogDelay {
 impl Processor for AnalogDelay {
     fn prepare(&mut self, channels: usize) {
         for ci in self.lines.len()..channels {
-            self.lines.push(crate::dsp::line_with_room(self.len[ci % 2], self.room));
+            self.lines.push(crate::dsp::GlideLine::new(self.room, self.len[ci % 2]));
         }
-        ensure(&mut self.pos, channels, || 0);
         ensure(&mut self.lp, channels, BqState::default);
     }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
@@ -167,47 +168,36 @@ impl Processor for AnalogDelay {
         self.mix = f.mix;
         self.drive = f.drive;
         self.filt = f.filt;
-        if f.len != self.len {
-            self.len = f.len;
-            for (ci, l) in self.lines.iter_mut().enumerate() {
-                // never past the room the line was made with: a time and spread together longer
-                // than it are held at its length rather than grown on the audio thread
-                // (ISSUES.md #607)
-                let want = self.len[ci % 2].max(1).min(l.capacity().max(1));
-                l.resize(want, 0.0);
-                if let Some(p) = self.pos.get_mut(ci) {
-                    *p %= l.len();
-                }
-            }
+        // new times glide there inside the lines' room (held at it, never grown here; ISSUES.md
+        // #607, #801)
+        self.len = f.len;
+        for (ci, l) in self.lines.iter_mut().enumerate() {
+            l.set(self.len[ci % 2].max(1));
         }
         true
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let n = frames(buf);
         for ci in self.lines.len()..buf.len() {
-            self.lines.push(crate::dsp::line_with_room(self.len[ci % 2], self.room));
+            self.lines.push(crate::dsp::GlideLine::new(self.room, self.len[ci % 2]));
         }
-        ensure(&mut self.pos, buf.len(), || 0);
         ensure(&mut self.lp, buf.len(), BqState::default);
         let k = 1.0 + self.drive * 4.0;
         let norm = 1.0 / k.tanh().max(1e-3);
         for (ci, c) in buf.iter_mut().enumerate() {
             let line = &mut self.lines[ci];
-            let len = line.len();
             for s in c.iter_mut().take(n) {
-                let p = self.pos[ci];
-                let d = line[p];
+                let d = line.read(self.k);
                 let fed = self.lp[ci].run(&self.filt, *s + d * self.fb);
                 // the feedback and its filter flushed: a fading tail never runs on in
                 // denormals (ISSUES #418)
                 self.lp[ci].flush();
-                line[p] = crate::dsp::flush_denormal(if self.drive > 0.0 {
+                line.write(crate::dsp::flush_denormal(if self.drive > 0.0 {
                     (fed * k).tanh() * norm
                 } else {
                     fed
-                });
+                }));
                 *s = *s * (1.0 - self.mix * 0.5) + d * self.mix;
-                self.pos[ci] = (p + 1) % len;
             }
         }
     }
@@ -651,6 +641,9 @@ impl Processor for ChannelMixer {
 pub struct CenterChannel {
     extract: bool,
     level: f32,
+    /// The level playing now: it glides to `level` (ISSUES #801).
+    level_now: f32,
+    k: f32,
     bp_lo: Biquad,
     bp_hi: Biquad,
     st: [BqState; 2],
@@ -661,6 +654,8 @@ impl CenterChannel {
         CenterChannel {
             extract,
             level: undb(level_db),
+            level_now: undb(level_db),
+            k: crate::dsp::glide_coef(rate),
             bp_lo: Biquad::new(
                 FilterKind::HighPass,
                 rate,
@@ -681,6 +676,20 @@ impl CenterChannel {
 }
 
 impl Processor for CenterChannel {
+    /// New settings taken over in place: the filters' state and the level stay (rebuilt, its
+    /// filters started from silence and the band jumped; ISSUES #801).
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        let Some(f) = fresh.as_any().downcast_ref::<CenterChannel>() else {
+            return false;
+        };
+        if f.extract != self.extract {
+            return false;
+        }
+        self.level = f.level;
+        self.bp_lo = f.bp_lo;
+        self.bp_hi = f.bp_hi;
+        true
+    }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         if buf.len() < 2 {
             return;
@@ -688,6 +697,8 @@ impl Processor for CenterChannel {
         let n = frames(buf);
         let (a, b) = buf.split_at_mut(1);
         for i in 0..n {
+            crate::dsp::glide(&mut self.level_now, self.level, self.k, f32::MAX);
+            let level = self.level_now;
             let (l, r) = (a[0][i], b[0][i]);
             let mid = (l + r) * 0.5;
             let hp = self.st[0].run(&self.bp_lo, mid);
@@ -695,12 +706,12 @@ impl Processor for CenterChannel {
             if self.extract {
                 let side = (l - r) * 0.5;
                 // keep the centre band, attenuate everything else
-                let keep = band * self.level;
+                let keep = band * level;
                 a[0][i] = keep + (mid - band + side) * 0.1;
                 b[0][i] = keep + (mid - band - side) * 0.1;
             } else {
                 // remove (or turn down) the centre band
-                let cut = band * (1.0 - self.level.min(1.0));
+                let cut = band * (1.0 - level.min(1.0));
                 a[0][i] = l - cut;
                 b[0][i] = r - cut;
             }
@@ -968,6 +979,19 @@ impl Processor for Fir {
         self.conv.ir = f.conv.ir.clone();
         true
     }
+    fn retune_mut(&mut self, fresh: &mut dyn Processor) -> bool {
+        // as `retune`, but the old kernel goes into the fresh processor, which is freed off the
+        // audio thread: replaced here, its last reference was freed here (ISSUES #800)
+        let Some(f) = fresh.as_any_mut().downcast_mut::<Fir>() else {
+            return false;
+        };
+        if f.taps.len() != self.taps.len() || f.conv.ir.block != self.conv.ir.block {
+            return false;
+        }
+        self.taps.clone_from(&f.taps);
+        std::mem::swap(&mut self.conv.ir, &mut f.conv.ir);
+        true
+    }
     fn prepare(&mut self, channels: usize) {
         self.conv.prepare(channels);
     }
@@ -987,6 +1011,10 @@ pub struct StudioReverb {
     pre_len: usize,
     pos: usize,
     taps: Vec<(usize, f32)>,
+    /// Each tap's delay playing now (the pre-delay first): they glide to `taps` (a moved
+    /// pre-delay jumped where the reverb was fed from, and clicked; ISSUES #801).
+    taps_now: [f32; 8],
+    k: f32,
     early: f32,
     tail: Freeverb,
     wet: f32,
@@ -1029,6 +1057,8 @@ impl StudioReverb {
             pre_len: most.max(((500.0 / 1000.0) * rate) as usize + 1 + 2400).max(pre_len + farthest),
             pos: 0,
             taps,
+            taps_now: [0.0; 8],
+            k: crate::dsp::glide_coef(rate),
             early: early.clamp(0.0, 1.0),
             tail: Freeverb::new(
                 rate,
@@ -1045,6 +1075,10 @@ impl StudioReverb {
     }
     fn with_pre(mut self, pre_len: usize) -> Self {
         self.taps.insert(0, (pre_len, 1.0));
+        self.taps.truncate(self.taps_now.len());
+        for (now, t) in self.taps_now.iter_mut().zip(&self.taps) {
+            *now = t.0 as f32;
+        }
         self
     }
 
@@ -1084,23 +1118,33 @@ impl Processor for StudioReverb {
         // never shrunk: fewer channels use the first ones (a shrink freed one here)
         ensure(&mut self.scratch, buf.len(), Vec::new);
         let base = self.pos;
+        let taps = self.taps.len().min(self.taps_now.len());
+        let mut after = self.taps_now;
         for (ci, c) in buf.iter().enumerate() {
             let line = &mut self.pre[ci];
             let s = &mut self.scratch[ci];
             s.clear();
             let mut p = base;
+            // every channel glides the same way from the block's start
+            let mut now = self.taps_now;
+            let most = (len - 1) as f32;
             for x in c.iter().take(n) {
                 line[p] = *x;
-                // pre-delayed signal feeds the tail; early reflections are added on top
-                let rd = |d: usize| line[(p + len - d.min(len - 1)) % len];
-                let mut e = 0.0;
-                for (d, g) in self.taps.iter().skip(1) {
-                    e += rd(*d + self.taps[0].0) * g;
+                for (t, (d, _)) in now.iter_mut().zip(&self.taps).take(taps) {
+                    crate::dsp::glide(t, *d as f32, self.k, 1.0);
                 }
-                s.push(rd(self.taps[0].0) + e * self.early * 0.3);
+                // pre-delayed signal feeds the tail; early reflections are added on top
+                let rd = |d: f32| crate::dsp::read_behind(line, p, d.min(most));
+                let mut e = 0.0;
+                for (t, (_, g)) in now.iter().zip(&self.taps).take(taps).skip(1) {
+                    e += rd(t + now[0]) * g;
+                }
+                s.push(rd(now[0]) + e * self.early * 0.3);
                 p = (p + 1) % len;
             }
+            after = now;
         }
+        self.taps_now = after;
         self.pos = (base + n) % len;
         let mut wet = std::mem::take(&mut self.scratch);
         let nch = buf.len().min(wet.len());
