@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUES(54).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(43).md](ISSUES(43).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-22: 776 fixed**: 748 numbered issues (27 High, 294 Medium, 427 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-22: 793 fixed**: 765 numbered issues (27 High, 294 Medium, 444 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 39 | 36 | 82 |
-| Security and network | 2 | 24 | 35 | 61 |
+| Audio engine | 7 | 39 | 38 | 84 |
+| Security and network | 2 | 24 | 40 | 66 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 81 | 74 | 164 |
+| Files: open, import, export | 9 | 81 | 78 | 168 |
 | Effects and plug-ins | 6 | 37 | 49 | 92 |
-| Interface | 1 | 55 | 78 | 134 |
-| Tests and startup | 0 | 10 | 68 | 78 |
+| Interface | 1 | 55 | 83 | 139 |
+| Tests and startup | 0 | 10 | 69 | 79 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **294** | **427** | **748** |
+| **All numbered** | **27** | **294** | **444** | **765** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (82: 7 High, 39 Medium, 36 Low)
+## Audio engine (84: 7 High, 39 Medium, 38 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -529,7 +529,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Fixed:** 0.37.1: while recording, the status bar shows how long the free memory still lets the take go on ("12 minutes left (memory)", asked once a second: free memory less 256 MB and the join's one channel, at the take's channels and rate); at 5 minutes left the person is told once; below 15 seconds, or when the take's chunks can't be had at all, the take stops and is kept, with a message (src/app.rs `watch_recording_memory`, src/layout.rs). At Stop `RecBuf::take` asks for each channel's memory with `try_reserve_exact` and gives the take back unjoined when it fails (`Unjoined`); the app then writes it from its chunks to the recordings folder as a 32-bit float WAV (RF64 past 4 GB) and says where (src/engine.rs, src/app.rs `keep_unjoined_take`). Tests: `issue798_a_take_near_the_memory_limit_is_warned_then_stopped_and_kept` and `issue798_a_take_too_large_to_join_is_saved_to_a_file` (src/tests_review.rs; free memory and a refused join set per thread). Stress re-run: A4 64 channels at 192 kHz, 2.76 GB a minute, about 13 minutes with 38.4 GB free; the row is now information (the warning, the stop and the checked join are in place).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: both parts by mutation: the memory watch call removed (app.rs:4894) fails at "the minutes left are known"; `finish_recording` back on the unchecked `stop_recording()` fails at "the person is told where the take went"; the real `try_reserve_exact` refusal in `RecBuf::take` by a read (the test reaches it through its hook)
 
-## Security and network (61: 2 High, 24 Medium, 35 Low)
+### 783. #766's stamp hashes only the file's first and last 64 KB, so a same-length rewrite of the middle within one time tick still saves the old overview (Low)
+
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #766
+- **Fixed:** 0.38.1: `peakcache::stamp` fingerprints a file up to 64 MB whole, and a larger one by 256 blocks of 64 KB spread evenly from its first byte to its last (16 MB read, any same-length rewrite longer than the blocks' spacing changes it: 4 MB in a 1 GB file), instead of its first and last 64 KB (src/peakcache.rs, `stamp_with`). Tests: `issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview` gained a case where only the middle of a 60 s take is rewritten at the same length and change time (nothing is saved), and `issue783_spread_blocks_see_a_rewrite_of_the_middle` (a 40 MB file stamped by spread blocks: 1 MB in its middle changed, the stamp changes; read twice, the same).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: both parts by mutation: the whole-file branch reading only the first and last 64 KB (peakcache.rs:349) fails `issue653_a_file_rewritten…` ("nothing is saved for the file whose middle was rewritten"); the spread loop cut to k in [0,255] (:352) fails `issue783_spread_blocks…`
+
+### 766. #653's stamp (size, modification time) misses a same-size rewrite within one time tick (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1)
+- **Fixed:** 0.38.1: the rest is #783 (fixed in the same version): the stamp now reads the whole file (or blocks spread through a large one), not only its ends.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rest, #783, proven (see #783)
+
+## Security and network (66: 2 High, 24 Medium, 40 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
 
@@ -907,6 +919,36 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Fixed:** the rest (#737), 0.36.56: the test also runs the version probe itself (`ffmpeg::probe_version`) on a decoder script (`.cmd` on Windows, `sh` on Unix, as #378's test does; never a fake program) that prints about 121 KB for `-version` and exits: the answer is at most `VERSION_OUTPUT_CAP`. Test: `issue510_version_output_is_read_up_to_a_cap`, its earlier checks kept.
 - **Fixed:** 2026-12-13, 0.32.13: The version probe's reader stops at 64 KB (`ffmpeg::read_capped`, `VERSION_OUTPUT_CAP`), dropping the pipe. Test: `issue510_version_output_is_read_up_to_a_cap` (an endless in-memory reader; with the cap undone it never ends)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutation at the call site earlier (`usize::MAX` in `probe_version` → the test fails, at `1c9eeaaa`); with #795 the same test now passes on Linux in CI (run for `31b5363a`), so the cap holds on every platform
+### 787. Files told "ok" at close are lost without a word when the new start can't be spawned (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Fixed:** 0.38.1: `open_in_new_start` (src/instance.rs) goes through `open_in_new_starts_with`: the files are given to as many new starts as their names need (at most 24,000 characters each, under Windows' 32,767-character command line: a longer list failed to start at all; the first start becomes the running AudioCraft and the others hand their files to it), and the files of a start that can't be spawned (or when the program's own path can't be read) are named in `start-error.txt` in the settings folder, as a window that can't open is (`write_start_note`). Tests: `files_a_new_start_could_not_open_are_named_in_a_note` (a spawn that fails: the note names both files and why; one that spawns: no note, the files as its arguments) and `a_long_list_of_files_is_split_over_several_starts` (2,000 long names: several starts, each within the room, every file once and in order), src/instance.rs.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: by mutation: the spawn error ignored (instance.rs:623) fails `files_a_new_start_could_not_open…` ("a note is written"); the splitting off in `new_start_groups` (:585) fails `a_long_list_of_files…`; that the real caller uses the groups by a read (test gap: #819)
+
+### 788. The new start at close inherits the old program's stdio, so an early message can panic it (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Fixed:** 0.38.1: each new start at close is started with no standard input, output or error of the closing program (`new_start_command`, src/instance.rs: `Stdio::null()` for all three), so an early message in it no longer writes into the in-app console's pipe that is gone.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: by a read: `new_start_command` sets `Stdio::null()` on all three streams and `open_in_new_starts_with` uses it (a `Command`'s stdio can't be read back in a test on Windows)
+
+### 767. A file handed over in the last moments before AudioCraft closes can still get "ok" and be lost (the rest of #506) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #506
+- **Fixed:** 0.38.1: the rests are #785, #787 and #788 (fixed in the same version).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rests: #785 and #787 proven by mutation, #788 and the spawn in `on_exit` by a read
+
+### 786. On Linux, #769's volume key groups folders under one root, so a hung NFS mount still blanks a local folder (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #769
+- **Fixed:** 0.38.1: on Linux a folder's volume is the mount point it is under, the deepest one in the kernel's mount table (`/proc/self/mountinfo`, read without touching the mounted disks; its `\040`-style escapes read back), so a hung NFS mount at /home/me/nas and a local /home/me/work count apart (`volume_in`, `mount_points`, `parse_mountinfo` in src/sysinfo.rs); the root mount `/` names no volume (it holds everything), so elsewhere, and for a path under no other mount, the key is as before. Tests get a mount table of their own per thread (`MOUNTS_TEST`): #769's test, run on GitHub's Linux machines (which mount /mnt), had its made-up /mnt/nas folders read as one volume. Test: `folders_on_different_mounts_under_one_parent_are_different_volumes` (src/sysinfo.rs: a mount table with /, /home, an NFS mount under /home and a USB stick whose name has a space).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: four mutations each fail `folders_on_different_mounts…`: the mount table ignored (sysinfo.rs:65), the root mount counted, the shallowest mount taken, the octal unescape off; the Linux `/proc/self/mountinfo` read by a read and CI Linux
+
+### 769. 16 hung free-space questions on one network share's folders blank the readout everywhere again (the rest of #757) (Low)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, parts 2-3); the rest of #757
+- **Fixed:** 0.38.1: the rest is #786 (fixed in the same version).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rest, #786, proven (see #786)
+
 ## MCP (67: 1 High, 32 Medium, 34 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
@@ -1318,7 +1360,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (164: 9 High, 81 Medium, 74 Low)
+## Files: open, import, export (168: 9 High, 81 Medium, 78 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2343,6 +2385,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Fixed:** 0.37.1: the playback stream follows the playhead (`PlayStream::clock`); a picture that would show more than a frame late is skipped when a key frame lies ahead, and the decoder jumps to the key frame due once it is decoded and converted (the playhead plus running averages of both costs; `Pictures::key_before`, src/video.rs, src/movie.rs). With no key frame ahead (long-GOP H.264) the late picture is shown as before. Test: `issue804_a_slow_decoder_keeps_up_with_the_playhead` (src/video.rs: a DNxHR clip decoded 60 ms a picture at 25 fps: the picture within 100 ms of the playhead at the median after the first second; 145 ms with jumps aimed at the playhead itself). Stress re-run: C2 1080p DNxHR at normal speed 76 ms behind at the median, 135 ms at the 99th percentile (it was 1.1 s and 2.1 s), 46 pictures skipped; 2x speed 164 / 244 ms (1.5 / 3.9 s); scrubbing 272 / 675 ms (1.5 / 3.4 s); half speed 12 ms. The low-resolution H.264 clip is unchanged (12 ms). Decoding at the panel's size was not done.
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: mutation at the call site: the jump turned off (video.rs:1078) fails at "0.767 s behind the playhead at the median"; the test is timing-based (see #812)
 
+### 782. Convert Preview after Save As (or closing) the video's sound imports the sound a second time (Low)
+
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 2); the rest of #695
+- **Fixed:** 0.38.1: the import notes that its sound arrived (`extra.video_sound`, set when the sound message comes, as a new file or one already open; cleared when a new import starts, src/app.rs), and Convert Preview decodes only the pictures once it did, wherever the sound's file went since (src/extras.rs); before it, the whole import as #695 made it. Test: `issue782_converting_after_save_as_adds_no_second_sound` (src/tests_review.rs): import, the sound saved under another name, Convert: no second file and the converted pictures; the sound closed, Convert again: none either. #695's test still passes.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: `video_sound = Some(..)` removed (app.rs:2686) fails `issue782_converting_after_save_as…` ("no second copy of the sound": 2); the clearing at app.rs:2631 by a read (test gap: #819)
+
+### 695. Convert Preview to Rec.709 before a video's sound has arrived loses the sound (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files (pre-existing))
+- **Fixed:** 0.38.1: the rest is #782 (fixed in the same version).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rest, #782, proven (see #782)
+
+### 790. A video's sound can come from another track than the one #701's order picks, or be cut short (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #701
+- **Fixed:** 0.38.1: a video's sound is decoded from the track the video's own reading picked (enabled tracks first, #701), not craft-audio's own first track: `Movie::sound_ordinal` gives that track's place among the file's sound tracks (MP4/MOV, Matroska/WebM, Ogg), and `audio::load_limited_track` passes it to craft-audio (`DecodeOptions::with_track`), so the length cap by that track's rate matches the sound decoded (src/movie.rs, src/audio.rs). Test: `issue790_the_sound_is_the_track_the_video_picks` (src/video.rs): an MP4 with a picture track, a short disabled sound track and a whole enabled one: the whole track's sound (96,000 frames).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: `None` instead of `sound_ordinal()` (movie.rs:517) fails `issue790_the_sound_is_the_track_the_video_picks` (10240 frames of 96000); the MKV and Ogg branches by a read (craft-audio counts audio tracks the same way)
+
+### 701. Export Video with Mix can copy a different picture track from the one the preview shows (unconfirmed) (Low)
+
+- **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 4, files)
+- **Fixed:** 0.38.1: the rest is #790 (fixed in the same version).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rest, #790, proven (see #790)
+
 ## Effects and plug-ins (92: 6 High, 37 Medium, 49 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
@@ -2913,7 +2979,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Fixed:** 0.37.1: `lanes::lane_problem` tells why a lane can't be applied ("setting not found", "its slot holds another effect", "its effect was removed"); the lane picker marks such lanes with the reason, and when Multitrack playback starts the status line names them ("Automation not applied: Track 1: Gone (setting not found) and 2 more ..."). A rebuild refused by the effect builder (its queue full) is noted on the builder; after a second of refusals the status line says the effect is held at its last setting, once a playback (src/lanes.rs, src/app.rs, src/dsp.rs `builds_refused_for`). Tests: `issue802_a_lane_that_cant_be_applied_is_marked_and_named_at_play` and `issue802_a_refused_rebuild_is_said_after_a_second` (src/tests_review.rs). Stress re-run: B4 is ok: "the lane list marks it: setting not found; playback names it: Track 1: Gone (setting not found)".
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `6be3a6ef`: all three parts by mutation: `say_lane_problems` removed (app.rs:3923), `watch_build_refusals` removed (app.rs:4902) and the refusal not noted in `send_build` (dsp.rs:4780) each fail their test
 
-## Interface (134: 1 High, 55 Medium, 78 Low)
+## Interface (139: 1 High, 55 Medium, 83 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3737,7 +3803,37 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Fixed:** 0.36.60: the Media Browser (src/panels.rs) forgets which folder its list holds (`media_loaded = None`) whenever it empties the list for a new listing and when a listing fails, so a folder opened again is listed again instead of showing "No folders or audio files here.". Test: `issue431_a_folder_that_failed_is_read_again` gained a case: the folder listed, a subfolder that can't be read opened, back up: the folder's file is listed again. Its earlier checks kept.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `31b5363a`: mutation: the remaining `media_loaded = None` (where a listing starts, `panels.rs:709`) removed → `issue431_a_folder_that_failed_is_read_again` fails, including the new back-before-the-listing case
 
-## Tests and startup (78: 10 Medium, 68 Low)
+### 791. Clicking tab B in a group A\|B makes A the current panel, so Close and Float Panel act on A (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Fixed:** 0.38.1: the current panel is set after the tab row has handled the click, to the tab then active (`dock_group`, src/dock.rs), and also when the row switched tabs (a tab switches when the click ends, a frame after the press). Test: `issue791_clicking_a_tab_makes_that_panel_current` (src/tests_review.rs): a click on the inactive tab of a two-tab group makes it current, and Close Panel closes it and not the other.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: `Some(active)` put back (dock.rs:1031) and `|| a != active` dropped (:1030) each fail `issue791_clicking_a_tab…` (Some(Files))
+
+### 792. After Close Panel (or a workspace switch or Reset) the panel commands bring the closed panel back (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Fixed:** 0.38.1: `panel_command_request` (src/layout.rs) takes a current panel the layout no longer holds (closed, or gone with a workspace switch or Reset) as none, so the panel commands act on the editor and bring nothing back. Test: `issue792_a_closed_panel_is_not_brought_back`: a panel clicked and closed, then Float, Undock, Dock and Undock Group: it stays closed.
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: the `.filter(contains)` removed (layout.rs:919) fails "panel.float does not bring Favorites back"
+
+### 793. Maximize (`) can never reach the editor again once a panel was clicked (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Fixed:** 0.38.1: a press in the editor makes the editor the current "panel" again (src/layout.rs, beside `editor_rect`; a floating panel over the editor does not count), so Maximize (`) reaches the editor. Test: `issue793_a_click_in_the_editor_makes_it_current_again`: a panel clicked, then the editor: none current, and ` maximizes the editor (no panel left in the live layout).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: `current_panel = None` removed (layout.rs:2689) fails "the editor is current again"; a floating panel over the editor by a read
+
+### 794. panel.move_next with no current panel or no other group says "Unknown command" (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #461
+- **Fixed:** 0.38.1: `panel_command_request` returns a message when it can't act: Move Panel to the Next Group with no current panel says there is no panel to move, and with no other group that there is none to move it into; `App::exec` passes the message on (it said "Unknown command 'panel.move_next'"), and routes only the eight panel commands (src/layout.rs, src/commands.rs). Test: `issue794_move_next_says_why_it_cannot` (both cases).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: `exec` back to "Unknown command" (commands.rs:1323) fails `issue794_move_next_says_why_it_cannot`
+
+### 461. The panel menu's docking features aren't commands, and Maximize's ` shortcut does nothing (Low)
+
+- **Found:** 2026-12-08, commit `079d406a` (medium `/code-review` of part 6's theme.rs, dock.rs, layout.rs and prefs_ui.rs, read in full)
+- **Fixed:** 0.38.1: the rests are #791-#794 (fixed in the same version).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: its rests, #791-#794, proven (see each)
+
+## Tests and startup (79: 10 Medium, 69 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4213,6 +4309,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(54).md](ISSUE
 - **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #510
 - **Fixed:** 0.36.67: the Unix decoder script in `issue510_version_output_is_read_up_to_a_cap` (src/tests_review.rs) ignores SIGPIPE (`trap '' PIPE`, its failed writes' messages discarded) and so still exits 0 after the probe stops reading at the cap and closes the pipe, as cmd's script does on Windows; killed by SIGPIPE it was a failed run, and `probe_version` rightly answered None. `read_capped` keeps stopping at the cap (draining past it would undo the cap for a decoder that writes without end). The test's checks are unchanged: the answer is at most the cap and at least half of it.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer): GitHub's Linux tests job failed on `issue510_version_output_is_read_up_to_a_cap` at `1c9eeaaa` (run 50831819009) and passes with the fix at `31b5363a`
+
+### 785. #767's test `a_close_during_a_hand_over_answers_no` races (Low)
+
+- **Found:** 2026-12-21, commit `1c9eeaaa` (medium `/code-review` of 3f47dda1..1c9eeaaa by parts, the other review session); the rest of #767
+- **Fixed:** 0.38.1: the test takes the closing flag's lock before it reads what was handed over, as `forget` does before `taken_after_close` in the app: the answering thread holds that lock from its "ok" until the files are sent, so they are there (read at once, the test could look before the send). The app's order was already right (src/instance.rs, test only).
+- **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `45aea0d7`: with a delay injected between the "ok" and `tx.send` in `serve_with` (instance.rs:~322): the test passes with its `drop(c.lock())`, and fails at :829 with that line removed or with the lock released before the send (#767's order undone)
 
 ## Build and release (32: 12 Medium, 20 Low)
 
