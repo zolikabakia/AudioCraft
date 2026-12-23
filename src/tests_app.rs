@@ -6536,6 +6536,10 @@ fn delay_lines_are_sample_exact() {
     let mut t0 = 0.0f64;
     cache.preroll(&mix, rate, 0.0, &mut tmp, &mut pk);
     for _ in 0..blocks {
+        // a check of the sound, not of time: no block may go out late (silent) because a slow
+        // machine kept the track pool past a 97-frame block's 2 ms (it did on CI)
+        cache.block_start = Some(std::time::Instant::now());
+        cache.block_time = 1.0;
         crate::session::render_mix(&mix, &mut cache, rate, t0, 97, &mut out, &mut tmp, &mut pk);
         got.extend_from_slice(&out[0]);
         t0 += 97.0 / rate as f64;
