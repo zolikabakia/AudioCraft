@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-23: 30 open issues** (3 High, 7 Medium, 20 Low; 22 open, 8 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-23: 30 open issues** (3 High, 7 Medium, 20 Low; 16 open, 8 fixed in part, 6 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -16,10 +16,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 831 | Audio engine | Medium | #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test | Fixed in part | 2026-12-23 | 2026-12-23 |
 | 837 | Audio engine | High | Linux: the rtkit priority from #831 can get the app killed (RLIMIT_RTTIME), and makes libdbus a hard start-up dependency | Fixed in part | 2026-12-23 | 2026-12-23 |
 | 841 | Audio engine | Low | A stale `held_mix` can leave a newer mix unheld, so #830's use-after-free can still happen after two stalls | Fixed in part | 2026-12-23 | 2026-12-23 |
-| 844 | Audio engine | High | Linux: after one SIGXCPU the real-time time limit is gone, so the next overrun gets the app killed again (#837's rest) | Open | 2026-12-23 |  |
-| 845 | Audio engine | High | #841 brought back the use-after-free: a source change during a worker stall frees the mix the late workers still read | Open | 2026-12-23 |  |
-| 846 | Audio engine | Medium | The device lead from cpal's timestamps is not clamped: a stalled worker can hold the callback, and the engine lock, for seconds | Open | 2026-12-23 |  |
-| 847 | Audio engine | Medium | A seek or Play-from during a worker stall plays the new position through the old effect tails, then the owed flush cuts in and pre-rolls again | Open | 2026-12-23 |  |
+| 844 | Audio engine | High | Linux: after one SIGXCPU the real-time time limit is gone, so the next overrun gets the app killed again (#837's rest) | Fixed | 2026-12-23 | 2026-12-23 |
+| 845 | Audio engine | High | #841 brought back the use-after-free: a source change during a worker stall frees the mix the late workers still read | Fixed | 2026-12-23 | 2026-12-23 |
+| 846 | Audio engine | Medium | The device lead from cpal's timestamps is not clamped: a stalled worker can hold the callback, and the engine lock, for seconds | Fixed | 2026-12-23 | 2026-12-23 |
+| 847 | Audio engine | Medium | A seek or Play-from during a worker stall plays the new position through the old effect tails, then the owed flush cuts in and pre-rolls again | Fixed | 2026-12-23 | 2026-12-23 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -31,8 +31,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
 | 843 | Tests and startup | Low | Test holes and timing-fragile tests from 0.38.4 | Fixed in part | 2026-12-23 | 2026-12-23 |
-| 848 | Tests and startup | Low | #843's holes and three flaky timing tests from 0.38.5 | Open | 2026-12-23 |  |
-| 849 | Tests and startup | Medium | The full test suite takes 120-150 s, over the project's 120 s limit | Open | 2026-12-23 |  |
+| 848 | Tests and startup | Low | #843's holes and three flaky timing tests from 0.38.5 | Fixed | 2026-12-23 | 2026-12-23 |
+| 849 | Tests and startup | Medium | The full test suite takes 120-150 s, over the project's 120 s limit | Fixed | 2026-12-23 | 2026-12-23 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -153,9 +153,11 @@ The callback clears `pending` itself, but only `settle` clears `held_mix` (src/e
 
 **Fix:** Where the callback holds a mix, if the held one is not `Arc::ptr_eq` to the playing one, replace it and send the old one to `drop_later` (never freed on the audio thread). Also clear `held_mix` (through `drop_later`) when the callback finds the workers finished. **Test:** the probe above: after B's late block `held_mix` is B; after the workers finish it is cleared.
 
-### - [ ] 844. Linux: after one SIGXCPU the real-time time limit is gone, so the next overrun gets the app killed again (#837's rest) (High)
+### - [x] 844. Linux: after one SIGXCPU the real-time time limit is gone, so the next overrun gets the app killed again (#837's rest) (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: rtkit's `RTTimeUSecMax` is kept with its proxy and `RLIMIT_RTTIME` is set again before every `MakeThreadRealtime` (`session::rttime_limits`: the hard limit at most rtkit's, the soft one at half of it, so a soft limit a SIGXCPU raised past the hard one comes back). The SIGXCPU handler demotes the thread it hit and every registered worker, notes the time, and keeps `errno`; after a refusal or a demotion no worker asks rtkit for 30 s, then they ask again (the permanent `REFUSED` is gone). At most 4 workers of a pool ask rtkit (`RTKIT_PER_POOL`). The D-Bus connection gives up a call after 500 ms. A park counts as a rest only when it slept at least 50 µs (`Rest::PARK_RESTS`). The module comment says SIGXCPU goes to the thread (src/rtkit.rs, src/session.rs). Tests: `issue844_the_rttime_limit_comes_back_to_half_the_hard_one` (the pure limit function: hard + 1 s soft gives half the hard one; a lower hard one is kept) and `issue844_a_worker_rests_inside_a_long_block` (a test switch `FORCE_LIMITED` makes the workers count as limited; one worker claiming 16 tracks of 8 ms rests at least twice, counted by `RESTS` at the claim-loop sleep).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the rest in the claim loop taken out the rest test fails (0 rests); with the soft limit not halved the limit test fails; with the fix both pass. Linux: `cargo clippy --all-targets --target x86_64-unknown-linux-gnu` clean. rtkit itself still needs a Linux desktop (#332).
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -163,9 +165,11 @@ src/rtkit.rs:41-87: when SIGXCPU fires the kernel (`check_thread_timers`) raises
 
 **Fix:** Store rtkit's `RTTimeUSecMax` in `RtKit` and call `limit_rttime(max)` before every `MakeThreadRealtime` (it takes min(cur, hard/2), so it restores the soft limit). In the handler set a `DEMOTED` flag; while it is set `make_realtime` returns None for 30 s, then retries. Also demote the current thread in the handler (`sched_setscheduler(0, SCHED_OTHER)`) besides the registered workers; save and restore errno around the handler's body. Replace the permanent `REFUSED` with a refusal time: retry after 30 s; ask rtkit for at most 4 workers per pool (the rest stay normal). Build the connection with a 500 ms method timeout. Count a park as a rest only if it lasted at least 50 µs. Fix the comment. **Tests:** a pure function for the limit (cur = hard + 1 s gives hard/2); a test-only `FORCE_LIMITED` switch read by `raise_priority` and a `RESTS` counter at the sleep in the claim loop: a pooled session with one worker claiming tracks for 120 ms rests at least twice (must fail with the claim-loop rest removed).
 
-### - [ ] 845. #841 brought back the use-after-free: a source change during a worker stall frees the mix the late workers still read (High)
+### - [x] 845. #841 brought back the use-after-free: a source change during a worker stall frees the mix the late workers still read (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: `ChainCache::hold_mix` only ever adds a hold (`if held_mix.is_none()`): the mix held is the one the late workers read, and it goes only through `free`, once they are found finished, before any new block. `Shared::set_source` is gone: it only assigned the field, since the late block already holds the mix (callers set `source`) (src/session.rs, src/engine.rs). Test: `issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read` (a late block on A, a source change and a silent block, then a second change in the same stall: A lives on while the workers are busy, and goes once they finish).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with `hold_mix` replacing a different held mix again (the 0.38.5 code) the test process crashes (the late workers read a freed mix); with the fix it passes, also in the full suite.
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -173,9 +177,11 @@ src/rtkit.rs:41-87: when SIGXCPU fires the kernel (`check_thread_timers`) raises
 
 **Fix:** Make `hold_mix` only ever add a hold: `if self.held_mix.is_none() { self.held_mix = Some(m.clone()); }` (`free()` already lets go of a finished hold before any new block is published, which is what #841 needed). Remove the redundant hold from `set_source`, or keep it and test it by making the block late through `render_mix` directly. **Tests:** play `pool_session(16)`, `late_engine_block(&mut s, 300)`, `set_source(Mix(B))`, `s.render(256)`: a `Weak` to A still upgrades while the pool is busy; the same with two `set_source` calls in one stall; after the workers finish, A is released. Must crash or fail with the old replace logic.
 
-### - [ ] 846. The device lead from cpal's timestamps is not clamped: a stalled worker can hold the callback, and the engine lock, for seconds (Medium)
+### - [x] 846. The device lead from cpal's timestamps is not clamped: a stalled worker can hold the callback, and the engine lock, for seconds (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: `pool_budget` trusts the device's lead up to `MAX_LEAD_BUDGET` (50 ms) or four blocks if those are longer, never less than the block (the floor applied last, so the bounds can't cross). A negative lead is already none (`checked_duration_since`), and a `Duration` has no non-finite value (src/session.rs). `workers_busy()` stays the one place that decides; no wait was added on the audio thread. Test: `issue846_the_device_lead_is_bounded` (64, 1024 and 8192 frames, leads of 0, a block, 2 s, 10 s and `Duration::MAX`).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: without the upper bound the test fails at a 2 s lead; with the fix it passes.
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -183,9 +189,11 @@ src/rtkit.rs:41-87: when SIGXCPU fires the kernel (`check_thread_timers`) raises
 
 **Fix:** Clamp it: `budget = (0.9 * lead).min(0.05_f64.max(4.0 * block)).max(block)` (bounds can't cross: the max is applied last). Treat a non-finite or negative lead as none. **Test:** a unit test of `pool_budget` with leads of 0, a block, 2 s, 10 s and `f64::MAX`: never above max(50 ms, 4 blocks), never below the block.
 
-### - [ ] 847. A seek or Play-from during a worker stall plays the new position through the old effect tails, then the owed flush cuts in and pre-rolls again (Medium)
+### - [x] 847. A seek or Play-from during a worker stall plays the new position through the old effect tails, then the owed flush cuts in and pre-rolls again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: while a flush is owed (`flush_owed`: a seek or Play-from while the workers were late), `Shared::render_from` outputs silence and leaves the position where the seek put it (meters fall back, input monitoring goes on: `idle_block`, shared with the stopped path; held time is counted while recording). `catch_up_owed` makes the flush once the workers are free, and playback then starts with a normal pre-roll. No wait on the audio thread; `workers_busy()` still decides (src/engine.rs). Test: `issue847_a_seek_during_a_stall_waits_for_its_flush` (40 blocks of tails, a late block, a seek to 1 s: the blocks before the flush are silent and the position stays; after `catch_up_owed` the output matches a fresh render from 1 s within 1e-6).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the owed-flush silence taken out the test fails (the old tails are heard at the new position); with the fix it passes.
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -335,9 +343,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** (1) Count on `pool.busy()` alone. (2) Compare against a share of the time the workers are held (e.g. under 25% of `hold_ms`), as d0637bef did. (3) A test per hole: a non-worker thread's panic calls a counting previous hook; `set_source` with a held worker past the limit keeps the old mix alive (`Weak`); a late pre-roll chunk raises `late_blocks`; the output closure passes its own start instant (a `cfg(test)` hook records it). (4) Set a status before that `return false`. (5) Before forgetting, move plug-in chains out and terminate them on the main thread once the workers finish, or wait for the workers without a limit at shutdown only (the pool is quitting; say so in the console after 1 s).
 
-### - [ ] 848. #843's holes and three flaky timing tests from 0.38.5 (Low)
+### - [x] 848. #843's holes and three flaky timing tests from 0.38.5 (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: (3a) under `cfg(test)` the previous panic hook is wrapped, so `PASSED_ON` counts inside it (a hook not called fails the test). (5) an Engine test reaches the real exit: a block made late past the settle limit, then `Engine::shutdown()` waits for the workers (`settle_at_exit`) and no cache is left over. The pre-roll's failed-track count has a test. Flaky tests: #843's exit test and #832's give-up test hold past three settle limits (derived from it, #849); #832's dropped-cache test leaks its mix (`Box::leak`) instead of a 700 ms sleep and drop, so a starved worker never reads freed memory; #840's tiny-callback test holds 1 ms. Drop queue full: `dsp::drop_mix_later` gives the mix back, and `free` keeps it in `retired` (room reserved with the live cache) and sends it again on the next `free`; it is never freed in the callback (src/session.rs, src/dsp.rs). Tests: `issue848_a_full_drop_queue_keeps_the_mix_for_later` (a test switch makes the queue count as full), `issue848_the_engines_exit_waits_for_late_workers`, `issue848_a_track_failing_in_the_preroll_is_counted`, and the reworked #843 hook test.
+- **Note:** 2026-12-23: the fixer's own check, not a validation: each fails on its own mutation: the mix dropped at once when the queue is full, the previous hook not called, the exit without `settle_at_exit`, and the pre-roll failure not counted; with the fix all pass, also in two full runs.
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -345,9 +355,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** (3a) under `cfg(test)` wrap the previous hook so the counter sits inside it. (5) an Engine test: a block made late (hold past the limit), then `shutdown()`: the pool is not busy afterwards and `CACHES_LEFT` didn't rise. Pre-roll failed count: `fail_next_track()` during a latent pre-roll gives `failed_tracks == 1` while not primed. Flaky: hold 1400 ms (or derive it from the limit, see #849); `std::mem::forget(mix)` instead of the 700 ms sleep and drop; hold 1 ms or assert a range. Drop queue full: keep the mix held until a later block can send it, never free it on the audio thread.
 
-### - [ ] 849. The full test suite takes 120-150 s, over the project's 120 s limit (Medium)
+### - [x] 849. The full test suite takes 120-150 s, over the project's 120 s limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.6: `SETTLE_LIMIT`, `dsp::LOST_AFTER` and `app::REFUSALS_SAID_AFTER` are 150 ms under `cfg(test)` (1 s, 500 ms and 1 s in the app), and the tests that waited them out derive their waits from them. The every_command and odd-audio loops close what a command opened instead of building a new harness each time (`run_and_close`), and the clicking test settles only when something opened. item168 checks that the scripts run the licence generator and that it refuses an unlisted crate (it now checks every Cargo.lock crate is listed), instead of running it. The stress `_short` runs are shorter where the check keeps its meaning; #378, #133 and #391 wait less; cleanup-c5 E23 (b)-(d) replace fixed sleeps with the checks they stood for. Kept, so no test is weaker: `--test-threads=1`, #804's 3 s video run, the stress drift recording. Time of the full suite (`cargo test`, 1108 tests before, 1116 after): 121.5 s before, 88.8-89.8 s on a quiet machine (97 s with other programs using the processor) after.
+- **Note:** 2026-12-23: the fixer's own check, not a validation: the per-test times before and after (`--report-time`); every new or changed timing test passes in repeated full runs; the mutation checks of #844-#848 still fail as before.
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

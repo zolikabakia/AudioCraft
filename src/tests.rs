@@ -3412,3 +3412,15 @@ fn several_long_rooms_spread_their_work_over_the_calls() {
     assert!(most_t <= 4, "at most 4 transforms in one call, not {most_t}");
     assert!(outs.iter().all(|o| o.iter().zip(&outs[0]).all(|(a, b)| a.to_bits() == b.to_bits())), "every instance sounds the same");
 }
+
+/// A video fixture: `tests/fixtures/video/<name>`.
+pub(crate) fn video_fixture(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("video").join(name)
+}
+
+/// A tone's frequency from its zero crossings (the middle 80 %).
+pub(crate) fn tone_hz(ch: &[f32], rate: u32) -> f64 {
+    let (s, e) = (ch.len() / 10, ch.len() - ch.len() / 10);
+    let crossings = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+    crossings as f64 / ((e - s) as f64 / rate as f64)
+}

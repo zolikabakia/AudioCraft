@@ -635,9 +635,7 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
     let name = child(sess_node, "name")
         .and_then(text_of)
         .unwrap_or_else(|| {
-            path.file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or("Session".into())
+            crate::library::stem_or(path, "Session")
         });
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
 

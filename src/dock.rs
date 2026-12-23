@@ -2100,9 +2100,7 @@ impl App {
         let mut target: f32 = ui.data(|d| d.get_temp(tid)).unwrap_or(-23.0);
         let mut run = false;
         use craft_ui::contract::{Bind, Props as _, Show as _};
-        let muted = |ui: &mut egui::Ui, t: &str| {
-            crate::panels::cell_text(t.to_owned()).shade(craft_ui::display::Shade::Muted).show(ui);
-        };
+        use crate::panels::muted_cell as muted;
         ui.horizontal(|ui| {
             muted(ui, "Target loudness");
             // a scrub holds though the target is kept as f32 (see `cw::held`)
@@ -2270,9 +2268,7 @@ impl App {
         let mut scan = false;
         let mut repair_all = false;
         use craft_ui::contract::{Bind, Entry, Props as _, Show as _};
-        let muted = |ui: &mut egui::Ui, t: &str| {
-            crate::panels::cell_text(t.to_owned()).shade(craft_ui::display::Shade::Muted).show(ui);
-        };
+        use crate::panels::muted_cell as muted;
         ui.horizontal(|ui| {
             muted(ui, "Effect:");
             let entries: Vec<Entry<usize>> = names.iter().enumerate().map(|(i, n)| Entry::new(i, *n)).collect();
@@ -2344,7 +2340,7 @@ impl App {
                         }
                     });
             });
-        muted(ui, &format!("{} problems detected.", found.len()));
+        muted(ui, format!("{} problems detected.", found.len()));
         self.extra.diag_found = found;
         self.extra.diag_for = if self.extra.diag_found.is_empty() { None } else { now };
         if repair_all {

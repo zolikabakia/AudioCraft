@@ -1349,7 +1349,7 @@ impl App {
             .map(|e| e.to_string_lossy().to_lowercase())
             .filter(|e| crate::video::EXPORT_EXTS.contains(&e.as_str()))
             .unwrap_or_else(|| "mp4".into());
-        let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Video".into());
+        let stem = crate::library::stem_or(&src, "Video");
         use crate::sysui::Ask as _;
         let chosen = match self.extra.test_save_path.take() {
             Some(p) => Some(p),
@@ -1391,7 +1391,7 @@ impl App {
             let set = |f: f64| p.store((f.clamp(0.0, 1.0) * 10_000.0) as u32, Ordering::Relaxed);
             let audio = sound.render();
             if c.load(Ordering::Relaxed) {
-                let _ = tx.send(Err(crate::video::MUX_CANCELLED.to_string()));
+                let _ = tx.send(Err(crate::audio::CANCELLED.to_string()));
                 return;
             }
             let r = crate::video::mux_audio_with(&src, &audio, &path, start, len, &set, &c).map(|_| path);
@@ -1418,7 +1418,7 @@ impl App {
                 self.show_dialog(crate::app::Dialog::VideoExported(p));
                 return;
             }
-            Ok(Err(e)) if e == crate::video::MUX_CANCELLED => {
+            Ok(Err(e)) if e == crate::audio::CANCELLED => {
                 self.extra.video_export = None;
                 self.status = "Video export cancelled".into();
                 return;

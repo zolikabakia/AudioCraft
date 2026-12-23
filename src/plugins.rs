@@ -833,11 +833,7 @@ impl OpenEditor {
             (None, Some(p)) => p.close_editor(),
             (None, None) => {}
         }
-        match (self.reader.as_mut(), self.instance.as_mut()) {
-            (Some(r), _) => r.save_state(),
-            (None, Some(p)) => p.save_state(),
-            (None, None) => None,
-        }
+        self.read_state()
     }
 }
 

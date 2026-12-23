@@ -526,10 +526,7 @@ fn main() -> eframe::Result<()> {
     }
 
     if let Some(input) = batch {
-        let stem = input
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let stem = crate::library::stem_or(&input, "");
         let output = out.unwrap_or_else(|| input.with_file_name(format!("{stem}_processed.wav")));
         match commands::run_batch(&input, &steps, &output) {
             Ok(msg) => {

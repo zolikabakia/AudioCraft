@@ -513,7 +513,7 @@ impl Movie {
             // one: the sound came from another track, cut at this one's rate (ISSUES #790)
             match crate::audio::load_limited_track(path, Some((most_secs * rate) as usize), Some(cancel), self.sound_ordinal()) {
                 Ok(l) => return sound_rate_checked(l).map(Some),
-                Err(e) if e == "cancelled" => return Err(e),
+                Err(e) if e == crate::audio::CANCELLED => return Err(e),
                 Err(_) => {}
             }
         }
@@ -537,7 +537,7 @@ impl Movie {
         let mut failed = 0usize;
         for i in 0..packets.len() {
             if cancel.load(Ordering::Relaxed) {
-                return Err("cancelled".into());
+                return Err(crate::audio::CANCELLED.into());
             }
             let Ok(p) = self.read_sound(&packets, i) else {
                 failed += 1;
@@ -1124,7 +1124,7 @@ mod tests {
         let m = super::Movie::open(&fixture("h264-aac.mp4")).expect("opens");
         let stop = std::sync::atomic::AtomicBool::new(true);
         let r = m.decode_sound(&fixture("h264-aac.mp4"), &stop);
-        assert_eq!(r.err().as_deref(), Some("cancelled"));
+        assert_eq!(r.err().as_deref(), Some(crate::audio::CANCELLED));
         let go = std::sync::atomic::AtomicBool::new(false);
         assert!(m.decode_sound(&fixture("h264-aac.mp4"), &go).is_ok_and(|l| l.is_some()), "and decodes without it");
     }
@@ -1215,17 +1215,7 @@ mod tests {
 
     use super::*;
 
-    fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("video").join(name)
-    }
-
-    /// The tone's frequency from its zero crossings.
-    fn pitch(ch: &[f32], rate: u32) -> f64 {
-        let s = ch.len() / 10;
-        let e = ch.len() - ch.len() / 10;
-        let crossings = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
-        crossings as f64 / ((e - s) as f64 / rate as f64)
-    }
+    use crate::tests::{tone_hz as pitch, video_fixture as fixture};
 
     /// Every fixture CraftLibs reads: its picture (red above, blue below, at the right size) and
     /// its 440 Hz tone, the right length.

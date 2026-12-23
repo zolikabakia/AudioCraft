@@ -297,13 +297,13 @@ pub struct SourceWrite {
 impl SourceWrite {
     /// The staging file beside the target (same folder, so the move into place is a rename).
     pub fn staged(&self) -> PathBuf {
-        let stem = self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let stem = crate::library::stem_or(&self.path, "");
         self.path.with_file_name(format!("{stem}.saving-{}.wav", self.token))
     }
     /// Where the file being replaced waits until the session file is written (put back if it
     /// is not).
     pub fn backup(&self) -> PathBuf {
-        let stem = self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let stem = crate::library::stem_or(&self.path, "");
         self.path.with_file_name(format!("{stem}.replaced-{}.wav", self.token))
     }
 }
@@ -2209,8 +2209,7 @@ impl App {
         let mut used: std::collections::HashSet<u64> = self
             .session
             .iter()
-            .flat_map(|s| s.tracks.iter())
-            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+            .flat_map(|s| crate::session::clip_file_ids(&s.tracks))
             .collect();
         for p in files {
             if crate::video::is_video_path(&p) {
@@ -2762,12 +2761,7 @@ impl App {
         self.extra.key_recording = None;
         self.extra.key_conflict = None;
         if matches!(d, Dialog::Effect { .. }) {
-            let was = self.engine.lock().preview.is_some();
-            self.engine.lock().set_preview(None);
-            if was {
-                self.stop();
-                self.engine.lock().looping = false;
-            }
+            self.end_effect_preview();
         }
         if matches!(d, Dialog::Speed { .. } | Dialog::Tone { .. } | Dialog::Noise { .. } | Dialog::Dtmf { .. }) {
             self.stop_preview();
@@ -3766,6 +3760,16 @@ impl App {
         crate::fx3::reset_loudness();
     }
 
+    /// An effect dialog's preview ends: playback it started stops, and its loop with it.
+    pub(crate) fn end_effect_preview(&mut self) {
+        let was = self.engine.lock().preview.is_some();
+        self.engine.lock().set_preview(None);
+        if was {
+            self.stop();
+            self.engine.lock().looping = false;
+        }
+    }
+
     pub fn play(&mut self) {
         // a new playback starts with no dropouts counted (the CPU readout stayed amber for the
         // rest of the session after one; ISSUES #823)
@@ -3815,7 +3819,7 @@ impl App {
                 );
                 let far = {
                     let mut s = self.engine.lock();
-                    s.set_source(Source::File(data));
+                    s.source = Source::File(data);
                     s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
                     (s.pos - start).abs() > 0.01
                 };
@@ -3925,11 +3929,11 @@ impl App {
         }
     }
 
-    /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
-    /// second (its queue full) is held at its last setting; the person is told once a playback
-    /// (ISSUES #802).
+    /// While playing: a lane's effect whose rebuilds the effect builder has refused for
+    /// `REFUSALS_SAID_AFTER` (its queue full) is held at its last setting; the person is told once
+    /// a playback (ISSUES #802).
     fn watch_build_refusals(&mut self) {
-        if self.extra.build_refusal_said || !crate::dsp::builds_refused_for().is_some_and(|d| d.as_secs_f64() >= 1.0) {
+        if self.extra.build_refusal_said || !crate::dsp::builds_refused_for().is_some_and(|d| d >= REFUSALS_SAID_AFTER) {
             return;
         }
         self.extra.build_refusal_said = true;
@@ -4312,10 +4316,7 @@ The take is still open; save it with File > Save As."
                     .map(|f| {
                         format!(
                             "{} take",
-                            std::path::Path::new(&f.name)
-                                .file_stem()
-                                .map(|x| x.to_string_lossy().to_string())
-                                .unwrap_or_default()
+                            crate::library::stem_or(std::path::Path::new(&f.name), "")
                         )
                     })
                     .unwrap_or_else(|| "Untitled Recording".into());
@@ -4368,7 +4369,7 @@ The take is still open; save it with File > Save As."
         if sh.playing && sh.end < 1e8 && !sh.looping && !sh.hold_end {
             sh.end = sh.end.max(mix.length);
         }
-        sh.set_source(Source::Mix(Arc::new(mix)));
+        sh.source = Source::Mix(Arc::new(mix));
         sh.sync_mix_chains();
     }
 
@@ -4903,7 +4904,7 @@ The take is still open; save it with File > Save As."
                         if playing {
                             s.end = s.end.min(data.duration());
                         }
-                        s.set_source(Source::File(data));
+                        s.source = Source::File(data);
                         s.prepare_chains();
                         s.reset_meters();
                         self.meter_hold = [0.0; 2];
@@ -5315,10 +5316,7 @@ The take is still open; save it with File > Save As."
             }
         };
         let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let mut used: Vec<u64> = s
-            .tracks
-            .iter()
-            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+        let mut used: Vec<u64> = crate::session::clip_file_ids(&s.tracks)
             .collect();
         used.sort();
         used.dedup();
@@ -5339,10 +5337,7 @@ The take is still open; save it with File > Save As."
                 .unwrap_or(false);
             let need_write = f.path.is_none() || f.dirty() || (!is_wav && f.hist_pos > 0);
             let p = if need_write {
-                let stem = std::path::Path::new(&f.name)
-                    .file_stem()
-                    .map(|x| x.to_string_lossy().to_string())
-                    .unwrap_or("Audio".into());
+                let stem = crate::library::stem_or(std::path::Path::new(&f.name), "Audio");
                 // a free name: never another file of this save, nor an unrelated file already
                 // in the folder (the file's own earlier copy may be replaced)
                 let own = f.path.clone();
@@ -5466,7 +5461,7 @@ The take is still open; save it with File > Save As."
         let sesx_dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         // the media clips use: a missing file no clip plays gets no placeholder (REVIEW 224)
         let used: std::collections::HashSet<u64> =
-            s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).collect();
+            crate::session::clip_file_ids(&s.tracks).collect();
         let mut ids = vec![];
         let mut missing = vec![];
         let mut unreadable: Vec<String> = vec![];
@@ -5562,7 +5557,7 @@ The take is still open; save it with File > Save As."
         let mut ids: Vec<u64> = self
             .session
             .as_ref()
-            .map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).collect())
+            .map(|s| crate::session::clip_file_ids(&s.tracks).collect())
             .unwrap_or_default();
         ids.sort_unstable();
         ids.dedup();
@@ -5794,10 +5789,7 @@ The take is still open; save it with File > Save As."
 
     pub fn mixdown(&mut self, selection_only: bool, to_file: bool) {
         let Some(s) = &self.session else { return };
-        let (a, b) = match (selection_only, s.selection) {
-            (true, Some((a, b))) if b > a => (a, b),
-            _ => (0.0, s.length()),
-        };
+        let (a, b) = s.mix_range(selection_only);
         if b <= a {
             self.message("Nothing to mix", "The session has no clips.");
             return;
@@ -5829,10 +5821,7 @@ The take is still open; save it with File > Save As."
         }
         let Some(f) = self.file(file_id) else { return };
         let len = f.data.duration();
-        let name = std::path::Path::new(&f.name)
-            .file_stem()
-            .map(|x| x.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let name = crate::library::stem_or(std::path::Path::new(&f.name), "");
         let stereo = f.data.channels() > 1;
         let rate = f.data.rate;
         let bits = if f.float { 32 } else { f.bits };
@@ -5937,10 +5926,7 @@ The take is still open; save it with File > Save As."
         if f.data.channels() < 2 {
             return;
         }
-        let stem = std::path::Path::new(&f.name)
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Audio".into());
+        let stem = crate::library::stem_or(std::path::Path::new(&f.name), "Audio");
         let names = ["L", "R", "C", "LFE", "Ls", "Rs"];
         let parts: Vec<(String, AudioData)> = (0..f.data.channels())
             .map(|c| {
@@ -5999,10 +5985,7 @@ The take is still open; save it with File > Save As."
         let Some(f) = self.file(file_id) else { return };
         let len = f.data.duration();
         let stereo = f.data.channels() >= 2;
-        let name = std::path::Path::new(&f.name)
-            .file_stem()
-            .map(|x| x.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let name = crate::library::stem_or(std::path::Path::new(&f.name), "");
         let Some(s) = self.session.as_mut() else {
             return;
         };
@@ -6687,10 +6670,7 @@ impl App {
                 .join("Backups"),
         };
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let mut used: Vec<u64> = s
-            .tracks
-            .iter()
-            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+        let mut used: Vec<u64> = crate::session::clip_file_ids(&s.tracks)
             .collect();
         used.sort_unstable();
         used.dedup();
@@ -6777,3 +6757,7 @@ fn first_this_playback(count: u64, seen: &mut u64) -> bool {
     *seen = count;
     first
 }
+
+/// How long the effect builder refuses rebuilds before the person is told that automation is
+/// held (shorter in the tests, which wait it out; ISSUES #802, #849).
+pub(crate) const REFUSALS_SAID_AFTER: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 150 } else { 1000 });

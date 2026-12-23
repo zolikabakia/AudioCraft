@@ -65,8 +65,7 @@ impl App {
         let mut v: Vec<u64> = self
             .session
             .iter()
-            .flat_map(|s| s.tracks.iter())
-            .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+            .flat_map(|s| crate::session::clip_file_ids(&s.tracks))
             .collect();
         v.sort_unstable();
         v.dedup();

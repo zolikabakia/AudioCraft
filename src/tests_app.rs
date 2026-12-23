@@ -278,8 +278,44 @@ impl Harness {
         self.app.exec(id, &ctx)
     }
 
-    /// Close whatever the last command opened, so the next starts from the same state.
+    /// Whether a command left something open that `close_all` closes (a dialog, the palette,
+    /// Preferences, a tool window or panel).
+    pub fn anything_open(&self) -> bool {
+        let a = &self.app;
+        a.dialog.is_some()
+            || a.palette.is_some()
+            || a.prefs_edit.is_some()
+            || a.rack_window.is_some()
+            || a.extra.help_topic.is_some()
+            || a.panels.console
+            || a.panels.stats
+            || a.panels.freq
+            || a.extra.converter.is_some()
+            || a.relink.is_some()
+            || a.track_eq_window.is_some()
+    }
+
+    /// Run command `id` the way the "every command" tests do: one frame draws what it did, and a
+    /// second what it opened (only then: a command that opens nothing looks the same in both);
+    /// then whatever it opened is closed, drawn by the next command's frame (ISSUES #849).
+    pub fn run_and_close(&mut self, id: &str) {
+        let _ = self.run(id);
+        self.frames(1);
+        if self.anything_open() {
+            self.frames(1);
+        }
+        self.close_all();
+    }
+
+    /// Close whatever the last command opened, so the next starts from the same state, and draw
+    /// a frame.
     pub fn settle(&mut self) {
+        self.close_all();
+        self.frames(1);
+    }
+
+    /// `settle` without its frame.
+    pub fn close_all(&mut self) {
         self.app.dialog = None;
         self.app.palette = None;
         self.app.prefs_edit = None;
@@ -293,7 +329,6 @@ impl Harness {
         self.app.extra.converter = None;
         self.app.relink = None;
         self.app.track_eq_window = None;
-        self.frames(1);
     }
 }
 
@@ -311,11 +346,7 @@ fn every_command(demo: bool, multi: bool) -> Vec<String> {
         if skipped(id) {
             continue;
         }
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = h.run(id);
-            h.frames(2);
-            h.settle();
-        }));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.run_and_close(id)));
         if r.is_err() {
             failed.push(id.to_string());
             // start the next command from a fresh app: this one may be half-changed
@@ -1161,7 +1192,10 @@ fn clicking_everywhere_never_panics() {
                     1,
                     vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
                 );
-                h.settle();
+                // a frame for what Escape left open only: the next click's frames draw the rest
+                if h.anything_open() {
+                    h.settle();
+                }
                 x += 97.0;
             }
             y += 61.0;
@@ -1225,11 +1259,7 @@ fn every_command_on_odd_audio() {
             if skipped(id) {
                 continue;
             }
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = h.run(id);
-                h.frames(2);
-                h.settle();
-            }));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.run_and_close(id)));
             if r.is_err() {
                 failed.push(format!("{id} on {label}"));
                 h = Harness::new(false, false);
@@ -3193,15 +3223,7 @@ fn saving_a_long_recording_runs_in_the_background() {
         assert_eq!(h.app.extra.export_job.is_some(), background, "{name}: in the background only when long");
         if background {
             assert!(shows_text(&mut h, "Saving"), "the progress window shows");
-            // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-            let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-            while std::time::Instant::now() < wait_end {
-                if h.app.extra.export_job.is_none() {
-                    break;
-                }
-                h.frames(1);
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
+            export_ends(&mut h);
         }
         assert!(h.app.extra.export_job.is_none(), "{name}: written");
         let f = h.app.file(id).expect("the file");
@@ -3233,15 +3255,7 @@ fn export_runs_in_the_background_with_progress_and_cancel() {
         h.app.export_commit(&o);
         assert!(h.app.extra.export_job.is_some(), "{name}: the export runs on a worker");
         assert!(shows_text(&mut h, "Exporting"), "{name}: its progress window shows");
-        // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-        let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-        while std::time::Instant::now() < wait_end {
-            if h.app.extra.export_job.is_none() {
-                break;
-            }
-            h.frames(1);
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        export_ends(&mut h);
         assert!(h.app.extra.export_job.is_none(), "{name}: the export ended");
         assert!(path.is_file(), "{name}: the file was written");
         let back = crate::audio::load(&path).expect("it reads back");
@@ -3257,15 +3271,7 @@ fn export_runs_in_the_background_with_progress_and_cancel() {
     if let Some(job) = &h.app.extra.export_job {
         job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        if h.app.extra.export_job.is_none() {
-            break;
-        }
-        h.frames(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    export_ends(&mut h);
     assert!(h.app.extra.export_job.is_none(), "the cancelled export ended");
     assert!(!path.exists() || h.app.status.contains("Exported"), "a cancelled export leaves no file (unless it had already finished)");
 }
@@ -8687,6 +8693,19 @@ pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
     }
 }
 
+/// Frames until the export job ends (looked at before each frame, 2 ms apart), up to the
+/// shared deadline, not a fixed count: a loaded machine took longer (ISSUES #464).
+fn export_ends(h: &mut Harness) {
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
+        if h.app.extra.export_job.is_none() {
+            break;
+        }
+        h.frames(1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
 /// Draw frames, each followed by a look at `until` (then a pause of `sleep_ms`), until it holds
 /// or `WAIT_DEADLINE` passes: whether it held (the caller asserts what it needs).
 pub(crate) fn frames_until(h: &mut Harness, sleep_ms: u64, until: impl Fn(&Harness) -> bool) -> bool {
@@ -9995,7 +10014,10 @@ fn the_allow_buttons_wait_a_moment() {
     h.frames(1);
     h.click(r.center());
     assert_eq!(h.app.mcp.pending.len(), 1, "a click the moment it appears allows nothing");
-    std::thread::sleep(crate::mcp::ALLOW_ARMS + std::time::Duration::from_millis(100));
+    // (as if it came up longer ago than the arming takes: the arming reads only that)
+    if let Some(p) = h.app.mcp.pending.front_mut() {
+        p.shown = p.shown.map(|t| t - crate::mcp::ALLOW_ARMS - std::time::Duration::from_millis(100));
+    }
     h.frames(1);
     h.click(r.center());
     h.frames(1);

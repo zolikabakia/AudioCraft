@@ -388,7 +388,7 @@ pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar:
     }
     // a Cancel during the download, or during the unpack below, installs nothing (ISSUES #511)
     if cancel.load(Ordering::Relaxed) {
-        return Err(crate::converter::CANCELLED.into());
+        return Err(crate::audio::CANCELLED.into());
     }
     let root = dest.parent().ok_or("no decoders folder")?;
     // this AudioCraft's own staging folder: two windows installing at once shared one, and
@@ -420,7 +420,7 @@ pub fn install_checked(archive: &Path, list: &str, name: &str, dest: &Path, tar:
             let _ = child.kill();
             let _ = child.wait();
             let _ = std::fs::remove_dir_all(&stage);
-            return Err(crate::converter::CANCELLED.into());
+            return Err(crate::audio::CANCELLED.into());
         }
         match child.try_wait() {
             Ok(Some(st)) => break st,

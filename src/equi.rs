@@ -506,11 +506,7 @@ pub fn parametric(
         );
     }
     // response curve
-    let filters: Vec<Biquad> = bands
-        .iter()
-        .filter(|b| b.on)
-        .map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db))
-        .collect();
+    let filters = crate::dsp::band_filters(bands, rate);
     p.add(egui::Shape::line(
         response_points(&ax, &filters, rate, *master_db),
         Stroke::new(2.0, curve_col()),

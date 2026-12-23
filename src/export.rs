@@ -421,7 +421,6 @@ pub(crate) enum JobTarget {
 /// render, closed on the interface thread where its effects were made.
 type JobEnd = (Result<Option<AudioData>, String>, Option<Box<(crate::session::MixRender, crate::session::Mix)>>);
 
-const CANCELLED: &str = "cancelled";
 const PROGRESS_FULL: u32 = 1_000_000;
 const STAGE_RENDER: u8 = 0;
 const STAGE_CONVERT: u8 = 1;
@@ -485,10 +484,7 @@ impl App {
             ExportSource::File(id) => {
                 let f = self.file(id).ok_or("Open a file first.")?;
                 (
-                    Path::new(&f.name)
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_default(),
+                    crate::library::stem_or(Path::new(&f.name), ""),
                     f.data.rate,
                     f.data.channels(),
                     f.float,
@@ -568,10 +564,7 @@ impl App {
             },
             ExportSource::Mixdown { selection } => {
                 let Some(s) = &self.session else { return };
-                let (a, b) = match (selection, s.selection) {
-                    (true, Some((a, b))) if b > a => (a, b),
-                    _ => (0.0, s.length()),
-                };
+                let (a, b) = s.mix_range(selection);
                 if b <= a {
                     self.message("Nothing to export", "The session has no clips.");
                     return;
@@ -598,10 +591,7 @@ impl App {
             ExportSource::Mixdown { selection } if o.meta => {
                 let mut m = std::collections::BTreeMap::new();
                 if let Some(s) = &self.session {
-                    let (a, b) = match (selection, s.selection) {
-                        (true, Some((a, b))) if b > a => (a, b),
-                        _ => (0.0, s.length()),
-                    };
+                    let (a, b) = s.mix_range(selection);
                     audio::markers_to_meta(&mut m, &s.markers, a, b);
                 }
                 m
@@ -673,7 +663,7 @@ impl App {
                     let (render, mix) = &mut *job;
                     loop {
                         if c.load(Relaxed) {
-                            let _ = tx.send((Err(CANCELLED.to_string()), Some(job)));
+                            let _ = tx.send((Err(crate::audio::CANCELLED.to_string()), Some(job)));
                             return;
                         }
                         let done = render.step(mix, 16);
@@ -703,7 +693,7 @@ impl App {
                     set(0.87);
                     let data = data.conform(rate, channels);
                     if c.load(Relaxed) {
-                        let _ = tx.send((Err(CANCELLED.to_string()), back));
+                        let _ = tx.send((Err(crate::audio::CANCELLED.to_string()), back));
                         return;
                     }
                     st.store(STAGE_WRITE, Relaxed);
@@ -764,7 +754,7 @@ impl App {
                             self.status = format!("Exported {}", path.display());
                         }
                     },
-                    Err(e) if e == CANCELLED => self.status = "Export cancelled".into(),
+                    Err(e) if e == crate::audio::CANCELLED => self.status = "Export cancelled".into(),
                     Err(e) if saving.is_some() => self.message("Could not save", &e),
                     Err(e) => self.message("Export failed", &e),
                 }

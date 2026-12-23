@@ -331,10 +331,7 @@ pub fn batch_output(
     out_dir: &std::path::Path,
     suffix: &str,
 ) -> std::path::PathBuf {
-    let stem = input
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "audio".into());
+    let stem = crate::library::stem_or(input, "audio");
     out_dir.join(format!("{stem}{suffix}.wav"))
 }
 

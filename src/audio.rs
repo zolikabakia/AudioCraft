@@ -1,6 +1,7 @@
 //! Audio data container, file loading/saving, resampling and waveform peak pyramids.
 
 use std::path::Path;
+use std::collections::BTreeMap;
 
 /// Planar floating point audio.
 #[derive(Clone, Debug, Default)]
@@ -400,6 +401,9 @@ pub fn load(path: &Path) -> Result<LoadedFile, String> {
     load_limited(path, None, None)
 }
 
+/// What a cancelled read, conversion or export answers; callers compare against it.
+pub const CANCELLED: &str = "cancelled";
+
 /// `load`, keeping at most `max_frames` frames (the decode stops there) and returning
 /// "cancelled" as soon as `cancel` is set. A video's soundtrack is read this way: its claimed
 /// length caps it (ISSUES #689: an MP4 claiming 10 s with 12 hours of AAC decoded all of it),
@@ -493,7 +497,7 @@ pub fn load_limited_track(
         &mut planar,
     )?;
     if cancelled {
-        return Err("cancelled".into());
+        return Err(CANCELLED.into());
     }
     if let Some(m) = max_frames {
         for p in planar.iter_mut() {
@@ -808,6 +812,12 @@ pub fn fit<T: PartialOrd + Copy>(v: T, lo: T, hi: T) -> T {
     if v <= hi { v } else { hi }
 }
 
+/// `v` clamped to `lo..=hi` (bounds that never cross), or `or` when it is not a number (a NaN
+/// or infinite setting read from a file).
+pub fn fit_or(v: f32, lo: f32, hi: f32, or: f32) -> f32 {
+    if v.is_finite() { v.clamp(lo, hi) } else { or }
+}
+
 pub fn fmt_time(t: f64) -> String {
     let t = t.max(0.0);
     let total_ms = (t * 1000.0).round() as u64;
@@ -1012,7 +1022,7 @@ fn utc_now() -> (String, String) {
 pub const MARKERS_KEY: &str = "markers";
 
 /// Markers as an export carries them in its metadata (see `MARKERS_KEY`).
-pub fn markers_to_meta(meta: &mut std::collections::BTreeMap<String, String>, markers: &[crate::session::Marker], from: f64, to: f64) {
+pub fn markers_to_meta(meta: &mut BTreeMap<String, String>, markers: &[crate::session::Marker], from: f64, to: f64) {
     let v: Vec<serde_json::Value> = markers
         .iter()
         .filter(|m| m.time >= from && m.time <= to)
@@ -1245,7 +1255,7 @@ pub const RIFF_INFO: [(&str, &[u8; 4]); 8] = [
 ];
 
 /// Append a LIST/INFO chunk with the file's metadata (skipped when there is none).
-fn add_info(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
+fn add_info(mut wav: Vec<u8>, meta: &BTreeMap<String, String>) -> Vec<u8> {
     if wav.len() < 12 || &wav[0..4] != b"RIFF" {
         return wav;
     }
@@ -1274,7 +1284,7 @@ fn add_info(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>)
 }
 
 /// Append an iXML chunk with the production fields (skipped when there are none).
-fn add_ixml(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
+fn add_ixml(mut wav: Vec<u8>, meta: &BTreeMap<String, String>) -> Vec<u8> {
     // a plain RIFF file only: an RF64 file (a float WAV over 4 GB) keeps 0xFFFFFFFF there and
     // its sizes in `ds64` (REVIEW item 17), as `add_bext` and `add_info` already do
     if wav.len() < 12 || &wav[0..4] != b"RIFF" {
@@ -1316,7 +1326,7 @@ fn add_ixml(mut wav: Vec<u8>, meta: &std::collections::BTreeMap<String, String>)
 }
 
 /// Read the RIFF INFO fields of a WAV file into a metadata map (empty when there are none).
-pub fn read_wav_meta(path: &Path) -> std::collections::BTreeMap<String, String> {
+pub fn read_wav_meta(path: &Path) -> BTreeMap<String, String> {
     match std::fs::File::open(path) {
         Ok(f) => read_wav_meta_from(&mut std::io::BufReader::new(f)),
         Err(_) => Default::default(),
@@ -1326,9 +1336,9 @@ pub fn read_wav_meta(path: &Path) -> std::collections::BTreeMap<String, String> 
 /// `read_wav_meta` from a reader: the chunk headers are walked with seeks and only the
 /// LIST/INFO body is read (reading the whole file, a 2 GB WAV cost seconds and 2 GB more
 /// memory; REVIEW item 14).
-pub fn read_wav_meta_from<R: std::io::Read + std::io::Seek>(r: &mut R) -> std::collections::BTreeMap<String, String> {
+pub fn read_wav_meta_from<R: std::io::Read + std::io::Seek>(r: &mut R) -> BTreeMap<String, String> {
     use std::io::SeekFrom;
-    let mut m = std::collections::BTreeMap::new();
+    let mut m = BTreeMap::new();
     let mut head = [0u8; 12];
     if r.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" {
         return m;
@@ -1391,7 +1401,7 @@ pub fn save_with_meta(
     bits: u16,
     float: bool,
     bwf: bool,
-    meta: &std::collections::BTreeMap<String, String>,
+    meta: &BTreeMap<String, String>,
 ) -> Result<(), String> {
     save_with_meta_kbps(path, d, bits, float, bwf, meta, 256)
 }
@@ -1404,7 +1414,7 @@ pub fn save_with_meta_kbps(
     bits: u16,
     float: bool,
     bwf: bool,
-    meta: &std::collections::BTreeMap<String, String>,
+    meta: &BTreeMap<String, String>,
     kbps: u32,
 ) -> Result<(), String> {
     if d.ch.iter().flat_map(|c| c.iter()).any(|v| !v.is_finite()) {
@@ -1421,9 +1431,7 @@ pub fn save_with_meta_kbps(
                     .filter(|s| !s.is_empty())
                     .cloned()
                     .unwrap_or_else(|| {
-                        path.file_stem()
-                            .map(|s| s.to_string_lossy().to_string())
-                            .unwrap_or_default()
+                        crate::library::stem_or(path, "")
                     });
                 bytes = add_bext(bytes, &desc, 0);
             }
@@ -1460,7 +1468,7 @@ const LOSSY_TAGS: [(&str, &str, &str); 7] = [
 
 /// An ID3v2.3 tag of the metadata (UTF-16 text frames, a comment frame for Comment), or nothing
 /// when there is none.
-pub fn id3_tag(meta: &std::collections::BTreeMap<String, String>) -> Vec<u8> {
+pub fn id3_tag(meta: &BTreeMap<String, String>) -> Vec<u8> {
     let mut frames = Vec::new();
     // ID3v2.3's TYER holds a year only: a full date gives its year there and its day and month
     // in TDAT (DDMM); strict readers dropped a TYER of "2026-12-13" (ISSUES #657)
@@ -1551,7 +1559,7 @@ fn aac_holds(n: usize) -> bool {
 
 /// An MP3 file of `d` at `kbps`, through craft-audio's MP3 encoder, with an ID3v2 tag of the
 /// metadata.
-fn mp3_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
+fn mp3_bytes(d: &AudioData, kbps: u32, meta: &BTreeMap<String, String>) -> Result<Vec<u8>, String> {
     use craft_audio::{EncodeFormat, EncodeOptions};
     let buf = lossy_buffer(d, "MP3", &mp3_rates(), |n| matches!(n, 1 | 2), "one or two channels")?;
     let frames = buf.channels.first().map_or(0, Vec::len) as u64;
@@ -1664,7 +1672,7 @@ pub fn crc16_arc(data: &[u8]) -> u16 {
 /// and the metadata as iTunes tags (`moov/udta/meta/ilst`, where iTunes, TagLib and FFmpeg look;
 /// craft-media writes QuickTime text atoms only, and had no place for the Track number: ISSUES
 /// #649).
-fn m4a_bytes(d: &AudioData, kbps: u32, meta: &std::collections::BTreeMap<String, String>) -> Result<Vec<u8>, String> {
+fn m4a_bytes(d: &AudioData, kbps: u32, meta: &BTreeMap<String, String>) -> Result<Vec<u8>, String> {
     let a = aac_encode(d, kbps)?;
     let tags: Vec<(&str, &str)> = LOSSY_TAGS
         .iter()
@@ -1915,7 +1923,7 @@ mod codec_tests {
     /// plain RIFF file gets its iXML chunk and a RIFF size that counts it.
     #[test]
     fn ixml_leaves_an_rf64_file_alone() {
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("ixml.Project".to_string(), "Film".to_string());
         let mut rf64 = b"RF64".to_vec();
         rf64.extend_from_slice(&u32::MAX.to_le_bytes());
@@ -2024,7 +2032,7 @@ mod codec_tests {
             let len = u32::from_be_bytes([tag[at + 4], tag[at + 5], tag[at + 6], tag[at + 7]]) as usize;
             Some(tag[at + 10 + 3..at + 10 + len].to_vec()) // encoding byte and BOM skipped
         };
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("Date".to_string(), "2026-12-13".to_string());
         let tag = id3_tag(&meta);
         assert_eq!(frame(&tag, b"TYER"), Some(utf16("2026")));
@@ -2053,7 +2061,7 @@ mod codec_tests {
     /// value is kept whole: the item's size is its `data` box's, and that one's its text's.
     #[test]
     fn issue658_a_long_m4a_tag_keeps_the_file_whole() {
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("Title".to_string(), "Song".to_string());
         meta.insert("Comment".to_string(), "x".repeat(70_000));
         let d = AudioData { rate: 48000, ch: vec![vec![0.1; 4800]; 2] };
@@ -2079,7 +2087,7 @@ mod codec_tests {
     /// (the media moved behind the larger index, and its chunk offsets with it).
     #[test]
     fn issue649_m4a_tags_are_itunes_items_with_the_track() {
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("Title".to_string(), "Z\u{f6}rg\u{151} tone".to_string());
         meta.insert("Artist".to_string(), "AudioCraft".to_string());
         meta.insert("Track".to_string(), "3/12".to_string());
@@ -2113,7 +2121,7 @@ mod codec_tests {
     #[test]
     fn issue659_the_mp3_info_frame_has_lames_layout_and_crcs() {
         assert_eq!(crc16_arc(b"123456789"), 0xBB3D, "(CRC-16/ARC's check value)");
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("Title".to_string(), "Loop".to_string());
         let d = crate::dsp::gen_tone(44100, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
         let p = tmp("lame-layout.mp3");
@@ -2159,7 +2167,7 @@ mod codec_tests {
     /// is refused and nothing is written (the save no longer counts as done).
     #[test]
     fn issue646_lossy_saves_keep_every_channel_or_refuse() {
-        let meta = std::collections::BTreeMap::new();
+        let meta = BTreeMap::new();
         let d = tone(48000, 6, 0.5);
         let m4a = tmp("six.m4a");
         save_with_meta(&m4a, &d, 16, false, false, &meta).expect("AAC takes six channels");
@@ -2178,7 +2186,7 @@ mod codec_tests {
     /// nearest rate they do take, keeping the length.
     #[test]
     fn issue650_lossy_saves_at_any_rate() {
-        let meta = std::collections::BTreeMap::new();
+        let meta = BTreeMap::new();
         for (rate, ext, want) in [(8000u32, "mp3", 16000u32), (96000, "mp3", 48000), (192000, "m4a", 96000), (11025, "m4a", 11025)] {
             let d = tone(rate, 2, 0.5);
             let p = tmp(&format!("r{rate}.{ext}"));
@@ -2195,7 +2203,7 @@ mod codec_tests {
     /// ISSUES #652: a .aac path gets a raw ADTS stream (sync word 0xFFF), which reads back.
     #[test]
     fn issue652_a_dot_aac_file_is_adts() {
-        let meta = std::collections::BTreeMap::new();
+        let meta = BTreeMap::new();
         let d = tone(44100, 2, 0.5);
         let p = tmp("raw.aac");
         save_with_meta(&p, &d, 16, false, false, &meta).unwrap();
@@ -2290,7 +2298,7 @@ mod codec_tests {
     fn a_wav_with_metadata_still_reads_back_exactly() {
         let d = signal(2, 400);
         let p = tmp("meta.wav");
-        let mut meta = std::collections::BTreeMap::new();
+        let mut meta = BTreeMap::new();
         meta.insert("bext.Description".to_string(), "take one".to_string());
         meta.insert("Title".to_string(), "Title".to_string());
         let f = with_dither(0.0, || {

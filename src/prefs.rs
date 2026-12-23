@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 
 /// The categories of the Preferences window, in the order the list shows them.
 pub const CATEGORIES: [&str; 17] = [
@@ -365,48 +366,48 @@ impl Prefs {
 
 /// Settings read deep inside the editors (undo history, new tracks), kept here so code without
 /// access to the app's preferences follows them. Set by `set_live` at start-up and on OK.
-static UNDO_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(80);
-static TRACK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(96);
-static IO_BUTTON_PX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(22);
+static UNDO_LIMIT: AtomicUsize = AtomicUsize::new(80);
+static TRACK_HEIGHT: AtomicU32 = AtomicU32::new(96);
+static IO_BUTTON_PX: AtomicU32 = AtomicU32::new(22);
 
 /// Undo steps kept per file are also held to this much audio, so a long file can never fill
 /// the memory with its history (the oldest steps go first; two always stay).
 pub const UNDO_MEMORY_BUDGET: usize = 3 << 30;
 
-static FPS_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3000);
-static HISTORY_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(100);
-static LANE_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(120);
-static PRE_RENDER_DEFAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static AUTO_CROSSFADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static AUTO_SCROLL_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-static DITHER_X100: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static CLIP_FLOAT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static SMOOTH_MS_X10: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static FX_MIX_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
-static SMOOTH_FADE_POINTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static XFADE_CURVE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-static PLAY_OVERLAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static SAVE_PEAKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static CACHE_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(10 * 1024);
+static FPS_X100: AtomicU32 = AtomicU32::new(3000);
+static HISTORY_LIMIT: AtomicUsize = AtomicUsize::new(100);
+static LANE_HEIGHT: AtomicU32 = AtomicU32::new(120);
+static PRE_RENDER_DEFAULT: AtomicBool = AtomicBool::new(false);
+static AUTO_CROSSFADE: AtomicBool = AtomicBool::new(true);
+static AUTO_SCROLL_MODE: AtomicU8 = AtomicU8::new(0);
+static DITHER_X100: AtomicU32 = AtomicU32::new(0);
+static CLIP_FLOAT: AtomicBool = AtomicBool::new(false);
+static SMOOTH_MS_X10: AtomicU32 = AtomicU32::new(0);
+static FX_MIX_PCT: AtomicU32 = AtomicU32::new(100);
+static SMOOTH_FADE_POINTS: AtomicBool = AtomicBool::new(true);
+static XFADE_CURVE: AtomicU8 = AtomicU8::new(0);
+static PLAY_OVERLAP: AtomicBool = AtomicBool::new(true);
+static SAVE_PEAKS: AtomicBool = AtomicBool::new(false);
+static CACHE_MB: AtomicU64 = AtomicU64::new(10 * 1024);
 static TEMP_FOLDER: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
 /// Curves are drawn smoothly through fade points that have no handles of their own
 /// (Preferences > Multitrack Clips > Smooth curves through fade points).
 pub fn smooth_fade_points() -> bool {
-    SMOOTH_FADE_POINTS.load(std::sync::atomic::Ordering::Relaxed)
+    SMOOTH_FADE_POINTS.load(Ordering::Relaxed)
 }
 
 /// The shape of automatic crossfades: 0 equal power, 1 linear, 2 logarithmic
 /// (Preferences > Multitrack Clips > Default crossfade curve).
 pub fn crossfade_curve() -> u8 {
-    XFADE_CURVE.load(std::sync::atomic::Ordering::Relaxed).min(2)
+    XFADE_CURVE.load(Ordering::Relaxed).min(2)
 }
 
 /// Clips under a later clip still sound (Preferences > Multitrack Clips > Play overlapped
 /// portions of clips). Off: where a clip lies on top of another without a crossfade, only the
 /// top one is heard.
 pub fn play_overlap() -> bool {
-    PLAY_OVERLAP.load(std::sync::atomic::Ordering::Relaxed)
+    PLAY_OVERLAP.load(Ordering::Relaxed)
 }
 
 /// Waveform peaks are kept in the media cache (Preferences > Media & Disk Cache).
@@ -415,7 +416,7 @@ pub fn save_peak_files() -> bool {
     if let Some(on) = SAVE_PEAKS_TEST.with(|c| c.get()) {
         return on;
     }
-    SAVE_PEAKS.load(std::sync::atomic::Ordering::Relaxed)
+    SAVE_PEAKS.load(Ordering::Relaxed)
 }
 
 // A test's own "save waveform overviews", on its thread only (the setting is process-wide).
@@ -426,7 +427,7 @@ thread_local! {
 
 /// The media cache's size limit in bytes.
 pub fn cache_limit_bytes() -> u64 {
-    CACHE_MB.load(std::sync::atomic::Ordering::Relaxed) * 1024 * 1024
+    CACHE_MB.load(Ordering::Relaxed) * 1024 * 1024
 }
 
 /// The folder for AudioCraft's temporary files and media cache (Preferences > Media & Disk
@@ -445,7 +446,7 @@ pub fn temp_dir() -> PathBuf {
 /// Dither added when audio is written at 8, 16 or 24 bits, in least-significant bits (0: off;
 /// Preferences > Data).
 pub fn dither_lsb() -> f32 {
-    DITHER_X100.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+    DITHER_X100.load(Ordering::Relaxed) as f32 / 100.0
 }
 
 /// Clip 32-bit float files above 0 dBFS when they are opened (Preferences > Data).
@@ -454,7 +455,7 @@ pub fn clip_float_on_open() -> bool {
     if let Some(on) = CLIP_FLOAT_TEST.with(|c| c.get()) {
         return on;
     }
-    CLIP_FLOAT.load(std::sync::atomic::Ordering::Relaxed)
+    CLIP_FLOAT.load(Ordering::Relaxed)
 }
 
 // A test's own "clip float files on open", on its thread only: the setting is process-wide, and
@@ -467,33 +468,33 @@ thread_local! {
 /// Frames of crossfade at a delete or cut seam in the Waveform editor (0: a plain cut;
 /// Preferences > Data > Smooth delete and cut boundaries).
 pub fn smooth_delete_frames(rate: u32) -> usize {
-    let ms = SMOOTH_MS_X10.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.0;
+    let ms = SMOOTH_MS_X10.load(Ordering::Relaxed) as f64 / 10.0;
     (ms / 1000.0 * rate as f64).round() as usize
 }
 
 /// The mix (0..=1) a newly added effect starts with (Preferences > Effects).
 pub fn fx_default_mix() -> f32 {
-    FX_MIX_PCT.load(std::sync::atomic::Ordering::Relaxed).min(100) as f32 / 100.0
+    FX_MIX_PCT.load(Ordering::Relaxed).min(100) as f32 / 100.0
 }
 
 /// How many undo steps a multitrack session keeps (Preferences > Memory > History limit).
 pub fn history_limit() -> usize {
-    HISTORY_LIMIT.load(std::sync::atomic::Ordering::Relaxed).clamp(2, 100_000)
+    HISTORY_LIMIT.load(Ordering::Relaxed).clamp(2, 100_000)
 }
 
 /// Height of a new track's automation lane (Preferences > Multitrack > Automation lane height).
 pub fn lane_height() -> f32 {
-    LANE_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32
+    LANE_HEIGHT.load(Ordering::Relaxed) as f32
 }
 
 /// New tracks start with Pre-render on (Preferences > Multitrack).
 pub fn pre_render_default() -> bool {
-    PRE_RENDER_DEFAULT.load(std::sync::atomic::Ordering::Relaxed)
+    PRE_RENDER_DEFAULT.load(Ordering::Relaxed)
 }
 
 /// Overlapping clips get an automatic crossfade (Preferences > Multitrack Clips).
 pub fn auto_crossfade() -> bool {
-    AUTO_CROSSFADE.load(std::sync::atomic::Ordering::Relaxed)
+    AUTO_CROSSFADE.load(Ordering::Relaxed)
 }
 
 /// The preferences that change how clips sound together (automatic crossfades, their curve,
@@ -508,7 +509,7 @@ pub fn mix_prefs_stamp() -> u64 {
 
 /// How the view follows playback (Preferences > General): 0 page by page, 1 centred, 2 off.
 pub fn auto_scroll_mode() -> u8 {
-    AUTO_SCROLL_MODE.load(std::sync::atomic::Ordering::Relaxed).min(2)
+    AUTO_SCROLL_MODE.load(Ordering::Relaxed).min(2)
 }
 
 /// Where the view should move so the playhead stays in sight while playing, or `None` to
@@ -550,28 +551,16 @@ pub fn follow_view(view: (f64, f64), cursor: f64, max_start: Option<f64>, mode: 
 }
 
 pub fn set_live(p: &Prefs) {
-    use std::sync::atomic::Ordering::Relaxed;
+    use Ordering::Relaxed;
     crate::plugins::set_wanted_folders(&p.vst_scan_folders);
     UNDO_LIMIT.store(p.undo_steps.clamp(1, 100_000) as usize, Relaxed);
     TRACK_HEIGHT.store(p.default_track_height.clamp(40.0, 400.0) as u32, Relaxed);
-    let io = if p.track_io_button_height.is_finite() {
-        p.track_io_button_height.clamp(14.0, 40.0)
-    } else {
-        22.0
-    };
+    let io = crate::audio::fit_or(p.track_io_button_height, 14.0, 40.0, 22.0);
     IO_BUTTON_PX.store((io * 10.0).round() as u32, Relaxed);
-    let fps = if p.frames_per_second.is_finite() {
-        p.frames_per_second.clamp(1.0, 120.0)
-    } else {
-        30.0
-    };
+    let fps = crate::audio::fit_or(p.frames_per_second, 1.0, 120.0, 30.0);
     FPS_X100.store((fps * 100.0).round() as u32, Relaxed);
     HISTORY_LIMIT.store(p.history_limit.clamp(2, 100_000) as usize, Relaxed);
-    let lane = if p.default_lane_height.is_finite() {
-        p.default_lane_height.clamp(40.0, 400.0)
-    } else {
-        120.0
-    };
+    let lane = crate::audio::fit_or(p.default_lane_height, 40.0, 400.0, 120.0);
     LANE_HEIGHT.store(lane.round() as u32, Relaxed);
     PRE_RENDER_DEFAULT.store(p.pre_render_tracks, Relaxed);
     AUTO_CROSSFADE.store(p.auto_crossfade, Relaxed);
@@ -599,11 +588,7 @@ pub fn set_live(p: &Prefs) {
     XFADE_CURVE.store(p.default_crossfade_curve.min(2), Relaxed);
     PLAY_OVERLAP.store(p.play_overlap, Relaxed);
     SAVE_PEAKS.store(p.save_peak_files, Relaxed);
-    let gb = if p.cache_limit_gb.is_finite() {
-        p.cache_limit_gb.clamp(0.1, 1000.0)
-    } else {
-        10.0
-    };
+    let gb = crate::audio::fit_or(p.cache_limit_gb, 0.1, 1000.0, 10.0);
     CACHE_MB.store((gb * 1024.0) as u64, Relaxed);
     if let Ok(mut t) = TEMP_FOLDER.write() {
         *t = p.temp_folder.clone();
@@ -612,33 +597,29 @@ pub fn set_live(p: &Prefs) {
 
 /// Frames per second of the SMPTE time display (Preferences > Time Display).
 pub fn fps() -> f64 {
-    FPS_X100.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0
+    FPS_X100.load(Ordering::Relaxed) as f64 / 100.0
 }
 
 /// How many undo steps each file keeps (Preferences > Memory > Undo steps).
 pub fn undo_limit() -> usize {
-    UNDO_LIMIT.load(std::sync::atomic::Ordering::Relaxed).max(1)
+    UNDO_LIMIT.load(Ordering::Relaxed).max(1)
 }
 
 /// Height of a new track (Preferences > Multitrack > Default track height).
 pub fn track_height() -> f32 {
-    TRACK_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32
+    TRACK_HEIGHT.load(Ordering::Relaxed) as f32
 }
 
 /// Height of the Input and Output buttons in a fresh track's header.
 pub fn io_button_height() -> f32 {
-    IO_BUTTON_PX.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10.0
+    IO_BUTTON_PX.load(Ordering::Relaxed) as f32 / 10.0
 }
 
 impl Prefs {
     /// The snapping distance in screen pixels within which a drag with Snapping on lands on
     /// a snap target (Preferences > Multitrack > Snapping distance).
     pub fn snapping_distance(&self) -> f32 {
-        if self.snapping_distance_px.is_finite() {
-            self.snapping_distance_px.clamp(0.0, 100.0)
-        } else {
-            7.0
-        }
+        crate::audio::fit_or(self.snapping_distance_px, 0.0, 100.0, 7.0)
     }
 }
 
@@ -736,7 +717,7 @@ pub fn path() -> Option<PathBuf> {
 /// UTF-8 (an ANSI hand edit): read lossily, with the file kept beside it as `.json.bad` first.
 /// Not readable at all (a virus scanner's lock): None, and `unread` is set so no save writes
 /// defaults over a file that was never read.
-pub fn read_settings_file(p: &Path, unread: &std::sync::atomic::AtomicBool) -> Option<String> {
+pub fn read_settings_file(p: &Path, unread: &AtomicBool) -> Option<String> {
     match std::fs::read(p) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(t) => Some(t),
@@ -748,14 +729,14 @@ pub fn read_settings_file(p: &Path, unread: &std::sync::atomic::AtomicBool) -> O
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => {
-            unread.store(true, std::sync::atomic::Ordering::Relaxed);
+            unread.store(true, Ordering::Relaxed);
             None
         }
     }
 }
 
 /// The preferences file could not be read this run: it is never written over.
-pub static PREFS_UNREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static PREFS_UNREAD: AtomicBool = AtomicBool::new(false);
 
 pub fn load() -> Prefs {
     if cfg!(test) {
@@ -766,7 +747,7 @@ pub fn load() -> Prefs {
 }
 
 /// `load` from the settings file `p` (the tests give their own).
-pub(crate) fn load_from(p: &Path, unread: &std::sync::atomic::AtomicBool) -> Prefs {
+pub(crate) fn load_from(p: &Path, unread: &AtomicBool) -> Prefs {
     let Some(text) = read_settings_file(p, unread) else { return Prefs::default() };
     let (prefs, bad) = parse_lenient(&text);
     if !bad.is_empty() {
@@ -884,7 +865,7 @@ thread_local! {
 pub fn save(p: &Prefs) {
     #[cfg(test)]
     LAST_SAVED.with(|l| *l.borrow_mut() = Some(p.clone()));
-    if cfg!(test) || PREFS_UNREAD.load(std::sync::atomic::Ordering::Relaxed) {
+    if cfg!(test) || PREFS_UNREAD.load(Ordering::Relaxed) {
         return;
     }
     if let (Some(path), Ok(s)) = (path(), serde_json::to_string_pretty(p)) {

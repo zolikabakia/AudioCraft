@@ -272,9 +272,6 @@ pub fn partial_path(out: &Path) -> PathBuf {
     out.with_file_name(name)
 }
 
-/// What a cancelled conversion answers.
-pub const CANCELLED: &str = "cancelled";
-
 /// The last `ERROR_KEEP` bytes of what `r` gives (read up to `ERROR_READ_CAP`), as text, with
 /// bytes that are no UTF-8 (a Latin-1 file name) shown as U+FFFD: FFmpeg's reason for a failure
 /// is its last line. Read in full, one such byte lost the whole message, and the output had no
@@ -367,7 +364,7 @@ pub fn run_ffmpeg(ffmpeg: &Path, args: &[std::ffi::OsString], out: &Path, second
     let err = if cancelled { String::new() } else { erx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_default() };
     if cancelled {
         let _ = std::fs::remove_file(&partial);
-        return Err(CANCELLED.into());
+        return Err(crate::audio::CANCELLED.into());
     }
     if !status.map(|s| s.success()).unwrap_or(false) {
         let _ = std::fs::remove_file(&partial);
@@ -567,7 +564,7 @@ fn follow_fetch(p: &mut dyn FetchProcess, size: u64, archive: &Path, cancel: &At
         if cancel.load(Ordering::Relaxed) {
             p.kill();
             p.reap();
-            return Err(CANCELLED.into());
+            return Err(crate::audio::CANCELLED.into());
         }
         match p.poll() {
             Ok(Some(ok)) => return Ok(ok),
@@ -900,7 +897,7 @@ impl App {
                 }
                 Ok(Err(e)) => {
                     c.download = None;
-                    c.note = if e == CANCELLED { "The download was cancelled; nothing was installed.".into() } else { e };
+                    c.note = if e == crate::audio::CANCELLED { "The download was cancelled; nothing was installed.".into() } else { e };
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     c.download = None;
@@ -1396,7 +1393,7 @@ pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &
             *k,
             match r {
                 Ok(()) => ItemState::Done(out),
-                Err(e) if e == CANCELLED => ItemState::Skipped("cancelled".into()),
+                Err(e) if e == crate::audio::CANCELLED => ItemState::Skipped("cancelled".into()),
                 Err(e) => ItemState::Failed(e),
             },
         );
@@ -1407,9 +1404,7 @@ pub fn convert_all(ffmpeg: &Path, jobs: &[(usize, Item)], plan: &Plan, cancel: &
 mod tests {
     use super::*;
 
-    fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("video").join(name)
-    }
+    use crate::tests::video_fixture as fixture;
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ac-conv-{name}-{}", std::process::id()));
@@ -1658,7 +1653,7 @@ mod tests {
         let sum = crate::sha256::file_hex(&archive).unwrap();
         let dest = d.join("decoders").join("build");
         let e = install_verified(&archive, &sum, "ffmpeg.zip", &dest, Path::new("tar-never-run"), &AtomicBool::new(true)).expect_err("cancelled");
-        assert_eq!(e, CANCELLED);
+        assert_eq!(e, crate::audio::CANCELLED);
         assert!(!dest.exists() && !d.join("decoders").join(".staging").exists(), "nothing unpacked");
         // through `download` itself: Cancel pressed once the archive has arrived (the 0.92 step)
         // stops it before anything is unpacked
@@ -1667,7 +1662,7 @@ mod tests {
         let local = |_: &Build, to: &Path, _: &AtomicBool, _: &dyn Fn(f32)| std::fs::copy(&archive, to).map(|_| ()).map_err(|e| e.to_string());
         let progress = |p: f32| if p >= 0.92 { cancel.store(true, std::sync::atomic::Ordering::Relaxed) };
         let e = download_with(&b, &cancel, &progress, &local).expect_err("cancelled");
-        assert_eq!(e, CANCELLED, "cancelled while unpacking");
+        assert_eq!(e, crate::audio::CANCELLED, "cancelled while unpacking");
         assert!(build_folder(&b).is_some_and(|f| !f.exists()), "nothing installed");
         let _ = std::fs::remove_dir_all(&d);
     }

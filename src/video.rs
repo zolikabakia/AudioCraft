@@ -12,9 +12,10 @@ use crate::movie::{Movie, Pictures};
 use crate::prefs::Prefs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Common video containers accepted by the import dialog and drag/drop.
 pub const VIDEO_EXTS: &[&str] = &[
@@ -312,7 +313,7 @@ fn budget(quality: u8) -> (usize, u32) {
 
 /// The Preview resolution choices (Preferences > Video).
 pub const RES_NAMES: [&str; 4] = ["Fit to panel", "720p", "1080p", "Native (full resolution)"];
-static PREVIEW_RES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static PREVIEW_RES: AtomicU8 = AtomicU8::new(0);
 
 pub fn set_preview_res(v: u8) {
     PREVIEW_RES.store(v.min(3), Ordering::Relaxed);
@@ -368,7 +369,7 @@ fn stream_frames(m: &Movie, info: &VideoInfo, opts: &ImportOpts, cancel: &Atomic
     let step = 1.0 / rate;
     let mut pics = Pictures::new(m)?;
     let mut batch: Vec<VideoFrame> = Vec::new();
-    let mut last_send = std::time::Instant::now();
+    let mut last_send = Instant::now();
     let count = std::cell::Cell::new(0usize);
     let mut take = |f: &crate::movie::Frame| {
         batch.push(panel_frame(f, w, h, opts.convert_color));
@@ -376,7 +377,7 @@ fn stream_frames(m: &Movie, info: &VideoInfo, opts: &ImportOpts, cancel: &Atomic
         // the first picture goes out at once; later ones in small batches
         if count.get() == 1 || batch.len() >= 12 || last_send.elapsed().as_millis() > 150 {
             send(VideoMsg::Frames(std::mem::take(&mut batch)));
-            last_send = std::time::Instant::now();
+            last_send = Instant::now();
         }
     };
     let mut next = f64::NEG_INFINITY;
@@ -581,7 +582,7 @@ pub fn import_file(
 /// extension. The name carries this process's id, so no source video can be named the same by
 /// chance (ISSUES #409: a source called `Take.partial.mp4` was truncated by its own export).
 pub fn partial_path(out: &Path) -> std::path::PathBuf {
-    let stem = out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
+    let stem = crate::library::stem_or(out, "video");
     let ext = out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "mp4".into());
     out.with_file_name(format!("{stem}.partial-{}.{ext}", std::process::id()))
 }
@@ -608,9 +609,6 @@ pub const EXPORT_EXTS: &[&str] = &["mp4", "mov", "m4v"];
 pub fn mux_audio(video: &Path, audio: &AudioData, out: &Path, start: f64, len: f64) -> Result<(), String> {
     mux_audio_with(video, audio, out, start, len, &|_| {}, &AtomicBool::new(false))
 }
-
-/// What a cancelled video export answers.
-pub const MUX_CANCELLED: &str = "cancelled";
 
 /// Export Video with Mix: the next block of `audio` (at most `block` frames, from
 /// `done_frames`; silence past its channels' end) encoded as AAC into `pending`, and the
@@ -774,7 +772,7 @@ pub fn mux_audio_with(video: &Path, audio: &AudioData, out: &Path, start: f64, l
         Ok(true) => {}
         Ok(false) => {
             let _ = std::fs::remove_file(&partial);
-            return Err(MUX_CANCELLED.into());
+            return Err(crate::audio::CANCELLED.into());
         }
         Err(e) => {
             let _ = std::fs::remove_file(&partial);
@@ -871,7 +869,7 @@ type MovieSlot = Arc<std::sync::OnceLock<Option<Arc<Movie>>>>;
 type MovieKey = (PathBuf, u64, Option<std::time::SystemTime>);
 static OPENED: Mutex<Vec<(MovieKey, MovieSlot)>> = Mutex::new(Vec::new());
 /// How many times `shared_movie` opened a file (for the tests).
-pub static MOVIE_OPENS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static MOVIE_OPENS: AtomicUsize = AtomicUsize::new(0);
 
 /// The movie at `path`, opened (and indexed) once for playback and the stopped-playhead frame
 /// alike: opening MPEG-TS, Matroska or Ogg reads the whole file, and playback opened it again
@@ -914,13 +912,13 @@ pub struct FrameSeeker {
     latest: Arc<Mutex<Option<(PathBuf, VideoFrame)>>>,
     pub asked: Option<(PathBuf, f64)>,
     /// Goes up at each `forget`: a decode asked before it drops its picture (ISSUES #816).
-    era: Arc<std::sync::atomic::AtomicU64>,
+    era: Arc<AtomicU64>,
     /// For tests: the worker waits after a decode while this is set, and counts the jobs it
     /// finished.
     #[cfg(test)]
-    hold: Arc<std::sync::atomic::AtomicBool>,
+    hold: Arc<AtomicBool>,
     #[cfg(test)]
-    done: Arc<std::sync::atomic::AtomicUsize>,
+    done: Arc<AtomicUsize>,
 }
 
 /// One frame asked of the seeker: the clip, the time, its size, whether to convert the colour,
@@ -932,10 +930,10 @@ impl FrameSeeker {
         let (tx, rx) = mpsc::channel::<SeekJob>();
         let latest: Arc<Mutex<Option<(PathBuf, VideoFrame)>>> = Arc::new(Mutex::new(None));
         let out = latest.clone();
-        let era = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let era = Arc::new(AtomicU64::new(0));
         let now = era.clone();
         #[cfg(test)]
-        let (hold, done) = (Arc::new(std::sync::atomic::AtomicBool::new(false)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        let (hold, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
         #[cfg(test)]
         let (held, finished) = (hold.clone(), done.clone());
         // no thread: no seeking previews, never a panic (ISSUES #413)
@@ -949,14 +947,14 @@ impl FrameSeeker {
                 // a decoder panic skips this frame; the seeker keeps answering (ISSUES #686)
                 let frame = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_one(&m, t, &info, convert))).ok().flatten();
                 #[cfg(test)]
-                while held.load(std::sync::atomic::Ordering::SeqCst) {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                while held.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
                 }
                 if let Some(f) = frame {
                     // a picture asked before a `forget` (the old render's) is dropped: checked
                     // under the lock `forget` takes, so it never lands after it
                     let kept = out.lock().ok().map(|mut l| {
-                        let current = now.load(std::sync::atomic::Ordering::SeqCst) == asked_in;
+                        let current = now.load(Ordering::SeqCst) == asked_in;
                         if current {
                             *l = Some((path, f));
                         }
@@ -969,7 +967,7 @@ impl FrameSeeker {
                     }
                 }
                 #[cfg(test)]
-                finished.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                finished.fetch_add(1, Ordering::SeqCst);
             }
         });
         Self {
@@ -987,13 +985,13 @@ impl FrameSeeker {
     /// For tests: the worker waits after each decode while `on`.
     #[cfg(test)]
     pub fn hold(&self, on: bool) {
-        self.hold.store(on, std::sync::atomic::Ordering::SeqCst);
+        self.hold.store(on, Ordering::SeqCst);
     }
 
     /// For tests: the jobs the worker finished.
     #[cfg(test)]
     pub fn done(&self) -> usize {
-        self.done.load(std::sync::atomic::Ordering::SeqCst)
+        self.done.load(Ordering::SeqCst)
     }
 
     pub fn request(&mut self, path: &Path, t: f64, info: &VideoInfo, convert: bool) {
@@ -1007,7 +1005,7 @@ impl FrameSeeker {
             return;
         }
         self.asked = Some((path.to_path_buf(), t));
-        let era = self.era.load(std::sync::atomic::Ordering::SeqCst);
+        let era = self.era.load(Ordering::SeqCst);
         let _ = self.tx.send((path.to_path_buf(), t, info.clone(), convert, era));
     }
 
@@ -1019,7 +1017,7 @@ impl FrameSeeker {
         // so whatever was asked is asked again when it is wanted
         self.asked = None;
         if let Ok(mut l) = self.latest.lock() {
-            self.era.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.era.fetch_add(1, Ordering::SeqCst);
             if l.as_ref().is_some_and(|(p, _)| p == path) {
                 *l = None;
             }
@@ -1061,7 +1059,7 @@ pub struct PlayStream {
     cancel: Arc<AtomicBool>,
     /// The playhead as `advance` last saw it (an f64's bits), for the decoder: a picture already
     /// late is not sent, and the decoder jumps to a key frame nearer the playhead (ISSUES #804).
-    clock: Arc<std::sync::atomic::AtomicU64>,
+    clock: Arc<AtomicU64>,
     pending: Option<VideoFrame>,
     /// The frame showing now.
     pub current: Option<VideoFrame>,
@@ -1069,13 +1067,13 @@ pub struct PlayStream {
     pub serial: usize,
     pub fps: f64,
     pub width: u32,
-    born: std::time::Instant,
+    born: Instant,
     /// How far ahead of the playhead the stream was started.
     pub lead: f64,
     /// Seconds from starting the decoder to its first picture (seek + warm-up).
     pub startup: Option<f64>,
     /// When pictures began to flow.
-    flowing_since: Option<std::time::Instant>,
+    flowing_since: Option<Instant>,
 }
 
 impl Drop for PlayStream {
@@ -1085,23 +1083,18 @@ impl Drop for PlayStream {
 }
 
 impl PlayStream {
-    #[cfg(test)]
-    pub fn start(path: &Path, t: f64, info: &VideoInfo, convert: bool, ctx: Option<egui::Context>) -> PlayStream {
-        Self::launch(path, t, info, convert, 1280, info.fps, ctx)
-    }
-
     /// Start decoding at `t` (already including any lead for the decoder's warm-up) with a frame
     /// width (panel-sized) and frame rate (lowered when the computer can't keep up).
     pub fn launch(path: &Path, t: f64, info: &VideoInfo, convert: bool, width: u32, fps: f64, ctx: Option<egui::Context>) -> PlayStream {
-        Self::launch_with(path, t, info, convert, width, fps, ctx, std::time::Duration::ZERO)
+        Self::launch_with(path, t, info, convert, width, fps, ctx, Duration::ZERO)
     }
 
     /// `launch`, each picture's decoding made `slow` longer (the tests: a decoder slower than
     /// real time on any computer).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn launch_with(path: &Path, t: f64, info: &VideoInfo, convert: bool, width: u32, fps: f64, ctx: Option<egui::Context>, slow: std::time::Duration) -> PlayStream {
+    pub(crate) fn launch_with(path: &Path, t: f64, info: &VideoInfo, convert: bool, width: u32, fps: f64, ctx: Option<egui::Context>, slow: Duration) -> PlayStream {
         let (tx, rx) = mpsc::sync_channel::<VideoFrame>(6);
-        let clock = Arc::new(std::sync::atomic::AtomicU64::new(t.max(0.0).to_bits()));
+        let clock = Arc::new(AtomicU64::new(t.max(0.0).to_bits()));
         let playhead = clock.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let c2 = cancel.clone();
@@ -1126,7 +1119,7 @@ impl PlayStream {
             let (mut decode, mut convert_s) = (0.0f64, 0.0f64);
             let ease = |avg: f64, v: f64| if avg == 0.0 { v } else { 0.8 * avg + 0.2 * v };
             loop {
-                let began = std::time::Instant::now();
+                let began = Instant::now();
                 let Some(f) = pics.next_frame() else { break };
                 if c2.load(Ordering::Relaxed) {
                     return;
@@ -1156,7 +1149,7 @@ impl PlayStream {
                     continue;
                 }
                 next = f.time.max(next) + period * 0.999;
-                let began = std::time::Instant::now();
+                let began = Instant::now();
                 let pic = panel_frame(&f, w, h, convert);
                 convert_s = ease(convert_s, began.elapsed().as_secs_f64());
                 // blocks while the interface is a few frames behind: the decoder never runs away
@@ -1180,7 +1173,7 @@ impl PlayStream {
             serial: 0,
             fps,
             width: w,
-            born: std::time::Instant::now(),
+            born: Instant::now(),
             lead: 0.0,
             startup: None,
             flowing_since: None,
@@ -1229,7 +1222,7 @@ impl PlayStream {
                     Ok(f) => {
                         if self.startup.is_none() {
                             self.startup = Some(self.born.elapsed().as_secs_f64());
-                            self.flowing_since = Some(std::time::Instant::now());
+                            self.flowing_since = Some(Instant::now());
                         }
                         self.pending = Some(f);
                     }
@@ -1263,22 +1256,13 @@ fn decode_one(m: &Movie, t: f64, info: &VideoInfo, convert: bool) -> Option<Vide
 mod tests {
     use super::*;
 
-    fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("video").join(name)
-    }
+    use crate::tests::{tone_hz as pitch, video_fixture as fixture};
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ac-video-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::create_dir_all(&d);
         d
-    }
-
-    /// The tone's frequency from its zero crossings (the middle 80 %).
-    fn pitch(ch: &[f32], rate: u32) -> f64 {
-        let (s, e) = (ch.len() / 10, ch.len() - ch.len() / 10);
-        let crossings = ch[s..e].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
-        crossings as f64 / ((e - s) as f64 / rate as f64)
     }
 
     #[test]
@@ -1493,7 +1477,7 @@ mod tests {
                     }
                 });
                 panics += usize::from(direct.is_err());
-                let dones = std::sync::atomic::AtomicUsize::new(0);
+                let dones = AtomicUsize::new(0);
                 import_stream(&p, &ImportOpts::default(), &AtomicBool::new(false), &|m| {
                     if matches!(m, VideoMsg::Done(_)) {
                         dones.fetch_add(1, Ordering::Relaxed);
@@ -1645,11 +1629,11 @@ mod tests {
         let clip = crate::stress::make_clip(&d, 0.0, Some((320, 180, 10.0))).expect("a clip");
         let m = Movie::open(&clip).expect("opens");
         let info = VideoInfo { duration: m.duration, width: m.width, height: m.height, fps: m.fps };
-        let mut s = PlayStream::launch_with(&clip, 0.0, &info, false, 160, info.fps, None, std::time::Duration::from_millis(60));
-        let start = std::time::Instant::now();
+        let mut s = PlayStream::launch_with(&clip, 0.0, &info, false, 160, info.fps, None, Duration::from_millis(60));
+        let start = Instant::now();
         let (mut shown, mut lags) = (0, vec![]);
-        while start.elapsed() < std::time::Duration::from_secs(3) {
-            std::thread::sleep(std::time::Duration::from_millis(16));
+        while start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(16));
             let t = start.elapsed().as_secs_f64();
             if s.advance(t) {
                 shown += 1;
@@ -1684,14 +1668,14 @@ mod tests {
         assert_ne!(was, now, "(the two renders' pictures differ)");
         let mut seeker = FrameSeeker::new(None);
         let shown = |seeker: &FrameSeeker, not: Option<&Vec<u8>>| {
-            let start = std::time::Instant::now();
-            while start.elapsed() < std::time::Duration::from_secs(10) {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
                 if let Some(f) = seeker.frame_for(&p, 0.4, info.fps)
                     && not != Some(&f.rgba)
                 {
                     return Some(f.rgba);
                 }
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(5));
             }
             None
         };
@@ -1720,12 +1704,12 @@ mod tests {
         let mut h = crate::tests_app::Harness::new(false, false);
         h.app.extra.seeker = Some(FrameSeeker::new(None));
         let wait = |h: &crate::tests_app::Harness| {
-            let start = std::time::Instant::now();
-            while start.elapsed() < std::time::Duration::from_secs(10) {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
                 if let Some(f) = h.app.extra.seeker.as_ref().and_then(|s| s.frame_for(&p, 0.4, info.fps)) {
                     return Some(f.rgba);
                 }
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(5));
             }
             None
         };
@@ -1752,16 +1736,16 @@ mod tests {
         let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
         let mut seeker = FrameSeeker::new(None);
         let wait_done = |seeker: &FrameSeeker, n: usize| {
-            let start = std::time::Instant::now();
-            while seeker.done() < n && start.elapsed() < std::time::Duration::from_secs(10) {
-                std::thread::sleep(std::time::Duration::from_millis(2));
+            let start = Instant::now();
+            while seeker.done() < n && start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(2));
             }
             assert!(seeker.done() >= n, "(the worker finished)");
         };
         seeker.hold(true);
         seeker.request(&p, 0.4, &info, false);
         // the decode runs (held after it), then the video is imported again
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
         seeker.forget(&p);
         seeker.hold(false);
         wait_done(&seeker, 1);
@@ -1875,7 +1859,7 @@ mod tests {
         std::fs::write(&out, b"the old file").unwrap();
         let mix = AudioData::new(48000, 2, 96000);
         let e = mux_audio_with(&fixture("h264-aac.mp4"), &mix, &out, 0.0, 0.0, &|_| {}, &AtomicBool::new(true)).expect_err("cancelled");
-        assert_eq!(e, MUX_CANCELLED);
+        assert_eq!(e, crate::audio::CANCELLED);
         assert_eq!(std::fs::read(&out).unwrap(), b"the old file");
         assert!(!partial_path(&out).exists());
         let _ = std::fs::remove_dir_all(&d);
@@ -1885,16 +1869,16 @@ mod tests {
     #[test]
     fn playback_stream_delivers_every_frame_at_full_size() {
         let info = VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 };
-        let mut ps = PlayStream::start(&fixture("vp8-vorbis.webm"), 0.5, &info, false, None);
+        let mut ps = PlayStream::launch(&fixture("vp8-vorbis.webm"), 0.5, &info, false, 1280, info.fps, None);
         let mut seen = 0;
-        let t0 = std::time::Instant::now();
+        let t0 = Instant::now();
         let mut t = 0.5;
         while t < 1.0 && t0.elapsed().as_secs() < 20 {
             if ps.advance(t) {
                 seen += 1;
             }
             t += 0.002;
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1));
         }
         let cur = ps.current.as_ref().expect("frames came");
         assert_eq!((cur.width, cur.height), (160, 96));

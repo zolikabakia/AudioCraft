@@ -124,7 +124,7 @@ fn live_automation_builds_nothing_on_the_audio_thread() {
 /// loop's start is heard at the start again (the read-ahead wraps with the loop).
 #[test]
 fn a_loop_with_latency_plays_its_start_after_each_wrap() {
-    use crate::session::{ChainCache, render_mix};
+    use crate::session::ChainCache;
     let rate = 48000u32;
     let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
     d.ch[0][0] = 1.0;
@@ -140,20 +140,11 @@ fn a_loop_with_latency_plays_its_start_after_each_wrap() {
     let mut cache = ChainCache::live_synced(&mix, rate as f32);
     let (ls, le) = (0.0, 0.25);
     cache.loop_range = Some((ls, le));
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, ls, &mut tmp, &mut peaks);
     // play the loop three times, as the engine does: up to its end, then from its start
-    let block = 512usize;
-    let len = ((le - ls) * rate as f64) as usize;
     for pass in 0..3 {
-        let mut heard = vec![];
-        let mut done = 0;
-        while done < len {
-            let n = block.min(len - done);
-            render_mix(&mix, &mut cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
-            heard.extend_from_slice(&out[0][..n]);
-            done += n;
-        }
+        let heard = crate::tests_review::loop_pass(&mix, &mut cache, rate, ls, le);
         let peak = heard.iter().take(64).fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(peak > 0.3, "pass {pass}: the click at the loop's start is heard ({peak})");
     }

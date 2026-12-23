@@ -2,6 +2,7 @@
 //! Properties, Essential Sound, Levels and Selection/View.
 
 use crate::app::*;
+use crate::dialogs::craft_note as muted;
 use craft_ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use crate::audio;
 use crate::dsp::{self, Effect, EffectSlot, FadeCurve, FilterKind};
@@ -71,9 +72,9 @@ pub fn cell_text(text: impl Into<String>) -> craft_ui::display::Text {
     craft_ui::display::Text::new(t.clone()).sample(t)
 }
 
-/// A muted caption (column heads, counts, notes) in a panel.
-fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
-    craft_ui::display::Text::new(text.into()).shade(craft_ui::display::Shade::Muted).show(ui);
+/// A muted cell of a table (sampled like `cell_text`).
+pub(crate) fn muted_cell(ui: &mut egui::Ui, text: impl Into<String>) {
+    cell_text(text).shade(craft_ui::display::Shade::Muted).show(ui);
 }
 
 /// A column head (Start, End, Duration): caption-sized and muted.
@@ -458,7 +459,7 @@ impl App {
                 }
                 let resp = resp.on_hover_text(f.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| f.name.clone()));
                 if resp.clicked() {
-                    let mods = ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+                    let mods = crate::keys::shift_and_ctrl(ui);
                     select_mods = Some((f.id, mods.0, mods.1));
                     select_id = Some(f.id);
                 }

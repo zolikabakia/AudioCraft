@@ -6,32 +6,20 @@ use crate::dsp::{self, Effect, FadeCurve};
 
 /// An effect by its menu name (the defaults from `Effect::all_defaults`).
 pub fn effect_named(name: &str) -> Option<Effect> {
-    match name {
-        "Graphic Equalizer (10 Bands)" => {
-            return Some(Effect::GraphicEq {
-                gains: vec![0.0; 10],
-                master_db: 0.0,
-            });
-        }
-        "Graphic Equalizer (20 Bands)" => {
-            return Some(Effect::GraphicEq {
-                gains: vec![0.0; 20],
-                master_db: 0.0,
-            });
-        }
-        "Graphic Equalizer (30 Bands)" => {
-            return Some(Effect::GraphicEq {
-                gains: vec![0.0; 30],
-                master_db: 0.0,
-            });
-        }
-        "Pitch Shifter" => {
-            return crate::plugins::builtin_list()
-                .into_iter()
-                .find(|e| e.id == "craft:pitch_shifter")
-                .map(|e| crate::plugins::effect_for(&e));
-        }
-        _ => {}
+    let bands = match name {
+        "Graphic Equalizer (10 Bands)" => 10,
+        "Graphic Equalizer (20 Bands)" => 20,
+        "Graphic Equalizer (30 Bands)" => 30,
+        _ => 0,
+    };
+    if bands > 0 {
+        return Some(Effect::GraphicEq { gains: vec![0.0; bands], master_db: 0.0 });
+    }
+    if name == "Pitch Shifter" {
+        return crate::plugins::builtin_list()
+            .into_iter()
+            .find(|e| e.id == "craft:pitch_shifter")
+            .map(|e| crate::plugins::effect_for(&e));
     }
     Effect::all_defaults()
         .into_iter()

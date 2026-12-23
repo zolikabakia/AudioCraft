@@ -1136,10 +1136,6 @@ impl App {
 
     /// The changes in `msg` the person is asked about, described as they would run now.
     fn mcp_waits_for_person_unchecked(&self, msg: &Value) -> Option<String> {
-        let msgs: Vec<&Value> = match msg.as_array() {
-            Some(a) => a.iter().collect(),
-            None => vec![msg],
-        };
         // every change of a batch is shown: Allow runs them all, so the person sees them all
         // (one harmless-looking change could carry others; REVIEW item 30)
         let mut changes: Vec<String> = vec![];
@@ -1147,7 +1143,7 @@ impl App {
         // Allow and decide what its edit acts on, so they are shown with it (ISSUES.md #492)
         let mut moves: Vec<String> = vec![];
         let mut steps: Vec<String> = vec![];
-        for m in msgs {
+        for m in each_request(msg) {
             // a notification never runs a tool, so the person is never asked about it (REVIEW 91)
             if m.get("method").and_then(|v| v.as_str()) != Some("tools/call") || m.get("id").is_none_or(|id| id.is_null()) {
                 continue;
@@ -1403,11 +1399,7 @@ impl App {
     /// Whether every change in `msg` can be undone with Ctrl+Z: a save writes to disk, and the
     /// open file's rack and markers are in no history (REVIEW item 85).
     pub(crate) fn mcp_undoable(&self, msg: &Value) -> bool {
-        let msgs: Vec<&Value> = match msg.as_array() {
-            Some(a) => a.iter().collect(),
-            None => vec![msg],
-        };
-        msgs.iter().all(|m| {
+        each_request(msg).iter().all(|m| {
             let p = &m["params"];
             let name = p["name"].as_str().unwrap_or("");
             let args = &p["arguments"];
@@ -1606,16 +1598,13 @@ impl App {
                 Ok(format!("selected {a:.3}-{b:.3} s").into())
             }
             "set_track" => {
-                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let i = index_arg(args, "track", "track must be a track index")?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
                 let t = s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?;
                 let mut changed = vec![];
-                if let Some(n) = args.get("name").and_then(|v| v.as_str()) {
-                    let n: String = n.chars().filter(|c| !c.is_control()).take(64).collect();
-                    if !n.trim().is_empty() {
-                        t.name = n;
-                        changed.push("name");
-                    }
+                if let Some(n) = clean_name(args.get("name")) {
+                    t.name = n;
+                    changed.push("name");
                 }
                 if let Some(v) = args.get("volume_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
                     t.volume_db = (v as f32)
@@ -1693,7 +1682,7 @@ impl App {
             "add_clip" => {
                 let want = args.get("file").and_then(|v| v.as_str()).ok_or("file must be the name of an open file")?;
                 let start = seconds(args.get("start")).ok_or("start must be seconds, 0 or more")?;
-                let track = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let track = index_arg(args, "track", "track must be a track index")?;
                 let tracks = self.session.as_ref().ok_or("no session is open")?.tracks.len();
                 if track > tracks {
                     return Err(format!("track {track} is not there (the session has {tracks}; use {tracks} for a new one)"));
@@ -1936,7 +1925,7 @@ impl App {
             }
             "set_effect" => {
                 let target = self.mcp_rack(args)?;
-                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
+                let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
                 let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
                 let e = slots.get_mut(slot).ok_or_else(|| format!("there is no effect in slot {slot}"))?;
                 let mut changed = vec![];
@@ -1977,7 +1966,7 @@ impl App {
             }
             "remove_effect" => {
                 let target = self.mcp_rack(args)?;
-                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
+                let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
                 let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
                 if slot >= slots.len() {
                     return Err(format!("there is no effect in slot {slot}"));
@@ -1990,8 +1979,8 @@ impl App {
             }
             "move_effect" => {
                 let target = self.mcp_rack(args)?;
-                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or("slot must be a slot index from get_effects")? as usize;
-                let to = args.get("to").and_then(|v| v.as_u64()).ok_or("to must be a slot index")? as usize;
+                let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
+                let to = index_arg(args, "to", "to must be a slot index")?;
                 let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
                 if slot >= slots.len() {
                     return Err(format!("there is no effect in slot {slot}"));
@@ -2009,7 +1998,7 @@ impl App {
                 Ok(format!("{label} moved from slot {slot} to slot {to}").into())
             }
             "remove_track" => {
-                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let i = index_arg(args, "track", "track must be a track index")?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
                 if i >= s.tracks.len() {
                     return Err(format!("there is no track {i}"));
@@ -2033,7 +2022,7 @@ impl App {
                 Ok(json!({"track": i}))
             }
             "set_routing" => {
-                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
+                let i = index_arg(args, "track", "track must be a track index")?;
                 let hardware = self.output_pairs();
                 let s = self.session.as_mut().ok_or("no session is open")?;
                 let is_bus = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?.bus;
@@ -2109,7 +2098,7 @@ impl App {
                         env_json("volume", "Volume (dB)", -96.0, crate::session::TRACK_DB_MAX, &s.master.vol_env, &s.master.vol_h, 1.0)
                     ]}));
                 }
-                let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index or \"master\"")? as usize;
+                let i = index_arg(args, "track", "track must be a track index or \"master\"")?;
                 let t = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?;
                 if let Some(ci) = args.get("clip").and_then(|v| v.as_u64()) {
                     let c = t.clips.get(ci as usize).ok_or_else(|| format!("track {i} has no clip {ci}"))?;
@@ -2178,7 +2167,7 @@ impl App {
                     .ok_or("param must be the envelope's param from get_automation")?
                     .trim()
                     .to_string();
-                let k = args.get("keyframe").and_then(|v| v.as_u64()).ok_or("keyframe must be a keyframe index (0 is the first)")? as usize;
+                let k = index_arg(args, "keyframe", "keyframe must be a keyframe index (0 is the first)")?;
                 let curve = curve_named(args.get("curve").unwrap_or(&json!("bezier")))?;
                 let spec = KeySpec {
                     t: 0.0,
@@ -2521,15 +2510,22 @@ fn is_edit(msg: &Value) -> bool {
             call_level(&name, &args).is_some_and(|l| l >= 2)
         }
     };
-    match msg.as_array() {
-        Some(a) => a.iter().any(one),
-        None => one(msg),
-    }
+    each_request(msg).iter().any(one)
+}
+
+/// The requests of a message: the batch's, or the one it is.
+fn each_request(msg: &Value) -> &[Value] {
+    msg.as_array().map_or(std::slice::from_ref(msg), Vec::as_slice)
 }
 
 /// A number of seconds, 0 or more and at most the time fields' limit (REVIEW item 33).
 fn seconds(v: Option<&Value>) -> Option<f64> {
     v.and_then(|v| v.as_f64()).filter(|t| t.is_finite() && (0.0..=crate::panels::TIME_MAX).contains(t))
+}
+
+/// The index argument `key` of a tool call, or `why` when it is missing or not a whole number.
+fn index_arg(args: &Value, key: &str, why: &str) -> Result<usize, String> {
+    args.get(key).and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| why.to_string())
 }
 
 /// A name without control characters, at most 64 characters, not blank.
@@ -2736,7 +2732,7 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
         let m = &mut s.master;
         return Ok(er(&mut m.vol_env, &mut m.vol_h, 1.0, -96.0, crate::session::TRACK_DB_MAX, None, "Master volume".into()));
     }
-    let i = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index or \"master\"")? as usize;
+    let i = index_arg(args, "track", "track must be a track index or \"master\"")?;
     let t = s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?;
     if let Some(ci) = args.get("clip").and_then(|v| v.as_u64()) {
         let c = t.clips.get_mut(ci as usize).ok_or_else(|| format!("track {i} has no clip {ci}"))?;
@@ -2937,8 +2933,8 @@ fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f
 
 /// The (track, clip) indices of a clip tool's arguments.
 fn clip_ref(args: &Value) -> Result<(usize, usize), String> {
-    let t = args.get("track").and_then(|v| v.as_u64()).ok_or("track must be a track index")? as usize;
-    let c = args.get("clip").and_then(|v| v.as_u64()).ok_or("clip must be a clip index from list_tracks")? as usize;
+    let t = index_arg(args, "track", "track must be a track index")?;
+    let c = index_arg(args, "clip", "clip must be a clip index from list_tracks")?;
     Ok((t, c))
 }
 

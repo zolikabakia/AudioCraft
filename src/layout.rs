@@ -2539,7 +2539,7 @@ impl App {
                     }),
                     Mode::Multitrack => self.session.as_ref().map(|s| {
                         // the audio the session uses, as it sits in memory
-                        let used: std::collections::HashSet<u64> = s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)).collect();
+                        let used: std::collections::HashSet<u64> = crate::session::clip_file_ids(&s.tracks).collect();
                         let bytes: u64 = self.files.iter().filter(|f| used.contains(&f.id)).map(|f| f.size_bytes()).sum();
                         (format!("{} Hz \u{2022} {} \u{2022} 32-bit Mixing", s.rate, if s.bits == 32 { "32-bit (float)".to_string() } else { format!("{}-bit", s.bits) }), bytes, s.length())
                     }),

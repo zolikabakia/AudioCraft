@@ -3629,11 +3629,7 @@ impl Effect {
         match self.clone() {
             Effect::Amplify { gain_db } => Box::new(Gain { g: undb(fit(gain_db, -150.0, 150.0)) }),
             Effect::ParametricEq { bands, master_db } => {
-                let filters: Vec<Biquad> = bands
-                    .iter()
-                    .filter(|b| b.on)
-                    .map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db))
-                    .collect();
+                let filters = band_filters(&bands, rate);
                 Box::new(FilterChain {
                     filters,
                     state: vec![],
@@ -4709,14 +4705,38 @@ pub fn drop_later(p: Box<dyn Processor>) {
     }
 }
 
+/// For tests: the dropper's queue counts as full (`drop_mix_later` gives every mix back).
+#[cfg(test)]
+pub static DROPS_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
+/// window draws).
+pub(crate) fn band_filters(bands: &[EqBand], rate: f32) -> Vec<Biquad> {
+    bands.iter().filter(|b| b.on).map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db)).collect()
+}
+
+/// A rebuild answer let go off the audio thread: its processor, then its settings (see
+/// `drop_later`, `drop_effect_later`).
+pub fn drop_answer_later(e: Effect, p: Box<dyn Processor>) {
+    drop_later(p);
+    drop_effect_later(e);
+}
+
 /// Hand a mix over to be let go off the audio thread, by the dropper (its last owner may be this
-/// one: a whole session's audio freed in a callback; ISSUES #841). Let go here if the builder is
-/// not running or the dropper's queue is full.
-pub fn drop_mix_later(m: std::sync::Arc<crate::session::Mix>) {
-    if let Some(b) = effect_builder()
-        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Mix(m))
-    {
-        drop(j);
+/// one: a whole session's audio freed in a callback; ISSUES #841). Given back while the dropper's
+/// queue is full, so the caller keeps it and tries again later (ISSUES #848); let go here only
+/// when no builder runs.
+pub fn drop_mix_later(m: std::sync::Arc<crate::session::Mix>) -> Result<(), std::sync::Arc<crate::session::Mix>> {
+    #[cfg(test)]
+    if DROPS_FULL.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(m);
+    }
+    let Some(b) = effect_builder() else {
+        return Ok(());
+    };
+    match b.drops.try_send(Dropped::Mix(m)) {
+        Err(std::sync::mpsc::TrySendError::Full(Dropped::Mix(m))) => Err(m),
+        _ => Ok(()),
     }
 }
 
@@ -4768,8 +4788,7 @@ pub fn take_built_for(uid: u64, mut f: impl FnMut(BuildTag, Effect, Box<dyn Proc
         if tag.uid == uid {
             f(tag, e, p)
         } else {
-            drop_later(p);
-            drop_effect_later(e);
+            drop_answer_later(e, p);
         }
     });
 }
@@ -4858,8 +4877,9 @@ pub struct Chain {
     reserves: Vec<Option<Effect>>,
 }
 
-/// How long a list effect's rebuild waits for its answer before it is asked again.
-const LOST_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long a list effect's rebuild waits for its answer before it is asked again (shorter in the
+/// tests, which wait it out; ISSUES #849).
+pub(crate) const LOST_AFTER: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 150 } else { 500 });
 
 /// `LOST_AFTER`, or a test's own limit for its thread.
 fn lost_after() -> std::time::Duration {
@@ -5369,14 +5389,19 @@ impl Chain {
     /// processor: for edits the processor already has (made in its own plug-in window), so the
     /// next `update` finds nothing to change. Only for the same plug-in.
     pub fn adopt_slot(&mut self, nth: usize, slot: &EffectSlot) -> bool {
-        let same = match (self.slots.get(nth).map(|s| &s.effect), &slot.effect) {
-            (Some(Effect::Plugin { id: a, .. }), Effect::Plugin { id: b, .. }) => a == b,
-            _ => false,
-        };
+        let same = self.same_plugin(nth, slot);
         if same {
             self.slots[nth] = slot.clone();
         }
         same
+    }
+
+    /// Whether slot `nth` holds the same plug-in as `slot`.
+    fn same_plugin(&self, nth: usize, slot: &EffectSlot) -> bool {
+        match (self.slots.get(nth).map(|s| &s.effect), &slot.effect) {
+            (Some(Effect::Plugin { id: a, .. }), Effect::Plugin { id: b, .. }) => a == b,
+            _ => false,
+        }
     }
 
     /// The readings of the first meter in the chain (a dialog's preview; REVIEW item 130).
@@ -5386,11 +5411,7 @@ impl Chain {
 
     /// The processor running the `nth` enabled slot, when that slot is `slot`.
     pub fn proc_for(&mut self, nth: usize, slot: &EffectSlot) -> Option<&mut Box<dyn Processor>> {
-        let same = match (self.slots.get(nth).map(|s| &s.effect), &slot.effect) {
-            (Some(Effect::Plugin { id: a, .. }), Effect::Plugin { id: b, .. }) => a == b,
-            _ => false,
-        };
-        if same {
+        if self.same_plugin(nth, slot) {
             self.procs.get_mut(nth).map(|p| &mut p.0)
         } else {
             None

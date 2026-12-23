@@ -119,23 +119,11 @@ impl ImportQueue {
     }
 
     pub fn start(&mut self, id: u64, path: PathBuf, ctx: Option<egui::Context>) {
-        self.start_gated(id, path, ctx, None);
+        self.start_relink(id, path, None, ctx);
     }
 
-    /// `start`, whose worker first waits for `gate` (tests: an import made to land after
-    /// something else, ISSUES #776; None: at once).
-    fn start_gated(&mut self, id: u64, path: PathBuf, ctx: Option<egui::Context>, gate: Option<mpsc::Receiver<()>>) {
-        let saving = crate::prefs::save_peak_files();
-        self.start_with(id, path.clone(), ctx, move || {
-            if let Some(g) = gate {
-                let _ = g.recv();
-            }
-            prepare(&path, saving, None)
-        });
-    }
-
-    /// A relink: `path` read for file `id` on a worker, refused when shorter than `need`
-    /// seconds (the longest its clips reach), with its peaks built there too.
+    /// `path` read for file `id` on a worker, with its peaks built there too; with `need`, for a
+    /// relink, refused when shorter than `need` seconds (the longest its clips reach).
     pub fn start_relink(&mut self, id: u64, path: PathBuf, need: Option<f64>, ctx: Option<egui::Context>) {
         let saving = crate::prefs::save_peak_files();
         self.start_with(id, path.clone(), ctx, move || prepare(&path, saving, need));
@@ -188,10 +176,15 @@ impl ImportQueue {
         }
     }
 
-    /// For tests: `start`, held until `gate` gets a message (or is dropped).
+    /// For tests: `start`, held until `gate` gets a message (or is dropped): an import made to
+    /// land after something else (ISSUES #776).
     #[cfg(test)]
     pub fn start_after(&mut self, id: u64, path: PathBuf, gate: mpsc::Receiver<()>) {
-        self.start_gated(id, path, None, Some(gate));
+        let saving = crate::prefs::save_peak_files();
+        self.start_with(id, path.clone(), None, move || {
+            let _ = gate.recv();
+            prepare(&path, saving, None)
+        });
     }
 
     /// For tests: an import whose decoder panics (REVIEW item 102).

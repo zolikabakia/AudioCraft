@@ -805,7 +805,7 @@ impl App {
             let data = f.data.clone();
             {
                 let mut s = self.engine.lock();
-                s.set_source(crate::engine::Source::File(data.clone()));
+                s.source = crate::engine::Source::File(data.clone());
                 s.prepare_chains();
             }
             let len = data.duration();
@@ -862,7 +862,7 @@ impl App {
         self.engine.ensure_output();
         {
             let mut s = self.engine.lock();
-            s.set_source(crate::engine::Source::File(part.data.clone()));
+            s.source = crate::engine::Source::File(part.data.clone());
             s.prepare_chains();
             s.end = part.data.duration();
             s.pos = at;
@@ -885,7 +885,7 @@ impl App {
         {
             let mut s = self.engine.lock();
             let frac = if s.end > 0.0 { (s.pos / s.end).clamp(0.0, 1.0) } else { 0.0 };
-            s.set_source(crate::engine::Source::File(data.clone()));
+            s.source = crate::engine::Source::File(data.clone());
             s.prepare_chains();
             s.end = data.duration();
             s.pos = frac * s.end;
@@ -905,7 +905,7 @@ impl App {
         self.reset_level_meters();
         {
             let mut s = self.engine.lock();
-            s.set_source(crate::engine::Source::File(data.clone()));
+            s.source = crate::engine::Source::File(data.clone());
             s.prepare_chains();
             s.pos = 0.0;
             s.end = data.duration();
@@ -1986,8 +1986,8 @@ impl App {
                                 ui.end_row();
                                 for e in &list {
                                     crate::panels::cell_text(e.name.clone()).show(ui);
-                                    crate::panels::cell_text(e.vendor.clone()).shade(craft_ui::display::Shade::Muted).show(ui);
-                                    crate::panels::cell_text(e.format).shade(craft_ui::display::Shade::Muted).show(ui);
+                                    crate::panels::muted_cell(ui, e.vendor.clone());
+                                    crate::panels::muted_cell(ui, e.format);
                                     ui.end_row();
                                 }
                             });
@@ -2310,12 +2310,7 @@ impl App {
             self.stop_preview();
         }
         if matches!(dlg, Dialog::Effect { .. }) && (!open || close) && !ok {
-            let was = self.engine.lock().preview.is_some();
-            self.engine.lock().set_preview(None);
-            if was {
-                self.stop();
-                self.engine.lock().looping = false;
-            }
+            self.end_effect_preview();
         }
         if open && !close {
             self.dialog = Some(dlg);
@@ -2573,12 +2568,7 @@ impl App {
             }
             Dialog::Effect { effect, .. } => {
                 let slot = EffectSlot::new(effect.clone());
-                let was = self.engine.lock().preview.is_some();
-                self.engine.lock().set_preview(None);
-                if was {
-                    self.stop();
-                    self.engine.lock().looping = false;
-                }
+                self.end_effect_preview();
                 self.process(effect.name(), move |d, a, b| {
                     dsp::apply_chain(d, a, b, &[slot])
                 });
@@ -2868,7 +2858,7 @@ impl App {
                         }
                         ui.end_row();
                         for (name, vals) in rows {
-                            crate::panels::cell_text(name.clone()).shade(craft_ui::display::Shade::Muted).show(ui);
+                            crate::panels::muted_cell(ui, name.clone());
                             for v in vals {
                                 crate::panels::cell_text(v.clone()).role(craft_ui::style::TypeRole::Mono).show(ui);
                             }

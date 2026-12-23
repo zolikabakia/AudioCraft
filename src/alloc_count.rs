@@ -26,13 +26,13 @@ thread_local! {
     static AUDIO_WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Allocations made on every thread marked with `mark_audio_worker`, together.
+/// Allocations made on every thread that holds an `AudioWorkerMark`, together.
 static AUDIO_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 fn note() {
     if ENABLED.load(Ordering::Relaxed) {
         let _ = COUNT.try_with(|c| c.set(c.get() + 1));
-        if AUDIO_WORKER.try_with(Cell::get).unwrap_or(false) {
+        if is_audio_worker() {
             AUDIO_WORKERS.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -59,6 +59,7 @@ impl Drop for AudioWorkerMark {
 }
 
 /// Whether this thread is marked as doing the audio thread's work (see `AudioWorkerMark`).
+#[inline]
 pub fn is_audio_worker() -> bool {
     AUDIO_WORKER.try_with(Cell::get).unwrap_or(false)
 }

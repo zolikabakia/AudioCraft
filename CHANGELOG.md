@@ -9,6 +9,43 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.6 (2026-12-23)
+
+### Fixed
+Fix run, cycle 1 of 2 (ISSUES #844-#849), each with a test that fails without it.
+- **A source change while track workers are late frees nothing they read (#845):** the mix a
+  late block's workers read stays held until they finish, whatever plays meanwhile (a crash).
+- **Linux: a second overrun no longer gets the app killed (#844).** The real-time time limit is
+  set again before every grant (a first SIGXCPU had lifted it), the thread that overran is put
+  back in the normal class too, the workers wait 30 s after a refusal or a demotion before asking
+  again, at most four workers a pool ask, and the D-Bus call gives up after half a second.
+- **A driver reporting seconds of latency no longer holds the audio callback (#846):** the
+  workers are waited for at most 50 ms (or four blocks).
+- **A seek or Play-from during a stall (#847)** waits, silent, for the flush it owes instead of
+  playing the new place through the old effect tails and cutting in with a second pre-roll.
+- **Tests (#848):** the holes left from #843 have tests, three timing-fragile tests no longer
+  depend on margins, and a full drop queue keeps a mix for later instead of freeing it in the
+  audio callback.
+- **The full test suite is faster (#849):** 88.8-89.8 s instead of 121.5 s (`cargo test`, one
+  thread), with no test weakened: the settle limit and the lost-answer and "automation held"
+  timers are 150 ms in the tests and the waits derive from them, the command sweeps close what
+  each command opened instead of building a new window, the licence test checks the generator
+  instead of running it, and fixed sleeps became the checks they stood for.
+
+### Changed
+- Cleanup with no change in behaviour or sound (cleanup-c5 E1-E23; the sound checked bit-exact
+  against 0.38.5). Removed or merged: a stale comment and dead code in the allocation counter;
+  the forwarders `PlayStream::start`, `imports::start_gated` and a second state read in
+  `plugins::close`; `Shared::set_source` (it only set the field); the copies of the MCP name
+  check, index arguments (13) and "one request or a batch" (3); the muted-text helpers (one
+  each); the four "cancelled" texts (one `audio::CANCELLED`); `fit_or` for 11 "finite or a
+  default" clamps; `clip_file_ids` (11 copies), `Session::mix_range` (3),
+  `App::end_effect_preview` (3), `library::stem_or` (19), `theme::with_tip` (3), the Ctrl/Cmd and
+  track-pick checks, the Graphic Equalizer menu arms, `dsp::drop_answer_later` (18),
+  `dsp::band_filters` and `Chain::same_plugin`; long `std::` paths; and the tests' video fixture,
+  tone, builder, loop-pass and export-wait copies. Also a four-slash comment, a no-op import, a
+  function built on Linux for nothing, and the clippy warnings the merge left.
+
 ## 0.38.5 (2026-12-23)
 
 ### Fixed

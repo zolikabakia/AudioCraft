@@ -897,10 +897,7 @@ impl App {
             xs.push(defaults.get(i).copied().unwrap_or(1000.0));
         }
         let parts = dsp::split_bands(&src, &xs);
-        let stem = Path::new(&name)
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Audio".into());
+        let stem = crate::library::stem_or(Path::new(&name), "Audio");
         let labels: [&str; 4] = if n == 2 {
             ["Low", "High", "", ""]
         } else if n == 3 {
@@ -1008,9 +1005,7 @@ impl App {
             .session
             .as_ref()
             .map(|s| {
-                s.tracks
-                    .iter()
-                    .flat_map(|t| t.clips.iter().map(|c| c.file_id))
+                crate::session::clip_file_ids(&s.tracks)
                     .collect()
             })
             .unwrap_or_default();
@@ -1031,12 +1026,7 @@ impl App {
                 // a file an undo step's clips still play is not unused: closing it left Undo
                 // bringing back clips that played silence (ISSUES.md #521)
                 // a copied clip's file too: its paste would play silence (ISSUES #602)
-                let in_history: std::collections::HashSet<u64> = self
-                    .session_hist
-                    .iter()
-                    .flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)))
-                    .chain(self.clip_clipboard.as_ref().map(|c| c.file_id))
-                    .collect();
+                let in_history = self.files_in_history();
                 (
                     false,
                     self.files
@@ -1094,13 +1084,8 @@ impl App {
     /// does: Close Unused Media keeps them.
     pub(crate) fn kept_for_undo(&self) -> Vec<String> {
         let now: std::collections::HashSet<u64> =
-            self.session.iter().flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))).collect();
-        let later: std::collections::HashSet<u64> = self
-            .session_hist
-            .iter()
-            .flat_map(|(_, h)| h.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id)))
-            .chain(self.clip_clipboard.as_ref().map(|c| c.file_id))
-            .collect();
+            self.session.iter().flat_map(|s| crate::session::clip_file_ids(&s.tracks)).collect();
+        let later = self.files_in_history();
         self.files
             .iter()
             .filter(|f| !now.contains(&f.id) && later.contains(&f.id) && !self.parked_uses(f.id))
@@ -1125,6 +1110,15 @@ impl App {
         }
         self.session_push(label);
         Ok(())
+    }
+
+    /// The files the session's undo steps or the copied clip still play.
+    fn files_in_history(&self) -> std::collections::HashSet<u64> {
+        self.session_hist
+            .iter()
+            .flat_map(|(_, h)| crate::session::clip_file_ids(&h.tracks))
+            .chain(self.clip_clipboard.as_ref().map(|c| c.file_id))
+            .collect()
     }
 
     pub(crate) fn selected_clip_ids(&self) -> Vec<u64> {
@@ -1300,10 +1294,7 @@ impl App {
                 for (ci, c) in d.ch.iter_mut().enumerate() {
                     *c = f.data.ch[ci][a.min(b)..b].to_vec();
                 }
-                let stem = std::path::Path::new(&f.name)
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "Audio".into());
+                let stem = crate::library::stem_or(std::path::Path::new(&f.name), "Audio");
                 let (bits, float) = (f.bits, f.float);
                 let mut dlg = rfd::FileDialog::new()
                     .add_filter("WAV audio", &["wav"])

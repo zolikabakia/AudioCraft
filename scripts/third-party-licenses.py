@@ -115,6 +115,13 @@ def main():
         for k, (name, text, who) in sorted(texts.items(), key=lambda t: t[1][2][0].lower()):
             w.write(f"\n--- [{k}] {name}, shipped by: {', '.join(who)} ---\n\n")
             w.write(text.rstrip() + "\n")
+    # every crate the lock file names is listed (the packages are built only if so; REVIEW
+    # item 168, checked here rather than in the test suite, ISSUES #849)
+    listed = {name for name, _, _, _ in rows}
+    lock = (APP / "Cargo.lock").read_text(encoding="utf-8")
+    missing = sorted({l[len('name = "'):-1] for l in lock.splitlines() if l.startswith('name = "')} - listed - {"audiocraft"})
+    if missing:
+        sys.exit(f"not listed: {', '.join(missing)}")
     print(f"{len(rows)} crates, {len(texts)} licence texts -> {out}")
 
 

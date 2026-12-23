@@ -453,6 +453,11 @@ pub struct Track {
     pub bus: bool,
 }
 
+/// The files the clips of `tracks` play, track by track, clip by clip.
+pub fn clip_file_ids(tracks: &[Track]) -> impl Iterator<Item = u64> + '_ {
+    tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))
+}
+
 /// A track's routing to a bus is kept by the bus's id ("bus:<id>"), so renaming a bus never
 /// breaks it. The bus id a routing name points at, if it is one.
 pub fn bus_ref(name: &str) -> Option<u64> {
@@ -1034,8 +1039,8 @@ impl Session {
             t.eq_master = db(t.eq_master, -48.0, 24.0);
             for b in t.eq.iter_mut() {
                 b.gain_db = db(b.gain_db, -48.0, 48.0);
-                b.freq = if b.freq.is_finite() { b.freq.clamp(10.0, 40_000.0) } else { 1000.0 };
-                b.q = if b.q.is_finite() { b.q.clamp(0.01, 100.0) } else { 1.0 };
+                b.freq = crate::audio::fit_or(b.freq, 10.0, 40_000.0, 1000.0);
+                b.q = crate::audio::fit_or(b.q, 0.01, 100.0, 1.0);
             }
             fix(&mut t.rack);
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
@@ -1450,6 +1455,15 @@ impl Session {
             self.selected_clip.into_iter().collect()
         } else {
             self.selected_clips.clone()
+        }
+    }
+
+    /// The part a mixdown or an export renders: the time selection when `selection_only` and there
+    /// is one, else the whole session.
+    pub fn mix_range(&self, selection_only: bool) -> (f64, f64) {
+        match (selection_only, self.selection) {
+            (true, Some((a, b))) if b > a => (a, b),
+            _ => (0.0, self.length()),
         }
     }
 
@@ -1919,11 +1933,7 @@ pub fn fade_at(table: &[(f64, f32)], x: f64, crossfade: bool) -> f32 {
 /// A fade's gain with its shape (see `ClipCurves::fin_shape`): the plain curve bent up or down.
 pub fn shaped_fade(x: f64, crossfade: bool, shape: f32) -> f32 {
     let g = fade_curve(x, crossfade);
-    let s = if shape.is_finite() {
-        shape.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
+    let s = crate::audio::fit_or(shape, -1.0, 1.0, 0.0);
     if s.abs() < 1e-3 {
         return g;
     }
@@ -2285,8 +2295,11 @@ pub struct ChainCache {
     /// the cache their tracks use (their chains, buffers and the block's lists; ISSUES #821).
     pending: bool,
     /// The mix those late workers read, kept alive while they do (the interface may swap the
-    /// playing mix meanwhile). Let go on the interface thread (`settle`), never in the callback.
+    /// playing mix meanwhile). Let go through the dropper once they finish (`free`).
     pub(crate) held_mix: Option<Arc<Mix>>,
+    /// Mixes let go while the dropper's queue was full, sent again on each `free` (never freed
+    /// in the callback; ISSUES #848). Room for a few is made with the live cache.
+    retired: Vec<Arc<Mix>>,
     /// When the audio callback that renders this block began, and its buffer's time in seconds
     /// (live playback sets them; ISSUES #823): the pool's deadline counts from there.
     pub(crate) block_start: Option<Instant>,
@@ -2299,15 +2312,21 @@ pub struct ChainCache {
 /// Hz, in seconds from the callback's start (ISSUES #821, #839): the time the device really has
 /// before it plays the block, `lead` (callback to playback) when the driver says, 90% of it and
 /// never less than the block itself (a device that queues several blocks absorbs a worker's
-/// jitter that a one-block cut turned into silence); without it two blocks, at least
-/// `NO_LEAD_FLOOR`. A block not done by then goes out silent.
+/// jitter that a one-block cut turned into silence), but at most `MAX_LEAD_BUDGET` or four
+/// blocks (some drivers count seconds of latency in, or their clocks disagree: a stalled worker
+/// held the callback and the engine's lock that long; ISSUES #846); without it two blocks, at
+/// least `NO_LEAD_FLOOR`. A block not done by then goes out silent.
 pub(crate) fn pool_budget(frames: usize, rate: f64, lead: Option<Duration>) -> f64 {
     let block = frames as f64 / rate.max(1.0);
     match lead {
-        Some(l) => (0.9 * l.as_secs_f64()).max(block),
+        // the floor last, so the bounds can't cross
+        Some(l) => (0.9 * l.as_secs_f64()).min(MAX_LEAD_BUDGET.max(4.0 * block)).max(block),
         None => (2.0 * block).max(NO_LEAD_FLOOR),
     }
 }
+
+/// The most a block waits on the device's word, in seconds (four blocks if those are longer).
+const MAX_LEAD_BUDGET: f64 = 0.050;
 
 /// The least a block waits for the workers when the device's lead is not known (drivers give it;
 /// renders outside a sound card's callback, the tests' among them, don't): a slow machine's
@@ -2355,8 +2374,7 @@ impl ChainCache {
             match job {
                 Ok(left) => crate::dsp::drop_later(left),
                 Err((e, left)) => {
-                    crate::dsp::drop_later(left);
-                    crate::dsp::drop_effect_later(e);
+                    crate::dsp::drop_answer_later(e, left);
                 }
             }
         });
@@ -2367,6 +2385,7 @@ impl ChainCache {
         let mut c = ChainCache::default();
         c.route_direct = true;
         c.out_channels = 2;
+        c.retired.reserve(8);
         c
     }
 
@@ -2572,23 +2591,24 @@ impl ChainCache {
             return false;
         }
         self.pending = false;
-        if let Some(m) = self.held_mix.take() {
-            crate::dsp::drop_mix_later(m);
+        self.retired.extend(self.held_mix.take());
+        while let Some(m) = self.retired.pop() {
+            if let Err(m) = crate::dsp::drop_mix_later(m) {
+                self.retired.push(m);
+                break;
+            }
         }
         self.note_touch();
         true
     }
 
     /// Keep `m` alive for the workers late with a block of it (they read it through a plain
-    /// pointer; ISSUES #821, #830). A mix held for an earlier late block (whose workers finished,
-    /// or no block of `m` could have started) is let go to the dropper: a stale one left the
-    /// newer mix unheld (ISSUES #841).
+    /// pointer; ISSUES #821, #830). Only ever a new hold: one already held is the mix the late
+    /// workers read (a later mix, set while they were still busy, played no block of its own),
+    /// and it goes once they finish (`free`, before any new block; ISSUES #841, #845).
     pub(crate) fn hold_mix(&mut self, m: &Arc<Mix>) {
-        if self.held_mix.as_ref().is_some_and(|h| Arc::ptr_eq(h, m)) {
-            return;
-        }
-        if let Some(old) = self.held_mix.replace(m.clone()) {
-            crate::dsp::drop_mix_later(old);
+        if self.held_mix.is_none() {
+            self.held_mix = Some(m.clone());
         }
     }
 
@@ -3411,6 +3431,12 @@ struct PoolInner {
     /// For tests: workers rendering a track this moment (see `ChainCache::note_touch`).
     #[cfg(test)]
     rendering: AtomicUsize,
+    /// For tests: the audio thread claims tracks too (off: the workers render them all).
+    #[cfg(test)]
+    audio_claims: AtomicBool,
+    /// Workers of this pool that asked rtkit for real-time priority (at most
+    /// `RTKIT_PER_POOL`; ISSUES #844).
+    rt_asked: AtomicUsize,
 }
 
 /// A worker counted in `busy` until it leaves its block's claims, however it leaves: a panic
@@ -3449,8 +3475,9 @@ pub(crate) struct LivePool {
 
 impl LivePool {
     pub const MAX_WORKERS: usize = 15;
-    /// How long the interface waits for late workers before it gives up for now (ISSUES #832).
-    pub const SETTLE_LIMIT: Duration = Duration::from_secs(1);
+    /// How long a cache going away waits for late workers before it gives up (ISSUES #832;
+    /// shorter in the tests, which wait it out, #849).
+    pub const SETTLE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 1000 });
     /// Tracks whose failure is remembered (see `PoolInner::failed`).
     const FAILED_SLOTS: usize = 1024;
 
@@ -3481,6 +3508,9 @@ impl LivePool {
             tries: AtomicUsize::new(0),
             #[cfg(test)]
             rendering: AtomicUsize::new(0),
+            #[cfg(test)]
+            audio_claims: AtomicBool::new(true),
+            rt_asked: AtomicUsize::new(0),
         });
         quiet_worker_panics();
         let mut threads = Vec::new();
@@ -3518,7 +3548,7 @@ impl LivePool {
 
     fn work(inner: &PoolInner) {
         crate::engine::flush_denormals_to_zero();
-        let priority = raise_priority();
+        let priority = raise_priority(&inner.rt_asked);
         #[cfg(test)]
         {
             let ms = WORKER_START_DELAY_MS.load(SeqCst);
@@ -3549,8 +3579,12 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
+                    // a park counts as a rest only when it really slept (it may return at once)
+                    let parked = Instant::now();
                     std::thread::park_timeout(Duration::from_millis(50));
-                    rest.slept(Instant::now());
+                    if parked.elapsed() >= Rest::PARK_RESTS {
+                        rest.slept(Instant::now());
+                    }
                 }
                 continue;
             }
@@ -3582,6 +3616,8 @@ impl LivePool {
                 if priority.limited && rest.due(Instant::now()) {
                     std::thread::sleep(Rest::FOR);
                     rest.slept(Instant::now());
+                    #[cfg(test)]
+                    RESTS.fetch_add(1, SeqCst);
                 }
             }
             drop(busy);
@@ -3641,8 +3677,17 @@ impl LivePool {
             w.unpark();
         }
         let mut clips = std::collections::HashMap::new();
-        while let Some(k) = LivePool::claim(&self.inner, g) {
+        #[cfg(test)]
+        let claims = self.inner.audio_claims.load(SeqCst);
+        #[cfg(not(test))]
+        let claims = true;
+        while claims && let Some(k) = LivePool::claim(&self.inner, g) {
             LivePool::render_guarded(&self.inner, &ctx, k, scratch, &mut clips);
+        }
+        // (a test's pool whose workers render every track: they claim them all first)
+        #[cfg(test)]
+        while !claims && LivePool::unpack(self.inner.job.load(SeqCst)).2 < count && Instant::now() < deadline {
+            std::thread::yield_now();
         }
         // the tracks the workers claimed: a short spin, then the processor is offered to them
         // (on a busy machine a worker put aside may be waiting for this very core), and no
@@ -3697,6 +3742,12 @@ impl LivePool {
     #[cfg(test)]
     pub fn fail_track(&self, ti: Option<usize>) {
         self.inner.fail_track.store(ti.map_or(0, |t| t + 1), SeqCst);
+    }
+
+    /// For tests: whether the audio thread claims tracks too (off: the workers render them all).
+    #[cfg(test)]
+    pub fn audio_claims(&self, on: bool) {
+        self.inner.audio_claims.store(on, SeqCst);
     }
 
     /// For tests: whether a worker is rendering a track this moment.
@@ -3764,10 +3815,14 @@ pub(crate) fn quiet_worker_panics() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let before = std::panic::take_hook();
+        // (the tests count what reaches the hook before, inside it)
+        #[cfg(test)]
+        let before: Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync> = Box::new(move |info| {
+            PASSED_ON.fetch_add(1, SeqCst);
+            before(info);
+        });
         std::panic::set_hook(Box::new(move |info| {
             if !crate::alloc_count::is_audio_worker() {
-                #[cfg(test)]
-                PASSED_ON.fetch_add(1, SeqCst);
                 before(info);
             } else {
                 #[cfg(test)]
@@ -3821,6 +3876,28 @@ struct Priority {
     limited: bool,
 }
 
+/// `RLIMIT_RTTIME` (soft, hard) in µs for rtkit's limit `max`, from the limits now: the hard one
+/// at most `max` (never raised), the soft one at half of it, so SIGXCPU comes first. Each SIGXCPU
+/// raises the soft limit by a second, past the hard one: set again before every grant, it comes
+/// back to half (ISSUES #837, #844).
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn rttime_limits(soft: u64, hard: u64, max: u64) -> (u64, u64) {
+    let hard = hard.min(max);
+    (soft.min(hard / 2), hard)
+}
+
+/// Workers of one pool that ask rtkit for real-time priority; the rest stay as they are (rtkit
+/// allows a few requests a burst, and a pool has up to 15 workers; ISSUES #844).
+#[cfg(all(target_os = "linux", not(test)))]
+const RTKIT_PER_POOL: usize = 4;
+
+/// For tests: workers count as under rtkit's limit (`Priority::limited`) without asking it, and
+/// how often a worker rested inside the claim loop.
+#[cfg(test)]
+pub static FORCE_LIMITED: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+pub static RESTS: AtomicUsize = AtomicUsize::new(0);
+
 /// When a worker under rtkit's limit sleeps (ISSUES #837): after a track, once `EVERY` has
 /// passed since it last slept (parked between blocks or rested), it sleeps `FOR`, a real sleep,
 /// which starts the system's count again. Checked after every track, so a long block can't run
@@ -3832,6 +3909,8 @@ pub(crate) struct Rest {
 impl Rest {
     pub(crate) const EVERY: Duration = Duration::from_millis(40);
     const FOR: Duration = Duration::from_micros(100);
+    /// A park this long counts as a rest (a shorter one may not have slept; ISSUES #844).
+    const PARK_RESTS: Duration = Duration::from_micros(50);
 
     pub(crate) fn new(now: Instant) -> Rest {
         Rest { since: now }
@@ -3851,11 +3930,17 @@ impl Rest {
 /// The live pool's workers run at the audio thread's urgency where the system allows: a worker
 /// put aside mid-track holds the block up. Windows: time-critical; Linux: the real-time FIFO
 /// class at a low priority when the system lets this user have it (an audio group), else through
-/// rtkit, the desktop's real-time broker (`crate::rtkit`; ISSUES #831, #837), else unchanged;
-/// macOS: the user-interactive class (ISSUES #807: Windows only before).
-fn raise_priority() -> Priority {
-    #[allow(unused_mut)] // set on Linux only
+/// rtkit, the desktop's real-time broker (`crate::rtkit`; ISSUES #831, #837, #844; `asked` counts
+/// this pool's requests), else unchanged; macOS: the user-interactive class (ISSUES #807: Windows
+/// only before).
+fn raise_priority(asked: &AtomicUsize) -> Priority {
+    #[allow(unused_mut)] // set on Linux and in the tests only
     let mut priority = Priority::default();
+    #[cfg(test)]
+    {
+        priority.limited = FORCE_LIMITED.load(SeqCst);
+    }
+    let _ = asked;
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
@@ -3878,7 +3963,7 @@ fn raise_priority() -> Priority {
         // refused (a desktop user's usual case): ask rtkit over D-Bus. Not in the tests, which
         // reach no D-Bus
         #[cfg(not(test))]
-        if !set && let Some(g) = crate::rtkit::make_realtime() {
+        if !set && asked.fetch_add(1, SeqCst) < RTKIT_PER_POOL && let Some(g) = crate::rtkit::make_realtime() {
             priority._granted = Some(g);
             priority.limited = true;
         }

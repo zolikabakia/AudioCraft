@@ -948,16 +948,8 @@ static SATURATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// Set Appearance > Brightness and Saturation (they change every theme's colours).
 pub fn set_adjust(brightness: f32, saturation: f32) {
     use std::sync::atomic::Ordering::Relaxed;
-    let b = if brightness.is_finite() {
-        brightness.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
-    let s = if saturation.is_finite() {
-        saturation.clamp(0.0, 1.5)
-    } else {
-        1.0
-    };
+    let b = crate::audio::fit_or(brightness, -1.0, 1.0, 0.0);
+    let s = crate::audio::fit_or(saturation, 0.0, 1.5, 1.0);
     BRIGHTNESS.store(b.to_bits(), Relaxed);
     SATURATION.store(s.to_bits(), Relaxed);
 }
@@ -2541,11 +2533,7 @@ fn framed_icon_sense(
         text_dim()
     };
     paint_icon(p, icon_box(r), icon, col);
-    if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
-    }
+    with_tip(resp, tip)
 }
 
 /// Header strip with tabs: a craft panel tab strip, then the panel's ≡ menu (a craft icon button
@@ -3017,11 +3005,7 @@ pub fn knob(
         Stroke::new(2.0, Color32::WHITE),
     );
     let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
-    }
+    with_tip(resp, tip)
 }
 
 /// "Hot text": a blue number that changes when dragged left/right (cursor shows the direction),
@@ -3072,11 +3056,7 @@ pub fn hot_value(
         col,
     );
     let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
-    }
+    with_tip(resp, tip)
 }
 
 /// Whether a level is a real over (above 0 dBFS). A file can only *touch* full scale: a 16-bit
@@ -3417,6 +3397,11 @@ pub fn power_drag(ui: &mut egui::Ui, group: &str, on: &mut bool, tip: &str) -> b
         Sense::click_and_drag(),
     );
     drag_toggle(ui, group, &resp, on)
+}
+
+/// `r` with `tip` as its hover text, when there is one.
+pub(crate) fn with_tip(r: egui::Response, tip: &str) -> egui::Response {
+    if tip.is_empty() { r } else { r.on_hover_text(tip) }
 }
 
 #[cfg(test)]

@@ -102,8 +102,8 @@ impl Scale {
         Scale {
             channels: 4,
             rate: 48_000,
-            rt_secs: 0.4,
-            long_max_min: 0.02,
+            rt_secs: 0.3,
+            long_max_min: 0.01,
             rf64: false,
             save_secs: 0.2,
             tracks: 2,
@@ -1247,8 +1247,7 @@ pub fn part_b_rebuilds(sc: &Scale) -> Vec<Row> {
                 std::thread::sleep(Duration::from_millis(250));
                 crate::dsp::take_built(|_, e, p| {
                     stolen.fetch_add(1, Ordering::Relaxed);
-                    crate::dsp::drop_later(p);
-                    crate::dsp::drop_effect_later(e);
+                    crate::dsp::drop_answer_later(e, p);
                 });
             }
         })
@@ -1846,7 +1845,7 @@ mod tests {
         assert!(e.exact() && !r.overrun_reported, "a short hold costs nothing: {e:?}");
         // past the ring's room: lost samples are silence in place, and reported
         let ring = crate::engine::InputState::new(4, sc.rate as f64).room_frames() as f64 / sc.rate as f64;
-        let plan = RecPlan { hold: Some((0.1, Duration::from_secs_f64(ring + 0.2))), secs: ring + 0.6, ..plan };
+        let plan = RecPlan { hold: Some((0.1, Duration::from_secs_f64(ring + 0.2))), secs: ring + 0.4, ..plan };
         let r = record(&plan).expect("recorded");
         let take = r.take.expect("a take");
         let e = check_take(&take.ch, &[0, 1, 2, 3], 0, r.delivered[0] as usize);

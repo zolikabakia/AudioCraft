@@ -1122,7 +1122,7 @@ pub fn paint_slot_arrow(p: &egui::Painter, r: egui::Rect, kind: SlotArrow, hover
 /// A dimmed row label of the rack (Input:, Output:, Mix:) at the rack's label width.
 fn rack_label(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(vec2(52.0, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        craft_ui::display::Text::new(text.to_owned()).shade(craft_ui::display::Shade::Muted).show(ui);
+        crate::dialogs::craft_note(ui, text);
     });
 }
 
@@ -1138,7 +1138,7 @@ fn mix_row(ui: &mut egui::Ui, pct: f32, enabled: bool) -> f32 {
     let mut out = pct;
     ui.horizontal(|ui| {
         rack_label(ui, "Mix:");
-        craft_ui::display::Text::new("Dry").shade(craft_ui::display::Shade::Muted).show(ui);
+        crate::dialogs::craft_note(ui, "Dry");
         let w = (ui.available_width() - 90.0).max(40.0);
         // a drag holds though the mix is kept as f32 (see `cw::held`)
         let key = egui::Id::unique(("ac_rack_mix", ui.next_auto_id()));
@@ -1154,7 +1154,7 @@ fn mix_row(ui: &mut egui::Ui, pct: f32, enabled: bool) -> f32 {
         if moved {
             out = crate::audio::fit(v, 0.0, 100.0) as f32;
         }
-        craft_ui::display::Text::new("Wet").shade(craft_ui::display::Shade::Muted).show(ui);
+        crate::dialogs::craft_note(ui, "Wet");
         rack_value(ui, format!("{:.0} %", if v.is_finite() { v } else { pct as f64 }), 40.0);
     });
     out
@@ -1281,7 +1281,7 @@ impl App {
         // presets: built-ins plus the person's own (a craft select; the name always shows what the
         // rack holds, "(Custom)" included)
         ui.horizontal(|ui| {
-            craft_ui::display::Text::new("Presets:").shade(craft_ui::display::Shade::Muted).show(ui);
+            crate::dialogs::craft_note(ui, "Presets:");
             let current = self.rack_preset_name.clone();
             let mut names: Vec<String> = PRESETS.iter().map(|p| p.to_string()).collect();
             names.extend(self.user_presets.iter().map(|(n, _)| n.clone()));
@@ -1669,7 +1669,7 @@ impl App {
                     // copy here emptied the rack below, with no undo (ISSUES.md #526)
                     slots = self.rack_get(t).map(|r| r.1).unwrap_or_default();
                 }
-                craft_ui::display::Text::new("Process:").shade(craft_ui::display::Shade::Muted).show(ui);
+                crate::dialogs::craft_note(ui, "Process:");
                 let scopes = [Entry::new(false, "Selection Only"), Entry::new(true, "Entire File")];
                 let w = (ui.available_width() - 4.0).clamp(60.0, 150.0);
                 ui.allocate_ui_with_layout(vec2(w, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {

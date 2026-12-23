@@ -377,7 +377,7 @@ impl App {
 }
 
 /// A click on track `ti`'s header: pick it alone, add or take it away (Ctrl), or pick every
-/// track from the current one to it (Shift).
+/// track from the current one to it (Shift); it becomes the current track, no clip picked.
 pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl: bool) {
     let Some(id) = s.tracks.get(ti).map(|t| t.id) else { return };
     if shift {
@@ -408,6 +408,9 @@ pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl:
     } else {
         s.picked_tracks = vec![id];
     }
+    s.selected_track = ti;
+    s.master_selected = false;
+    s.clear_selected_clips();
 }
 
 impl App {
@@ -463,22 +466,14 @@ pub fn gain_icon_rect(cr: Rect) -> Rect {
 /// bends it down (to -1); 80 px from plain to the end.
 pub fn fade_shape_drag(shape0: f32, y0: f32, y: f32) -> f32 {
     let v = shape0 + (y0 - y) / 80.0;
-    if v.is_finite() {
-        v.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    }
+    crate::audio::fit_or(v, -1.0, 1.0, 0.0)
 }
 
 /// A clip's gain after dragging its volume icon from `y0` to `y`: a tenth of a dB per pixel,
 /// up is louder, from -96 dB to +24 dB.
 pub fn clip_gain_drag(db0: f32, y0: f32, y: f32) -> f32 {
     let v = ((db0 + (y0 - y) * 0.1) * 10.0).round() / 10.0;
-    if v.is_finite() {
-        v.clamp(-96.0, 24.0)
-    } else {
-        db0
-    }
+    crate::audio::fit_or(v, -96.0, 24.0, db0)
 }
 
 /// One click on a clip. Where the black mouse tool grabs — anywhere with the Move tool,
@@ -3067,12 +3062,9 @@ impl App {
                 s.touch();
             }
             if hresp.clicked() {
-                let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
-                pick_track(s, ti, shift, ctrl);
-                s.selected_track = ti;
-                s.master_selected = false;
+                let (shift, ctrl) = crate::keys::shift_and_ctrl(ui);
                 // the tracks are what Delete takes now, not a clip
-                s.clear_selected_clips();
+                pick_track(s, ti, shift, ctrl);
                 header_picked = true;
             }
             crate::cmenu::context(ui, "Track", &hresp, |ui| {
@@ -3801,11 +3793,8 @@ impl App {
                     .interact_pointer_pos()
                     .and_then(|p| lane_rects.iter().position(|r| p.y >= r.top() && p.y < r.bottom()));
                 if let (Some(ti), Some(s)) = (row, self.session.as_mut()) {
-                    let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+                    let (shift, ctrl) = crate::keys::shift_and_ctrl(ui);
                     pick_track(s, ti, shift, ctrl);
-                    s.selected_track = ti;
-                    s.master_selected = false;
-                    s.clear_selected_clips();
                     self.multi_drag.key_sel.clear();
                 }
             }
@@ -4465,7 +4454,7 @@ impl App {
                 let real_pp = pp;
                 // Ctrl held: clips, edges, fades and gain follow the mouse at a fifth of its speed
                 let pp = if drag.is_object_drag() {
-                    let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+                    let ctrl = crate::keys::ctrl_or_cmd(ui);
                     self.fine_pos(pp, ctrl)
                 } else {
                     pp
@@ -4835,7 +4824,7 @@ impl App {
                 let t = t_of(pp.x).max(0.0);
                 let (h, track) = hit_test(self.session.as_ref().unwrap(), pp);
                 let (shift, ctrl) =
-                    ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command));
+                    crate::keys::shift_and_ctrl(ui);
                 let s = self.session.as_mut().unwrap();
                 s.picked_tracks.clear();
                 if let Some(tk) = track {
@@ -5539,7 +5528,7 @@ impl App {
         // the floating readout of the value being dragged, above everything
         if let Some((at, text)) = self.multi_drag.readout.clone() {
             let fine = self.multi_drag.fine.is_some()
-                && ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+                && crate::keys::ctrl_or_cmd(ui);
             let text = if fine { format!("{text}\nfine (Ctrl)") } else { text };
             theme::drag_readout(ui.ctx(), at, &text);
         }

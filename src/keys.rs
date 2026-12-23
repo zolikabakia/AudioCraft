@@ -41,6 +41,16 @@ pub fn snap_dir8(origin: Pos2, p: Pos2) -> Pos2 {
     origin + vec2(c, s) * along
 }
 
+/// Ctrl (or Command) held.
+pub fn ctrl_or_cmd(ui: &egui::Ui) -> bool {
+    ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
+}
+
+/// (Shift held, Ctrl or Command held).
+pub fn shift_and_ctrl(ui: &egui::Ui) -> (bool, bool) {
+    ui.input(|i| (i.modifiers.shift, i.modifiers.ctrl || i.modifiers.command))
+}
+
 /// `p` locked to the main 8 directions from where the drag began while Shift is held (a
 /// clip, keyframe or handle grabbed with Shift moves along one straight line only), else `p`.
 pub fn shift_snap(ui: &egui::Ui, p: Pos2) -> Pos2 {
@@ -623,7 +633,7 @@ impl App {
                             ) = (r.interact_pointer_pos(), self.multi_drag.key_drag.clone())
                                 && target == v.target && idx == i {
                                     // Ctrl held: the handle follows at a fifth of the speed
-                                    let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+                                    let ctrl = ctrl_or_cmd(ui);
                                     let real_pp = pp;
                                     let pp = self.fine_pos(pp, ctrl);
                                     // Shift keeps the handle on one of the main 8 directions
@@ -766,7 +776,7 @@ impl App {
                 if r.dragged() {
                     if let Some(pp0) = r.interact_pointer_pos() {
                         // Ctrl held: the keyframes follow at a fifth of the mouse's speed
-                        let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+                        let ctrl = ctrl_or_cmd(ui);
                         let real_pp = pp0;
                         let pp0 = self.fine_pos(pp0, ctrl);
                         match self.multi_drag.key_drag.clone() {

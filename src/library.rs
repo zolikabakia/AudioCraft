@@ -11,6 +11,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
+/// The file name of `p` without its extension, or `fallback` when it has none.
+pub fn stem_or(p: &Path, fallback: &str) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| fallback.to_string())
+}
+
 /// Resolve `.` and `..` without touching the disk.
 pub fn normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -670,7 +675,7 @@ pub fn free_name(p: &Path) -> PathBuf {
     if !p.exists() {
         return p.to_path_buf();
     }
-    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let stem = stem_or(p, "");
     let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let mut n = 2;
     loop {

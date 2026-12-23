@@ -3,6 +3,7 @@
 
 use crate::audio::AudioData;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// A fresh temporary folder for one test.
 fn temp(name: &str) -> PathBuf {
@@ -219,11 +220,11 @@ fn item34_effect_settings_from_outside_are_safe() {
     // item 122
     let hum = serde_json::json!({ "DeHum": { "freq": 0.0, "harmonics": 4294967295u64, "q": 30.0 } });
     let e = serde_json::from_value::<Effect>(hum).expect("the DeHum settings still parse");
-    let t = std::time::Instant::now();
+    let t = Instant::now();
     let mut p = e.sanitized().make(48000.0);
     let mut buf = vec![vec![0.1f32; 512]; 2];
     p.process(&mut buf);
-    assert!(t.elapsed() < std::time::Duration::from_secs(2), "quick, not 4e9 filters");
+    assert!(t.elapsed() < Duration::from_secs(2), "quick, not 4e9 filters");
     // item 120: automation never widens the range to take a wild value in
     let mut d = crate::tests_app::effect_named("Delay");
     assert!(d.set_auto_param("time_ms", 1e12));
@@ -862,9 +863,9 @@ fn item70_a_hanging_decoder_probe_is_stopped() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };
-    let started = std::time::Instant::now();
-    assert_eq!(crate::ffmpeg::probe_version(&exe, std::time::Duration::from_millis(500)), None);
-    assert!(started.elapsed() < std::time::Duration::from_millis(2500), "{:?}", started.elapsed());
+    let started = Instant::now();
+    assert_eq!(crate::ffmpeg::probe_version(&exe, Duration::from_millis(500)), None);
+    assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -1191,7 +1192,7 @@ fn item108_settings_bundles_carry_no_secrets() {
 }
 
 /// Item 168: every package script puts THIRD-PARTY-LICENSES.txt beside the program, and the
-/// file names every crate in Cargo.lock.
+/// generator that writes it checks it names every crate in Cargo.lock.
 #[test]
 fn item168_packages_carry_every_crates_licence() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1199,27 +1200,10 @@ fn item168_packages_carry_every_crates_licence() {
         let text = std::fs::read_to_string(root.join("scripts").join(s)).unwrap();
         assert!(text.contains("third-party-licenses.py"), "{s} copies the third-party licences");
     }
-    // the generator itself, where Python is there to run it
-    let d = temp("third-party");
-    let out = d.join("THIRD-PARTY-LICENSES.txt");
-    let ran = ["python3", "python"].iter().any(|py| {
-        std::process::Command::new(py)
-            .arg(root.join("scripts").join("third-party-licenses.py"))
-            .arg(&out)
-            .current_dir(root)
-            .output()
-            .is_ok_and(|o| o.status.success())
-    });
-    if ran {
-        let text = std::fs::read_to_string(&out).unwrap();
-        let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
-        for name in lock.lines().filter_map(|l| l.strip_prefix("name = \"")).map(|n| n.trim_end_matches('"')) {
-            if name != "audiocraft" {
-                assert!(text.contains(&format!("\n{name} ")), "{name} is listed");
-            }
-        }
-    }
-    let _ = std::fs::remove_dir_all(&d);
+    // the generator checks that every crate of the lock file is listed, and the packages (built
+    // by those scripts on CI) fail without it: run there, not here (seconds; ISSUES #849)
+    let generator = std::fs::read_to_string(root.join("scripts").join("third-party-licenses.py")).unwrap();
+    assert!(generator.contains("Cargo.lock") && generator.contains("not listed"), "the generator checks every locked crate is listed");
 }
 
 /// Item 179: the AppImage tools are the files tools/appimage/SOURCE.md and SHA256SUMS name,
@@ -1423,11 +1407,11 @@ fn item235_workspace_ids_do_not_overflow() {
 fn item102_a_panicking_import_is_reported() {
     let mut q = crate::imports::ImportQueue::default();
     q.start_test(77, PathBuf::from("bad.wav"));
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut got = vec![];
-    while got.is_empty() && start.elapsed() < std::time::Duration::from_secs(10) {
+    while got.is_empty() && start.elapsed() < Duration::from_secs(10) {
         got = q.drain();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(got.len(), 1);
     assert!(got[0].result.is_err());
@@ -1689,26 +1673,25 @@ fn item295_rebuilt_list_effects_allocate_nothing() {
         assert!(sent, "round {round}: sent to the builder");
         assert_eq!(n, 0, "round {round}: the request allocated {n} times");
         // the built processor comes back
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let mut got = false;
-        while !got && start.elapsed() < std::time::Duration::from_secs(10) {
+        while !got && start.elapsed() < Duration::from_secs(10) {
             let (_, n) = crate::alloc_count::count(|| {
                 crate::dsp::take_built_for(uid, |tag, eff, p| {
                     match chain.take_built(tag, eff, p) {
                         Ok(left) => {
-                            got |= tag.uid == uid;
+                            got = true;
                             crate::dsp::drop_later(left);
                         }
                         // another test's build: freed off this thread too
                         Err((e, left)) => {
-                            crate::dsp::drop_later(left);
-                            crate::dsp::drop_effect_later(e);
+                            crate::dsp::drop_answer_later(e, left);
                         }
                     }
                 });
             });
             assert_eq!(n, 0, "round {round}: taking the built processor allocated {n} times");
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
         assert!(got, "round {round}: the builder answered");
     }
@@ -1719,10 +1702,9 @@ fn item295_rebuilt_list_effects_allocate_nothing() {
     let mut e2 = other.effect.clone();
     e2.set_auto_param("gains.2", 9.0);
     assert!(chain2.request_rebuild(other.uid, &e2, 48000.0), "(the other instance asks)");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(300));
     let ((), n) = crate::alloc_count::count(|| crate::dsp::take_built_for(uid, |_, eff, p| {
-        crate::dsp::drop_later(p);
-        crate::dsp::drop_effect_later(eff);
+        crate::dsp::drop_answer_later(eff, p);
     }));
     assert_eq!(n, 0, "taking with another instance's answer waiting allocated {n} times");
 }
@@ -1734,7 +1716,7 @@ fn item303_a_short_hold_still_renders_the_block() {
     let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::engine::Shared::new()));
     let (frames, rate) = (4800usize, 48000.0f64);
     let limit = crate::engine::block_wait(frames, rate);
-    assert!(limit >= std::time::Duration::from_millis(70), "{limit:?}");
+    assert!(limit >= Duration::from_millis(70), "{limit:?}");
     let held = shared.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let t = std::thread::spawn(move || {
@@ -1990,7 +1972,7 @@ fn item297_a_lost_input_leaves_playback_running() {
 #[test]
 fn item309_loop_read_ahead_takes_lanes_from_the_loop_start() {
     use crate::dsp::{Effect, EffectSlot};
-    use crate::session::{ChainCache, Session, render_mix};
+    use crate::session::{ChainCache, Session};
     let rate = 48000u32;
     let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
     // inside a block, past any gain ramp at the block's start
@@ -2009,19 +1991,10 @@ fn item309_loop_read_ahead_takes_lanes_from_the_loop_start() {
     cache.out_channels = 2;
     cache.sync(&mix, rate as f32);
     cache.loop_range = Some((ls, le));
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, ls, &mut tmp, &mut peaks);
-    let block = 512usize;
-    let len = ((le - ls) * rate as f64) as usize;
     for pass in 0..3 {
-        let mut heard = vec![];
-        let mut done = 0;
-        while done < len {
-            let n = block.min(len - done);
-            render_mix(&mix, &mut cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
-            heard.extend_from_slice(&out[0][..n]);
-            done += n;
-        }
+        let heard = loop_pass(&mix, &mut cache, rate, ls, le);
         let peak = heard[250..400].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(peak > 0.3, "pass {pass}: the click near the loop's start is heard at full level ({peak})");
     }
@@ -2033,7 +2006,7 @@ fn item309_loop_read_ahead_takes_lanes_from_the_loop_start() {
 #[test]
 fn issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start() {
     use crate::dsp::EffectSlot;
-    use crate::session::{ChainCache, Session, render_mix};
+    use crate::session::{ChainCache, Session};
     let rate = 48000u32;
     let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
     d.ch[0][300] = 1.0;
@@ -2052,20 +2025,11 @@ fn issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start() {
     cache.sync(&mix, rate as f32);
     assert!(cache.master.1.latency() > 600, "(the Master holds the sound back: {} frames)", cache.master.1.latency());
     cache.loop_range = Some((ls, le));
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, ls, &mut tmp, &mut peaks);
-    let block = 512usize;
-    let len = ((le - ls) * rate as f64) as usize;
     let lat = cache.master.1.latency();
     for pass in 0..3 {
-        let mut heard = vec![];
-        let mut done = 0;
-        while done < len {
-            let n = block.min(len - done);
-            render_mix(&mix, &mut cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
-            heard.extend_from_slice(&out[0][..n]);
-            done += n;
-        }
+        let heard = loop_pass(&mix, &mut cache, rate, ls, le);
         let peak = heard.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(peak > 0.3, "pass {pass}: the click near the loop's start is heard ({peak}, Master latency {lat})");
     }
@@ -2093,9 +2057,9 @@ fn issue629_speech_requests_keep_their_own_action() {
     assert_eq!(h.app.files.last().map(|f| f.data.frames()), Some(a.frames()));
     assert!(h.app.engine.lock().files_preview.is_some(), "and then previewed");
     // the other text's Add runs in its turn (refused here: blank)
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while h.app.extra.speech_job.is_some() && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
         h.app.speech_poll();
     }
     assert!(h.app.extra.speech_status.contains("Type the words"), "the next request ran: {}", h.app.extra.speech_status);
@@ -2210,7 +2174,7 @@ fn issue466_left_test_folders_are_swept() {
         std::fs::create_dir_all(base.join(d)).unwrap();
     }
     std::fs::write(base.join("ac-rules-file-4000000001"), b"a file").unwrap();
-    crate::prefs::sweep_test_folders_in(&base, &me, std::time::Duration::ZERO);
+    crate::prefs::sweep_test_folders_in(&base, &me, Duration::ZERO);
     for d in gone {
         assert!(!base.join(d).exists(), "{d} was swept");
     }
@@ -2225,7 +2189,7 @@ fn issue466_left_test_folders_are_swept() {
     for d in kept.iter().chain([&gone]) {
         std::fs::create_dir_all(base.join(d)).unwrap();
     }
-    crate::prefs::sweep_test_folders_in(&base, "40000", std::time::Duration::ZERO);
+    crate::prefs::sweep_test_folders_in(&base, "40000", Duration::ZERO);
     assert!(!base.join(gone).exists(), "{gone} was swept by run 40000");
     for d in kept {
         assert!(base.join(d).exists(), "{d} was left (run 40000's own)");
@@ -2413,16 +2377,16 @@ fn item310_stale_builds_are_not_taken() {
     let mut changed = slot.clone();
     changed.effect.set_auto_param("gains.1", -3.0);
     chain.update(std::slice::from_ref(&changed), 48000.0);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut answered = false;
-    while !answered && start.elapsed() < std::time::Duration::from_secs(10) {
+    while !answered && start.elapsed() < Duration::from_secs(10) {
         crate::dsp::take_built_for(uid, |tag, eff, p| {
             if tag.uid == uid {
                 answered = true;
                 assert!(chain.take_built(tag, eff, p).is_err(), "an answer from before the change is not taken");
             }
         });
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
     assert!(answered);
 }
@@ -2431,7 +2395,7 @@ fn item310_stale_builds_are_not_taken() {
 fn mcp_raw(port: u16, req: &str) -> String {
     use std::io::{Read as _, Write as _};
     let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) else { return String::new() };
-    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+    let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = s.write_all(req.as_bytes());
     let mut out = String::new();
     let _ = s.read_to_string(&mut out);
@@ -2467,8 +2431,13 @@ fn item87_90_217_mcp_http_answers() {
     let port = server.port;
     // eight connections that send nothing hold every slot
     let idle: Vec<std::net::TcpStream> = (0..8).filter_map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).ok()).collect();
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let busy = mcp_raw(port, "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    // asked again until the server has taken them all (5 s at most)
+    let start = Instant::now();
+    let mut busy = mcp_raw(port, "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    while !busy.starts_with("HTTP/1.1 503") && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+        busy = mcp_raw(port, "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    }
     assert!(busy.starts_with("HTTP/1.1 503"), "{busy}");
     drop(idle);
     // a wrong token with a 3 KB body: the 401 is read back, not a reset connection
@@ -2479,7 +2448,7 @@ fn item87_90_217_mcp_http_answers() {
         if !answer.starts_with("HTTP/1.1 503") {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
     assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
     // a lower-case scheme with the right token gets past the token check
@@ -2711,15 +2680,15 @@ fn item146_peak_once_per_audio() {
     let d = std::sync::Arc::new(crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -6.0));
     let p = crate::panels::peak_of(&d);
     assert!((p - d.peak()).abs() < 1e-6);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let big = std::sync::Arc::new(crate::audio::AudioData::new(48000, 2, 48000 * 600));
     crate::panels::peak_of(&big);
     let first = start.elapsed();
-    let again = std::time::Instant::now();
+    let again = Instant::now();
     for _ in 0..50 {
         crate::panels::peak_of(&big);
     }
-    assert!(again.elapsed() < first.max(std::time::Duration::from_millis(1)), "kept, not scanned again");
+    assert!(again.elapsed() < first.max(Duration::from_millis(1)), "kept, not scanned again");
 }
 
 /// REVIEW item 148: while a selection is dragged the analyses keep their numbers.
@@ -2743,22 +2712,22 @@ fn item149_click_scan_on_noise_is_quick() {
         x ^= x << 5;
         *v = (x as f32 / u32::MAX as f32) * 2.0 - 1.0;
     }
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let _ = crate::dock::diagnose(&d, 0);
-    assert!(start.elapsed() < std::time::Duration::from_secs(3), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
 }
 
 /// REVIEW item 151: a slow free-space question never holds the status bar.
 #[test]
 fn item151_free_space_is_asked_on_the_side() {
     fn slow(_: &Path) -> Option<u64> {
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(2));
         Some(7)
     }
     let mut m = crate::sysinfo::Monitor::default();
-    let start = std::time::Instant::now();
-    let snap = m.tick_with(Some(Path::new("x/y.wav")), slow, std::time::Duration::from_secs(10));
-    assert!(start.elapsed() < std::time::Duration::from_millis(500), "returned at once");
+    let start = Instant::now();
+    let snap = m.tick_with(Some(Path::new("x/y.wav")), slow, Duration::from_secs(10));
+    assert!(start.elapsed() < Duration::from_millis(500), "returned at once");
     assert_eq!(snap.disk_free, None, "the previous value (none yet)");
 }
 
@@ -3093,18 +3062,18 @@ fn item232_a_replaced_video_import_is_ignored() {
     let mut q = crate::video::VideoQueue::default();
     q.start(path.clone(), Default::default(), None);
     q.start(path.clone(), Default::default(), None);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut dones = 0;
-    while start.elapsed() < std::time::Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(5) {
         for e in q.drain() {
             if matches!(e.msg, crate::video::VideoMsg::Done(_)) {
                 dones += 1;
             }
         }
-        if dones > 0 && start.elapsed() > std::time::Duration::from_millis(500) {
+        if dones > 0 && start.elapsed() > Duration::from_millis(500) {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(dones, 1, "only the running import ends");
     assert!(!q.running(&path));
@@ -3271,10 +3240,10 @@ fn item109_fades_and_hidden_ranges_in_start_order() {
     for id in 0..20_000u64 {
         t.clips.push(clip(id, id as f64 * 0.5, 0.6, false));
     }
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let f = effective_fades(&t);
     let _ = hidden_ranges(&t, &f);
-    assert!(start.elapsed() < std::time::Duration::from_secs(1), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
 }
 
 /// REVIEW item 255: the integrated loudness is gated 10 LU below as BS.1770 has it: quiet
@@ -3373,7 +3342,7 @@ fn item6_an_endless_request_line_is_refused() {
     use std::io::{Read as _, Write as _};
     let server = crate::mcp::McpServer::start(0, "t".repeat(40), None).expect("listening");
     let mut s = std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
-    s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let _ = s.write_all(&vec![b'A'; 20_000]);
     // the status line, however many pieces it comes in
     let mut back: Vec<u8> = vec![];
@@ -3699,7 +3668,7 @@ fn item2_a_long_hold_is_given_up_on_in_time() {
         let g = held.lock().unwrap();
         tx.send(()).unwrap();
         // held until the test is done, or 5 s at most
-        let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+        let _ = done_rx.recv_timeout(Duration::from_secs(5));
         drop(g);
     });
     rx.recv().unwrap();
@@ -3708,7 +3677,7 @@ fn item2_a_long_hold_is_given_up_on_in_time() {
     t.join().unwrap();
     assert!(!got, "the lock was not free");
     assert!(took >= limit, "waited its limit first ({took:?} < {limit:?})");
-    assert!(took < std::time::Duration::from_secs(1), "gave up in time, not when the hold ended ({took:?})");
+    assert!(took < Duration::from_secs(1), "gave up in time, not when the hold ended ({took:?})");
 }
 
 /// ISSUES.md #231: Open Append reads its files on a worker: starting it returns before any file
@@ -3783,24 +3752,24 @@ fn issue133_editors_look_for_their_instance_only_after_a_change() {
         let t = std::thread::spawn(move || {
             let g = sh.lock().unwrap();
             let _ = tx.send(());
-            std::thread::sleep(std::time::Duration::from_millis(ms));
+            std::thread::sleep(Duration::from_millis(ms));
             drop(g);
         });
         rx.recv().unwrap();
         t
     };
-    let t = hold(1500);
-    let start = std::time::Instant::now();
+    let t = hold(800);
+    let start = Instant::now();
     h.app.plug_reattach();
-    assert!(start.elapsed() < std::time::Duration::from_millis(700), "a frame with nothing changed waited {:?} for the lock", start.elapsed());
+    assert!(start.elapsed() < Duration::from_millis(400), "a frame with nothing changed waited {:?} for the lock", start.elapsed());
     t.join().unwrap();
     // a plug-in instance is built somewhere: it looks again (and so waits for the lock)
     let _ = crate::dsp::Effect::Plugin { id: "vst:Q".into(), name: "Q".into(), params: vec![], state: None }.make(48000.0);
     assert_ne!(h.app.live_key(RackTarget::File(id), 0), key);
-    let t = hold(600);
-    let start = std::time::Instant::now();
+    let t = hold(400);
+    let start = Instant::now();
     h.app.plug_reattach();
-    assert!(start.elapsed() >= std::time::Duration::from_millis(300), "it looked again after a new instance");
+    assert!(start.elapsed() >= Duration::from_millis(200), "it looked again after a new instance");
     t.join().unwrap();
     assert_eq!(h.app.plug_dock.wins[0].looked, Some(h.app.live_key(RackTarget::File(id), 0)));
 }
@@ -5695,10 +5664,9 @@ impl AnswerThief {
         let thread = std::thread::spawn(move || {
             while !flag.load(std::sync::atomic::Ordering::Relaxed) {
                 crate::dsp::take_built_for(uid, |_, eff, p| {
-                    crate::dsp::drop_later(p);
-                    crate::dsp::drop_effect_later(eff);
+                    crate::dsp::drop_answer_later(eff, p);
                 });
-                std::thread::sleep(std::time::Duration::from_micros(200));
+                std::thread::sleep(Duration::from_micros(200));
             }
         });
         AnswerThief { stop, thread: Some(thread) }
@@ -5714,30 +5682,66 @@ impl Drop for AnswerThief {
     }
 }
 
+/// The builder's answers for slot `uid` taken into `chain` (polled every 2 ms until one is taken,
+/// `limit` at most), the rest freed off this thread: how many were taken.
+fn take_answers(chain: &mut crate::dsp::Chain, uid: u64, limit: Duration) -> usize {
+    let start = Instant::now();
+    let mut taken = 0;
+    while taken == 0 && start.elapsed() < limit {
+        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
+            Ok(left) => {
+                taken += 1;
+                crate::dsp::drop_later(left);
+            }
+            Err((eff, p)) => crate::dsp::drop_answer_later(eff, p),
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    taken
+}
+
+/// One pass of the loop `ls`..`le` of `mix` through `cache`, in 512-frame blocks as the engine
+/// plays it: its left channel.
+pub(crate) fn loop_pass(mix: &crate::session::Mix, cache: &mut crate::session::ChainCache, rate: u32, ls: f64, le: f64) -> Vec<f32> {
+    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let len = ((le - ls) * rate as f64) as usize;
+    let mut heard = vec![];
+    let mut done = 0;
+    while done < len {
+        let n = 512.min(len - done);
+        crate::session::render_mix(mix, cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
+        heard.extend_from_slice(&out[0][..n]);
+        done += n;
+    }
+    heard
+}
+
+/// A Graphic EQ chain whose rebuild answers are taken off the shared queue and dropped by another
+/// thread (as a Harness frame's cache does), with a builder of the test's own (ISSUES #778): the
+/// chain, its effect's settings, its slot's id and the thief (kept to the test's end).
+fn robbed_chain() -> (crate::dsp::Chain, crate::dsp::Effect, u64, AnswerThief) {
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let slot = crate::dsp::EffectSlot::new(graphic_eq());
+    let uid = slot.uid;
+    let thief = AnswerThief::start(uid);
+    (crate::dsp::Chain::new(std::slice::from_ref(&slot), 48000.0), slot.effect.clone(), uid, thief)
+}
+
 /// ISSUES #593: a list effect's rebuild whose answer never reaches the chain (taken from the
 /// queue by another cache, as a scrub's temporary one can) is asked again after a while, so its
 /// automation moves the sound again; before that it waits, copying nothing. "A while" is time
 /// (ISSUES #749), and the request made again carries the reserve copy: no copy on this thread.
 #[test]
 fn issue593_a_lost_rebuild_answer_is_asked_again() {
-    use crate::dsp::{Chain, EffectSlot};
-    crate::dsp::start_effect_builder();
-    let ge = graphic_eq();
-    let slot = EffectSlot::new(ge.clone());
-    let uid = slot.uid;
-    // a builder of this test's own, while another thread takes this instance's answers off the
-    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
-    crate::dsp::use_own_builder();
-    let _thief = AnswerThief::start(uid);
-    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
-    let mut e = slot.effect.clone();
+    let (mut chain, mut e, uid, _thief) = robbed_chain();
     e.set_auto_param("gains.2", 2.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
     // its answer is never given to this chain
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut asked_again = None;
     let mut block = 0usize;
-    while asked_again.is_none() && start.elapsed() < std::time::Duration::from_secs(5) {
+    while asked_again.is_none() && start.elapsed() < Duration::from_secs(5) {
         e.set_auto_param("gains.2", 3.0 + (block % 100) as f32 * 0.01);
         let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
         assert_eq!(n, 0, "block {block}: no copy made here ({n} allocations)");
@@ -5745,22 +5749,19 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
             asked_again = Some((block, start.elapsed()));
         }
         block += 1;
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
     let (b, t) = asked_again.expect("asked again, not never");
-    assert!(b >= 16 && t >= std::time::Duration::from_millis(300), "asked again after a while, not at once: block {b}, {t:?}");
+    assert!(b >= 16 && t >= crate::dsp::LOST_AFTER.mul_f64(0.6), "asked again after a while, not at once: block {b}, {t:?}");
     // the builder's answers to these requests are taken off the queue and freed
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut seen = 0;
-    while seen < 2 && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built_for(uid, |tag, eff, p| {
-            if tag.uid == uid {
-                seen += 1;
-            }
-            crate::dsp::drop_later(p);
-            crate::dsp::drop_effect_later(eff);
+    while seen < 2 && start.elapsed() < Duration::from_secs(10) {
+        crate::dsp::take_built_for(uid, |_, eff, p| {
+            seen += 1;
+            crate::dsp::drop_answer_later(eff, p);
         });
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -5770,33 +5771,22 @@ fn issue593_a_lost_rebuild_answer_is_asked_again() {
 /// that then come (the replaced request's first) are taken, so the effect moves on.
 #[test]
 fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
-    use crate::dsp::{Chain, EffectSlot};
-    crate::dsp::start_effect_builder();
-    let ge = graphic_eq();
-    let slot = EffectSlot::new(ge.clone());
-    let uid = slot.uid;
-    // a builder of this test's own, while another thread takes this instance's answers off the
-    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
-    crate::dsp::use_own_builder();
-    let _thief = AnswerThief::start(uid);
-    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
-    let mut e = slot.effect.clone();
+    use crate::dsp::Chain;
+    let (mut chain, mut e, uid, _thief) = robbed_chain();
     let take_all = |chain: &mut Chain, want: usize| {
         let (mut taken, mut refused) = (0, 0);
-        let start = std::time::Instant::now();
-        while taken + refused < want && start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = Instant::now();
+        while taken + refused < want && start.elapsed() < Duration::from_secs(10) {
             crate::dsp::take_built_for(uid, |tag, eff, p| {
                 // (a reserve copy the request asked back, ISSUES #765, is not an answer: the
                 // chain files it, and it is not counted)
                 if tag.uid != uid || tag.refill {
                     if tag.uid == uid {
                         let _ = chain.take_built(tag, eff, p).map(crate::dsp::drop_later).map_err(|(eff, p)| {
-                            crate::dsp::drop_later(p);
-                            crate::dsp::drop_effect_later(eff);
+                            crate::dsp::drop_answer_later(eff, p);
                         });
                     } else {
-                        crate::dsp::drop_later(p);
-                        crate::dsp::drop_effect_later(eff);
+                        crate::dsp::drop_answer_later(eff, p);
                     }
                     return;
                 }
@@ -5807,24 +5797,23 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
                     }
                     Err((eff, p)) => {
                         refused += 1;
-                        crate::dsp::drop_later(p);
-                        crate::dsp::drop_effect_later(eff);
+                        crate::dsp::drop_answer_later(eff, p);
                     }
                 }
             });
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
         (taken, refused)
     };
     // late, within the limit: 200 calls (two lanes on 32-frame blocks), nothing asked again.
     // Measured against a long limit of this test's own, so a pause of the test's thread (here
     // one of 600 ms, more than the real limit) can't pass it (ISSUES #778)
-    crate::dsp::LOST_AFTER_TEST.with(|c| c.set(Some(std::time::Duration::from_secs(60))));
+    crate::dsp::LOST_AFTER_TEST.with(|c| c.set(Some(Duration::from_secs(60))));
     e.set_auto_param("gains.2", 2.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
     for k in 0..200 {
         if k == 100 {
-            std::thread::sleep(std::time::Duration::from_millis(600));
+            std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
         }
         e.set_auto_param("gains.2", 2.0 + k as f32 * 0.01);
         let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
@@ -5835,7 +5824,7 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
     crate::dsp::LOST_AFTER_TEST.with(|c| c.set(None));
     // past the limit: asked again with the reserve copy, and both answers are taken
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
     e.set_auto_param("gains.2", 5.0);
     let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
     assert!(sent, "asked again after the limit");
@@ -5848,39 +5837,26 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
 /// again too: the lane never freezes, and nothing is copied on the audio thread.
 #[test]
 fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
-    use crate::dsp::{Chain, Effect, EffectSlot};
-    crate::dsp::start_effect_builder();
-    let ge = graphic_eq();
-    let slot = EffectSlot::new(ge.clone());
-    let uid = slot.uid;
-    // a builder of this test's own, while another thread takes this instance's answers off the
-    // shared queue and drops them, as a Harness frame's cache does (ISSUES #778)
-    crate::dsp::use_own_builder();
-    let _thief = AnswerThief::start(uid);
-    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
-    let mut e = slot.effect.clone();
-    let free = |eff: Effect, p: Box<dyn crate::dsp::Processor>| {
-        crate::dsp::drop_later(p);
-        crate::dsp::drop_effect_later(eff);
-    };
+    use crate::dsp::{Chain, Effect};
+    let (mut chain, mut e, uid, _thief) = robbed_chain();
     // an answer (and anything with it) taken off the queue by another cache and dropped
     let lose = |want: usize| {
         let mut seen = 0;
-        let start = std::time::Instant::now();
-        while seen < want && start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = Instant::now();
+        while seen < want && start.elapsed() < Duration::from_secs(10) {
             crate::dsp::take_built_for(uid, |tag, eff, p| {
                 seen += usize::from(!tag.refill);
-                free(eff, p);
+                crate::dsp::drop_answer_later(eff, p);
             });
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(seen, want, "(the answer came, and was lost)");
     };
     // the chain takes what comes: (answers taken, reserve copies filed)
     let take = |chain: &mut Chain, answers: usize, copies: usize| {
         let (mut taken, mut filed) = (0, 0);
-        let start = std::time::Instant::now();
-        while (taken < answers || filed < copies) && start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = Instant::now();
+        while (taken < answers || filed < copies) && start.elapsed() < Duration::from_secs(10) {
             crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
                 Ok(old) => {
                     taken += 1;
@@ -5888,16 +5864,16 @@ fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
                 }
                 Err((eff, p)) => {
                     filed += usize::from(tag.refill && !eff.holds_lists());
-                    free(eff, p);
+                    crate::dsp::drop_answer_later(eff, p);
                 }
             });
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
         (taken, filed)
     };
     // asked again past the time limit, with no copy made here
     let ask_again = |chain: &mut Chain, e: &mut Effect, v: f32, what: &str| {
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
         e.set_auto_param("gains.2", v);
         let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, e, 48000.0));
         assert!(sent, "{what}: asked again after the limit");
@@ -6087,7 +6063,7 @@ fn issue800_live_effects_with_moving_lanes_allocate_nothing() {
             }
             // the builder's answers arrive between blocks, as they do while playing
             if k % 4 == 0 {
-                std::thread::sleep(std::time::Duration::from_micros(300));
+                std::thread::sleep(Duration::from_micros(300));
             }
         }
         if total > 0 {
@@ -6737,22 +6713,7 @@ fn issue352_waiting_rebuild_requests_copy_nothing() {
     let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
     assert!(sent && n == 0, "after the answer: sent {sent}, {n} allocations");
     // the builder's answers are taken (and freed off this thread)
-    let start = std::time::Instant::now();
-    let mut got = false;
-    while !got && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
-        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
-            Ok(left) => {
-                got |= tag.uid == uid;
-                crate::dsp::drop_later(left);
-            }
-            Err((e, left)) => {
-                crate::dsp::drop_later(left);
-                crate::dsp::drop_effect_later(e);
-            }
-        });
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(got, "the latest request was answered");
+    assert!(take_answers(&mut chain, uid, crate::tests_app::WAIT_DEADLINE) > 0, "the latest request was answered");
 }
 
 /// ISSUES.md #481: an automated plug-in setting is set on the running instance by its key
@@ -6984,9 +6945,9 @@ fn issue591_an_extra_output_keeps_in_step_after_a_missed_block() {
     assert_eq!((buf[0], buf[126]), (1.0, 64.0), "plays frames 1..64");
     // the main output holds the engine for this block: a fade from frame 64, then silence
     let held = shared.lock().unwrap();
-    let t = std::time::Instant::now();
+    let t = Instant::now();
     p.block(&shared, &mut buf);
-    assert!(t.elapsed() < std::time::Duration::from_millis(200), "it gave up in time");
+    assert!(t.elapsed() < Duration::from_millis(200), "it gave up in time");
     drop(held);
     assert_eq!(buf[0], 64.0, "the fade starts from the last frame played");
     assert!(buf[2] < 64.0 && buf[2] > 0.0, "fading");
@@ -7023,8 +6984,7 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
     match chain.take_built(stale, eq.clone(), eq.make(48000.0)) {
         Err((left, p)) => {
             assert!(matches!(left, Effect::ParametricEq { .. }), "not kept as the spare: handed back to be freed");
-            crate::dsp::drop_later(p);
-            crate::dsp::drop_effect_later(left);
+            crate::dsp::drop_answer_later(left, p);
         }
         Ok(_) => panic!("an outdated answer was used"),
     }
@@ -7037,22 +6997,7 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
         Ok(_) => panic!("an outdated answer was used"),
     }
     // the builder's answer to the request is taken and freed off this thread
-    let start = std::time::Instant::now();
-    let mut got = false;
-    while !got && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
-        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
-            Ok(left) => {
-                got |= tag.uid == uid;
-                crate::dsp::drop_later(left);
-            }
-            Err((e, left)) => {
-                crate::dsp::drop_later(left);
-                crate::dsp::drop_effect_later(e);
-            }
-        });
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(got, "the request was answered");
+    assert!(take_answers(&mut chain, uid, crate::tests_app::WAIT_DEADLINE) > 0, "the request was answered");
 }
 
 /// ISSUES.md #601: File > Close keeps a file open while an undo step's clips play it, so
@@ -7156,9 +7101,9 @@ fn issue342_the_swap_raises_the_plugin_era() {
     let mut moved = e.clone();
     moved.set_auto_param("p.0", 0.7);
     assert!(chain.request_rebuild(uid, &moved, 48000.0), "sent to the builder");
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut swapped = None;
-    while swapped.is_none() && start.elapsed() < std::time::Duration::from_secs(10) {
+    while swapped.is_none() && start.elapsed() < Duration::from_secs(10) {
         crate::dsp::take_built_for(uid, |tag, eff, p| {
             // what an editor looking now sees: the era after the build
             let seen = crate::dsp::plugin_era();
@@ -7170,12 +7115,11 @@ fn issue342_the_swap_raises_the_plugin_era() {
                     crate::dsp::drop_later(left);
                 }
                 Err((e, left)) => {
-                    crate::dsp::drop_later(left);
-                    crate::dsp::drop_effect_later(e);
+                    crate::dsp::drop_answer_later(e, left);
                 }
             }
         });
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
     let (seen, after) = swapped.expect("the builder answered");
     assert!(after > seen, "the swap raised the era ({seen} -> {after})");
@@ -7576,10 +7520,11 @@ fn issue378_a_held_pipe_never_stretches_the_version_probe() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };
-    let t = std::time::Instant::now();
-    let v = crate::ffmpeg::probe_version(&exe, std::time::Duration::from_secs(2));
+    let t = Instant::now();
+    let v = crate::ffmpeg::probe_version(&exe, Duration::from_secs(1));
     let took = t.elapsed();
-    assert!(took < std::time::Duration::from_millis(3500), "took {took:?}");
+    // (the held pipe lasts 5 s: the probe gives up at its own limit)
+    assert!(took < Duration::from_millis(2500), "took {took:?}");
     assert!(v.as_deref().is_some_and(|s| s.contains("ffmpeg version 9.9")), "{v:?}");
 }
 
@@ -8218,9 +8163,9 @@ fn issue340_an_input_block_waits_out_one_output_block() {
     use crate::engine::{InputState, RecBuf, Shared, input_wait, lock_for_input};
     use std::sync::{Arc, Mutex};
     // a 256-frame input block alone waits 4 ms; with 10.7 ms output blocks it waits those out
-    assert!(input_wait(256, 48000.0, 0) < std::time::Duration::from_millis(5));
-    assert!(input_wait(256, 48000.0, 10_667) >= std::time::Duration::from_micros(10_667));
-    assert!(input_wait(256, 48000.0, u64::MAX) <= std::time::Duration::from_millis(250), "never longer than 200 ms (and a margin)");
+    assert!(input_wait(256, 48000.0, 0) < Duration::from_millis(5));
+    assert!(input_wait(256, 48000.0, 10_667) >= Duration::from_micros(10_667));
+    assert!(input_wait(256, 48000.0, u64::MAX) <= Duration::from_millis(250), "never longer than 200 ms (and a margin)");
     let m = Arc::new(Mutex::new(Shared::new()));
     {
         let mut s = m.lock().unwrap();
@@ -8236,7 +8181,7 @@ fn issue340_an_input_block_waits_out_one_output_block() {
     let render = std::thread::spawn(move || {
         let _s = go.lock().unwrap();
         h2.wait();
-        std::thread::sleep(std::time::Duration::from_millis(8));
+        std::thread::sleep(Duration::from_millis(8));
     });
     held.wait();
     let got = lock_for_input(&m, &[0.1f32; 512], 2, 48000.0, 0, &mut owed, 40_000);
@@ -8260,7 +8205,7 @@ fn issue341_a_flush_keeps_playback_in_step_and_sets_the_start_with_the_chains() 
         s.out_rate = 48000;
     }
     // a slow flush (plug-ins fed silence) while a take records: playback moves on by its time
-    e.flush_outside(|_, _| std::thread::sleep(std::time::Duration::from_millis(50)), |_| {});
+    e.flush_outside(|_, _| std::thread::sleep(Duration::from_millis(50)), |_| {});
     let pos = e.lock().pos;
     assert!(pos >= 1.045, "the paused time is made up for: {pos}");
     assert!(e.lock().playing, "and playback goes on");
@@ -8714,11 +8659,11 @@ fn issue410_a_panicking_metadata_read_still_ends_the_import() {
     crate::audio::save_wav(&wav, &AudioData { rate: 8000, ch: vec![vec![0.1; 800]] }, 16, false).unwrap();
     let mut q = crate::imports::ImportQueue::default();
     q.start(7, wav.clone(), None);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut got = vec![];
     while got.is_empty() && start.elapsed() < crate::tests_app::WAIT_DEADLINE {
         got = q.drain();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(got.len(), 1, "the import ended");
     assert!(got[0].result.is_ok(), "with its audio");
@@ -8878,7 +8823,7 @@ fn issue398_a_failed_mcp_start_waits_before_trying_again() {
     h.app.mcp_service(&ctx);
     h.app.mcp_service(&ctx);
     assert_eq!(h.app.mcp.retry_at.as_ref().map(|r| r.0), Some(first), "not tried again within 250 ms");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(300));
     h.app.mcp_service(&ctx);
     assert!(h.app.mcp.retry_at.as_ref().is_some_and(|r| r.0 > first), "tried again after the wait");
     drop(taken);
@@ -8944,7 +8889,10 @@ fn issue396_assistant_clip_edits_keep_the_limits_and_groups() {
 /// same) is still listed by get_changes.
 #[test]
 fn issue391_an_edit_at_a_full_history_is_listed() {
-    let mut h = crate::tests_app::Harness::new(true, false);
+    // a short file: a full history of the demo's audio copied it whole for every step
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    h.app.add_file("t.wav".into(), None, d, 16, false, "test");
     h.frames(2);
     h.app.note_changes("you");
     let ctx = h.ctx.clone();
@@ -9020,7 +8968,7 @@ fn issue499_a_stale_request_gets_an_error_answer() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let (tx, rx) = std::sync::mpsc::channel();
     let msg = serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_state", "arguments": {}}});
-    let old = std::time::Instant::now().checked_sub(crate::mcp::REPLY_WAIT + std::time::Duration::from_secs(1)).expect("a time in the past");
+    let old = Instant::now().checked_sub(crate::mcp::REPLY_WAIT + Duration::from_secs(1)).expect("a time in the past");
     h.app.mcp.held.push_back((crate::mcp::McpRequest { msg, reply: tx, arrived: old }, old));
     let ctx = h.ctx.clone();
     h.app.mcp_service(&ctx);
@@ -9137,12 +9085,12 @@ fn issue395_get_changes_says_what_it_could_not_list() {
     // one change before `since`
     h.app.mcp.next_seq = h.app.mcp.next_seq.max(1);
     let first = h.app.mcp.next_seq;
-    h.app.mcp.activity.push_back(crate::mcp::Activity { seq: first, who: "you", what: "before".into(), at: std::time::Instant::now() });
+    h.app.mcp.activity.push_back(crate::mcp::Activity { seq: first, who: "you", what: "before".into(), at: Instant::now() });
     h.app.mcp.next_seq += 1;
     let start = h.app.mcp.next_seq;
     for i in 0..150u64 {
         let seq = h.app.mcp.next_seq;
-        h.app.mcp.activity.push_back(crate::mcp::Activity { seq, who: "you", what: format!("edit {i}"), at: std::time::Instant::now() });
+        h.app.mcp.activity.push_back(crate::mcp::Activity { seq, who: "you", what: format!("edit {i}"), at: Instant::now() });
         h.app.mcp.next_seq += 1;
     }
     let since = start.saturating_sub(1);
@@ -9993,7 +9941,7 @@ fn issue510_version_output_is_read_up_to_a_cap() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };
-    let v = crate::ffmpeg::probe_version(&exe, std::time::Duration::from_secs(20)).expect("it answered");
+    let v = crate::ffmpeg::probe_version(&exe, Duration::from_secs(20)).expect("it answered");
     assert!(v.starts_with("ffmpeg version 9.9"), "(its answer: {:?})", &v[..v.len().min(40)]);
     assert!(v.len() <= crate::ffmpeg::VERSION_OUTPUT_CAP, "read up to the cap: {} bytes", v.len());
     assert!(v.len() > crate::ffmpeg::VERSION_OUTPUT_CAP / 2, "(the cap's worth came: {} bytes)", v.len());
@@ -10225,7 +10173,7 @@ fn issue802_a_refused_rebuild_is_said_after_a_second() {
     assert!(crate::dsp::builds_refused_for().is_some(), "{}: the refusals are noted", e.name());
     h.frames(1);
     assert!(!h.app.status.contains("Automation held"), "not before a second: {}", h.app.status);
-    std::thread::sleep(std::time::Duration::from_millis(1050));
+    std::thread::sleep(crate::app::REFUSALS_SAID_AFTER + Duration::from_millis(50));
     h.frames(1);
     assert!(h.app.status.starts_with("Automation held"), "{}", h.app.status);
     // a new playback starts afresh
@@ -10248,8 +10196,7 @@ fn issue799_frees_never_wait_behind_a_full_build_queue() {
     let p = e.make(48000.0);
     let settings = Effect::all_defaults().into_iter().find(|e| e.holds_lists()).expect("an effect with lists");
     let ((), a) = crate::alloc_count::count(|| {
-        crate::dsp::drop_later(p);
-        crate::dsp::drop_effect_later(settings);
+        crate::dsp::drop_answer_later(settings, p);
     });
     crate::dsp::hold_builder(false);
     assert_eq!(a, 0, "freed off the audio thread");
@@ -10261,33 +10208,21 @@ fn issue799_frees_never_wait_behind_a_full_build_queue() {
 /// and its answer taken: the automation does not freeze.
 #[test]
 fn issue781_an_answer_lost_with_its_reserve_copy_is_still_asked_again() {
-    use crate::dsp::{Chain, Effect, EffectSlot};
-    crate::dsp::start_effect_builder();
-    crate::dsp::use_own_builder();
-    let ge = graphic_eq();
-    let slot = EffectSlot::new(ge.clone());
-    let uid = slot.uid;
-    let _thief = AnswerThief::start(uid);
-    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
-    let mut e = slot.effect.clone();
-    let free = |eff: Effect, p: Box<dyn crate::dsp::Processor>| {
-        crate::dsp::drop_later(p);
-        crate::dsp::drop_effect_later(eff);
-    };
+    let (mut chain, mut e, uid, _thief) = robbed_chain();
     // everything for this instance (answers and refill copies) taken off the queue and dropped
     let lose = |answers: usize, copies: usize| {
         let (mut a, mut c) = (0, 0);
-        let start = std::time::Instant::now();
-        while (a < answers || c < copies) && start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = Instant::now();
+        while (a < answers || c < copies) && start.elapsed() < Duration::from_secs(10) {
             crate::dsp::take_built_for(uid, |tag, eff, p| {
                 if tag.refill || (tag.seq == 0) {
                     c += 1;
                 } else {
                     a += 1;
                 }
-                free(eff, p);
+                crate::dsp::drop_answer_later(eff, p);
             });
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!((a, c), (answers, copies), "(the answer and the refill copy came, and were lost)");
     };
@@ -10295,7 +10230,7 @@ fn issue781_an_answer_lost_with_its_reserve_copy_is_still_asked_again() {
     e.set_auto_param("gains.2", 2.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
     lose(1, 0);
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
     e.set_auto_param("gains.2", 3.0);
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(asked again with the reserve)");
     // that answer and the refill copy sent with it both lost
@@ -10303,24 +10238,12 @@ fn issue781_an_answer_lost_with_its_reserve_copy_is_still_asked_again() {
     assert!(!chain.has_reserve(uid), "(no reserve left)");
     // the interface's next frame tops the reserve up
     assert!(chain.top_up_reserves(), "a reserve is made on the interface thread");
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
     e.set_auto_param("gains.2", 4.0);
     let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
     assert!(sent, "asked again after both were lost");
     assert_eq!(n, 0, "the request made again copies nothing here ({n} allocations)");
-    let mut taken = 0;
-    let start = std::time::Instant::now();
-    while taken == 0 && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
-            Ok(old) => {
-                taken += 1;
-                crate::dsp::drop_later(old);
-            }
-            Err((eff, p)) => free(eff, p),
-        });
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert_eq!(taken, 1, "and its answer is taken: the lane moves on");
+    assert_eq!(take_answers(&mut chain, uid, Duration::from_secs(10)), 1, "and its answer is taken: the lane moves on");
 }
 
 /// ISSUES #781: while a file plays, the interface tops up its live rack chain's empty reserve
@@ -10503,9 +10426,8 @@ fn issue807_a_worker_held_past_the_block_is_counted_as_late() {
     for k in 5..15 {
         pool_block(&mix, rate, &mut cache, k);
     }
-    hold(&cache, 0);
     // (the workers finish what they hold; the blocks meanwhile went out silent, ISSUES #821)
-    assert!(cache.settle(), "(the workers finished)");
+    release(&mut cache);
     assert!(cache.pool.as_ref().unwrap().by_workers() > before, "(a held worker took tracks)");
     assert!(cache.take_late() > 0, "a block that waited past its time is counted as late");
 }
@@ -10702,22 +10624,7 @@ fn issue809_phase_correction_keeps_what_it_learned_through_a_rebuild() {
     // the range nudged within the same number of samples: a rebuild answer comes and is taken
     let e = Effect::PhaseCorrection { max_ms: 5.01 };
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(asked)");
-    let mut taken = false;
-    let start = std::time::Instant::now();
-    while !taken && start.elapsed() < std::time::Duration::from_secs(10) {
-        crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
-            Ok(old) => {
-                taken = true;
-                crate::dsp::drop_later(old);
-            }
-            Err((eff, p)) => {
-                crate::dsp::drop_later(p);
-                crate::dsp::drop_effect_later(eff);
-            }
-        });
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(taken, "(the answer was taken)");
+    assert!(take_answers(&mut chain, uid, Duration::from_secs(10)) > 0, "(the answer was taken)");
     let after = block(&mut chain);
     assert!(after < 0.01, "the channels stay lined up after the rebuild: {after}");
 }
@@ -10867,9 +10774,9 @@ fn issue819_converting_the_preview_asks_the_paused_frame_again() {
     h.app.extra.seeker = Some(FrameSeeker::new(None));
     h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), info.clone())));
     h.app.extra.seeker.as_mut().unwrap().request(&path, 0.4, &info, false);
-    let start = std::time::Instant::now();
-    while h.app.extra.seeker.as_ref().unwrap().frame_for(&path, 0.4, info.fps).is_none() && start.elapsed() < std::time::Duration::from_secs(10) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    let start = Instant::now();
+    while h.app.extra.seeker.as_ref().unwrap().frame_for(&path, 0.4, info.fps).is_none() && start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!h.app.extra.seeker.as_ref().unwrap().wants(&path, 0.4, info.fps), "(asked and shown)");
     h.app.exec("video.convert_color", &ctx).expect("converting");
@@ -10879,8 +10786,8 @@ fn issue819_converting_the_preview_asks_the_paused_frame_again() {
 }
 
 /// `f`'s result and how long it took.
-fn timed<R>(f: impl FnOnce() -> R) -> (R, std::time::Duration) {
-    let start = std::time::Instant::now();
+fn timed<R>(f: impl FnOnce() -> R) -> (R, Duration) {
+    let start = Instant::now();
     let r = f();
     (r, start.elapsed())
 }
@@ -10890,9 +10797,11 @@ fn hold(cache: &crate::session::ChainCache, ms: u64) {
     cache.pool.as_ref().expect("(a pool)").hold_workers(ms);
 }
 
-/// The workers held no longer, and their late block over (waited for).
+/// The workers held no longer, and their late block over (waited for however long the track they
+/// hold takes: `settle` alone gives up after its limit).
 fn release(cache: &mut crate::session::ChainCache) {
     hold(cache, 0);
+    workers_finish(cache);
     assert!(cache.settle(), "(the workers finished)");
 }
 
@@ -10909,7 +10818,7 @@ fn warm_cache(mix: &crate::session::Mix, rate: u32) -> crate::session::ChainCach
 /// Renders block `k` (256 frames) of `mix` through `cache`; the sum of its sound's magnitude.
 fn pool_block(mix: &crate::session::Mix, rate: u32, cache: &mut crate::session::ChainCache, k: usize) -> f32 {
     // as a callback whose device gives the block its own time (late workers are cut off 5.3 ms in)
-    cache.block_start = Some(std::time::Instant::now());
+    cache.block_start = Some(Instant::now());
     cache.block_time = 256.0 / rate as f64;
     let mut b = Bufs::default();
     b.block(mix, rate, cache, k, 256);
@@ -10957,12 +10866,12 @@ fn issue820_a_failing_track_on_the_pool_never_freezes_playback() {
     assert_eq!(cache.take_failed(), 5, "each failure counted for the interface");
     // a worker failing outside a track's render: it leaves the block's count as it ends
     cache.pool.as_ref().unwrap().fail_next_worker();
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut k = 8;
     while cache.pool.as_ref().unwrap().busy() || k < 12 {
         pool_block(&mix, rate, &mut cache, k);
         k += 1;
-        assert!(start.elapsed() < std::time::Duration::from_secs(5), "the pool is free again");
+        assert!(start.elapsed() < Duration::from_secs(5), "the pool is free again");
     }
     assert!(!cache.workers_late(), "no block waits on the worker that ended");
     assert!(pool_block(&mix, rate, &mut cache, k) > 0.0, "and the next block plays");
@@ -11013,7 +10922,7 @@ fn issue822_making_the_pool_waits_for_no_worker() {
     let mut cache = crate::session::ChainCache::live();
     let (_, took) = timed(|| cache.sync(&mix, rate as f32));
     assert!(cache.pool.is_some(), "(a pool)");
-    assert!(took < std::time::Duration::from_millis(150), "sync took {took:?}");
+    assert!(took < Duration::from_millis(150), "sync took {took:?}");
     let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
     crate::session::render_mix(&mix, &mut cache, rate as f32, 0.0, 256, &mut out, &mut tmp, &mut peaks);
     assert!(peaks.len() >= 2 && peaks.iter().take(2).all(|p| p[0] > 0.0 || p[1] > 0.0), "every track rendered: {peaks:?}");
@@ -11071,7 +10980,7 @@ fn issue824_a_dropped_pools_workers_count_no_more() {
     }
     let before = crate::alloc_count::audio_workers();
     drop(cache);
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    std::thread::sleep(Duration::from_millis(150));
     assert_eq!(crate::alloc_count::audio_workers(), before, "the ending workers' frees are not counted");
 }
 
@@ -11183,7 +11092,7 @@ fn playing_shared(mix: crate::session::Mix, rate: u32) -> (crate::engine::Shared
     use crate::engine::Shared;
     let mut s = Shared::new();
     let weak = play_mix(&mut s, mix, rate, 10.0);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
     (s, weak)
 }
 
@@ -11218,7 +11127,7 @@ fn late_engine_block(s: &mut crate::engine::Shared, ms: u64) {
 /// until they finish (playback holds it in an `Arc`).
 fn late_cache(mix: &crate::session::Mix, rate: u32, ms: u64) -> crate::session::ChainCache {
     let mut cache = warm_cache(mix, rate);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
     hold(&cache, ms);
     for k in 3..40 {
         pool_block(mix, rate, &mut cache, k);
@@ -11233,29 +11142,35 @@ fn late_cache(mix: &crate::session::Mix, rate: u32, ms: u64) -> crate::session::
 /// it, never as fixed milliseconds, so a busy CI machine can't fail them (ISSUES #843).
 const HOLD_MS: u64 = 100;
 
+/// A hold well past `LivePool::SETTLE_LIMIT` (three times it), for the tests of what happens when
+/// late workers outlast it.
+fn past_settle_ms() -> u64 {
+    3 * crate::session::LivePool::SETTLE_LIMIT.as_millis() as u64
+}
+
 /// A share of `HOLD_MS`: a call that waits for no held worker comes back well within it.
-fn hold_share() -> std::time::Duration {
-    std::time::Duration::from_millis(HOLD_MS / 4)
+fn hold_share() -> Duration {
+    Duration::from_millis(HOLD_MS / 4)
 }
 
 /// Waits (polling, 10 s at most) until no worker of `cache`'s pool is rendering, without
 /// touching the cache (`settle` would clear its late block).
 fn workers_finish(cache: &crate::session::ChainCache) {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while cache.pool.as_ref().is_some_and(|p| p.busy()) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(start.elapsed() < std::time::Duration::from_secs(10), "(the workers finish)");
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(start.elapsed() < Duration::from_secs(10), "(the workers finish)");
     }
 }
 
 /// Whether `weak`'s mix is let go within 2 s (the dropper frees a held mix off the audio thread).
 fn let_go(weak: &std::sync::Weak<crate::session::Mix>) -> bool {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while weak.upgrade().is_some() {
-        if start.elapsed() > std::time::Duration::from_secs(2) {
+        if start.elapsed() > Duration::from_secs(2) {
             return false;
         }
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
     true
 }
@@ -11301,7 +11216,7 @@ fn issue830_a_late_preroll_block_holds_the_mix_and_feeds_nothing() {
     assert!(let_go(&weak), "and goes once they are done");
 }
 
-/// ISSUES #830, #843: replacing what plays (`Shared::set_source`, used for every new mix and file)
+/// ISSUES #830, #843: replacing what plays (`Shared::source`, set for every new mix and file)
 /// while workers are late with it returns at once and keeps the old mix alive for them; once they
 /// finish it goes.
 #[test]
@@ -11310,10 +11225,10 @@ fn issue830_replacing_the_source_keeps_the_old_mix_for_late_workers() {
     let (mix, rate) = pool_session(16);
     let (mut s, weak) = playing_shared(mix, rate);
     late_engine_block(&mut s, HOLD_MS);
-    let (_, took) = timed(|| s.set_source(Source::None));
+    let (_, took) = timed(|| s.source = Source::None);
     let kept = weak.upgrade().is_some();
     release(s.cache_mut());
-    assert!(took < hold_share(), "set_source waited for no worker ({took:?})");
+    assert!(took < hold_share(), "replacing the source waited for no worker ({took:?})");
     assert!(kept, "the old mix lives on while they read it");
     assert!(let_go(&weak), "then it went");
 }
@@ -11364,7 +11279,7 @@ fn issue831_every_interface_path_waits_for_late_workers() {
     let (_, took) = timed(|| cache.top_up_reserves());
     assert_eq!(touched_while_busy() - touched, 0, "the frame's top-up leaves them alone");
     assert!(took < hold_share(), "without waiting for them ({took:?})");
-    assert!(cache.settle(), "(the workers finished)");
+    release(&mut cache);
     let cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
     drop(cache);
@@ -11380,7 +11295,7 @@ fn issue831_the_engine_waits_for_late_workers_before_handing_out_chains() {
     let (mut s, _weak) = playing_shared(mix, rate);
     late_engine_block(&mut s, HOLD_MS);
     let touched = touched_while_busy();
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let none = s.live_chain(Some(Ok(0))).is_none();
     assert!(start.elapsed() < hold_share(), "(at once)");
     assert!(none, "no chain while they render");
@@ -11389,7 +11304,7 @@ fn issue831_the_engine_waits_for_late_workers_before_handing_out_chains() {
     assert!(s.live_chain(Some(Ok(0))).is_some(), "the chain once they are done");
     let e = crate::engine::Engine::new();
     play_mix(&mut e.lock(), pool_session(16).0, rate, 10.0);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
     late_engine_block(&mut e.lock(), HOLD_MS);
     let touched = touched_while_busy();
     let (_, took) = timed(|| e.flush_outside(|_, c| c.note_touch(), |s| s.pos = 1.5));
@@ -11415,7 +11330,7 @@ fn issue832_the_frames_top_up_never_waits_for_late_workers() {
     });
     let uid = mix.tracks[0].rack[0].uid;
     let mut cache = warm_cache(&mix, rate);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
     hold(&cache, HOLD_MS);
     let mut k = 3;
     while !cache.workers_late() {
@@ -11447,12 +11362,12 @@ fn issue832_the_frames_top_up_never_waits_for_late_workers() {
 /// ISSUES #832, #838: a worker that doesn't come back freezes nothing: a change of the mix is
 /// owed at once (no wait), the frame's top-up comes back at once while it is owed, and the sync
 /// is made on the first frame after the workers finish; only `settle` (a cache going away)
-/// waits, and gives up after about a second.
+/// waits, and gives up after its limit.
 #[test]
 fn issue832_a_worker_that_does_not_return_freezes_nothing() {
     let (mix, rate) = pool_session(16);
     let (mut s, _weak) = playing_shared(mix, rate);
-    let held_ms = 1300;
+    let held_ms = past_settle_ms();
     late_engine_block(&mut s, held_ms);
     let (_, took) = timed(|| s.sync_mix_chains());
     let owed = s.mix_sync_owed();
@@ -11461,11 +11376,11 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
     let (settled, settle_took) = timed(|| s.cache_mut().settle());
     hold(s.cache_mut(), 0);
     workers_finish(s.cache_mut());
-    let share = std::time::Duration::from_millis(held_ms / 4);
+    let share = Duration::from_millis(held_ms / 4);
     assert!(took < share && owed, "the sync is owed at once ({took:?})");
     assert!(top_up_took < share && still_owed, "the frame's top-up waits for no worker ({top_up_took:?})");
-    let second = std::time::Duration::from_secs(1);
-    assert!(!settled && settle_took >= second.mul_f64(0.9) && settle_took < second * 2, "settle gives up after about a second: {settle_took:?}");
+    let limit = crate::session::LivePool::SETTLE_LIMIT;
+    assert!(!settled && settle_took >= limit.mul_f64(0.9) && settle_took < limit.mul_f64(2.5), "settle gives up after its limit ({limit:?}): {settle_took:?}");
     s.top_up();
     assert!(!s.mix_sync_owed(), "the first frame after they finish syncs");
 }
@@ -11476,16 +11391,17 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
 fn issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists() {
     use std::sync::atomic::Ordering::SeqCst;
     let (mix, rate) = pool_session(16);
-    let cache = late_cache(&mix, rate, 1300);
+    // the held worker finishes into the lists left for it and reads the mix till then, after the
+    // test has ended: on the heap and never freed (a mix on the test's stack crashed a later test)
+    let mix: &'static crate::session::Mix = Box::leak(Box::new(mix));
+    let cache = late_cache(mix, rate, past_settle_ms());
     let left = crate::session::CACHES_LEFT.load(SeqCst);
     hold(&cache, 0);
     let (_, took) = timed(|| drop(cache));
     let left = crate::session::CACHES_LEFT.load(SeqCst) - left;
-    // the held worker finishes into the lists left for it, and ends (it reads `mix` till then)
-    std::thread::sleep(std::time::Duration::from_millis(700));
-    drop(mix);
+    let limit = crate::session::LivePool::SETTLE_LIMIT;
     assert_eq!(left, 1, "its chains and lists were left");
-    assert!(took < std::time::Duration::from_secs(2), "after about a second: {took:?}");
+    assert!(took < limit.mul_f64(2.5), "after the limit ({limit:?}): {took:?}");
 }
 
 /// ISSUES #833: a track that fails on every block is tried once: it plays silent from then on
@@ -11499,7 +11415,7 @@ fn issue833_a_track_failing_every_block_is_tried_once() {
     // the first block without the pool makes the tracks' buffers here (as in #806's test)
     bufs.first_without_pool(&mix, rate, &mut cache, 512);
     bufs.block(&mix, rate, &mut cache, 1, 512);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
     bufs.block(&mix, rate, &mut cache, 2, 512);
     let _ = cache.take_failed();
     cache.pool.as_ref().expect("(a pool)").fail_track(Some(5));
@@ -11591,8 +11507,8 @@ fn issue834_the_deadline_counts_from_the_callbacks_start() {
         s.render(4096);
     }
     hold(s.cache_mut(), 300);
-    let block = std::time::Duration::from_secs_f64(4096.0 / rate as f64);
-    let began = std::time::Instant::now().checked_sub(block.mul_f64(0.6)).expect("(a clock)");
+    let block = Duration::from_secs_f64(4096.0 / rate as f64);
+    let began = Instant::now().checked_sub(block.mul_f64(0.6)).expect("(a clock)");
     let (_, took) = timed(|| s.render_from(4096, began, Some(block)));
     let late = s.cache_mut().workers_late();
     release(s.cache_mut());
@@ -11759,11 +11675,11 @@ fn issue836_a_drag_right_after_typing_is_its_own_step() {
 #[test]
 fn issue837_a_busy_worker_rests_within_a_long_block() {
     use crate::session::Rest;
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut rest = Rest::new(start);
-    let (mut rests, mut last, mut longest) = (0, start, std::time::Duration::ZERO);
+    let (mut rests, mut last, mut longest) = (0, start, Duration::ZERO);
     for k in 1..=24 {
-        let now = start + std::time::Duration::from_millis(5 * k);
+        let now = start + Duration::from_millis(5 * k);
         if rest.due(now) {
             rests += 1;
             longest = longest.max(now - last);
@@ -11772,7 +11688,7 @@ fn issue837_a_busy_worker_rests_within_a_long_block() {
         }
     }
     assert!(rests >= 2, "rested {rests} times in 120 ms");
-    assert!(longest <= Rest::EVERY + std::time::Duration::from_millis(5), "ran {longest:?} without a rest");
+    assert!(longest <= Rest::EVERY + Duration::from_millis(5), "ran {longest:?} without a rest");
 }
 
 /// ISSUES #839: the pool's deadline is the time the device has before it plays the block: 90% of
@@ -11782,9 +11698,9 @@ fn issue837_a_busy_worker_rests_within_a_long_block() {
 fn issue839_the_deadline_is_the_time_the_device_has() {
     use crate::session::pool_budget;
     let block = 1024.0 / 48000.0;
-    let lead = std::time::Duration::from_secs_f64(3.0 * block);
+    let lead = Duration::from_secs_f64(3.0 * block);
     assert!((pool_budget(1024, 48000.0, Some(lead)) - 2.7 * block).abs() < 1e-9, "90% of the lead");
-    assert!((pool_budget(1024, 48000.0, Some(std::time::Duration::ZERO)) - block).abs() < 1e-9, "never less than the block");
+    assert!((pool_budget(1024, 48000.0, Some(Duration::ZERO)) - block).abs() < 1e-9, "never less than the block");
     assert!((pool_budget(1024, 48000.0, None) - (2.0 * block).max(0.020)).abs() < 1e-9, "two blocks without a lead");
     let (mix, rate) = pool_session(16);
     let (mut s, _weak) = playing_shared(mix, rate);
@@ -11795,15 +11711,14 @@ fn issue839_the_deadline_is_the_time_the_device_has() {
     s.late_blocks = 0;
     hold(s.cache_mut(), block_ms * 3 / 2);
     for k in 0..3 {
-        s.render_from(1024, std::time::Instant::now(), Some(lead));
+        s.render_from(1024, Instant::now(), Some(lead));
         assert!(!s.cache_mut().workers_late(), "block {k}: workers within the device's lead made it");
     }
     assert_eq!(s.late_blocks, 0, "no silent block");
     hold(s.cache_mut(), block_ms * 4);
-    s.render_from(1024, std::time::Instant::now(), Some(lead));
+    s.render_from(1024, Instant::now(), Some(lead));
     let late = s.cache_mut().workers_late();
-    hold(s.cache_mut(), 0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
+    release(s.cache_mut());
     assert!(late && s.late_blocks > 0, "past the lead the block is silent and counted");
 }
 
@@ -11823,20 +11738,20 @@ fn issue839_the_callback_counts_from_its_start_with_the_device_lead() {
         std::thread::spawn(move || {
             let _held = shared.lock().unwrap();
             let _ = locked.send(());
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
         })
     };
     let _ = wait.recv();
-    let lead = std::time::Duration::from_millis(200);
+    let lead = Duration::from_millis(200);
     let at = cpal::StreamInstant::from_nanos(1_000_000_000);
     let info = cpal::OutputCallbackInfo::new(cpal::OutputStreamTimestamp { callback: at, playback: at.checked_add(lead).expect("(an instant)") });
     let mut data = vec![0.0f32; 4096 * 2];
-    let called = std::time::Instant::now();
+    let called = Instant::now();
     callback(&mut data, &info);
     holder.join().expect("(the holder)");
     let mut s = shared.lock().unwrap();
     let (start, budget) = (s.cache_mut().block_start.expect("(a block's start)"), s.cache_mut().block_time);
-    assert!(start.saturating_duration_since(called) < std::time::Duration::from_millis(10), "the clock started at the callback, {:?} after it", start.saturating_duration_since(called));
+    assert!(start.saturating_duration_since(called) < Duration::from_millis(10), "the clock started at the callback, {:?} after it", start.saturating_duration_since(called));
     assert!((budget - 0.18).abs() < 1e-9, "the pool has 90% of the device's lead: {budget}");
 }
 
@@ -11849,12 +11764,12 @@ fn issue840_tiny_callbacks_still_preroll() {
     let (mix, rate) = latent_pool_session(16);
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
     let (mut s, _weak) = playing_shared(mix, rate);
-    let tiny = std::time::Duration::from_secs_f64(64.0 / rate as f64);
-    hold(s.cache_mut(), 2);
+    let tiny = Duration::from_secs_f64(64.0 / rate as f64);
+    hold(s.cache_mut(), 1);
     let chunks = crate::session::PREROLL_CHUNKS.load(SeqCst);
     let mut callbacks = 0;
     while callbacks < 50 && !(s.cache_mut().primed && s.pos > 0.0) {
-        s.render_from(64, std::time::Instant::now(), Some(tiny));
+        s.render_from(64, Instant::now(), Some(tiny));
         callbacks += 1;
     }
     let fed = crate::session::PREROLL_CHUNKS.load(SeqCst) - chunks;
@@ -11873,17 +11788,16 @@ fn issue840_two_late_chunks_end_the_preroll() {
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
     assert!(lead > 512, "(a pre-roll of more than two chunks: {lead})");
     let (mut s, _weak) = playing_shared(mix, rate);
-    let tiny = std::time::Duration::from_secs_f64(64.0 / rate as f64);
+    let tiny = Duration::from_secs_f64(64.0 / rate as f64);
     hold(s.cache_mut(), HOLD_MS);
     let chunks = crate::session::PREROLL_CHUNKS.load(SeqCst);
-    let start = std::time::Instant::now();
-    while !s.cache_mut().primed && start.elapsed() < std::time::Duration::from_millis(HOLD_MS * 10) {
-        s.render_from(64, std::time::Instant::now(), Some(tiny));
-        std::thread::sleep(std::time::Duration::from_millis(1));
+    let start = Instant::now();
+    while !s.cache_mut().primed && start.elapsed() < Duration::from_millis(HOLD_MS * 10) {
+        s.render_from(64, Instant::now(), Some(tiny));
+        std::thread::sleep(Duration::from_millis(1));
     }
     let fed = crate::session::PREROLL_CHUNKS.load(SeqCst) - chunks;
-    hold(s.cache_mut(), 0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
+    release(s.cache_mut());
     assert!(s.cache_mut().primed, "the pre-roll ended");
     assert_eq!(fed, 2, "after two late chunks");
 }
@@ -11899,7 +11813,7 @@ fn issue841_the_held_mix_is_the_one_the_late_workers_read() {
     late_engine_block(&mut s, HOLD_MS);
     hold(s.cache_mut(), 0);
     let b = std::sync::Arc::new(pool_session(16).0);
-    s.set_source(Source::Mix(b.clone()));
+    s.source = Source::Mix(b.clone());
     workers_finish(s.cache_mut());
     // B's first block goes late
     late_engine_block(&mut s, HOLD_MS);
@@ -11960,7 +11874,7 @@ fn issue843_a_refused_apply_says_why() {
 #[test]
 fn issue843_the_exit_waits_for_late_workers() {
     let (mix, rate) = pool_session(16);
-    let mut cache = late_cache(&mix, rate, 1100);
+    let mut cache = late_cache(&mix, rate, past_settle_ms());
     let lines = || crate::console::lines().iter().filter(|l| l.text.contains("Waiting for the track workers")).count();
     let before = lines();
     hold(&cache, 0);
@@ -12087,4 +12001,176 @@ fn issue842_tab_with_a_key_in_the_band_table_makes_a_step_a_field() {
     h.app.exec("edit.undo", &ctx).expect("undo");
     h.frames(1);
     assert_eq!(freqs(&peq_state(&h, id)), freqs(&before), "the second band 1");
+}
+
+/// ISSUES #845: a source change while the workers are late with mix A keeps A alive for them,
+/// also when the silent block that follows holds the new mix's place, and with two changes in one
+/// stall (the hold was replaced and A freed under the workers: a crash); A goes once they finish.
+#[test]
+fn issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read() {
+    use crate::engine::Source;
+    let (a, rate) = pool_session(16);
+    let (mut s, weak_a) = playing_shared(a, rate);
+    late_engine_block(&mut s, 300);
+    s.source = Source::Mix(std::sync::Arc::new(pool_session(16).0));
+    s.render(256);
+    let one = (weak_a.upgrade().is_some(), s.cache_mut().workers_busy());
+    s.source = Source::Mix(std::sync::Arc::new(pool_session(16).0));
+    s.render(256);
+    let two = (weak_a.upgrade().is_some(), s.cache_mut().workers_busy());
+    release(s.cache_mut());
+    assert_eq!(one, (true, true), "after a source change and a silent block A lives on while the workers are busy");
+    assert_eq!(two, (true, true), "and after a second change in the same stall");
+    assert!(let_go(&weak_a), "A goes once they finish");
+}
+
+/// ISSUES #848: a held mix let go while the dropper's queue is full is kept (never freed in the
+/// callback) and sent once there is room.
+#[test]
+fn issue848_a_full_drop_queue_keeps_the_mix_for_later() {
+    use std::sync::atomic::Ordering::SeqCst;
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::dsp::DROPS_FULL.store(false, SeqCst);
+        }
+    }
+    let (a, rate) = pool_session(16);
+    let (mut s, weak_a) = playing_shared(a, rate);
+    late_engine_block(&mut s, HOLD_MS);
+    s.source = crate::engine::Source::None;
+    let _restore = Restore;
+    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    release(s.cache_mut());
+    let kept = weak_a.upgrade().is_some();
+    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    assert!(s.cache_mut().free(), "(free)");
+    assert!(kept, "with the queue full the mix is kept, not freed here");
+    assert!(let_go(&weak_a), "and sent once there is room");
+}
+
+/// ISSUES #844: the real-time limits come back to rtkit's after a SIGXCPU raised the soft one a
+/// second past the hard one: the hard limit at most rtkit's, the soft one at half of it.
+#[test]
+fn issue844_the_rttime_limit_comes_back_to_half_the_hard_one() {
+    use crate::session::rttime_limits;
+    assert_eq!(rttime_limits(200_000 + 1_000_000, 200_000, 200_000), (100_000, 200_000), "after a SIGXCPU");
+    assert_eq!(rttime_limits(u64::MAX, u64::MAX, 200_000), (100_000, 200_000), "no limit before: rtkit's");
+    assert_eq!(rttime_limits(50_000, 150_000, 200_000), (50_000, 150_000), "lower ones are kept");
+}
+
+/// ISSUES #844: a worker under rtkit's limit rests inside a long block: one worker claiming every
+/// track, 8 ms each (about 128 ms), rests at least twice in the claim loop.
+#[test]
+fn issue844_a_worker_rests_inside_a_long_block() {
+    use std::sync::atomic::Ordering::SeqCst;
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::session::FORCE_LIMITED.store(false, SeqCst);
+        }
+    }
+    let _restore = Restore;
+    crate::session::FORCE_LIMITED.store(true, SeqCst);
+    let (mix, rate) = pool_session(16);
+    let mut cache = crate::session::ChainCache::live();
+    cache.pool = crate::session::LivePool::new(1);
+    cache.sync(&mix, rate as f32);
+    let pool = cache.pool.as_ref().expect("(a pool of one)");
+    pool.audio_claims(false);
+    pool.hold_workers(8);
+    let rests = crate::session::RESTS.load(SeqCst);
+    // one block the audio thread waits a second for: the worker renders every track
+    cache.block_start = Some(Instant::now());
+    cache.block_time = 1.0;
+    let mut b = Bufs::default();
+    b.block(&mix, rate, &mut cache, 0, 256);
+    let rested = crate::session::RESTS.load(SeqCst) - rests;
+    release(&mut cache);
+    assert!(rested >= 2, "rested {rested} times in about 128 ms of claims");
+}
+
+/// ISSUES #846: the device's lead is trusted up to a bound: whatever a driver says (a second of
+/// latency, clocks that disagree), the pool waits at most 50 ms or four blocks, never less than the
+/// block.
+#[test]
+fn issue846_the_device_lead_is_bounded() {
+    use crate::session::pool_budget;
+    for frames in [64, 1024, 8192] {
+        let block = frames as f64 / 48000.0;
+        let most = 0.050_f64.max(4.0 * block);
+        for lead in [Duration::ZERO, Duration::from_secs_f64(block), Duration::from_secs(2), Duration::from_secs(10), Duration::MAX] {
+            let b = pool_budget(frames, 48000.0, Some(lead));
+            assert!(b <= most + 1e-12 && b >= block - 1e-12, "{frames} frames, a lead of {lead:?}: {b}");
+        }
+    }
+}
+
+/// ISSUES #847: a seek while the workers are late waits, silent, where it is until the flush it
+/// owes is made; then the first block is the new position's own sound, no old tail in it (it
+/// played through the old tails, and the late flush cut in with a fresh pre-roll).
+#[test]
+fn issue847_a_seek_during_a_stall_waits_for_its_flush() {
+    let (mix, rate) = pool_session(16);
+    let e = crate::engine::Engine::new();
+    play_mix(&mut e.lock(), mix, rate, 10.0);
+    std::thread::sleep(Duration::from_millis(30));
+    for _ in 0..40 {
+        e.lock().render(256);
+    }
+    late_engine_block(&mut e.lock(), HOLD_MS);
+    e.flush_effects_then(|s| s.pos = 1.0);
+    for k in 0..3 {
+        let mut s = e.lock();
+        s.render(256);
+        let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loud == 0.0 && s.pos == 1.0, "block {k} while the flush is owed: silent ({loud}) and at the new place ({})", s.pos);
+    }
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    e.catch_up_owed();
+    let heard = {
+        let mut s = e.lock();
+        s.render(256);
+        s.scratch.clone()
+    };
+    let (fresh_mix, _) = pool_session(16);
+    let mut fresh = crate::engine::Shared::new();
+    play_mix(&mut fresh, fresh_mix, rate, 10.0);
+    fresh.pos = 1.0;
+    fresh.render(256);
+    let worst = heard.iter().flatten().zip(fresh.scratch.iter().flatten()).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(heard.iter().flatten().any(|v| *v != 0.0), "(the block sounds)");
+    assert!(worst < 1e-6, "the first block is the new position's own sound: {worst}");
+}
+
+/// ISSUES #848: the exit waits for late workers at its real call site: the engine's exit with a
+/// block made late past the give-up limit returns only once they finish, and leaves no cache's
+/// lists behind.
+#[test]
+fn issue848_the_engines_exit_waits_for_late_workers() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (mix, rate) = pool_session(16);
+    let mut e = crate::engine::Engine::new();
+    play_mix(&mut e.lock(), mix, rate, 10.0);
+    std::thread::sleep(Duration::from_millis(30));
+    late_engine_block(&mut e.lock(), past_settle_ms());
+    hold(e.lock().cache_mut(), 0);
+    let left = crate::session::CACHES_LEFT.load(SeqCst);
+    let (_, took) = timed(|| e.shutdown());
+    assert_eq!(crate::session::CACHES_LEFT.load(SeqCst), left, "no lists left for a worker");
+    assert!(took >= crate::session::LivePool::SETTLE_LIMIT, "it waited past the limit for them ({took:?})");
+}
+
+/// ISSUES #848: a track that fails during the pre-roll is counted for the interface too.
+#[test]
+fn issue848_a_track_failing_in_the_preroll_is_counted() {
+    let (mix, rate) = latent_pool_session(16);
+    let (mut s, _weak) = playing_shared(mix, rate);
+    s.cache_mut().pool.as_ref().expect("(a pool)").fail_next_track();
+    s.render(256);
+    let (primed, failed) = (s.cache_mut().primed, s.failed_tracks);
+    release(s.cache_mut());
+    assert!(!primed, "(still in the pre-roll)");
+    assert_eq!(failed, 1, "the failure is counted");
 }

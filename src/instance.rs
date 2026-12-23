@@ -226,6 +226,7 @@ fn hand_over_to(info: &serde_json::Value, files: &[PathBuf]) -> bool {
 /// The process `info` names, once `answers` says the AudioCraft there answered as itself (its
 /// proof checked): after a crash the recorded id may belong to another program, which was given
 /// the right to take the foreground before anything was checked (ISSUES #509).
+#[cfg(any(windows, test))]
 fn foreground_pid(info: &serde_json::Value, answers: impl Fn(&serde_json::Value) -> bool) -> Option<u32> {
     let pid = info.get("pid").and_then(|p| p.as_u64()).and_then(|p| u32::try_from(p).ok())?;
     answers(info).then_some(pid)
@@ -1088,17 +1089,18 @@ mod tests {
         let _ = std::fs::create_dir_all(&*dir);
         let p = dir.join("instance.json");
         let go = Arc::new(std::sync::Barrier::new(2));
+        let looked = Arc::new(std::sync::Barrier::new(2));
         // two AudioCraft processes (their own pids), each listening, claim the record at once
         let starts: Vec<_> = (0..2u64)
             .map(|k| {
-                let (p, go) = (p.clone(), go.clone());
+                let (p, go, looked) = (p.clone(), go.clone(), looked.clone());
                 std::thread::spawn(move || {
                     let (mut info, _rx) = running(&format!("tok{k}"), &format!("proof{k}"));
                     info["pid"] = serde_json::json!(1000 + k);
                     go.wait();
                     let c = claim(&p, &info);
-                    // keep the listener's receiver alive until both have looked
-                    std::thread::sleep(Duration::from_millis(800));
+                    // the listener's receiver kept alive until both have looked
+                    looked.wait();
                     c
                 })
             })
