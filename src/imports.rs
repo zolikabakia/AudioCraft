@@ -79,6 +79,36 @@ impl Default for ImportQueue {
     }
 }
 
+/// The import worker's job: `path` decoded (refused when shorter than `need` seconds, for a
+/// relink) with its overview built. `saving`: overviews are saved to disk.
+fn prepare(path: &std::path::Path, saving: bool, need: Option<f64>) -> Result<PreparedImport, String> {
+    // the file as it is before the decode: an overview built for it is kept only if the file
+    // is still that one afterwards (ISSUES #653); with overviews not saved, not read for it at
+    // all (ISSUES #818)
+    let before = if saving { crate::peakcache::stamp(path) } else { None };
+    let loaded = audio::load(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    if let Some(need) = need
+        && loaded.data.duration() + 0.01 < need
+    {
+        return Err(format!(
+            "{} is {:.2} s long; its clips need {:.2} s",
+            path.display(),
+            loaded.data.duration(),
+            need
+        ));
+    }
+    // Peaks are much larger than a waveform pixel column and are built once, here, rather
+    // than while the person is waiting for the first responsive frame.
+    let peaks = crate::peakcache::peaks_for_since(path, &loaded.data, before);
+    Ok(PreparedImport {
+        data: loaded.data,
+        bits: loaded.bits,
+        float: loaded.float,
+        peaks,
+        partial: loaded.partial,
+    })
+}
+
 impl ImportQueue {
     pub fn is_pending(&self, id: u64) -> bool {
         self.pending.contains_key(&id)
@@ -100,22 +130,7 @@ impl ImportQueue {
             if let Some(g) = gate {
                 let _ = g.recv();
             }
-            // the file as it is before the decode: an overview built for it is kept only if the
-            // file is still that one afterwards (ISSUES #653); with overviews not saved, not
-            // read for it at all (ISSUES #818)
-            let before = if saving { crate::peakcache::stamp(&path) } else { None };
-            let loaded = audio::load(&path)
-                .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-            // Peaks are much larger than a waveform pixel column and are built once, here,
-            // rather than while the person is waiting for the first responsive frame.
-            let peaks = crate::peakcache::peaks_for_since(&path, &loaded.data, before);
-            Ok(PreparedImport {
-                data: loaded.data,
-                bits: loaded.bits,
-                float: loaded.float,
-                peaks,
-                partial: loaded.partial,
-            })
+            prepare(&path, saving, None)
         });
     }
 
@@ -123,28 +138,7 @@ impl ImportQueue {
     /// seconds (the longest its clips reach), with its peaks built there too.
     pub fn start_relink(&mut self, id: u64, path: PathBuf, need: Option<f64>, ctx: Option<egui::Context>) {
         let saving = crate::prefs::save_peak_files();
-        self.start_with(id, path.clone(), ctx, move || {
-            let before = if saving { crate::peakcache::stamp(&path) } else { None };
-            let loaded = audio::load(&path)
-                .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-            if let Some(need) = need
-                && loaded.data.duration() + 0.01 < need {
-                    return Err(format!(
-                        "{} is {:.2} s long; its clips need {:.2} s",
-                        path.display(),
-                        loaded.data.duration(),
-                        need
-                    ));
-                }
-            let peaks = crate::peakcache::peaks_for_since(&path, &loaded.data, before);
-            Ok(PreparedImport {
-                data: loaded.data,
-                bits: loaded.bits,
-                float: loaded.float,
-                peaks,
-                partial: loaded.partial,
-            })
-        });
+        self.start_with(id, path.clone(), ctx, move || prepare(&path, saving, need));
     }
 
     fn start_with(

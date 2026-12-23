@@ -1816,26 +1816,7 @@ mod tests {
     use crate::session::{Clip, Session};
 
     fn clip(id: u64, start: f64, len: f64) -> Clip {
-        Clip {
-            id,
-            file_id: 1,
-            name: format!("c{id}"),
-            start,
-            offset: 0.0,
-            len,
-            gain_db: 0.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        }
+        Clip { name: format!("c{id}"), auto_in: true, auto_out: true, ..Clip::test(id, 1, start, len) }
     }
 
     #[test]

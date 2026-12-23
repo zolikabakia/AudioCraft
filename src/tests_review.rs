@@ -262,26 +262,7 @@ fn item104_wild_session_numbers_open_safely_or_are_refused() {
     // a clip of negative length is left out by the load, a sound one kept (item 143; the check
     // had no clip at all, ISSUES #473)
     let mut s2 = crate::session::Session::new("S", 48000, 1);
-    let clip = |id: u64, len: f64| crate::session::Clip {
-        id,
-        file_id: 1,
-        name: String::new(),
-        start: 0.0,
-        offset: 0.0,
-        len,
-        gain_db: 0.0,
-        muted: false,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-        fade_in: 0.0,
-        fade_out: 0.0,
-    };
+    let clip = |id: u64, len: f64| crate::session::Clip { auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 1, 0.0, len) };
     s2.tracks[0].clips = vec![clip(1, -2.0), clip(2, 1.0)];
     s2.tracks[0].height = -5.0;
     s2.sanitize_loaded();
@@ -618,11 +599,7 @@ fn item279_a_mixdown_takes_the_open_editors_state() {
 fn item284_sesx_keeps_clip_groups() {
     let d = temp("sesxgroups");
     let mut s = crate::session::Session::new("S", 48000, 1);
-    let c = |id: u64, start: f64| crate::session::Clip {
-        id, file_id: 0, name: "c".into(), start, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: true, auto_out: true, curves: Default::default(),
-    };
+    let c = |id: u64, start: f64| crate::session::Clip { name: "c".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 0, start, 1.0) };
     s.tracks[0].clips = vec![c(1, 0.0), c(2, 2.0), c(3, 4.0)];
     s.groups.insert(1, 7);
     s.groups.insert(3, 7);
@@ -742,11 +719,7 @@ fn item226_sesx_keeps_slot_mix_and_group_ids_stay_unique() {
     let mut slot = crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 });
     slot.mix = 0.3;
     s.tracks[0].rack = vec![slot];
-    let c = |id: u64| crate::session::Clip {
-        id, file_id: 0, name: "c".into(), start: id as f64, offset: 0.0, len: 0.5, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: true, auto_out: true, curves: Default::default(),
-    };
+    let c = |id: u64| crate::session::Clip { name: "c".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 0, id as f64, 0.5) };
     s.tracks[0].clips = vec![c(1), c(2)];
     s.groups.insert(1, 9000);
     s.groups.insert(2, 9000);
@@ -1555,26 +1528,7 @@ fn item44_clip_chains_follow_a_rate_change() {
     use crate::dsp::{Effect, EffectSlot};
     let mut s = crate::session::Session::new("t", 48000, 1);
     let tone = std::sync::Arc::new(crate::dsp::gen_tone(48000, 2, 1.0, 300.0, crate::dsp::Wave::Sine, -6.0));
-    s.tracks[0].clips.push(crate::session::Clip {
-        id: 7,
-        file_id: 1,
-        name: "a".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 1.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![EffectSlot::new(Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 })],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "a".into(), rack: vec![EffectSlot::new(Effect::Delay { time_ms: 100.0, feedback: 0.3, mix: 0.5 })], auto_in: true, auto_out: true, ..crate::session::Clip::test(7, 1, 0.0, 1.0) });
     let mix = s.snapshot(&move |_| Some(tone.clone()));
     let mut cache = crate::session::ChainCache::default();
     cache.sync(&mix, 48000.0);
@@ -2056,26 +2010,7 @@ fn item309_loop_read_ahead_takes_lanes_from_the_loop_start() {
     d.ch[0][300] = 1.0;
     let data = std::sync::Arc::new(d);
     let mut s = Session::new("loop", rate, 1);
-    s.tracks[0].clips.push(crate::session::Clip {
-        id: 1,
-        file_id: 1,
-        name: "click".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 1.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "click".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(1, 1, 0.0, 1.0) });
     // an Amplify before a latent effect, its gain automated: 0 dB in the loop, -60 dB after it
     s.tracks[0].rack.push(EffectSlot::new(Effect::Amplify { gain_db: 0.0 }));
     let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
@@ -2117,11 +2052,7 @@ fn issue483_loop_read_ahead_takes_mute_and_fader_from_the_loop_start() {
     d.ch[0][300] = 1.0;
     let data = std::sync::Arc::new(d);
     let mut s = Session::new("loop", rate, 1);
-    s.tracks[0].clips.push(crate::session::Clip {
-        id: 1, file_id: 1, name: "click".into(), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(),
-        auto_in: true, auto_out: true, curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "click".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(1, 1, 0.0, 1.0) });
     let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
     s.master.rack.push(EffectSlot::new(latent));
     let (ls, le) = (0.0, 0.25);
@@ -3331,26 +3262,7 @@ fn item109_fades_and_hidden_ranges_in_start_order() {
         }
         out
     }
-    let clip = |id: u64, start: f64, len: f64, muted: bool| Clip {
-        id,
-        file_id: 1,
-        name: "c".into(),
-        start,
-        offset: 0.0,
-        len,
-        gain_db: 0.0,
-        muted,
-        fade_in: 0.01,
-        fade_out: 0.02,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: !id.is_multiple_of(3),
-        auto_out: !id.is_multiple_of(4),
-        curves: Default::default(),
-    };
+    let clip = |id: u64, start: f64, len: f64, muted: bool| Clip { name: "c".into(), muted, fade_in: 0.01, fade_out: 0.02, auto_in: !id.is_multiple_of(3), auto_out: !id.is_multiple_of(4), ..Clip::test(id, 1, start, len) };
     let mut x = 7u64;
     let mut rnd = || {
         x ^= x << 13;
@@ -3548,11 +3460,7 @@ fn item85_an_assistant_marker_is_an_undo_step() {
 #[test]
 fn item143_clips_of_no_length_are_left_out_on_load() {
     let mut s = crate::session::Session::new("S", 48000, 1);
-    let c = |id: u64, len: f64| crate::session::Clip {
-        id, file_id: 0, name: "c".into(), start: 0.0, offset: 0.0, len, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: true, auto_out: true, curves: Default::default(),
-    };
+    let c = |id: u64, len: f64| crate::session::Clip { name: "c".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 0, 0.0, len) };
     s.tracks[0].clips = vec![c(1, 1.0), c(2, -3.0), c(3, 0.0), c(4, f64::NAN), c(5, f64::INFINITY)];
     s.sanitize_loaded();
     let ids: Vec<u64> = s.tracks[0].clips.iter().map(|c| c.id).collect();
@@ -3683,26 +3591,7 @@ fn item24_the_multitrack_render_allocates_nothing() {
     let tone = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 8.0, 220.0, crate::dsp::Wave::Sine, -18.0));
     let mut s = crate::session::Session::new("t", rate, 3);
     for (i, t) in s.tracks.iter_mut().enumerate() {
-        t.clips.push(crate::session::Clip {
-            id: 100 + i as u64,
-            file_id: 1,
-            name: "c".into(),
-            start: 0.0,
-            offset: 0.0,
-            len: 8.0,
-            gain_db: -3.0,
-            muted: false,
-            fade_in: 0.1,
-            fade_out: 0.1,
-            env: vec![],
-            pan_env: vec![],
-            rack: if i == 1 { vec![EffectSlot::new(Effect::Amplify { gain_db: -2.0 })] } else { vec![] },
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-        });
+        t.clips.push(crate::session::Clip { name: "c".into(), gain_db: -3.0, fade_in: 0.1, fade_out: 0.1, rack: if i == 1 { vec![EffectSlot::new(Effect::Amplify { gain_db: -2.0 })] } else { vec![] }, auto_in: true, auto_out: true, ..crate::session::Clip::test(100 + i as u64, 1, 0.0, 8.0) });
         t.rack.push(EffectSlot::new(Effect::Delay { time_ms: 120.0, feedback: 0.3, mix: 0.3 }));
         t.vol_env = vec![(0.0, 0.0), (4.0, -6.0), (8.0, 0.0)];
     }
@@ -4004,26 +3893,7 @@ fn issue335_only_sysui_opens_file_dialogs() {
 /// each within its own audio; a clip outside the group is left alone; undo takes it back.
 #[test]
 fn issue320_trimming_a_grouped_clip_trims_its_group() {
-    let clip = |id: u64, start: f64, offset: f64, len: f64| crate::session::Clip {
-        id,
-        file_id: 1,
-        name: format!("c{id}"),
-        start,
-        offset,
-        len,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    };
+    let clip = |id: u64, start: f64, offset: f64, len: f64| crate::session::Clip { name: format!("c{id}"), offset, auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 1, start, len) };
     let mut h = crate::tests_app::Harness::new(false, true);
     let mut s = crate::session::Session::new("S", 48000, 3);
     s.tracks[0].clips.push(clip(1, 2.0, 1.0, 4.0));
@@ -4334,19 +4204,8 @@ fn issue324_midi_devices_and_lights() {
     h.app.open_prefs("Audio Hardware");
     h.frames(4);
     let raw = h.raw();
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    let mut texts: Vec<String> = vec![];
-    for cs in &out.shapes {
-        let mut stack = vec![cs.shape.clone()];
-        while let Some(s) = stack.pop() {
-            match s {
-                egui::Shape::Vec(v) => stack.extend(v),
-                egui::Shape::Text(t) => texts.push(t.galley.text().to_string()),
-                _ => {}
-            }
-        }
-    }
+    let out = h.pass_no_hook(raw);
+    let texts: Vec<String> = crate::tests_app::shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
     out.drop_without_applying_deltas();
     for want in ["MIDI In", "MIDI Out", "Rescan MIDI Devices"] {
         assert!(texts.iter().any(|t| t == want), "Audio Hardware shows {want:?}");
@@ -4356,8 +4215,7 @@ fn issue324_midi_devices_and_lights() {
 /// Texts a frame paints that a baseline frame did not (by text and place), with their rects.
 fn dialog_texts(h: &mut crate::tests_app::Harness, baseline: &[(String, egui::Rect)]) -> Vec<(String, egui::Rect)> {
     let raw = h.raw();
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let out = h.pass_no_hook(raw);
     let mut v = vec![];
     for cs in &out.shapes {
         let mut stack = vec![cs.shape.clone()];
@@ -4654,10 +4512,7 @@ fn issue697_unexportable_videos_are_refused_first() {
 /// works from where the drag began, so a clip that stopped at its audio's edge doesn't drift.
 #[test]
 fn issue344_a_trim_out_and_back_keeps_the_group() {
-    let clip = |id: u64, start: f64, offset: f64| crate::session::Clip {
-        id, file_id: 1, name: format!("c{id}"), start, offset, len: 4.0, gain_db: 0.0, muted: false, fade_in: 0.0, fade_out: 0.0,
-        env: vec![], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    };
+    let clip = |id: u64, start: f64, offset: f64| crate::session::Clip { name: format!("c{id}"), offset, ..crate::session::Clip::test(id, 1, start, 4.0) };
     let mut s = crate::session::Session::new("S", 48000, 2);
     s.tracks[0].clips.push(clip(1, 5.0, 2.0)); // 2 s of audio before its start
     s.tracks[1].clips.push(clip(2, 5.0, 1.0)); // 1 s
@@ -5527,26 +5382,7 @@ fn issue401_402_sesx_keeps_small_pans_and_loud_volumes() {
 #[test]
 fn issue520_a_split_keeps_both_halves_in_the_group() {
     let mut s = crate::session::Session::new("S", 48000, 1);
-    s.tracks[0].clips.push(crate::session::Clip {
-        id: 1,
-        file_id: 1,
-        name: "c".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 4.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "c".into(), auto_in: true, auto_out: true, ..crate::session::Clip::test(1, 1, 0.0, 4.0) });
     s.groups.insert(1, 5);
     let nid = s.split_clip(1, 2.0).expect("split");
     assert_eq!(s.groups.get(&nid), Some(&5));
@@ -5616,26 +5452,7 @@ fn issue426_undo_brings_back_the_bit_depth() {
 }
 
 fn b3_clip(id: u64, start: f64, len: f64) -> crate::session::Clip {
-    crate::session::Clip {
-        id,
-        file_id: 1,
-        name: format!("c{id}"),
-        start,
-        offset: 0.0,
-        len,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    }
+    crate::session::Clip { name: format!("c{id}"), auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 1, start, len) }
 }
 
 /// ISSUES.md #493: a clip or target track index that isn't a whole number is refused, and the
@@ -6234,11 +6051,7 @@ fn issue799_live_tracks_render_on_the_pool_and_sound_the_same() {
     let mut files = Vec::new();
     for (t, tr) in s.tracks.iter_mut().enumerate() {
         files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 1.0, 110.0 + 30.0 * t as f32, crate::dsp::Wave::Sawtooth, -12.0)));
-        tr.clips.push(crate::session::Clip {
-            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-        });
+        tr.clips.push(crate::session::Clip { name: format!("t{t}"), ..crate::session::Clip::test(100 + t as u64, t as u64 + 1, 0.0, 1.0) });
         tr.rack = (0..3).map(|k| EffectSlot::new(effects[(t * 3 + k) % effects.len()].clone())).collect();
     }
     let mix = s.snapshot(&|id| files.get(id as usize - 1).cloned());
@@ -6279,11 +6092,7 @@ fn issue800_live_effects_with_moving_lanes_allocate_nothing() {
         let mut s = crate::session::Session::new("alloc", rate, 1);
         let data = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 3.0, 220.0, crate::dsp::Wave::Sawtooth, -12.0));
         let tr = &mut s.tracks[0];
-        tr.clips.push(crate::session::Clip {
-            id: 7, file_id: 1, name: "t".into(), start: 0.0, offset: 0.0, len: 3.0, gain_db: 0.0, muted: false,
-            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-        });
+        tr.clips.push(crate::session::Clip { name: "t".into(), ..crate::session::Clip::test(7, 1, 0.0, 3.0) });
         tr.rack = vec![EffectSlot::new(e.clone())];
         for (path, label, _, lo, hi) in e.auto_params().into_iter().take(4) {
             let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
@@ -8396,11 +8205,7 @@ fn issue600_a_sessions_keyframes_stay_within_the_total() {
     let mut s = Session::new("S", 48000, 1);
     let env: Vec<(f64, f32)> = (0..20_000).map(|i| (i as f64 * 0.001, -((i % 7) as f32))).collect();
     for id in 0..150u64 {
-        s.tracks[0].clips.push(Clip {
-            id, file_id: 0, name: "c".into(), start: id as f64 * 30.0, offset: 0.0, len: 25.0, gain_db: 0.0, muted: false,
-            fade_in: 0.0, fade_out: 0.0, env: env.clone(), pan_env: vec![], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: true, auto_out: true, curves: Default::default(),
-        });
+        s.tracks[0].clips.push(Clip { name: "c".into(), env: env.clone(), auto_in: true, auto_out: true, ..Clip::test(id, 0, id as f64 * 30.0, 25.0) });
     }
     let thinned = s.sanitize_loaded();
     assert_eq!(thinned, 150, "every long envelope thinned");
@@ -8515,11 +8320,7 @@ fn issue485_a_latent_clip_effect_is_compensated_to_the_end() {
     let mut s = crate::session::Session::new("t", rate, 1);
     let slot = EffectSlot::new(Effect::Amplify { gain_db: 0.0 });
     let id = s.id();
-    s.tracks[0].clips.push(crate::session::Clip {
-        id, file_id: 7, name: "c".into(), start: 0.5, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![slot.clone()], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "c".into(), rack: vec![slot.clone()], ..crate::session::Clip::test(id, 7, 0.5, 1.0) });
     let d2 = data.clone();
     let mix = s.snapshot(&move |f| (f == 7).then(|| d2.clone()));
     let mut cache = ChainCache::default();
@@ -8691,11 +8492,7 @@ fn issue488_a_worker_panic_in_a_parallel_render_reaches_the_caller() {
 fn issue405_split_parts_keep_fades_that_fit() {
     let mut s = crate::session::Session::new("S", 48000, 1);
     let id = s.id();
-    s.tracks[0].clips.push(crate::session::Clip {
-        id, file_id: 1, name: "c".into(), start: 0.0, offset: 0.0, len: 10.0, gain_db: 0.0, muted: false,
-        fade_in: 8.0, fade_out: 1.5, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "c".into(), fade_in: 8.0, fade_out: 1.5, ..crate::session::Clip::test(id, 1, 0.0, 10.0) });
     let right = s.split_clip(id, 1.0).expect("split");
     let l = s.tracks[0].clips.iter().find(|c| c.id == id).unwrap();
     let r = s.tracks[0].clips.iter().find(|c| c.id == right).unwrap();
@@ -9087,11 +8884,7 @@ fn issue409_an_export_never_writes_over_its_source() {
 fn issue408_loud_envelopes_are_named_before_a_sesx_save() {
     let mut s = crate::session::Session::new("S", 48000, 1);
     let id = s.id();
-    s.tracks[0].clips.push(crate::session::Clip {
-        id, file_id: 1, name: "Loud".into(), start: 0.0, offset: 0.0, len: 2.0, gain_db: 10.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![(0.0, 0.0), (1.0, 0.0)], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "Loud".into(), gain_db: 10.0, env: vec![(0.0, 0.0), (1.0, 0.0)], ..crate::session::Clip::test(id, 1, 0.0, 2.0) });
     s.tracks[0].vol_env = vec![(0.0, 12.0), (1.0, 0.0)];
     let list = crate::compat::issues(&s);
     assert!(list.iter().any(|l| l.contains("Loud") && l.contains("volume envelope above")), "{list:?}");
@@ -9165,11 +8958,7 @@ fn issue396_assistant_clip_edits_keep_the_limits_and_groups() {
     assert!(e.contains("256 tracks"), "{e}");
     // two grouped clips on two tracks
     let mut s = crate::session::Session::new("G", 48000, 2);
-    let clip = |id: u64, start: f64| crate::session::Clip {
-        id, file_id: 1, name: format!("c{id}"), start, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    };
+    let clip = |id: u64, start: f64| crate::session::Clip { name: format!("c{id}"), ..crate::session::Clip::test(id, 1, start, 1.0) };
     s.tracks[0].clips.push(clip(1001, 1.0));
     s.tracks[1].clips.push(clip(1002, 2.0));
     s.groups.insert(1001, 9000);
@@ -9481,11 +9270,7 @@ fn issue602_604_a_copied_clips_file_is_kept_and_named() {
     let d = AudioData { rate: 48000, ch: vec![vec![0.2; 4800]] };
     let fid = h.app.add_file("kept.wav".into(), None, d, 16, false, "Open");
     let mut s = crate::session::Session::new("S", 48000, 1);
-    let clip = crate::session::Clip {
-        id: 5, file_id: fid, name: "kept".into(), start: 0.0, offset: 0.0, len: 0.1, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    };
+    let clip = crate::session::Clip { name: "kept".into(), ..crate::session::Clip::test(5, fid, 0.0, 0.1) };
     s.next_id = 10;
     h.app.session = Some(s);
     h.app.mode = crate::app::Mode::Multitrack;
@@ -10458,11 +10243,7 @@ fn issue802_a_refused_rebuild_is_said_after_a_second() {
     let mut s = crate::session::Session::new("refused", rate, 1);
     let data = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 1.0, 220.0, crate::dsp::Wave::Sine, -12.0));
     let tr = &mut s.tracks[0];
-    tr.clips.push(crate::session::Clip {
-        id: 7, file_id: 1, name: "t".into(), start: 0.0, offset: 0.0, len: 1.0, gain_db: 0.0, muted: false,
-        fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-        fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-    });
+    tr.clips.push(crate::session::Clip { name: "t".into(), ..crate::session::Clip::test(7, 1, 0.0, 1.0) });
     tr.rack = vec![EffectSlot::new(e.clone())];
     let (path, label, _, lo, hi) = e.auto_params()[0].clone();
     let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
@@ -10687,29 +10468,35 @@ fn issue794_move_next_says_why_it_cannot() {
     assert!(e.contains("no other panel group") && !e.contains("Unknown"), "{e}");
 }
 
+/// A live session of `n` tracks at 48 kHz, each with a two-second `wave` tone clip (tracks a
+/// fifth of a tone apart), its file the track's number; `setup` finishes each track (its rack,
+/// lanes, clip settings).
+fn tone_session(n: usize, wave: crate::dsp::Wave, setup: impl Fn(usize, &mut crate::session::Track)) -> (crate::session::Mix, u32) {
+    let rate = 48_000u32;
+    let mut s = crate::session::Session::new("tones", rate, n);
+    let mut files = Vec::new();
+    for (t, tr) in s.tracks.iter_mut().enumerate() {
+        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 2.0, 110.0 + 20.0 * t as f32, wave, -18.0)));
+        tr.clips.push(crate::session::Clip { name: format!("t{t}"), ..crate::session::Clip::test(100 + t as u64, t as u64 + 1, 0.0, 2.0) });
+        setup(t, tr);
+    }
+    (s.snapshot(&|id| files.get(id as usize - 1).cloned()), rate)
+}
+
 /// A live session of `n` tracks, each with a tone clip and two effects that build nothing while
 /// they play (#806 and #807's tests).
 fn pool_session(n: usize) -> (crate::session::Mix, u32) {
     use crate::dsp::{Effect, EffectSlot};
-    let rate = 48_000u32;
-    let mut s = crate::session::Session::new("pool", rate, n);
-    let mut files = Vec::new();
-    for (t, tr) in s.tracks.iter_mut().enumerate() {
-        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 2.0, 110.0 + 20.0 * t as f32, crate::dsp::Wave::Sawtooth, -18.0)));
-        tr.clips.push(crate::session::Clip {
-            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 2.0, gain_db: 0.0, muted: false,
-            // a pan envelope renders the clip on its own (a worker's clip buffers)
-            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![(0.0, -0.5), (2.0, 0.5)], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-        });
+    tone_session(n, crate::dsp::Wave::Sawtooth, |_, tr| {
+        // a pan envelope renders the clip on its own (a worker's clip buffers)
+        tr.clips[0].pan_env = vec![(0.0, -0.5), (2.0, 0.5)];
         // a part-wet rack keeps its dry sound (a worker's dry buffers)
         tr.fx.mix = 0.7;
         tr.rack = ["Studio Reverb", "Delay"]
             .iter()
             .map(|name| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *name).expect("effect")))
             .collect();
-    }
-    (s.snapshot(&|id| files.get(id as usize - 1).cloned()), rate)
+    })
 }
 
 /// ISSUES #806: the live pool's workers count with the audio thread, and make their buffers
@@ -10767,6 +10554,8 @@ fn issue807_a_worker_held_past_the_block_is_counted_as_late() {
         render(&mut cache, k);
     }
     cache.pool.as_ref().unwrap().hold_workers(0);
+    // (the workers finish what they hold; the blocks meanwhile went out silent, ISSUES #821)
+    cache.settle();
     assert!(cache.pool.as_ref().unwrap().by_workers() > before, "(a held worker took tracks)");
     assert!(cache.take_late() > 0, "a block that waited past its time is counted as late");
 }
@@ -10860,26 +10649,15 @@ fn issue811_an_audio_edit_right_after_a_rack_edit_is_a_second_step() {
 /// A live session of `n` tracks, each with a tone clip and `e` on a lane that moves every block
 /// (#808 and #809's tests).
 fn lane_session(n: usize, e: &crate::dsp::Effect, path: Option<&str>) -> (crate::session::Mix, u32) {
-    use crate::dsp::EffectSlot;
-    let rate = 48_000u32;
-    let mut s = crate::session::Session::new("lanes", rate, n);
-    let mut files = Vec::new();
     let (path, label, lo, hi) = match path {
         Some(p) => e.auto_params().into_iter().find(|x| x.0 == p).map(|x| (x.0, x.1, x.3, x.4)).expect("the setting"),
         None => e.auto_params().into_iter().next().map(|x| (x.0, x.1, x.3, x.4)).expect("a setting"),
     };
-    for (t, tr) in s.tracks.iter_mut().enumerate() {
-        files.push(std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 2.0, 110.0 + 20.0 * t as f32, crate::dsp::Wave::Sine, -18.0)));
-        tr.clips.push(crate::session::Clip {
-            id: 100 + t as u64, file_id: t as u64 + 1, name: format!("t{t}"), start: 0.0, offset: 0.0, len: 2.0, gain_db: 0.0, muted: false,
-            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-        });
-        tr.rack = vec![EffectSlot::new(e.clone())];
+    tone_session(n, crate::dsp::Wave::Sine, |_, tr| {
+        tr.rack = vec![crate::dsp::EffectSlot::new(e.clone())];
         let i = tr.auto.param_mut(&format!("fx.0.{path}"), &label, e.name(), lo, hi);
         tr.auto.params[i].env = vec![(0.0, lo), (2.0, hi)];
-    }
-    (s.snapshot(&|id| files.get(id as usize - 1).cloned()), rate)
+    })
 }
 
 /// ISSUES #808: with several live tracks the pool's workers render with the audio thread's test
@@ -11031,36 +10809,46 @@ fn issue813_the_lane_picker_keeps_its_lane_checks() {
     assert!(draw(&mut s) > 0, "after a change it looks again");
 }
 
-/// ISSUES #814 (#781's top-up for the multitrack chains): while a session plays, a track's and
-/// the Master's live chains whose rebuild reserve was lost get it back on the next frame.
+/// ISSUES #814 (#781's top-up for the multitrack chains), #825: while a session plays, a
+/// track's, the Master's and a clip's live chains whose rebuild reserve was lost get it back on
+/// the next frame.
 #[test]
 fn issue814_the_interface_refills_the_sessions_chains_reserves() {
     use crate::dsp::{Effect, EffectSlot};
     let mut h = crate::tests_app::Harness::new(true, true);
     let ge = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GraphicEq { .. })).expect("graphic eq");
-    let (on_track, on_master) = (EffectSlot::new(ge.clone()), EffectSlot::new(ge));
-    let (tu, mu) = (on_track.uid, on_master.uid);
-    {
+    let (on_track, on_master, on_clip) = (EffectSlot::new(ge.clone()), EffectSlot::new(ge.clone()), EffectSlot::new(ge));
+    let (tu, mu, cu) = (on_track.uid, on_master.uid, on_clip.uid);
+    let clip = {
         let s = h.app.session.as_mut().expect("the demo session");
         s.tracks[0].rack = vec![on_track];
         s.master.rack = vec![on_master];
+        let c = s.tracks[0].clips.first_mut().expect("(a clip)");
+        c.rack = vec![on_clip];
+        let id = c.id;
         s.touch();
-    }
+        id
+    };
     h.app.play();
     h.frames(3);
     let has = |h: &crate::tests_app::Harness| {
-        h.app.engine.with_cache(|c| (c.chains.first().is_some_and(|x| x.1.has_reserve(tu)), c.master.1.has_reserve(mu)))
+        h.app.engine.with_cache(|c| {
+            (c.chains.first().is_some_and(|x| x.1.has_reserve(tu)), c.master.1.has_reserve(mu), c.clips.get(&clip).is_some_and(|x| x.1.has_reserve(cu)))
+        })
     };
-    assert_eq!(has(&h), (true, true), "(the playing chains have their reserves)");
+    assert_eq!(has(&h), (true, true, true), "(the playing chains have their reserves)");
     h.app.engine.with_cache(|c| {
         if let Some(x) = c.chains.first_mut() {
             x.1.lose_reserve(tu);
         }
         c.master.1.lose_reserve(mu);
+        if let Some(x) = c.clips.get_mut(&clip) {
+            x.1.lose_reserve(cu);
+        }
     });
-    assert_eq!(has(&h), (false, false), "(lost)");
+    assert_eq!(has(&h), (false, false, false), "(lost)");
     h.frames(1);
-    assert_eq!(has(&h), (true, true), "the next frame refills the track's and the Master's");
+    assert_eq!(has(&h), (true, true, true), "the next frame refills the track's, the Master's and the clip's");
     h.app.stop();
 }
 
@@ -11140,4 +10928,241 @@ fn issue819_converting_the_preview_asks_the_paused_frame_again() {
     let s = h.app.extra.seeker.as_ref().unwrap();
     assert!(s.wants(&path, 0.4, info.fps), "the paused frame is asked again");
     assert!(s.frame_for(&path, 0.4, info.fps).is_none(), "and the unconverted one is dropped");
+}
+
+/// Renders block `k` (256 frames) of `mix` through `cache`; the sum of its sound's magnitude.
+fn pool_block(mix: &crate::session::Mix, rate: u32, cache: &mut crate::session::ChainCache, k: usize) -> f32 {
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    crate::session::render_mix(mix, cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks);
+    out.iter().flatten().map(|v| v.abs()).sum()
+}
+
+/// ISSUES #820: a track whose render fails (a panic) on the pool plays silent: the block is
+/// rendered (the callback no longer waits for ever), the other tracks sound, and the console
+/// says so once; a worker that fails outside a track's render still leaves the pool, so later
+/// blocks play.
+#[test]
+fn issue820_a_failing_track_on_the_pool_never_freezes_playback() {
+    let (mix, rate) = pool_session(16);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    for k in 0..3 {
+        pool_block(&mix, rate, &mut cache, k);
+    }
+    let lines = || crate::console::lines().iter().filter(|l| l.text.contains("A track failed to render")).count();
+    let before = lines();
+    for k in 3..8 {
+        cache.pool.as_ref().expect("(a pool)").fail_next_track();
+        let sound = pool_block(&mix, rate, &mut cache, k);
+        assert!(sound > 0.0, "block {k}: the other tracks sound");
+    }
+    assert_eq!(lines() - before, 1, "said once");
+    // a worker failing outside a track's render: it leaves the block's count as it ends
+    cache.pool.as_ref().unwrap().fail_next_worker();
+    let start = std::time::Instant::now();
+    let mut k = 8;
+    while cache.pool.as_ref().unwrap().busy() || k < 12 {
+        pool_block(&mix, rate, &mut cache, k);
+        k += 1;
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "the pool is free again");
+    }
+    assert!(!cache.workers_late(), "no block waits on the worker that ended");
+    assert!(pool_block(&mix, rate, &mut cache, k) > 0.0, "and the next block plays");
+}
+
+/// ISSUES #821: workers held up past the block's deadline: the block comes back on time and
+/// silent, counted late, and the next blocks too while they render (touching nothing of
+/// theirs); a change from the interface waits for them; once they are done the blocks play.
+#[test]
+fn issue821_a_late_worker_costs_silent_blocks_not_a_stalled_callback() {
+    let (mix, rate) = pool_session(16);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    for k in 0..3 {
+        pool_block(&mix, rate, &mut cache, k);
+    }
+    let _ = cache.take_late();
+    cache.pool.as_ref().expect("(a pool)").hold_workers(40);
+    let mut late_blocks = 0;
+    for k in 3..6 {
+        let start = std::time::Instant::now();
+        let sound = pool_block(&mix, rate, &mut cache, k);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_millis(20), "block {k} came back in {took:?} (its time is 5.3 ms)");
+        if cache.workers_late() {
+            late_blocks += 1;
+            assert_eq!(sound, 0.0, "block {k}: silent while the workers are late");
+        }
+    }
+    assert!(late_blocks > 0, "(the workers were late)");
+    assert!(cache.take_late() >= late_blocks, "each such block is counted late");
+    cache.pool.as_ref().unwrap().hold_workers(0);
+    // the interface's next change waits for the workers
+    cache.sync(&mix, rate as f32);
+    assert!(!cache.pool.as_ref().unwrap().busy() && !cache.workers_late(), "sync waited for them");
+    assert!(pool_block(&mix, rate, &mut cache, 6) > 0.0, "then the blocks play again");
+}
+
+/// ISSUES #822: making the pool waits for no worker (it is made under the engine's lock): with
+/// the workers slow to start, `sync` returns at once and the first block renders every track
+/// on the audio thread.
+#[test]
+fn issue822_making_the_pool_waits_for_no_worker() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::session::WORKER_START_DELAY_MS.store(0, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let _restore = Restore;
+    crate::session::WORKER_START_DELAY_MS.store(300, std::sync::atomic::Ordering::SeqCst);
+    let (mix, rate) = pool_session(2);
+    let mut cache = crate::session::ChainCache::live();
+    let start = std::time::Instant::now();
+    cache.sync(&mix, rate as f32);
+    let took = start.elapsed();
+    assert!(cache.pool.is_some(), "(a pool)");
+    assert!(took < std::time::Duration::from_millis(150), "sync took {took:?}");
+    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
+    crate::session::render_mix(&mix, &mut cache, rate as f32, 0.0, 256, &mut out, &mut tmp, &mut peaks);
+    assert!(peaks.len() >= 2 && peaks.iter().take(2).all(|p| p[0] > 0.0 || p[1] > 0.0), "every track rendered: {peaks:?}");
+}
+
+/// ISSUES #823: the engine's own render counts a block the pool's workers made late in
+/// `late_blocks` (nothing tested that link).
+#[test]
+fn issue823_the_engine_counts_late_blocks() {
+    use crate::engine::{Shared, Source};
+    let (mix, rate) = pool_session(16);
+    let mut s = Shared::new();
+    s.out_rate = rate;
+    s.source = Source::Mix(std::sync::Arc::new(mix));
+    s.pos = 0.0;
+    s.end = 2.0;
+    s.playing = true;
+    s.sync_mix_chains();
+    for _ in 0..4 {
+        s.render(256);
+    }
+    s.late_blocks = 0;
+    s.cache_mut().pool.as_ref().expect("(a pool)").hold_workers(40);
+    for _ in 0..4 {
+        s.render(256);
+    }
+    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
+    s.cache_mut().settle();
+    assert!(s.late_blocks > 0, "the late blocks reach the engine's count");
+}
+
+/// ISSUES #823: the dropout count starts again with each playback (the CPU readout stayed
+/// amber for the session after one), and many late blocks in a playback make one console line.
+#[test]
+fn issue823_late_blocks_start_again_each_playback_and_are_said_once() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.play();
+    h.frames(1);
+    let before = crate::console::lines().iter().filter(|l| l.text.contains("late block")).count();
+    for _ in 0..100 {
+        h.app.engine.lock().late_blocks += 1;
+        h.frames(1);
+    }
+    let said = crate::console::lines().iter().filter(|l| l.text.contains("late block")).count() - before;
+    assert_eq!(said, 1, "one line for the playback");
+    h.app.stop();
+    h.app.play();
+    assert_eq!(h.app.engine.lock().late_blocks, 0, "a new playback counts afresh");
+    assert_eq!(h.app.extra.late_seen, 0);
+    h.app.stop();
+}
+
+/// ISSUES #824: a dropped pool's workers stop counting as audio workers before they free their
+/// buffers, so other checks' counts are not touched by them.
+#[test]
+fn issue824_a_dropped_pools_workers_count_no_more() {
+    let (mix, rate) = pool_session(8);
+    let mut cache = crate::session::ChainCache::live();
+    cache.sync(&mix, rate as f32);
+    for k in 0..4 {
+        pool_block(&mix, rate, &mut cache, k);
+    }
+    let before = crate::alloc_count::audio_workers();
+    drop(cache);
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert_eq!(crate::alloc_count::audio_workers(), before, "the ending workers' frees are not counted");
+}
+
+/// ISSUES #829: Apply Effects Rack is one Undo step: after it (and the frames that follow) one
+/// Undo gives the original audio with the effect back in the rack, not the processed audio with
+/// the effect on it again.
+#[test]
+fn issue829_apply_effects_rack_is_one_undo_step() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.mode = crate::app::Mode::Waveform;
+    let ctx = h.ctx.clone();
+    let id = h.app.cur().map(|f| f.id).expect("a file");
+    let original = h.app.file(id).unwrap().data.ch[0].clone();
+    h.app.file_mut(id).unwrap().rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -6.0 })];
+    h.frames(2);
+    let steps = h.app.file(id).unwrap().history.len();
+    h.app.rack_entire = true;
+    h.app.exec("rack.apply", &ctx).expect("applied");
+    h.frames(3);
+    let f = h.app.file(id).unwrap();
+    assert_eq!(f.history.len(), steps + 1, "one new step");
+    assert!(f.rack.is_empty(), "(the effect left the rack)");
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    let f = h.app.file(id).unwrap();
+    assert!(f.data.ch[0].iter().zip(&original).all(|(a, b)| a.to_bits() == b.to_bits()), "one Undo gives the original audio");
+    assert!(matches!(f.rack.first().map(|s| &s.effect), Some(Effect::Amplify { .. })), "with the effect back in the rack");
+}
+
+/// ISSUES #828: a number typed key by key into a Rack Effect window's field ("12" and Enter in
+/// Amplify's gain) is one Undo step, made when the field is left; one Undo gives 0 dB, not "1".
+#[test]
+fn issue828_a_number_typed_into_a_rack_window_is_one_step() {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.mode = crate::app::Mode::Waveform;
+    let id = h.app.cur().map(|f| f.id).expect("a file");
+    let t = crate::rack::RackTarget::File(id);
+    h.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
+    h.frames(2);
+    h.app.rack_window = Some((t, 0));
+    h.frames(2);
+    let gain = |h: &crate::tests_app::Harness| match h.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
+        Some(Effect::Amplify { gain_db }) => gain_db,
+        other => panic!("{other:?}"),
+    };
+    // the gain's number field: the window's text field holding "0"
+    h.ctx.enable_accesskit();
+    let raw = h.raw();
+    let out = h.pass(raw);
+    let field = out.platform_output.accesskit_update.and_then(|u| {
+        u.nodes.iter().find_map(|(_, n)| {
+            let b = n.bounds()?;
+            (n.role() == egui::accesskit::Role::TextInput && n.value() == Some("0")).then(|| egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+        })
+    });
+    let field = field.expect("the gain field");
+    h.click(field);
+    h.frames(1);
+    assert!(h.ctx.text_edit_focused(), "(the field has the focus)");
+    let steps = h.app.file(id).unwrap().history.len();
+    let key = |k: egui::Key, modifiers: egui::Modifiers| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers };
+    h.frames_with(1, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
+    for c in ["1", "2"] {
+        h.frames_with(1, vec![egui::Event::Text(c.into())]);
+        h.frames(1);
+    }
+    assert_eq!(gain(&h), 12.0, "(typed in, live)");
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps, "no step while typing");
+    h.frames_with(1, vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    h.frames(2);
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps + 1, "one step for the number");
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    assert_eq!(gain(&h), 0.0, "one Undo gives the value before the typing");
 }

@@ -178,9 +178,19 @@ impl Shared {
     pub fn live_chain(&mut self, which: Option<Result<usize, u64>>) -> Option<&mut Chain> {
         match which {
             None => Some(&mut self.rack),
-            Some(Ok(i)) if i == crate::session::MASTER_INDEX => Some(&mut self.cache.master.1),
-            Some(Ok(i)) => self.cache.chains.get_mut(i).map(|c| &mut c.1),
-            Some(Err(id)) => self.cache.clips.get_mut(&id).map(|c| &mut c.1),
+            // no worker may still be rendering the chain handed out (ISSUES #821)
+            Some(Ok(i)) if i == crate::session::MASTER_INDEX => {
+                self.cache.settle();
+                Some(&mut self.cache.master.1)
+            }
+            Some(Ok(i)) => {
+                self.cache.settle();
+                self.cache.chains.get_mut(i).map(|c| &mut c.1)
+            }
+            Some(Err(id)) => {
+                self.cache.settle();
+                self.cache.clips.get_mut(&id).map(|c| &mut c.1)
+            }
         }
     }
 
@@ -364,8 +374,18 @@ impl Shared {
     }
 
     /// Render `n` frames of output into self.scratch (2 channels).
+    /// For tests: the session's live chains.
+    #[cfg(test)]
+    pub(crate) fn cache_mut(&mut self) -> &mut ChainCache {
+        &mut self.cache
+    }
+
     pub(crate) fn render(&mut self, n: usize) {
         let rate = self.out_rate as f32;
+        // the pool's deadline counts from the callback's start, against its buffer's time
+        // (ISSUES #823)
+        self.cache.block_start = Some(std::time::Instant::now());
+        self.cache.block_time = n as f64 / f64::from(self.out_rate.max(1));
         self.scratch.resize(2, vec![]);
         for c in self.scratch.iter_mut() {
             c.clear();
@@ -593,6 +613,11 @@ impl Shared {
                         &mut self.track_meters,
                     );
                     self.late_blocks += self.cache.take_late() as u64;
+                    // workers still on this block: the mix they read stays alive until they finish
+                    // (let go on the interface thread; ISSUES #821)
+                    if self.cache.workers_late() && self.cache.held_mix.is_none() {
+                        self.cache.held_mix = Some(m.clone());
+                    }
                     for c in 0..2 {
                         out[c][done..done + len].copy_from_slice(&part[c]);
                     }
@@ -1934,6 +1959,8 @@ impl Engine {
             s.preview_chain = None;
             let playing = std::mem::replace(&mut s.playing, false);
             let began = std::time::Instant::now();
+            // no worker may still be rendering the chains flushed outside the lock (ISSUES #821)
+            s.cache.settle();
             (std::mem::take(&mut s.rack), std::mem::replace(&mut s.cache, ChainCache::live()), playing, began)
         };
         work(&mut rack, &mut cache);
@@ -1961,10 +1988,7 @@ impl Engine {
     }
 
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
-        match self.shared.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        }
+        crate::console::lock(&self.shared)
     }
 
     /// Clear the engine's peak holds and clip lights (UI thread).
@@ -2507,10 +2531,7 @@ pub(crate) fn spawn_pool_helper(shared: Arc<Mutex<Shared>>, number: u64) -> bool
         .spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let want = {
-                let s = match shared.lock() {
-                    Ok(g) => g,
-                    Err(p) => p.into_inner(),
-                };
+                let s = crate::console::lock(&shared);
                 if !mine(&s) {
                     return;
                 }
@@ -2520,10 +2541,7 @@ pub(crate) fn spawn_pool_helper(shared: Arc<Mutex<Shared>>, number: u64) -> bool
                 continue;
             }
             let chunks: Vec<Box<[f32]>> = (0..want).map_while(|_| RecBuf::chunk()).collect();
-            let mut s = match shared.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let mut s = crate::console::lock(&shared);
             if !mine(&s) {
                 return;
             }

@@ -274,7 +274,7 @@ const PRESETS: &[&str] = &[
     "Loudness Maximizer",
 ];
 
-fn preset(name: &str) -> Vec<EffectSlot> {
+pub(crate) fn preset(name: &str) -> Vec<EffectSlot> {
     let s = EffectSlot::new;
     match name {
         "Vocal Clean-Up" => vec![
@@ -899,6 +899,12 @@ impl App {
             f.push("Effects Rack", d);
             // only what was applied leaves the rack: a bypassed slot was never applied (REVIEW 239)
             f.rack.retain(|s| !s.enabled);
+            // the applied step holds the rack as Apply leaves it: the frame's catch-up saw the
+            // rack differ from the step and made a second one, whose Undo brought the effect
+            // back on audio it had already processed (ISSUES #829)
+            if let Some(r) = f.rack_hist.get_mut(f.hist_pos) {
+                *r = f.rack.clone();
+            }
         }
         self.rack_window = None;
         self.status = "Effects Rack applied".into();
@@ -1430,7 +1436,8 @@ impl App {
                         .stroke(egui::Stroke::NONE)
                         .frame_when_inactive(false)
                         .corner_radius(crate::theme::ROUND);
-                    let menu = { let __r = (row).add(arrow); let __open = crate::cmenu::dropdown(row, "Effect", &__r, |ui| {
+                    let opener = (row).add(arrow);
+                    let open = crate::cmenu::dropdown(row, "Effect", &opener, |ui| {
                         if crate::cmenu::item(ui, has, "Edit Effect", "", "").clicked() {
                             open_win = Some(i);
                             ui.close();
@@ -1454,20 +1461,19 @@ impl App {
                         }
                         crate::cmenu::sep(ui);
                         self.effect_menu(ui, t, if has { Some(i) } else { None });
-                    }); (__r, if __open { Some(()) } else { None }) };
-                    if menu.0.clicked() {
+                    });
+                    if opener.clicked() {
                         self.rack_selected = Some(i);
                         self.rack_focus = true;
                     }
                     let kind = if has { SlotArrow::Filled } else { SlotArrow::Empty };
-                    let open = menu.1.is_some();
-                    paint_slot_arrow(row.painter(), menu.0.rect, kind, menu.0.hovered(), menu.0.is_pointer_button_down_on(), open);
+                    paint_slot_arrow(row.painter(), opener.rect, kind, opener.hovered(), opener.is_pointer_button_down_on(), open);
                     let tip = if has { "Change, edit or remove this effect" } else { "Choose an effect for this slot" };
-                    let menu_resp = menu.0.clone().on_hover_text(tip);
+                    let menu_resp = opener.clone().on_hover_text(tip);
                     let _ = menu_resp;
                     // This is a menu, not a drag handle. In particular, do not inherit the
                     // filled effect row's open-hand cursor.
-                    menu.0.on_hover_cursor(egui::CursorIcon::Default);
+                    opener.on_hover_cursor(egui::CursorIcon::Default);
                 });
             }
         });

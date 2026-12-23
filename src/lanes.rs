@@ -318,9 +318,11 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
     for (slot, name, params, glides) in effects {
         crate::cmenu::submenu(ui, &name, |ui| {
             if !glides && !params.is_empty() {
-                crate::cw::text_as(ui,
-                        "\u{26a0} This effect restarts on every automated change: its sound (tails, smoothing) resets while the value moves. Fine for steps, not for slow sweeps."
-                    , crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
+                crate::cw::text_as(
+                    ui,
+                    "\u{26a0} This effect restarts on every automated change: its sound (tails, smoothing) resets while the value moves. Fine for steps, not for slow sweeps.",
+                    crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn),
+                );
                 crate::cmenu::sep(ui);
             }
             if params.is_empty() {

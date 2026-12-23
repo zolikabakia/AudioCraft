@@ -45,6 +45,11 @@ pub fn mark_audio_worker() {
     let _ = AUDIO_WORKER.try_with(|c| c.set(true));
 }
 
+/// This thread no longer does the audio thread's work (a pool's worker as it ends; ISSUES #824).
+pub fn unmark_audio_worker() {
+    let _ = AUDIO_WORKER.try_with(|c| c.set(false));
+}
+
 /// Allocations, reallocations and frees made so far on the threads marked as audio workers.
 pub fn audio_workers() -> usize {
     AUDIO_WORKERS.load(Ordering::Relaxed)

@@ -406,26 +406,7 @@ mod tests {
 
     #[test]
     fn clip_and_track_workflows() {
-        let mut a = Clip {
-            id: 1,
-            file_id: 9,
-            name: "a".into(),
-            start: 0.0,
-            offset: 0.0,
-            len: 10.0,
-            gain_db: 0.0,
-            muted: false,
-            fade_in: 0.0,
-            fade_out: 0.0,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-        };
+        let mut a = Clip { name: "a".into(), auto_in: true, auto_out: true, ..Clip::test(1, 9, 0.0, 10.0) };
         let mut b = a.clone();
         b.id = 2;
         b.start = 9.0;

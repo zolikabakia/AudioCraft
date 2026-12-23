@@ -25,22 +25,10 @@ pub fn header_edge_zone(lanes_left: f32, tracks: Rect) -> Rect {
 /// Every time a drag with Snapping on can stick to, given the person's snapping-target
 /// settings (the magnet menu in the Multitrack Tools corner, Preferences > Multitrack).
 /// `span`/`width` are the visible timeline span and lane width, so the time-display targets
-/// are the ruler's labelled (major) marks; `view` is the visible time range.
-#[cfg(test)]
-pub fn collect_snap_targets(
-    s: &crate::session::Session,
-    p: &crate::prefs::Prefs,
-    cursor: f64,
-    span: f64,
-    lanes_width: f32,
-    view: (f64, f64),
-) -> Vec<f64> {
-    collect_snap_targets_except(s, p, cursor, span, lanes_width, view, None)
-}
-
-/// [`collect_snap_targets`] without the edges of clip `except` (the clip being dragged: its
-/// own edges move with it). Every other clip's starts and ends count, on its own track and on
-/// the tracks above and below, so a dragged clip or a trimmed edge lines up with any of them.
+/// are the ruler's labelled (major) marks; `view` is the visible time range. Without the edges
+/// of clip `except` (the clip being dragged: its own edges move with it). Every other clip's
+/// starts and ends count, on its own track and on the tracks above and below, so a dragged clip
+/// or a trimmed edge lines up with any of them.
 pub fn collect_snap_targets_except(
     s: &crate::session::Session,
     p: &crate::prefs::Prefs,
@@ -296,6 +284,16 @@ pub struct MultiDrag {
 }
 
 impl App {
+    /// The session's sample rate (48 kHz without a session), never 0.
+    fn session_rate(&self) -> f64 {
+        self.session.as_ref().map(|s| s.rate).unwrap_or(48_000).max(1) as f64
+    }
+
+    /// The narrowest view: about a dozen samples across, deep enough to see every sample.
+    fn min_span(&self) -> f64 {
+        12.0 / self.session_rate()
+    }
+
     /// Where a file dropped from outside the app at `p` goes: (track, time). Over the clip area
     /// it is the track and time under the pointer (below the last track: a new track);
     /// elsewhere the selected track at the playhead.
@@ -509,6 +507,17 @@ pub fn on_left_edge(r: Rect, lanes: Rect, pp: Pos2) -> bool {
     (pp.x - r.left() < 7.0) || (lanes.left() - r.left() > 0.0 && pp.x < lanes.left() + 7.0)
 }
 
+/// A pan position as text: L or R and the percentage, or `centre` in the middle.
+fn pan_text(pan: f32, centre: &str) -> String {
+    if pan.abs() < 0.005 {
+        centre.to_string()
+    } else if pan < 0.0 {
+        format!("L{:.0}", -pan * 100.0)
+    } else {
+        format!("R{:.0}", pan * 100.0)
+    }
+}
+
 /// The height of a clip's header strip (its name), above its body.
 const CLIP_HEADER: f32 = 15.0;
 
@@ -519,7 +528,12 @@ fn clip_body(r: Rect) -> Rect {
 
 /// The body of clip `id`'s rectangle among `hits` (rectangle, clip id, track).
 fn hit_body(hits: &[(Rect, u64, usize)], id: u64) -> Option<Rect> {
-    hits.iter().find(|h| h.1 == id).map(|h| clip_body(h.0))
+    hit_rect(hits, id).map(clip_body)
+}
+
+/// Clip `id`'s rectangle among `hits`.
+fn hit_rect(hits: &[(Rect, u64, usize)], id: u64) -> Option<Rect> {
+    hits.iter().find(|h| h.1 == id).map(|h| h.0)
 }
 
 /// The order clips are tried under the pointer `pp`: the clips containing it first, then those
@@ -722,7 +736,7 @@ fn fade_point_at(
     pp: egui::Pos2,
     hits: &[(Rect, u64, usize)],
 ) -> Option<usize> {
-    let r = hits.iter().find(|h| h.1 == id)?.0;
+    let r = hit_rect(hits, id)?;
     let body_top = r.top() + CLIP_HEADER;
     let (efin, efout, _, _) = eff.get(&id).copied()?;
     let c = s.clip_mut(id)?;
@@ -1848,25 +1862,14 @@ impl App {
                     1.0
                 };
                 if f != 1.0 {
-                    let rate = self
-                        .session
-                        .as_ref()
-                        .map(|s| s.rate)
-                        .unwrap_or(48_000)
-                        .max(1) as f64;
                     let c = (view.0 + view.1) * 0.5;
-                    let w = (span * f).clamp(12.0 / rate, total.max(12.0 / rate));
+                    let min_w = self.min_span();
+                    let w = (span * f).clamp(min_w, total.max(min_w));
                     let a = (c - w / 2.0).max(0.0);
                     view = (a, a + w);
                 }
             }
-            let min_w = 12.0
-                / self
-                    .session
-                    .as_ref()
-                    .map(|s| s.rate)
-                    .unwrap_or(48_000)
-                    .max(1) as f64;
+            let min_w = self.min_span();
             if let Some(pp) = nresp.interact_pointer_pos() {
                 let t = (((pp.x - nl) / nw) as f64 * total).max(0.0);
                 if nresp.drag_started() {
@@ -2149,32 +2152,12 @@ impl App {
             for m in &s.markers {
                 let x = x_of(m.time);
                 if x >= ruler.left() && x <= ruler.right() {
-                    p.add(egui::Shape::convex_polygon(
-                        vec![
-                            pos2(x, ruler.top() + 11.0),
-                            pos2(x + 9.0, ruler.top() + 16.0),
-                            pos2(x, ruler.top() + 21.0),
-                        ],
-                        theme::marker(),
-                        Stroke::NONE,
-                    ));
-                    p.text(
-                        pos2(x + 10.0, ruler.top() + 12.0),
-                        egui::Align2::LEFT_TOP,
-                        &m.name,
-                        FontId::proportional(9.5),
-                        theme::marker(),
-                    );
+                    theme::paint_marker_flag(&p, x, ruler.top(), &m.name);
                 }
             }
         }
         let rresp = ui.interact(ruler, ui.scope_id().with("mruler"), Sense::click_and_drag());
-        let srate = self
-            .session
-            .as_ref()
-            .map(|s| s.rate)
-            .unwrap_or(48_000)
-            .max(1) as f64;
+        let srate = self.session_rate();
         if let Some(pp) = rresp.interact_pointer_pos() {
             if rresp.clicked() || rresp.dragged() {
                 // the playhead lands on sample points (exact at close zoom)
@@ -2562,13 +2545,7 @@ impl App {
                         20.0,
                         "Pan (drag, double-click centers)",
                     );
-                    let pl = if tr.pan.abs() < 0.005 {
-                        "0".to_string()
-                    } else if tr.pan < 0.0 {
-                        format!("L{:.0}", -tr.pan * 100.0)
-                    } else {
-                        format!("R{:.0}", tr.pan * 100.0)
-                    };
+                    let pl = pan_text(tr.pan, "0");
                     let hp = theme::hot_value(
                         ui,
                         &mut pn,
@@ -2682,7 +2659,7 @@ impl App {
                                     touched = true;
                                 }
                                 let w = (ui.available_width() - 4.0).max(30.0);
-                                { let __r = (ui).add(egui::Button::new(
+                                { let r = (ui).add(egui::Button::new(
                                         egui::RichText::new(fit_text(
                                             ui,
                                             &format!("S1: {send_label}"),
@@ -2691,7 +2668,7 @@ impl App {
                                         .small(),
                                     )
                                     .min_size(vec2(w, 18.0))
-                                    .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                                    .right_text("\u{203a}"),); crate::cmenu::dropdown(ui, "Track", &r, |ui| {
                                     if crate::cmenu::radio(ui, true, tr.send.target == "None", "None", "")
                                         .clicked()
                                     {
@@ -2720,7 +2697,7 @@ impl App {
                                             ui.close();
                                         }
                                     }
-                                }); (__r, if __open { Some(()) } else { None }) };
+                                }); }
                             });
                             if body_h >= 40.0 {
                                 hui.horizontal(|ui| {
@@ -2856,12 +2833,12 @@ impl App {
                                 ui.label(egui::RichText::new("\u{2192}").color(theme::text_dim()))
                                     .on_hover_text("Input");
                                 let w = (ui.available_width() - 30.0).max(40.0);
-                                { let __r = (ui).add(egui::Button::new(
+                                { let r = (ui).add(egui::Button::new(
                                         egui::RichText::new(fit_text(ui, &tr.io.input, w - 22.0))
                                             .small(),
                                     )
                                     .min_size(vec2(w, io_h))
-                                    .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                                    .right_text("\u{203a}"),); crate::cmenu::dropdown(ui, "Track", &r, |ui| {
                                     if crate::cmenu::radio(ui, true, tr.io.input == "None", "None", "").clicked()
                                     {
                                         tr.io.input = "None".into();
@@ -2894,7 +2871,7 @@ impl App {
                                         *eq_open = Some(u64::MAX);
                                         ui.close();
                                     }
-                                }); (__r, if __open { Some(()) } else { None }) };
+                                }); }
                                 if letter_toggle(
                                     ui,
                                     &mut tr.io.invert,
@@ -2914,7 +2891,7 @@ impl App {
                                     )
                                     .on_hover_text("Output");
                                     let w = (ui.available_width() - 4.0).max(40.0);
-                                    { let __r = (ui).add(egui::Button::new(
+                                    { let r = (ui).add(egui::Button::new(
                                             egui::RichText::new(fit_text(
                                                 ui,
                                                 &out_label,
@@ -2923,7 +2900,7 @@ impl App {
                                             .small(),
                                         )
                                         .min_size(vec2(w, io_h))
-                                        .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                                        .right_text("\u{203a}"),); crate::cmenu::dropdown(ui, "Track", &r, |ui| {
                                         for n in ["None", "Master"] {
                                             if crate::cmenu::radio(ui, true, tr.io.output == n, n, "").clicked() {
                                                 tr.io.output = n.into();
@@ -2971,7 +2948,7 @@ impl App {
                                             *eq_open = Some(u64::MAX);
                                             ui.close();
                                         }
-                                    }); (__r, if __open { Some(()) } else { None }) };
+                                    }); }
                                 });
                             }
                         }
@@ -3468,98 +3445,57 @@ impl App {
                         pos2(lanes.right(), cr.bottom() + 1.0),
                     )
                     .intersect(tracks_rect);
+                    // a fade's keyframes: `scale` is the fade's length, negative for a fade out
+                    let fade_view = |target, origin, scale| KeyView {
+                        target,
+                        area: fade_area,
+                        clip: fclip,
+                        kind: VKind::Fade,
+                        origin,
+                        scale,
+                        voff: 0.0,
+                        tmin: 0.0,
+                        tmax: 1.0,
+                        col: crate::theme::gray(235),
+                        xl: kv_xl,
+                        v0: kv_v0,
+                        pps: kv_pps,
+                        editable: true,
+                    };
                     if efin > 0.0 && (!cc.fin_pts.is_empty() || direct_tool) {
-                        key_views.push(KeyView {
-                            target: EnvTarget::FadeIn(c.id),
-                            area: fade_area,
-                            clip: fclip,
-                            kind: VKind::Fade,
-                            origin: c.start,
-                            scale: efin,
-                            voff: 0.0,
-                            tmin: 0.0,
-                            tmax: 1.0,
-                            col: crate::theme::gray(235),
-                            xl: kv_xl,
-                            v0: kv_v0,
-                            pps: kv_pps,
-                            editable: true,
-                        });
+                        key_views.push(fade_view(EnvTarget::FadeIn(c.id), c.start, efin));
                     }
                     if efout > 0.0 && (!cc.fout_pts.is_empty() || direct_tool) {
-                        key_views.push(KeyView {
-                            target: EnvTarget::FadeOut(c.id),
-                            area: fade_area,
-                            clip: fclip,
-                            kind: VKind::Fade,
-                            origin: c.end(),
-                            scale: -efout,
-                            voff: 0.0,
-                            tmin: 0.0,
-                            tmax: 1.0,
-                            col: crate::theme::gray(235),
-                            xl: kv_xl,
-                            v0: kv_v0,
-                            pps: kv_pps,
-                            editable: true,
-                        });
+                        key_views.push(fade_view(EnvTarget::FadeOut(c.id), c.end(), -efout));
                     }
-                    if efin > 0.0 {
-                        let pts = curve(c.start, c.start + efin, true, xin);
-                        let mut shade = vec![pos2(cr.left(), body_top)];
-                        shade.extend(pts.iter().copied());
+                    // a fade's shading from the clip's top corner (`corner`) down to the curve
+                    // `pts` (drawn from the fade's start, so a fade out's is walked backwards);
+                    // the curve of a crossfade (`xf`) waits for the overlay pass, as the
+                    // neighbouring clip covers this part
+                    let mut fade_shade = |corner: f32, pts: Vec<Pos2>, backwards: bool, xf: bool| {
+                        let mut shade = vec![pos2(corner, body_top)];
+                        if backwards {
+                            shade.extend(pts.iter().rev().copied());
+                        } else {
+                            shade.extend(pts.iter().copied());
+                        }
                         cp.add(egui::Shape::Path(egui::epaint::PathShape {
                             points: shade,
                             closed: true,
-                            fill: Color32::from_rgba_unmultiplied(
-                                0,
-                                0,
-                                0,
-                                if xin { 40 } else { 90 },
-                            ),
+                            fill: Color32::from_rgba_unmultiplied(0, 0, 0, if xf { 40 } else { 90 }),
                             stroke: Stroke::NONE.into(),
                         }));
-                        if xin {
-                            xfade_lines.push((
-                                Rect::from_min_max(
-                                    pos2(lanes.left(), body_top - 1.0),
-                                    pos2(lanes.right(), cr.bottom() + 1.0),
-                                )
-                                .intersect(tracks_rect),
-                                pts,
-                            ));
+                        if xf {
+                            xfade_lines.push((fclip, pts));
                         } else {
                             cp.add(egui::Shape::line(pts, Stroke::new(1.0, fcol)));
                         }
+                    };
+                    if efin > 0.0 {
+                        fade_shade(cr.left(), curve(c.start, c.start + efin, true, xin), false, xin);
                     }
                     if efout > 0.0 {
-                        let pts = curve(c.end() - efout, c.end(), false, xout);
-                        let mut shade = vec![pos2(cr.right(), body_top)];
-                        shade.extend(pts.iter().rev().copied());
-                        cp.add(egui::Shape::Path(egui::epaint::PathShape {
-                            points: shade,
-                            closed: true,
-                            fill: Color32::from_rgba_unmultiplied(
-                                0,
-                                0,
-                                0,
-                                if xout { 40 } else { 90 },
-                            ),
-                            stroke: Stroke::NONE.into(),
-                        }));
-                        if xout {
-                            // the next clip covers this part; draw it with the overlay pass
-                            xfade_lines.push((
-                                Rect::from_min_max(
-                                    pos2(lanes.left(), body_top - 1.0),
-                                    pos2(lanes.right(), cr.bottom() + 1.0),
-                                )
-                                .intersect(tracks_rect),
-                                pts,
-                            ));
-                        } else {
-                            cp.add(egui::Shape::line(pts, Stroke::new(1.0, fcol)));
-                        }
+                        fade_shade(cr.right(), curve(c.end() - efout, c.end(), false, xout), true, xout);
                     }
                     // fade handles
                     let hi = pos2(x_of(c.start + efin).max(cr.left() + 5.0), body_top + 1.0);
@@ -3987,12 +3923,7 @@ impl App {
         // selected envelope's line to add a keyframe there (drag to place it), click elsewhere
         // to deselect keyframes.
         let mut auto_hist: Option<&'static str> = None;
-        let snap_rate = self
-            .session
-            .as_ref()
-            .map(|s| s.rate as f64)
-            .unwrap_or(48000.0)
-            .max(1.0);
+        let snap_rate = self.session_rate();
         let snap_time = |x: f32| -> f64 { (t_of(x).max(0.0) * snap_rate).round() / snap_rate };
         for (ti, full_r, line) in &auto_lanes {
             let r = full_r.shrink2(vec2(0.0, 3.0));
@@ -4053,13 +3984,7 @@ impl App {
                     (aresp.interact_pointer_pos(), self.multi_drag.drag)
                     && track == *ti {
                         // Shift locks the point to the main 8 directions, like clips and keyframes
-                        let pp = if ui.input(|i| i.modifiers.shift) {
-                            ui.input(|i| i.pointer.press_origin())
-                                .map(|o| crate::keys::snap_dir8(o, pp))
-                                .unwrap_or(pp)
-                        } else {
-                            pp
-                        };
+                        let pp = crate::keys::shift_snap(ui, pp);
                         if let Some(s) = self.session.as_mut() {
                             if let Some((e, _)) = crate::keys::env_mut(s, target) {
                                 crate::workflows::move_auto_point(
@@ -4258,7 +4183,7 @@ impl App {
                 _ => None,
             };
             if let Some((id, right)) = edge
-                && let Some(r) = hits.iter().find(|h| h.1 == id).map(|h| h.0).filter(|r| r.is_positive()) {
+                && let Some(r) = hit_rect(&hits, id).filter(|r| r.is_positive()) {
                     let p = ui.painter().with_clip_rect(lanes.intersect(tracks_rect));
                     paint_trim_bracket(&p, r, lanes, right, theme::accent());
                 }
@@ -4296,13 +4221,21 @@ impl App {
             }
             best
         };
-        let srate = self
-            .session
-            .as_ref()
-            .map(|s| s.rate as f64)
-            .unwrap_or(48000.0);
+        let srate = self.session_rate();
         // snap a time to the session's sample grid (clip ends meet exactly on sample points)
         let on_grid = move |t: f64| (t * srate).round() / srate;
+        // Sticky snapping, with the mouse's help: a drag holds the snap target it landed on
+        // until it travels past the snapping distance (so an inch of drag does not unsnap it),
+        // and a fast mouse (`speed`, in points per second) is not pulled to a snap it cannot
+        // stop for (the drag only follows the pointer when it is still moving gently).
+        let sticky_snap = |s: &crate::session::Session, raw: f64, id: u64, len: f64, speed: f32| {
+            if speed > snap_px * 60.0 || !snapping {
+                on_grid(raw)
+            } else {
+                let sn = snap(s, raw, Some(id), len);
+                on_grid(if (sn - raw).abs() > 1e-12 { sn } else { raw })
+            }
+        };
         let middle = ui.input(|i| i.pointer.middle_down());
         if resp.drag_started() && !middle {
             // hit-test where the button went down, not where the drag was recognised
@@ -4545,10 +4478,8 @@ impl App {
                 // Shift locks the drag to the main 8 directions: a clip, keyframe or handle
                 // grabbed with Shift moves along one straight line only, so a mostly-upward
                 // drag moves straight up and a mostly-rightward one straight right
-                let pp = if ui.input(|i| i.modifiers.shift) && drag.is_object_drag() {
-                    ui.input(|i| i.pointer.press_origin())
-                        .map(|o| crate::keys::snap_dir8(o, pp))
-                        .unwrap_or(pp)
+                let pp = if drag.is_object_drag() {
+                    crate::keys::shift_snap(ui, pp)
                 } else {
                     pp
                 };
@@ -4585,19 +4516,8 @@ impl App {
                         .map(|(a, b)| self.session.as_ref().unwrap().tracks[a].clips[b].len)
                         .unwrap_or(0.0);
                     let raw = (t - grab).max(0.0);
-                    // Sticky snapping, with the mouse's help: a drag holds the snap target it
-                    // landed on until it travels past the snapping distance (so an inch of drag
-                    // does not unsnap it), and a fast mouse is not pulled to a snap it cannot
-                    // stop for (the drag only follows the pointer when it is still moving gently).
-                    let vel = ui.input(|i| i.pointer.velocity());
-                    let fast = vel.length() > self.prefs.snapping_distance() * 60.0;
-                    let moved = if fast || !snapping {
-                        on_grid(raw)
-                    } else {
-                        let sn = snap(self.session.as_ref().unwrap(), raw, Some(id), len);
-                        on_grid(if (sn - raw).abs() > 1e-12 { sn } else { raw })
-                    };
-                    snapped = Some(moved);
+                    let speed = ui.input(|i| i.pointer.velocity().length());
+                    snapped = Some(sticky_snap(self.session.as_ref().unwrap(), raw, id, len, speed));
                 }
                 // dragged below the last track: the clip gets a new track of its own
                 let below_last = track_at.is_none()
@@ -5306,13 +5226,8 @@ impl App {
                 }
                 if factor != 1.0 {
                     // deep enough to see every sample (about a dozen across the view)
-                    let rate = self
-                        .session
-                        .as_ref()
-                        .map(|s| s.rate)
-                        .unwrap_or(48_000)
-                        .max(1) as f64;
-                    let w = (span * factor).clamp(12.0 / rate, (total * 2.0).max(12.0 / rate));
+                    let min_w = self.min_span();
+                    let w = (span * factor).clamp(min_w, (total * 2.0).max(min_w));
                     let a = (tc - (tc - view.0) * (w / span)).max(0.0);
                     view = (a, a + w);
                 }
@@ -5442,10 +5357,10 @@ impl App {
                 } else {
                     s.master.output.clone()
                 };
-                { let __r = (ui).add(egui::Button::new(egui::RichText::new(shown).small())
+                { let r = (ui).add(egui::Button::new(egui::RichText::new(shown).small())
                         .truncate()
                         .min_size(vec2(w, 18.0))
-                        .right_text("\u{203a}"),); let __open = crate::cmenu::dropdown(ui, "Track", &__r, |ui| {
+                        .right_text("\u{203a}"),); crate::cmenu::dropdown(ui, "Track", &r, |ui| {
                     if crate::cmenu::radio(ui, true, true, &format!("Stereo: {dev}"), "")
                         .clicked()
                     {
@@ -5457,8 +5372,7 @@ impl App {
                         open_hw = true;
                         ui.close();
                     }
-                }); (__r, if __open { Some(()) } else { None }) }
-                .0
+                }); r }
                 .on_hover_text(format!("Output device: {dev}"));
             });
             mui.horizontal(|ui| {
@@ -5557,12 +5471,7 @@ impl App {
                     ui.scope_id().with("master_auto_lane"),
                     Sense::click_and_drag(),
                 );
-                let master_rate = self
-                    .session
-                    .as_ref()
-                    .map(|s| s.rate as f64)
-                    .unwrap_or(48000.0)
-                    .max(1.0);
+                let master_rate = self.session_rate();
                 let snap_master =
                     |x: f32| -> f64 { (t_of(x).max(0.0) * master_rate).round() / master_rate };
                 let on_line = |pp: egui::Pos2| dist_to_line(&line, pp) < 6.0;
@@ -5617,13 +5526,7 @@ impl App {
                         (aresp.interact_pointer_pos(), self.multi_drag.drag)
                         && track == usize::MAX {
                             // Shift locks the point to the main 8 directions, like clips and keyframes
-                            let pp = if ui.input(|i| i.modifiers.shift) {
-                                ui.input(|i| i.pointer.press_origin())
-                                    .map(|o| crate::keys::snap_dir8(o, pp))
-                                    .unwrap_or(pp)
-                            } else {
-                                pp
-                            };
+                            let pp = crate::keys::shift_snap(ui, pp);
                             if let Some(s) = self.session.as_mut() {
                                 crate::workflows::move_auto_point(
                                     &mut s.master.vol_env,
@@ -5686,19 +5589,7 @@ impl App {
         // playhead
         let px = x_of(cursor);
         if px >= lanes.left() && px <= lanes.right() {
-            p.line_segment(
-                [pos2(px, ruler.top()), pos2(px, tracks_rect.bottom())],
-                Stroke::new(1.0, theme::playhead()),
-            );
-            p.add(egui::Shape::convex_polygon(
-                vec![
-                    pos2(px - 6.0, ruler.top()),
-                    pos2(px + 6.0, ruler.top()),
-                    pos2(px, ruler.top() + 8.0),
-                ],
-                theme::playhead(),
-                Stroke::NONE,
-            ));
+            theme::paint_playhead(&p, px, ruler.top(), tracks_rect.bottom());
         }
         // the snapping point: like the playhead line but brighter and in the theme's
         // negative colour, so it is obvious where a dragged edge is about to snap
@@ -5714,15 +5605,8 @@ impl App {
                             .and_then(|s| s.find_clip(id).map(|(a, b)| s.tracks[a].clips[b].len))
                             .unwrap_or(0.0);
                         let raw = (on_grid(t_of(pp.x).max(0.0)) - grab).max(0.0);
-                        let vel = ui.input(|i| i.pointer.velocity());
-                        let fast = vel.length() > self.prefs.snapping_distance() * 60.0;
-                        let moved = if fast || !snapping {
-                            on_grid(raw)
-                        } else {
-                            let sn = snap(self.session.as_ref().unwrap(), raw, Some(id), len);
-                            on_grid(if (sn - raw).abs() > 1e-12 { sn } else { raw })
-                        };
-                        Some(x_of(moved))
+                        let speed = ui.input(|i| i.pointer.velocity().length());
+                        Some(x_of(sticky_snap(self.session.as_ref().unwrap(), raw, id, len, speed)))
                     } else {
                         None
                     }
@@ -5945,13 +5829,7 @@ fn strip(
         if k.drag_stopped() {
             *hist = Some("Track Pan");
         }
-        let pl = if pan.abs() < 0.005 {
-            "C".to_string()
-        } else if *pan < 0.0 {
-            format!("L{:.0}", -*pan * 100.0)
-        } else {
-            format!("R{:.0}", *pan * 100.0)
-        };
+        let pl = pan_text(*pan, "C");
         sui.label(egui::RichText::new(pl).small().color(theme::time_blue()));
     } else {
         sui.add_space(50.0);

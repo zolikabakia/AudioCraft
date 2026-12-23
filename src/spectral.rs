@@ -35,6 +35,18 @@ fn oct(f: f32) -> f32 {
     f.max(1.0).log2()
 }
 
+/// A brush dab's strength at `d` radii from its centre: full inside 75% of the radius, then
+/// a soft edge falling to nothing at the rim.
+fn dab(d: f32) -> f32 {
+    if d <= 0.75 {
+        1.0
+    } else if d < 1.0 {
+        (1.0 - d) / 0.25
+    } else {
+        0.0
+    }
+}
+
 impl SpecShape {
     /// Time and frequency bounds (t0, t1, f0, f1).
     pub fn bounds(&self) -> (f64, f64, f32, f32) {
@@ -128,15 +140,7 @@ impl SpecShape {
                     let a = (t - pt) / rt.max(1e-6);
                     let b = ((oct(f) - oct(*pf)) / ro.max(1e-4)) as f64;
                     let d = (a * a + b * b).sqrt() as f32;
-                    // full inside 75% of the radius, then a soft edge
-                    let k = if d <= 0.75 {
-                        1.0
-                    } else if d < 1.0 {
-                        (1.0 - d) / 0.25
-                    } else {
-                        0.0
-                    };
-                    w = w.max(k);
+                    w = w.max(dab(d));
                     if w >= 1.0 {
                         break;
                     }
@@ -191,13 +195,7 @@ impl SpecShape {
                         for fi in f0..f1.max(f0) {
                             let b = ((octs[fi] - po) / ro.max(1e-4)) as f64;
                             let d = (a * a + b * b).sqrt() as f32;
-                            let k = (if d <= 0.75 {
-                                1.0
-                            } else if d < 1.0 {
-                                (1.0 - d) / 0.25
-                            } else {
-                                0.0
-                            }) * op;
+                            let k = dab(d) * op;
                             let cell = &mut out[ti * nf + fi];
                             if k > *cell {
                                 *cell = k;

@@ -2475,12 +2475,12 @@ impl App {
                 pick = Some(n.clone());
             }
             if on {
-                let _ = { let __r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("menu"))
+                { let r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("menu"))
                         .label("Workspace menu")
                         .tooltip("Reset, save or edit workspaces")
                         .size(craft_theme::ControlSize::Sm)
                         .show(ui)
-                        .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
+                        .response; crate::cmenu::dropdown(ui, "Workspace", &r, |ui| {
                     if crate::cmenu::item(ui, true, "Reset to Saved Layout", "", "").clicked() {
                         action = Some("reset");
                         ui.close();
@@ -2498,16 +2498,16 @@ impl App {
                         action = Some("edit");
                         ui.close();
                     }
-                }); (__r, if __open { Some(()) } else { None }) };
+                }); }
             }
             ui.add_space(4.0);
         }
-        let _ = { let __r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("chevrons_right"))
+        { let r = craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("chevrons_right"))
             .label("More workspaces")
             .tooltip("More workspaces")
             .size(craft_theme::ControlSize::Sm)
             .show(ui)
-            .response; let __open = crate::cmenu::dropdown(ui, "Workspace", &__r, |ui| {
+            .response; crate::cmenu::dropdown(ui, "Workspace", &r, |ui| {
             for n in names.iter().filter(|n| !shown.contains(n)) {
                 if crate::cmenu::radio(ui, true, *n == current, n, "").clicked() {
                     pick = Some(n.clone());
@@ -2519,7 +2519,7 @@ impl App {
                 action = Some("edit");
                 ui.close();
             }
-        }); (__r, if __open { Some(()) } else { None }) };
+        }); }
         if let Some(n) = pick {
             self.set_workspace(&n);
         }

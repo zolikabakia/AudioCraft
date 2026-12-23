@@ -138,8 +138,11 @@ pub struct Extras {
     /// Preview then decodes only the pictures, wherever that file went since (saved under
     /// another name, closed; ISSUES #782).
     pub video_sound: Option<PathBuf>,
-    /// The late blocks (dropouts) already told in the console (ISSUES #807).
+    /// The late blocks (dropouts) of this playback already looked at (ISSUES #807, #823).
     pub late_seen: u64,
+    /// The field being typed into whose changes to the rack wait for their step until the focus
+    /// leaves it (ISSUES #828).
+    pub rack_typed: Option<egui::Id>,
     /// This playback was told that an automated effect's rebuilds are refused (ISSUES #802).
     pub build_refusal_said: bool,
     pub speech_job: Option<(u64, Receiver<Result<AudioData, String>>)>,
@@ -325,6 +328,7 @@ impl Default for Extras {
             rec_mem: RecMemory::default(),
             video_sound: None,
             late_seen: 0,
+            rack_typed: None,
             build_refusal_said: false,
             live: LiveTake::default(),
             speech_job: None,

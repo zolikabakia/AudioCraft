@@ -3077,9 +3077,7 @@ impl Effect {
                         });
                     }
                 }
-                crate::fx_ui::note(ui,
-                        "Readings come from the audio playing through this effect.",
-                    );
+                crate::fx_ui::note(ui, "Readings come from the audio playing through this effect.");
             }
             Effect::SurroundReverb {
                 decay,
@@ -3220,7 +3218,7 @@ impl Effect {
                                 ch |= crate::fx_ui::pick_index(ui, "ap_ref", ref_channel, &["Left", "Right", "Both"]);
                                 ui.end_row();
                                 lab(ui, "FFT Size:");
-                                ch |= crate::fx_ui::pick(ui, "ap_fft", fft, [1024u32, 2048, 4096, 8192].map(|n| craft_ui::contract::Entry::new(n, n.to_string())).to_vec());
+                                ch |= crate::fx_ui::pick(ui, "ap_fft", fft, fft_size_entries());
                                 ui.end_row();
                                 lab(ui, "Calibration A4:");
                                 ch |= crate::fx_ui::number(ui, "Calibration A4", a4, 410.0, 470.0, 0.1, "Hz");
@@ -3278,9 +3276,7 @@ impl Effect {
                         5.0,
                     )
                 });
-                crate::fx_ui::note(ui,
-                        "Finds how far one channel lags the other and lines them up.",
-                    );
+                crate::fx_ui::note(ui, "Finds how far one channel lags the other and lines them up.");
             }
             Effect::StudioReverb {
                 full,
@@ -3369,9 +3365,7 @@ impl Effect {
                     b |= crate::fx_ui::knob(ui, "Mix", &mut *mix, 0.0, 1.0, "", false, 0.3);
                     b
                 });
-                crate::fx_ui::note(ui,
-                        "Adds about 85 ms of delay while playing live; processing is exact.",
-                    );
+                crate::fx_ui::note(ui, "Adds about 85 ms of delay while playing live; processing is exact.");
             }
             Effect::GuitarSuite {
                 comp,
@@ -3658,7 +3652,7 @@ impl Effect {
                         ch |= crate::fx_ui::pick_index(ui, "phase_ch", channel, &["Both", "Left", "Right"]);
                         ui.end_row();
                         lab(ui, "FFT Size:");
-                        ch |= crate::fx_ui::pick(ui, "phase_fft", fft, [1024u32, 2048, 4096, 8192].map(|n| craft_ui::contract::Entry::new(n, n.to_string())).to_vec());
+                        ch |= crate::fx_ui::pick(ui, "phase_fft", fft, fft_size_entries());
                         ui.end_row();
                     });
                 ch |= fit_phase_points(points, *range360);
@@ -4688,6 +4682,11 @@ thread_local! {
 thread_local! {
     /// For tests: `Effect::auto_params` calls made on this thread (ISSUES #813).
     pub static AUTO_PARAMS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The FFT sizes the analysis effects offer (their dropdowns).
+fn fft_size_entries() -> Vec<craft_ui::contract::Entry<u32>> {
+    [1024u32, 2048, 4096, 8192].map(|n| craft_ui::contract::Entry::new(n, n.to_string())).to_vec()
 }
 
 /// For tests: this thread's builder switches (its own builder, a refused queue, the time an

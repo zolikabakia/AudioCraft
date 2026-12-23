@@ -433,28 +433,8 @@ impl AutoPitch {
         let w = self.win / 2;
         difference_into(x, w, max_lag, &self.plans, &mut self.scratch);
         let d = &self.scratch.d;
-        // cumulative mean normalised difference
-        let mut run = 0.0;
-        let mut best: Option<usize> = None;
         let thr = 0.05 + 0.4 * (self.sensitivity / 200.0);
-        for lag in 1..=max_lag {
-            run += d[lag];
-            let nd = if run > 0.0 {
-                d[lag] * lag as f32 / run
-            } else {
-                1.0
-            };
-            if lag >= min_lag && nd < thr {
-                // walk to the local minimum
-                let mut l = lag;
-                while l < max_lag && d[l + 1] < d[l] {
-                    l += 1;
-                }
-                best = Some(l);
-                break;
-            }
-        }
-        best.map(|l| self.rate / l as f32)
+        yin_first_min(d, min_lag, max_lag, thr).map(|l| self.rate / l as f32)
     }
 
     /// Correction in cents that brings `hz` to the nearest note of the scale.
@@ -584,6 +564,22 @@ pub fn detect_pitch(x: &[f32], rate: f32, sensitivity: f32) -> Option<f32> {
         *dv = sq_diff(&x[..w], &x[lag..lag + w]);
     }
     let thr = 0.05 + 0.4 * (sensitivity.clamp(0.0, 200.0) / 200.0);
+    let l = yin_first_min(&d, min_lag, max_lag, thr)?;
+    // parabolic interpolation around the minimum
+    let (a, b, c) = (d[l - 1], d[l], d[(l + 1).min(max_lag)]);
+    let den = a - 2.0 * b + c;
+    let off = if den.abs() > 1e-12 {
+        0.5 * (a - c) / den
+    } else {
+        0.0
+    };
+    Some(rate / (l as f32 + off.clamp(-0.5, 0.5)))
+}
+
+/// YIN's pick from the difference function `d` (`max_lag + 1` long): the first lag from
+/// `min_lag` on whose cumulative mean normalised difference falls under `thr`, walked on to
+/// the local minimum of `d`.
+fn yin_first_min(d: &[f32], min_lag: usize, max_lag: usize, thr: f32) -> Option<usize> {
     let mut run = 0.0;
     for lag in 1..=max_lag {
         run += d[lag];
@@ -597,15 +593,7 @@ pub fn detect_pitch(x: &[f32], rate: f32, sensitivity: f32) -> Option<f32> {
             while l < max_lag && d[l + 1] < d[l] {
                 l += 1;
             }
-            // parabolic interpolation around the minimum
-            let (a, b, c) = (d[l - 1], d[l], d[(l + 1).min(max_lag)]);
-            let den = a - 2.0 * b + c;
-            let off = if den.abs() > 1e-12 {
-                0.5 * (a - c) / den
-            } else {
-                0.0
-            };
-            return Some(rate / (l as f32 + off.clamp(-0.5, 0.5)));
+            return Some(l);
         }
     }
     None
@@ -704,12 +692,7 @@ impl PhaseCurve {
                         let v = if c == 0 { f.re } else { f.im };
                         *acc += v * w * scale;
                     }
-                    for k in 0..self.hop {
-                        self.outq[c].push_back(self.acc[c][k]);
-                    }
-                    self.acc[c].drain(..self.hop);
-                    self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
-                    self.inp[c].drain(..self.hop);
+                    self.shift_hop(c);
                 }
                 self.fr = fr;
             }
@@ -735,6 +718,17 @@ impl PhaseCurve {
 }
 
 impl PhaseCurve {
+    /// After a frame of channel `c`: one hop of finished sound goes to the output queue, and
+    /// the overlap-add and input buffers move on by a hop.
+    fn shift_hop(&mut self, c: usize) {
+        for k in 0..self.hop {
+            self.outq[c].push_back(self.acc[c][k]);
+        }
+        self.acc[c].drain(..self.hop);
+        self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
+        self.inp[c].drain(..self.hop);
+    }
+
     /// The input, output queue and overlap-add buffers of `nch` channels, at the size they
     /// reach while playing (ISSUES.md #417).
     fn fit_channels(&mut self, nch: usize) {
@@ -815,12 +809,7 @@ impl Processor for PhaseCurve {
                     for ((acc, f), w) in self.acc[c].iter_mut().zip(&fr).zip(&self.win).take(n) {
                         *acc += f.re * w / 1.5;
                     }
-                    for k in 0..self.hop {
-                        self.outq[c].push_back(self.acc[c][k]);
-                    }
-                    self.acc[c].drain(..self.hop);
-                    self.acc[c].extend(std::iter::repeat_n(0.0, self.hop));
-                    self.inp[c].drain(..self.hop);
+                    self.shift_hop(c);
                     self.fr = fr;
                 }
                 *x = self.outq[c].pop_front().unwrap_or(0.0);

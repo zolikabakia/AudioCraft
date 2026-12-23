@@ -1200,6 +1200,27 @@ pub fn playhead() -> Color32 {
     palette().playhead
 }
 
+/// The playhead: a line from `top` (the ruler's top) to `bottom` with a small triangle on the
+/// ruler, in both editors.
+pub fn paint_playhead(p: &egui::Painter, x: f32, top: f32, bottom: f32) {
+    p.line_segment([pos2(x, top), pos2(x, bottom)], Stroke::new(1.0, playhead()));
+    p.add(egui::Shape::convex_polygon(
+        vec![pos2(x - 6.0, top), pos2(x + 6.0, top), pos2(x, top + 8.0)],
+        playhead(),
+        Stroke::NONE,
+    ));
+}
+
+/// A marker's flag on the ruler (whose top is `top`) with its name beside it, in both editors.
+pub fn paint_marker_flag(p: &egui::Painter, x: f32, top: f32, name: &str) {
+    p.add(egui::Shape::convex_polygon(
+        vec![pos2(x, top + 11.0), pos2(x + 9.0, top + 16.0), pos2(x, top + 21.0)],
+        marker(),
+        Stroke::NONE,
+    ));
+    p.text(pos2(x + 10.0, top + 12.0), egui::Align2::LEFT_TOP, name, FontId::proportional(9.5), marker());
+}
+
 /// The colour of the snapping point line: the theme's contrast colour for the snapping
 /// indicator — a vivid red, light on dark themes and deep on light ones, so the vertical
 /// line a dragged edge is about to snap to stands out from the timeline in every theme.
@@ -1632,13 +1653,7 @@ pub fn setup(ctx: &egui::Context) {
     v.window_fill = menu_fill();
     // text boxes: AudioCraft's near-black wells, or the theme's field colour (also whenever
     // Brightness/Saturation are moved, so dark text never sits in a black box)
-    v.extreme_bg_color = if theme_kind() <= 1 && !adjusting() {
-        Color32::from_rgb(22, 22, 22)
-    } else if is_dark() {
-        lerp_color(control(), Color32::BLACK, 0.35)
-    } else {
-        lerp_color(control(), Color32::WHITE, 0.6)
-    };
+    v.extreme_bg_color = field_well();
     v.faint_bg_color = menu_fill();
     v.window_stroke = Stroke::new(1.0, menu_edge());
     v.window_corner_radius = CornerRadius::same(WINDOW_ROUND);
@@ -1702,7 +1717,7 @@ pub fn setup(ctx: &egui::Context) {
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = vec2(6.0, 4.0);
         s.spacing.button_padding = vec2(6.0, 2.0);
-        // menus keep a gutter at the left for check marks and radio dots (see `check_item`),
+        // menus keep a gutter at the left for check marks and radio dots (`cmenu::check`, `radio`),
         // so ticked and plain items line up in every menu
         s.spacing.menu_margin = egui::Margin {
             left: MENU_GUTTER as i8,

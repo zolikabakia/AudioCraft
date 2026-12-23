@@ -558,13 +558,9 @@ impl App {
                                 ui.end_row();
                                 for (i, r) in st.rows.iter_mut().enumerate() {
                                     crate::cw::label(ui, &r.name);
-                                    crate::cw::text_as(ui,
-                                            r.expected
-                                                .parent()
-                                                .map(|p| p.display().to_string())
-                                                .unwrap_or_default()
-                                        , crate::cw::Look::new().caption().muted())
-                                    .on_hover_text(r.expected.display().to_string());
+                                    let folder = r.expected.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                                    crate::cw::text_as(ui, folder, crate::cw::Look::new().caption().muted())
+                                        .on_hover_text(r.expected.display().to_string());
                                     let linked = !offline_ids.contains(&r.file_id) && (r.note == "Relinked" || all_found);
                                     if linked {
                                         use craft_ui::contract::Show as _;

@@ -336,26 +336,7 @@ mod tests {
     use crate::session::Clip;
 
     fn clip() -> Clip {
-        Clip {
-            id: 1,
-            file_id: 0,
-            name: "c".into(),
-            start: 0.0,
-            offset: 0.0,
-            len: 4.0,
-            gain_db: 0.0,
-            muted: false,
-            fade_in: 1.0,
-            fade_out: 0.0,
-            env: vec![(0.0, 0.0), (4.0, -12.0)],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-        }
+        Clip { name: "c".into(), fade_in: 1.0, env: vec![(0.0, 0.0), (4.0, -12.0)], auto_in: true, auto_out: true, ..Clip::test(1, 0, 0.0, 4.0) }
     }
 
     #[test]

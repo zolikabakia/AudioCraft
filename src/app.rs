@@ -2444,8 +2444,7 @@ impl App {
     fn load_session_media(&mut self, p: &std::path::Path, rate: u32) -> u64 {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         // the file on screen in the Waveform editor stays the current one: taken by the new
-        // media, the old session's file passed `release_session_media`'s check and was closed
-        // (REVIEW item 307)
+        // media, the old session's file was closed with it (REVIEW item 307)
         let shown = self.current;
         let id = self.add_file(name, Some(p.to_path_buf()), AudioData::new(rate.max(1), 1, 0), 32, true, "Importing...");
         if shown.is_some_and(|c| self.file(c).is_some()) {
@@ -3834,6 +3833,10 @@ impl App {
     }
 
     pub fn play(&mut self) {
+        // a new playback starts with no dropouts counted (the CPU readout stayed amber for the
+        // rest of the session after one; ISSUES #823)
+        self.engine.lock().late_blocks = 0;
+        self.extra.late_seen = 0;
         // Record was pressed first: Play starts the recording (see extras::toggle_record)
         if self.extra.record_ready && !self.is_recording() {
             self.extra.record_ready = false;
@@ -3955,23 +3958,24 @@ impl App {
         }
     }
 
-    /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
-    /// second (its queue full) is held at its last setting; the person is told once a playback
-    /// (ISSUES #802).
-    /// Blocks the track workers made late since the last look: said once in the console (the
-    /// CPU readout's hover keeps the count; ISSUES #807).
+    /// Blocks the track workers made late or silent this playback: said in the console once a
+    /// playback (under steady overload it was a line every frame); the CPU readout's tip keeps
+    /// the count (ISSUES #807, #823).
     fn watch_late_blocks(&mut self) {
         let late = self.engine.lock().late_blocks;
-        if late > self.extra.late_seen {
+        if late > self.extra.late_seen && self.extra.late_seen == 0 {
             crate::console::log(
                 crate::console::Level::Warn,
                 "playback",
-                &format!("{} late block(s): the tracks' work took longer than the audio buffer (a dropout)", late - self.extra.late_seen),
+                &format!("{late} late block(s): the tracks' work took longer than the audio buffer (a dropout; the CPU readout's tip keeps the count)"),
             );
-            self.extra.late_seen = late;
         }
+        self.extra.late_seen = late;
     }
 
+    /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
+    /// second (its queue full) is held at its last setting; the person is told once a playback
+    /// (ISSUES #802).
     fn watch_build_refusals(&mut self) {
         if self.extra.build_refusal_said || !crate::dsp::builds_refused_for().is_some_and(|d| d.as_secs_f64() >= 1.0) {
             return;

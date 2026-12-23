@@ -8,7 +8,7 @@ use crate::session::{Clip, Session, mixdown};
 use crate::tests::dc_file as dc;
 
 fn clip(len: f64) -> Clip {
-    Clip { id: 3, file_id: 1, name: "c".into(), start: 0.0, offset: 0.0, len, gain_db: 0.0, muted: false, fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0, fx: Default::default(), auto_in: true, auto_out: true, curves: Default::default() }
+    Clip { name: "c".into(), auto_in: true, auto_out: true, ..Clip::test(3, 1, 0.0, len) }
 }
 
 #[test]

@@ -9,6 +9,42 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.3 (2026-12-23)
+
+### Fixed
+Fix run, cycle 3 (ISSUES #820-#829, and the parts of #765, #781, #799, #803, #805, #807, #811,
+#814, #817 and #818 they finish), each with a test that fails without it.
+- **A failing track no longer freezes the app (#820):** a track whose effects or clips fail on
+  the live pool plays silent and the console says so once; the block, and the app, go on.
+- **A late track worker costs silent blocks, not a stalled output (#821):** the audio thread
+  waits for the workers only until the block's time is up; past that the block is silence and counted
+  as a dropout, and the next blocks stay silent until the workers finish. Changes from the
+  interface wait for them first.
+- **Adding a track while playing no longer drops blocks (#822):** the track pool no longer waits
+  for its workers to start.
+- **Dropouts (#823):** measured from the start of the audio callback; the count starts again with
+  each playback (the CPU readout no longer stays amber after one), and the console says it once
+  per playback.
+- **Rack Effect windows (#828):** a number typed into a field ("12" and Enter) is one Undo step,
+  made when the field is left.
+- **Apply Effects Rack (#829)** is one Undo step: one Undo gives the original audio with the
+  effect back in the rack, not the processed audio with the effect on it again.
+- **Allocation checks (#824):** a dropped pool's ending workers no longer count as audio workers.
+- Tests for #825, #826 and #827.
+
+### Changed
+- The stress run's B2 asks for blocks at a sound card's pace and tells the blocks the track
+  workers made late (silent), which would otherwise flatter its timing.
+- Cleanup with no change in behaviour or sound: the effects dropdowns through `cmenu::dropdown`,
+  the Telephone and Podcast Voice favourites from the rack's presets, the session's rate and
+  narrowest view, clip hit rectangles and pan text in the Multitrack view, one snap-target
+  function, the pitch and spectrogram colour ramps, the FFT size list, the sticky snap, the
+  Shift 8-direction lock (`keys::shift_snap`), the playhead and marker flags
+  (`theme::paint_playhead`, `paint_marker_flag`), the clip fade views and shading, the pitch
+  detectors' YIN pick and the phase shifter's hop, the spectral brush's falloff, the import and
+  relink workers' decode (`imports::prepare`), the console lock helper in more places, and the
+  tests' clip, frame and painted-text helpers.
+
 ## 0.38.2 (2026-12-22)
 
 ### Fixed

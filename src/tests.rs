@@ -206,46 +206,8 @@ fn session_mixdown() {
     let rate = 48000;
     let tone = Arc::new(dsp::gen_tone(rate, 2, 1.0, 220.0, Wave::Sine, -6.0));
     let mut s = Session::new("t", rate, 2);
-    s.tracks[0].clips.push(Clip {
-        id: 100,
-        file_id: 1,
-        name: "a".into(),
-        start: 0.5,
-        offset: 0.0,
-        len: 1.0,
-        gain_db: 0.0,
-        muted: false,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-        fade_in: 0.1,
-        fade_out: 0.1,
-    });
-    s.tracks[1].clips.push(Clip {
-        id: 101,
-        file_id: 1,
-        name: "b".into(),
-        start: 0.0,
-        offset: 0.25,
-        len: 0.5,
-        gain_db: -6.0,
-        muted: false,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-        fade_in: 0.0,
-        fade_out: 0.0,
-    });
+    s.tracks[0].clips.push(Clip { name: "a".into(), fade_in: 0.1, fade_out: 0.1, auto_in: true, auto_out: true, ..Clip::test(100, 1, 0.5, 1.0) });
+    s.tracks[1].clips.push(Clip { name: "b".into(), offset: 0.25, gain_db: -6.0, auto_in: true, auto_out: true, ..Clip::test(101, 1, 0.0, 0.5) });
     assert!((s.length() - 1.5).abs() < 1e-9);
     let t2 = tone.clone();
     let mix = s.snapshot(&move |_| Some(t2.clone()));
@@ -382,26 +344,7 @@ fn volume_automation_is_carried_into_playback_but_off_ignores_it() {
 #[test]
 fn razor_cut_adds_no_handles_on_a_flat_envelope() {
     let mut s = crate::session::Session::new("R", 48000, 1);
-    let mut c = crate::session::Clip {
-        id: 7,
-        file_id: 1,
-        name: "c".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 4.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![(0.0, -6.0), (1.0, 0.0), (3.5, 0.0)],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    };
+    let mut c = crate::session::Clip { name: "c".into(), env: vec![(0.0, -6.0), (1.0, 0.0), (3.5, 0.0)], auto_in: true, auto_out: true, ..crate::session::Clip::test(7, 1, 0.0, 4.0) };
     s.tracks[0].clips.push(c.clone());
     let right = s.split_clip(7, 2.0).unwrap();
     let r = s.clip_mut(right).unwrap();
@@ -673,26 +616,7 @@ fn clip_envelope_and_split() {
     assert!((env_db(&env, 0.5) + 10.0).abs() < 1e-4);
     assert_eq!(env_db(&env, 5.0), -20.0);
     let mut s = Session::new("t", 48000, 1);
-    s.tracks[0].clips.push(Clip {
-        id: 9,
-        file_id: 1,
-        name: "a".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 2.0,
-        gain_db: 0.0,
-        muted: false,
-        env: env.clone(),
-        fade_in: 0.0,
-        fade_out: 0.0,
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(Clip { name: "a".into(), env: env.clone(), auto_in: true, auto_out: true, ..Clip::test(9, 1, 0.0, 2.0) });
     let r = s.split_clip(9, 0.5).unwrap();
     let (t, c) = s.find_clip(r).unwrap();
     let right = &s.tracks[t].clips[c];
@@ -893,26 +817,7 @@ fn clip_pan_envelope_and_clip_effects_render() {
     let rate = 48000;
     let tone = Arc::new(dsp::gen_tone(rate, 2, 1.0, 300.0, Wave::Sine, -6.0));
     let mut s = Session::new("t", rate, 1);
-    s.tracks[0].clips.push(Clip {
-        id: 7,
-        file_id: 1,
-        name: "a".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 1.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![(0.0, -1.0)],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(Clip { name: "a".into(), pan_env: vec![(0.0, -1.0)], auto_in: true, auto_out: true, ..Clip::test(7, 1, 0.0, 1.0) });
     let t2 = tone.clone();
     let mix = s.snapshot(&move |_| Some(t2.clone()));
     let d = mixdown(&mix, rate, 0.0, 1.0);
@@ -1032,26 +937,7 @@ fn auto_crossfade_is_balanced_and_drag_overrides_it() {
         ch: vec![vec![0.5; rate as usize * 2]; 2],
     });
     let mut s = Session::new("x", rate, 1);
-    let mk = |id: u64, start: f64| Clip {
-        id,
-        file_id: 1,
-        name: "c".into(),
-        start,
-        offset: 0.0,
-        len: 2.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    };
+    let mk = |id: u64, start: f64| Clip { name: "c".into(), auto_in: true, auto_out: true, ..Clip::test(id, 1, start, 2.0) };
     s.tracks[0].clips = vec![mk(1, 0.0), mk(2, 1.0)];
     let eff = crate::session::effective_fades(&s.tracks[0]);
     assert!((eff[0].1 - 1.0).abs() < 1e-9 && (eff[1].0 - 1.0).abs() < 1e-9);
@@ -1128,26 +1014,7 @@ fn sesx_export_round_trips_effect_racks() {
     })];
     s.tracks[0].fx.pre_fader = false;
     s.tracks[0].fx.mix = 0.6;
-    s.tracks[0].clips.push(Clip {
-        id: 5,
-        file_id: 0,
-        name: "c".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 1.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![EffectSlot::new(Effect::StereoExpander { width: 2.0 })],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(Clip { name: "c".into(), rack: vec![EffectSlot::new(Effect::StereoExpander { width: 2.0 })], auto_in: true, auto_out: true, ..Clip::test(5, 0, 0.0, 1.0) });
     crate::sesx::export(&s, &["C:/a.wav".into()], &p).unwrap();
     let (r, _) = crate::sesx::import(&p).unwrap();
     assert_eq!(r.tracks[0].rack, s.tracks[0].rack);
@@ -1400,26 +1267,7 @@ fn master_automation_changes_within_one_block() {
 }
 
 fn dc_clip(id: u64, len: f64) -> Clip {
-    Clip {
-        id,
-        file_id: 1,
-        name: "dc".into(),
-        start: 0.0,
-        offset: 0.0,
-        len,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-    }
+    Clip { name: "dc".into(), auto_in: true, auto_out: true, ..Clip::test(id, 1, 0.0, len) }
 }
 
 /// Constant 0.5 audio at 48 kHz (shared with the automation tests).
@@ -2304,26 +2152,7 @@ fn fade_handle_up_down_bends_the_curve_and_playback_follows() {
     // a session clip with a bent fade-in plays the bent curve
     let d = Arc::new(dsp::gen_tone(48000, 1, 2.0, 100.0, Wave::Square, -6.0));
     let mut s = Session::new("S", 48000, 1);
-    s.tracks[0].clips.push(Clip {
-        id: 1,
-        file_id: 0,
-        name: "c".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 2.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 1.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: false,
-        auto_out: true,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(Clip { name: "c".into(), fade_in: 1.0, auto_out: true, ..Clip::test(1, 0, 0.0, 2.0) });
     let level_mid = |s: &Session| {
         let m = s.snapshot(&|_| Some(d.clone()));
         let out = mixdown(&m, 48000, 0.49, 0.51);
@@ -2543,26 +2372,7 @@ fn match_clip_loudness_evens_out_clip_levels() {
         ch: vec![vec![0.0; 48000]; 2],
     });
     for (fid, start) in [(1u64, 0.0), (2, 2.0), (3, 4.0), (99, 6.0)] {
-        s.tracks[0].clips.push(Clip {
-            id: fid + 100,
-            file_id: fid,
-            name: "c".into(),
-            start,
-            offset: 0.0,
-            len: 1.0,
-            gain_db: 0.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        });
+        s.tracks[0].clips.push(Clip { name: "c".into(), auto_in: true, auto_out: true, ..Clip::test(fid + 100, fid, start, 1.0) });
     }
     let src = |fid: u64| match fid {
         1 => Some(quiet.clone()),
@@ -2912,29 +2722,10 @@ fn print_effects_that_restart_when_automated() {
 #[test]
 fn snap_targets_follow_their_settings() {
     use crate::prefs::Prefs;
-    use crate::ui_multi::collect_snap_targets;
+    use crate::ui_multi::collect_snap_targets_except;
 
     let mut s = Session::new("T", 48000, 1);
-    s.tracks[0].clips.push(Clip {
-        id: 1,
-        file_id: 0,
-        name: "c".into(),
-        start: 1.25,
-        offset: 0.0,
-        len: 2.0,
-        gain_db: 0.0,
-        muted: false,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-        fade_in: 0.0,
-        fade_out: 0.0,
-    });
+    s.tracks[0].clips.push(Clip { name: "c".into(), auto_in: true, auto_out: true, ..Clip::test(1, 0, 1.25, 2.0) });
     s.markers.push(crate::session::Marker {
         name: "m".into(),
         time: 0.75,
@@ -2943,7 +2734,7 @@ fn snap_targets_follow_their_settings() {
     let view = (0.0, 30.0);
     // everything on: the session start, the playhead, the clip's edges, the marker and the
     // ruler's labelled marks are all targets (major step is 5 s at this zoom)
-    let pts = collect_snap_targets(&s, &Prefs::default(), 3.5, 30.0, 1000.0, view);
+    let pts = collect_snap_targets_except(&s, &Prefs::default(), 3.5, 30.0, 1000.0, view, None);
     assert!(pts.contains(&0.0), "session start missing");
     assert!(pts.contains(&3.5), "playhead missing");
     assert!(pts.contains(&1.25), "clip start missing");
@@ -2959,7 +2750,7 @@ fn snap_targets_follow_their_settings() {
         marker_snap: false,
         ..Default::default()
     };
-    let pts = collect_snap_targets(&s, &p, 3.5, 30.0, 1000.0, view);
+    let pts = collect_snap_targets_except(&s, &p, 3.5, 30.0, 1000.0, view, None);
     assert!(!pts.contains(&3.5), "playhead should be off");
     assert!(!pts.contains(&1.25), "clip start should be off");
     assert!(!pts.contains(&3.25), "clip end should be off");
@@ -2970,7 +2761,7 @@ fn snap_targets_follow_their_settings() {
     );
     p.snap_time_display = false;
     assert!(
-        collect_snap_targets(&s, &p, 3.5, 30.0, 1000.0, view).is_empty(),
+        collect_snap_targets_except(&s, &p, 3.5, 30.0, 1000.0, view, None).is_empty(),
         "every target off leaves nothing to snap to"
     );
     // with only the clip's ends on, ends are targets and starts are not
@@ -2982,7 +2773,7 @@ fn snap_targets_follow_their_settings() {
         marker_snap: false,
         ..Default::default()
     };
-    let pts = collect_snap_targets(&s, &p, 3.5, 30.0, 1000.0, view);
+    let pts = collect_snap_targets_except(&s, &p, 3.5, 30.0, 1000.0, view, None);
     assert!(pts.contains(&3.25) && !pts.contains(&1.25));
 }
 
@@ -3074,26 +2865,7 @@ fn delayed_track_effects_are_compensated_in_the_mix() {
     let file = std::sync::Arc::new(AudioData { rate: 48_000, ch: vec![src.clone(), src.clone()] });
     let look = |_: u64| Some(file.clone());
     let mut s = crate::session::Session::new("pdc", 48_000, 1);
-    s.tracks[0].clips.push(crate::session::Clip {
-        id: 1,
-        file_id: 7,
-        name: "n".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: 2.0,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: false,
-        auto_out: false,
-        curves: Default::default(),
-    });
+    s.tracks[0].clips.push(crate::session::Clip { name: "n".into(), ..crate::session::Clip::test(1, 7, 0.0, 2.0) });
     let dry = crate::session::mixdown(&s.snapshot(&look), 48_000, 0.5, 1.5);
     s.tracks[0].rack = vec![EffectSlot::new(plugin("craft:pitch_shifter"))];
     let wet = crate::session::mixdown(&s.snapshot(&look), 48_000, 0.5, 1.5);
@@ -3617,17 +3389,21 @@ fn several_long_rooms_spread_their_work_over_the_calls() {
         r.prepare(2);
     }
     let work = |rs: &[crate::fx2::Convolver]| -> usize { rs.iter().map(|r| r.tail_conv().map_or(0, |t| t.summed) + 4 * r.tail_ffts()).sum() };
+    let ffts = |rs: &[crate::fx2::Convolver]| -> usize { rs.iter().map(|r| r.tail_ffts()).sum() };
     let mut per_call = Vec::new();
+    let mut transforms = Vec::new();
     let mut outs: Vec<Vec<f32>> = vec![Vec::new(); rooms.len()];
     for k in 0..160 {
         let input: Vec<Vec<f32>> = (0..2).map(|c| (0..512).map(|i| (((k * 512 + i) as f32) * 0.013 + c as f32).sin() * 0.3).collect()).collect();
         let before = work(&rooms);
+        let t_before = ffts(&rooms);
         for (r, o) in rooms.iter_mut().zip(outs.iter_mut()) {
             let mut b = input.clone();
             r.process(&mut b);
             o.extend_from_slice(&b[0]);
         }
         per_call.push(work(&rooms) - before);
+        transforms.push(ffts(&rooms) - t_before);
     }
     // from the first filled tail block on
     let steady = &per_call[32..];
@@ -3635,5 +3411,9 @@ fn several_long_rooms_spread_their_work_over_the_calls() {
     let most = *steady.iter().max().unwrap_or(&0) as f64;
     assert!(mean > 0.0, "(the tails worked)");
     assert!(most <= 2.0 * mean, "the most work in one call is {most} against a mean of {mean:.1}");
+    // the transforms on their own (ISSUES #827): made at block fill, all 14 forward ones landed
+    // in one call, which the total above hid
+    let most_t = transforms.iter().max().copied().unwrap_or(0);
+    assert!(most_t <= 4, "at most 4 transforms in one call, not {most_t}");
     assert!(outs.iter().all(|o| o.iter().zip(&outs[0]).all(|(a, b)| a.to_bits() == b.to_bits())), "every instance sounds the same");
 }

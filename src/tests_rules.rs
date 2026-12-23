@@ -699,11 +699,7 @@ fn relink_never_starts_on_a_server_the_session_names() {
         s.path = Some(PathBuf::from(session));
         h.app.session = Some(s);
         let id = h.app.add_offline(PathBuf::from(media), 48000);
-        let clip = crate::session::Clip {
-            id: 5, file_id: id, name: "kick".into(), start: 0.0, offset: 0.0, len: 0.1, gain_db: 0.0, muted: false,
-            fade_in: 0.0, fade_out: 0.0, env: vec![], pan_env: vec![], rack: vec![], speed: 1.0,
-            fx: Default::default(), auto_in: false, auto_out: false, curves: Default::default(),
-        };
+        let clip = crate::session::Clip { name: "kick".into(), ..crate::session::Clip::test(5, id, 0.0, 0.1) };
         h.app.session.as_mut().unwrap().tracks[0].clips.push(clip);
         h.app.open_relink("");
         h.app.relink.as_ref().map(|r| r.folder.clone()).unwrap_or_default()
@@ -834,6 +830,28 @@ fn relink_reads_on_a_worker_and_swaps_in_when_it_arrives() {
     wait_relinks(&mut h);
     assert!(!h.app.offline.contains_key(&fid));
     assert!(same_file(h.app.file(fid).unwrap().path.as_ref().unwrap(), &moved));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #826 (#818 at the relink): with overviews not saved, a relink reads the file for its
+/// decode only: no stamp of it is taken.
+#[test]
+fn a_relink_reads_no_stamp_when_overviews_are_not_saved() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None));
+        }
+    }
+    let _restore = Restore;
+    crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(false)));
+    let (mut h, fid, d) = offline_session("relinkstamp");
+    let moved = d.join("moved.wav");
+    let before = crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst);
+    h.app.relink_file(fid, &moved, true).unwrap();
+    wait_relinks(&mut h);
+    assert!(!h.app.offline.contains_key(&fid), "(relinked)");
+    assert_eq!(crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst), before, "no stamp read");
     let _ = std::fs::remove_dir_all(&d);
 }
 

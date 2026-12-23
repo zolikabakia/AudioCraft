@@ -362,13 +362,7 @@ pub fn phase_curve_editor(
         && let (Some(i), Some(q0)) = (drag, resp.interact_pointer_pos())
             && i < points.len() {
                 // Shift locks the point to the main 8 directions, like clips and keyframes
-                let q = if ui.input(|i| i.modifiers.shift) {
-                    ui.input(|i| i.pointer.press_origin())
-                        .map(|o| crate::keys::snap_dir8(o, q0))
-                        .unwrap_or(q0)
-                } else {
-                    q0
-                };
+                let q = crate::keys::shift_snap(ui, q0);
                 let last = points.len() - 1;
                 // the end points stay at the ends; the others move between their neighbours
                 let f = if i == 0 {
@@ -566,13 +560,7 @@ pub fn parametric(
         && let (Some(i), Some(q0)) = (dragging, resp.interact_pointer_pos())
             && let Some(b) = bands.get_mut(i) {
                 // Shift locks the band handle to the main 8 directions, like keyframes
-                let q = if ui.input(|i| i.modifiers.shift) {
-                    ui.input(|i| i.pointer.press_origin())
-                        .map(|o| crate::keys::snap_dir8(o, q0))
-                        .unwrap_or(q0)
-                } else {
-                    q0
-                };
+                let q = crate::keys::shift_snap(ui, q0);
                 // `fit`: at a very low rate the two ends cross, where `clamp` panics (128)
                 b.freq = crate::audio::fit(ax.f(q.x), 10.0, rate * 0.49).round();
                 if b.kind.uses_gain() {

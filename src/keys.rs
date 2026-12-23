@@ -41,6 +41,15 @@ pub fn snap_dir8(origin: Pos2, p: Pos2) -> Pos2 {
     origin + vec2(c, s) * along
 }
 
+/// `p` locked to the main 8 directions from where the drag began while Shift is held (a
+/// clip, keyframe or handle grabbed with Shift moves along one straight line only), else `p`.
+pub fn shift_snap(ui: &egui::Ui, p: Pos2) -> Pos2 {
+    if !ui.input(|i| i.modifiers.shift) {
+        return p;
+    }
+    ui.input(|i| i.pointer.press_origin()).map(|o| snap_dir8(o, p)).unwrap_or(p)
+}
+
 /// Which envelope a keyframe belongs to (clips and tracks by id, so it survives reordering).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnvTarget {

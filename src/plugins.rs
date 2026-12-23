@@ -52,9 +52,7 @@ pub fn configure() {
         // the folders the person added in the Plug-in Manager: searched by the next scan, not
         // scanned now (the first plug-in used would otherwise load every VST3; REVIEW item 129);
         // the app's own copy of the preferences when it gave one
-        let wanted = wanted_folders()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let wanted = crate::console::lock(wanted_folders())
             .clone();
         register_folders(&wanted.unwrap_or_else(|| crate::prefs::load().vst_scan_folders));
     });
@@ -69,17 +67,13 @@ fn wanted_folders() -> &'static std::sync::Mutex<Option<Vec<PathBuf>>> {
 /// The app's preferences hold these user-added VST3 folders (used when hosting starts; changes
 /// while it runs go through `set_scan_folds`).
 pub fn set_wanted_folders(dirs: &[PathBuf]) {
-    *wanted_folders()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(dirs.to_vec());
+    *crate::console::lock(wanted_folders()) = Some(dirs.to_vec());
 }
 
 /// Make `dirs` the user-added VST3 folders without scanning anything: the next scan (the
 /// Plug-in Manager's Scan or Rescan) searches them.
 pub fn register_folders(dirs: &[PathBuf]) {
-    let mut g = user_folders()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut g = crate::console::lock(user_folders());
     g.0 = dirs.to_vec();
     g.1.retain(|d| !dirs.contains(d));
     drop(g);
@@ -113,9 +107,7 @@ pub fn set_scan_folds(dirs: &[PathBuf]) {
         // the search policy (and the folders in effect) first
         configure();
     }
-    let mut g = user_folders()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut g = crate::console::lock(user_folders());
     let (added, removed) = folder_changes(&g.0, dirs);
     if added.is_empty() && removed.is_empty() {
         return;
@@ -140,9 +132,7 @@ pub fn set_scan_folds(dirs: &[PathBuf]) {
 fn vst3_folders_in_use() -> Vec<PathBuf> {
     let mut v = search_override().unwrap_or_else(soundcraft_vst3_host::scan::default_search_paths);
     v.extend(
-        user_folders()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::console::lock(user_folders())
             .0
             .iter()
             .cloned(),
@@ -175,9 +165,7 @@ pub(crate) fn may_load_listed(path: &std::path::Path, folders: &[PathBuf]) -> bo
 
 /// Whether a VST3 bundle lives in a folder the person removed during this run.
 fn in_removed_folder(path: &std::path::Path) -> bool {
-    let g = user_folders()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let g = crate::console::lock(user_folders());
     g.1.iter().any(|d| path.starts_with(d)) && !g.0.iter().any(|d| path.starts_with(d))
 }
 

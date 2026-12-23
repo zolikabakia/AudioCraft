@@ -248,18 +248,8 @@ pub fn note_label(m: i32) -> String {
     }
 }
 
-/// The Spectral Pitch Display's colours: dark plum, maroon, red, orange, then a pale gold for
-/// the loudest harmonics.
-fn pitch_color(v: f32) -> Color32 {
-    let stops: [(f32, [f32; 3]); 7] = [
-        (0.0, [12.0, 4.0, 18.0]),
-        (0.22, [52.0, 10.0, 40.0]),
-        (0.42, [112.0, 18.0, 36.0]),
-        (0.6, [175.0, 48.0, 22.0]),
-        (0.76, [212.0, 112.0, 26.0]),
-        (0.9, [196.0, 170.0, 70.0]),
-        (1.0, [240.0, 228.0, 150.0]),
-    ];
+/// The colour at `v` (0..1) along `stops` (place, RGB), blended between the two around it.
+fn gradient(stops: &[(f32, [f32; 3])], v: f32) -> Color32 {
     let v = v.clamp(0.0, 1.0);
     for w in stops.windows(2) {
         let (a, ca) = w[0];
@@ -274,6 +264,21 @@ fn pitch_color(v: f32) -> Color32 {
         }
     }
     Color32::WHITE
+}
+
+/// The Spectral Pitch Display's colours: dark plum, maroon, red, orange, then a pale gold for
+/// the loudest harmonics.
+fn pitch_color(v: f32) -> Color32 {
+    let stops: [(f32, [f32; 3]); 7] = [
+        (0.0, [12.0, 4.0, 18.0]),
+        (0.22, [52.0, 10.0, 40.0]),
+        (0.42, [112.0, 18.0, 36.0]),
+        (0.6, [175.0, 48.0, 22.0]),
+        (0.76, [212.0, 112.0, 26.0]),
+        (0.9, [196.0, 170.0, 70.0]),
+        (1.0, [240.0, 228.0, 150.0]),
+    ];
+    gradient(&stops, v)
 }
 
 /// Spectrogram pictures worked out on a background thread, so zooming and scrolling stay
@@ -444,20 +449,7 @@ fn spectro_color(v: f32) -> Color32 {
         (0.9, [255.0, 230.0, 90.0]),
         (1.0, [255.0, 255.0, 240.0]),
     ];
-    let v = v.clamp(0.0, 1.0);
-    for w in stops.windows(2) {
-        let (a, ca) = w[0];
-        let (b, cb) = w[1];
-        if v <= b {
-            let t = (v - a) / (b - a);
-            return Color32::from_rgb(
-                (ca[0] + (cb[0] - ca[0]) * t) as u8,
-                (ca[1] + (cb[1] - ca[1]) * t) as u8,
-                (ca[2] + (cb[2] - ca[2]) * t) as u8,
-            );
-        }
-    }
-    Color32::WHITE
+    gradient(&stops, v)
 }
 
 /// A spectrogram picture of channel `ch` (None: all channels mixed) over the view, `w` x `h`
@@ -877,23 +869,7 @@ impl App {
             if x < ruler.left() - 50.0 || x > ruler.right() {
                 continue;
             }
-            let flag = Rect::from_min_size(pos2(x, ruler.top() + 11.0), vec2(9.0, 10.0));
-            p.add(egui::Shape::convex_polygon(
-                vec![
-                    flag.left_top(),
-                    flag.right_top() + vec2(0.0, 5.0),
-                    flag.left_bottom(),
-                ],
-                theme::marker(),
-                Stroke::NONE,
-            ));
-            p.text(
-                pos2(x + 10.0, ruler.top() + 12.0),
-                egui::Align2::LEFT_TOP,
-                &m.name,
-                FontId::proportional(9.5),
-                theme::marker(),
-            );
+            theme::paint_marker_flag(&p, x, ruler.top(), &m.name);
             if m.duration > 0.0 {
                 let x2 = x_of(m.time + m.duration);
                 p.line_segment(
@@ -2288,13 +2264,7 @@ impl App {
                 && let Some(pp) = ui.ctx().pointer_latest_pos() {
                     // Shift locks the fade handle to the main 8 directions: mostly inward
                     // changes only the length, mostly up/down only the curve
-                    let pp = if ui.input(|i| i.modifiers.shift) {
-                        ui.input(|i| i.pointer.press_origin())
-                            .map(|o| crate::keys::snap_dir8(o, pp))
-                            .unwrap_or(pp)
-                    } else {
-                        pp
-                    };
+                    let pp = crate::keys::shift_snap(ui, pp);
                     let t = t_of(pp.x).clamp(0.0, dur);
                     self.drag_state.fade_len = if is_in { t } else { dur - t };
                     let dy = pp.y - self.drag_state.fade_grab_y;
@@ -2393,19 +2363,7 @@ impl App {
         // playhead
         let px = x_of(cursor);
         if px >= lanes_all.left() - 1.0 && px <= lanes_all.right() + 1.0 {
-            p.line_segment(
-                [pos2(px, ruler.top()), pos2(px, lanes_all.bottom())],
-                Stroke::new(1.0, theme::playhead()),
-            );
-            p.add(egui::Shape::convex_polygon(
-                vec![
-                    pos2(px - 6.0, ruler.top()),
-                    pos2(px + 6.0, ruler.top()),
-                    pos2(px, ruler.top() + 8.0),
-                ],
-                theme::playhead(),
-                Stroke::NONE,
-            ));
+            theme::paint_playhead(&p, px, ruler.top(), lanes_all.bottom());
         }
         // selection time tooltip
         if let (WaveDrag::Select { .. }, Some((a, b))) = (self.drag_state.drag, selection) {

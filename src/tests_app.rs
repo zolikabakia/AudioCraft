@@ -31,6 +31,22 @@ impl egui::DroppedFile for TestDroppedFile {
     }
 }
 
+/// The texts among `shapes` (walking nested shape lists), with where each sits.
+pub fn shape_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
+    let mut texts = Vec::new();
+    for cs in shapes {
+        let mut stack = vec![cs.shape.clone()];
+        while let Some(s) = stack.pop() {
+            match s {
+                egui::Shape::Vec(v) => stack.extend(v),
+                egui::Shape::Text(t) => texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                _ => {}
+            }
+        }
+    }
+    texts
+}
+
 impl Harness {
     pub fn new(demo: bool, multi: bool) -> Harness {
         let ctx = egui::Context::default();
@@ -95,6 +111,20 @@ impl Harness {
 
     pub fn frames(&mut self, n: usize) {
         self.frames_with(n, vec![]);
+    }
+
+    /// One frame of `raw` without the raw-input hook (as the tests that read what was painted
+    /// ran it); its output, the GPU uploads left as they are.
+    pub fn pass_no_hook(&mut self, raw: egui::RawInput) -> egui::FullOutput {
+        let (app, frame) = (&mut self.app, &mut self.frame);
+        self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame))
+    }
+
+    /// Every text painted in a plain frame (see `pass_no_hook`), with where it sits.
+    pub fn painted_texts(&mut self) -> Vec<(String, Rect)> {
+        let raw = self.raw();
+        let out = self.pass_no_hook(raw);
+        shape_texts(&out.shapes)
     }
 
     /// One frame with `events`; the reasons its passes asked egui to run them again (empty when
@@ -4572,17 +4602,7 @@ fn the_egui_warning_finder_sees_an_id_clash() {
             ui.interact(Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(50.0, 20.0)), id, egui::Sense::click());
             ui.interact(Rect::from_min_size(egui::pos2(10.0, 200.0), vec2(50.0, 20.0)), id, egui::Sense::click());
         });
-        fn texts(s: &egui::Shape, into: &mut Vec<String>) {
-            match s {
-                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
-                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
-                _ => {}
-            }
-        }
-        let mut all = Vec::new();
-        for c in &out.shapes {
-            texts(&c.shape, &mut all);
-        }
+        let all: Vec<String> = shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
         out.textures_delta.clear();
         found |= all.iter().any(|t| t.contains("use of") && t.contains(" ID "));
     }
@@ -5926,26 +5946,7 @@ fn clip_preferences_shape_fades_and_overlaps() {
     // overlaps
     let mut s = crate::session::Session::new("t", 48000, 0);
     s.add_track(true);
-    let mk = |id: u64, start: f64, len: f64| crate::session::Clip {
-        id,
-        file_id: 1,
-        name: String::new(),
-        start,
-        offset: 0.0,
-        len,
-        gain_db: 0.0,
-        muted: false,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: true,
-        auto_out: true,
-        curves: Default::default(),
-        fade_in: 0.0,
-        fade_out: 0.0,
-    };
+    let mk = |id: u64, start: f64, len: f64| crate::session::Clip { auto_in: true, auto_out: true, ..crate::session::Clip::test(id, 1, start, len) };
     s.tracks[0].clips = vec![mk(1, 0.0, 4.0), mk(2, 1.0, 1.0)];
     p.play_overlap = false;
     crate::prefs::set_live(&p);
@@ -7534,8 +7535,7 @@ fn dialog_labels_are_not_covered_by_their_fields() {
     });
     h.frames(20);
     let raw = h.raw();
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let out = h.pass_no_hook(raw);
     let mut at = std::collections::HashMap::new();
     for cs in &out.shapes {
         let mut stack = vec![cs.shape.clone()];
@@ -7576,20 +7576,7 @@ fn new_session_dialog_lines_up_and_escape_cancels() {
     h.frames(2);
     h.app.dialog = Some(crate::dialogs::new_session_dialog(48000));
     h.frames(20);
-    let raw = h.raw();
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-    let mut texts: Vec<(String, Rect)> = Vec::new();
-    for cs in &out.shapes {
-        let mut stack = vec![cs.shape.clone()];
-        while let Some(s) = stack.pop() {
-            match s {
-                egui::Shape::Vec(v) => stack.extend(v),
-                egui::Shape::Text(t) => texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
-                _ => {}
-            }
-        }
-    }
+    let texts = h.painted_texts();
     // a label (with or without its colon) and the value drawn on its row, right of it: the
     // panels behind the dialog may show the same words elsewhere
     let row = |label: &str, value: &str| -> Option<(Rect, Rect)> {
@@ -7716,8 +7703,7 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
         h.app.dialog = Some(dlg);
         h.frames(6);
         let raw = h.raw();
-        let (app, frame) = (&mut h.app, &mut h.frame);
-        let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+        let out = h.pass_no_hook(raw);
         let mut found = false;
         for cs in &out.shapes {
             let mut stack = vec![cs.shape.clone()];
@@ -7754,19 +7740,8 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
 fn effects_rack_shows_its_craft_controls() {
     let texts = |h: &mut Harness| -> Vec<String> {
         let raw = h.raw();
-        let (app, frame) = (&mut h.app, &mut h.frame);
-        let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-        let mut found = Vec::new();
-        for cs in &out.shapes {
-            let mut stack = vec![cs.shape.clone()];
-            while let Some(s) = stack.pop() {
-                match s {
-                    egui::Shape::Vec(v) => stack.extend(v),
-                    egui::Shape::Text(t) => found.push(t.galley.text().to_string()),
-                    _ => {}
-                }
-            }
-        }
+        let out = h.pass_no_hook(raw);
+        let found: Vec<String> = crate::tests_app::shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
         found
     };
     let mut h = Harness::new(true, true);
@@ -7826,19 +7801,8 @@ fn every_preferences_page_draws_and_changes_nothing() {
         let before = h.app.prefs_edit.as_ref().map(|e| e.0.clone());
         h.frames(3);
         let raw = h.raw();
-        let (app, frame) = (&mut h.app, &mut h.frame);
-        let out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
-        let mut texts = Vec::new();
-        for cs in &out.shapes {
-            let mut stack = vec![cs.shape.clone()];
-            while let Some(s) = stack.pop() {
-                match s {
-                    egui::Shape::Vec(v) => stack.extend(v),
-                    egui::Shape::Text(t) => texts.push(t.galley.text().to_string()),
-                    _ => {}
-                }
-            }
-        }
+        let out = h.pass_no_hook(raw);
+        let texts: Vec<String> = crate::tests_app::shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
         for want in [cat as &str, "Reset Preferences", "OK", "Cancel"] {
             assert!(texts.iter().any(|t| t == want), "{cat}: the page shows {want:?}");
         }
@@ -7932,17 +7896,9 @@ fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
         ..Default::default()
     };
     let out = h.pass(raw);
-    fn texts(s: &egui::Shape, into: &mut Vec<String>) {
-        match s {
-            egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
-            _ => {}
-        }
-    }
-    let mut all = Vec::new();
+    let all: Vec<String> = shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
     let mut moved = 0;
     for c in &out.shapes {
-        texts(&c.shape, &mut all);
         // "a widget's rect changed id between passes": a red frame over everything
         if c.clip_rect == Rect::EVERYTHING
             && let egui::Shape::Rect(r) = &c.shape
@@ -8834,20 +8790,9 @@ fn the_workspace_bar_has_no_app_name() {
     let mut h = Harness::new(true, false);
     h.frames(2);
     let raw = h.raw();
-    let (app, frame) = (&mut h.app, &mut h.frame);
-    let mut out = h.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+    let mut out = h.pass_no_hook(raw);
     out.textures_delta.clear();
-    let mut found = false;
-    for cs in &out.shapes {
-        let mut stack = vec![cs.shape.clone()];
-        while let Some(sh) = stack.pop() {
-            match sh {
-                egui::Shape::Vec(v) => stack.extend(v),
-                egui::Shape::Text(t) => found |= t.galley.text() == "AudioCraft",
-                _ => {}
-            }
-        }
-    }
+    let found = crate::tests_app::shape_texts(&out.shapes).iter().any(|t| t.0 == "AudioCraft");
     assert!(!found, "no \"AudioCraft\" label in the toolbar");
 }
 

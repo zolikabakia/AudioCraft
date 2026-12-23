@@ -40,10 +40,7 @@ impl Fft {
         if buf.len() < n {
             return;
         }
-        let mut guard = match self.scratch.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut guard = crate::console::lock(&self.scratch);
         let (re, im) = &mut *guard;
         for (i, c) in buf[..n].iter().enumerate() {
             re[i] = c.re;

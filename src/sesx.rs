@@ -1294,46 +1294,8 @@ mod tests {
             time: 1.0,
             duration: 0.0,
         });
-        s.tracks[0].clips.push(Clip {
-            id: 1,
-            file_id: 0,
-            name: "Vox <1>".into(),
-            start: 2.0,
-            offset: 0.5,
-            len: 3.0,
-            gain_db: 0.0,
-            muted: false,
-            fade_in: 0.25,
-            fade_out: 0.5,
-            env: vec![(0.0, 0.0), (1.5, -12.0)],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-        });
-        s.tracks[1].clips.push(Clip {
-            id: 2,
-            file_id: 1,
-            name: "Beat".into(),
-            start: 0.0,
-            offset: 0.0,
-            len: 4.0,
-            gain_db: -3.0,
-            muted: false,
-            fade_in: 0.0,
-            fade_out: 0.0,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-        });
+        s.tracks[0].clips.push(Clip { name: "Vox <1>".into(), offset: 0.5, fade_in: 0.25, fade_out: 0.5, env: vec![(0.0, 0.0), (1.5, -12.0)], auto_in: true, auto_out: true, ..Clip::test(1, 0, 2.0, 3.0) });
+        s.tracks[1].clips.push(Clip { name: "Beat".into(), gain_db: -3.0, auto_in: true, auto_out: true, ..Clip::test(2, 1, 0.0, 4.0) });
         let p = dir.join("t.sesx");
         export(&s, &["C:/a/vox.wav".into(), "C:/a/beat.wav".into()], &p).unwrap();
         let (r, files) = import(&p).unwrap();

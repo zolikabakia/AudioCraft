@@ -470,14 +470,30 @@ impl eframe::App for App {
         }
         self.session_hist_catch_up(down);
         // the Waveform editor's markers in its file's undo history (REVIEW item 138)
+        // the rack's step: a change made by typing into a focused field (a number typed key by
+        // key) waits until the focus leaves that field, so "12" is one step, not "1" then "12"
+        // (ISSUES #828); any other change waits for the pointer only (the Rack Effect window
+        // holds the keyboard focus while open, and its slider edits waited for Undo; #811)
+        let focused = ctx.memory(|m| m.focused());
+        let keys = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
+        let pointer = ctx.input(|i| i.pointer.any_down());
+        let waiting = self.extra.rack_typed;
+        let left_field = waiting.is_some_and(|f| Some(f) != focused || !typing);
+        let mut next = None;
         if self.mode == Mode::Waveform
             && let Some(f) = self.cur_mut()
         {
             f.marker_catch_up(down);
-            // the rack's step waits for the pointer only: the Rack Effect window holds the
-            // keyboard focus while open, and its edits waited for Undo (ISSUES #811)
-            f.rack_catch_up(ctx.input(|i| i.pointer.any_down()));
+            // (keys typed into a focused field: the field may write the rack later in the frame,
+            // as the Rack Effect window draws after this)
+            let typed = typing && keys;
+            let by_keys = (typed || waiting.is_some()) && !left_field;
+            f.rack_catch_up(pointer || by_keys);
+            if by_keys && !pointer {
+                next = focused;
+            }
         }
+        self.extra.rack_typed = next;
         self.close_guard(&ctx);
         self.dialogs(&ctx);
         self.continue_save_all();

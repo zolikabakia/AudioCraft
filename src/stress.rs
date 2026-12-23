@@ -967,29 +967,43 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
         let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
         let mut ns = Vec::with_capacity(blocks);
         let (mut allocs, mut bad) = (0usize, 0usize);
-        // the pool's workers render tracks for this thread: their allocations count too, from
-        // the same block on (ISSUES #806)
-        let mut workers_from = crate::alloc_count::audio_workers();
+        // the first blocks make buffers and take the builder's first answers: counted from
+        // the next on; the pool's workers render tracks for this thread, and their allocations
+        // count too, from the same block (ISSUES #806)
+        const WARM_BLOCKS: usize = 9;
+        let mut workers_from = 0;
+        // blocks are asked for at the device's pace (block `k` at `k` block times from the
+        // start, at once when behind), as a sound card asks: back to back, a late block's
+        // workers would still be busy for the next several, which a device leaves time for
+        let block = Duration::from_secs_f64(frames as f64 / rate as f64);
+        let run_start = Instant::now();
         for k in 0..blocks {
-            if k == 9 {
+            if k == WARM_BLOCKS {
                 workers_from = crate::alloc_count::audio_workers();
+            }
+            let due = run_start + block * k as u32;
+            while Instant::now() < due {
+                std::hint::spin_loop();
             }
             let t0 = k as f64 * frames as f64 / rate as f64;
             let started = Instant::now();
             let ((), a) = crate::alloc_count::count(|| crate::session::render_mix(&mix, &mut cache, rate, t0, frames, &mut out, &mut tmp, &mut peaks));
             ns.push(started.elapsed().as_nanos().min(u32::MAX as u128) as u32);
-            if k > 8 {
+            if k >= WARM_BLOCKS {
                 allocs += a;
             }
             bad += out.iter().flatten().filter(|v| !v.is_finite()).count();
         }
-        // over the same blocks as this thread's (none in a run of nine blocks or fewer)
-        if blocks > 9 {
+        // over the same blocks as this thread's (none in a run that short)
+        if blocks > WARM_BLOCKS {
             allocs += crate::alloc_count::audio_workers().saturating_sub(workers_from);
         }
-        (ns, allocs, bad)
+        // blocks the track workers made late: each came back silent, at once (ISSUES #821), so
+        // it costs this thread nothing and would flatter the timing if it were not told
+        let late = cache.take_late();
+        (ns, allocs, bad, late)
     });
-    let Ok(Ok((mut ns, allocs, bad))) = handle.map(|h| h.join()) else {
+    let Ok(Ok((mut ns, allocs, bad, late))) = handle.map(|h| h.join()) else {
         return vec![row("B", "B2 session", Verdict::Problem, "the render thread failed")];
     };
     let block = Duration::from_secs_f64(frames as f64 / sc.rate as f64);
@@ -1000,7 +1014,7 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
         format!("B2 {} tracks × {} effects at {} kHz, lanes moving, {frames}-frame blocks", sc.tracks, sc.chain, sc.rate / 1000),
         if t.mean_us > t.deadline_us || bad > 0 || allocs > 0 { Verdict::Problem } else { Verdict::Ok },
         format!(
-            "{}; real-time headroom {:.2}x (about {:.0} such tracks would fit); {allocs} allocations on the audio thread and its track workers; {bad} NaN/inf samples out",
+            "{}; {late} blocks silent (the track workers late: a dropout); real-time headroom {:.2}x (about {:.0} such tracks would fit); {allocs} allocations on the audio thread and its track workers; {bad} NaN/inf samples out",
             t.text(),
             t.deadline_us / t.mean_us.max(1e-9),
             fits
@@ -1943,7 +1957,7 @@ mod tests {
     /// at either end (#801's sample-to-sample measure could not tell a jump from the chorus's and
     /// flanger's own sweep).
     #[test]
-    fn issue810_a_jumping_depth_level_or_predelay_glides() {
+    fn issue810_a_jumping_depth_or_level_glides() {
         crate::engine::flush_denormals_to_zero();
         let bend = |out: &[Vec<f32>]| {
             let peak = out.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-6);

@@ -2502,38 +2502,9 @@ pub(crate) fn apply_step(d: &mut AudioData, step: &str) -> Result<(), String> {
                 gain_db: 0.0,
             })],
         ),
-        "favorite.telephone" => dsp::apply_chain(
-            d,
-            0,
-            n,
-            &[EffectSlot::new(Effect::ParametricEq {
-                bands: crate::panels::eq_preset(3).unwrap_or_default(),
-                master_db: 0.0,
-            })],
-        ),
-        "favorite.podcast_voice" => dsp::apply_chain(
-            d,
-            0,
-            n,
-            &[
-                EffectSlot::new(Effect::ParametricEq {
-                    bands: crate::panels::eq_preset(0).unwrap_or_default(),
-                    master_db: 0.0,
-                }),
-                EffectSlot::new(Effect::Compressor {
-                    threshold: -22.0,
-                    ratio: 3.0,
-                    attack_ms: 5.0,
-                    release_ms: 120.0,
-                    makeup: 4.0,
-                }),
-                EffectSlot::new(Effect::HardLimiter {
-                    ceiling_db: -1.0,
-                    input_boost: 0.0,
-                    release_ms: 50.0,
-                }),
-            ],
-        ),
+        // the Effects Rack's presets of the same names
+        "favorite.telephone" => dsp::apply_chain(d, 0, n, &crate::rack::preset("Telephone")),
+        "favorite.podcast_voice" => dsp::apply_chain(d, 0, n, &crate::rack::preset("Podcast Voice")),
         "favorite.light_reverb" => dsp::apply_chain(
             d,
             0,

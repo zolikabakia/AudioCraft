@@ -1119,7 +1119,7 @@ impl App {
 
     fn mcp_log(&mut self, s: String) {
         crate::console::log(crate::console::Level::Info, "assistant", &s);
-        let t = chrono_like_now();
+        let t = utc_clock_now();
         self.mcp.log.push_back(format!("{t}  {s}"));
         while self.mcp.log.len() > 200 {
             self.mcp.log.pop_front();
@@ -3050,7 +3050,7 @@ fn shown_value(v: &Value) -> String {
 }
 
 /// hh:mm:ss UTC now (for the activity log): the console's clock.
-fn chrono_like_now() -> String {
+fn utc_clock_now() -> String {
     format!("{} UTC", crate::console::clock(crate::console::now_secs()))
 }
 
