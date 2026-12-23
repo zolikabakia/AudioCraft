@@ -1804,6 +1804,13 @@ mod tests {
         d
     }
 
+    /// The built-in effect `name` and the range of its setting `path`.
+    fn effect_and_range(name: &str, path: &str) -> (Effect, f32, f32) {
+        let e = builtin_effects().into_iter().find(|e| e.name() == name).unwrap_or_else(|| panic!("{name}"));
+        let (_, _, _, lo, hi) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+        (e, lo, hi)
+    }
+
     /// The code names each sample exactly, and a sample out of place is told apart.
     #[test]
     fn the_coded_signal_finds_every_kind_of_fault() {
@@ -1893,8 +1900,7 @@ mod tests {
         ];
         let mut bad = Vec::new();
         for (name, path) in cases {
-            let e = builtin_effects().into_iter().find(|e| e.name() == name).unwrap_or_else(|| panic!("{name}"));
-            let (_, _, _, lo, hi) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+            let (e, lo, hi) = effect_and_range(name, path);
             let held = [lo, hi].iter().map(|v| rel_step(&auto_render(&e, path, lo, hi, Move::Hold(*v), 48_000, 0.6).out).1).fold(0.01f32, f32::max);
             let (step, rel) = rel_step(&auto_render(&e, path, lo, hi, Move::Smooth, 48_000, 0.6).out);
             if step > 0.05 && rel > 3.0 * held {
@@ -1924,8 +1930,7 @@ mod tests {
         ];
         let mut bad = Vec::new();
         for (name, path) in cases {
-            let e = builtin_effects().into_iter().find(|e| e.name() == name).unwrap_or_else(|| panic!("{name}"));
-            let (_, _, _, lo, hi) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+            let (e, lo, hi) = effect_and_range(name, path);
             let held = [lo, hi].iter().map(|v| bend(&auto_render(&e, path, lo, hi, Move::Hold(*v), 48_000, 0.6).out)).fold(1e-4f32, f32::max);
             let jumped = bend(&auto_render(&e, path, lo, hi, Move::Jumps, 48_000, 0.6).out);
             if jumped > 3.0 * held {

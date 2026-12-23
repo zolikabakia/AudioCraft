@@ -8,10 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// A fresh temporary folder for one test.
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ac-rules-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+    crate::tests_app::fresh_test_dir(&format!("ac-rules-{name}"))
 }
 
 fn no_canon(_: &Path) -> std::io::Result<PathBuf> {

@@ -456,8 +456,14 @@ impl ExportSound {
     }
 }
 
-/// A Revert to Saved on its way: file id, audio version at the start, the saved markers, answer.
+/// A Revert to Saved on its way: what it remembered when it began, and its answer.
 pub struct RevertJob {
+    pub start: RevertJobStart,
+    pub answer: std::sync::mpsc::Receiver<Result<crate::audio::LoadedFile, String>>,
+}
+
+/// What a revert remembers when it begins (its answer comes later): the file's id, and more.
+pub struct RevertJobStart {
     pub id: u64,
     /// The audio version, saved place, path, markers and save format when the revert began: if
     /// any changed while the file was read (an edit, a Save or Save As, a marker, Convert Sample
@@ -469,25 +475,6 @@ pub struct RevertJob {
     pub format: (u16, bool),
     /// The saved state's markers, put back with its audio.
     pub saved_markers: Option<Vec<crate::session::Marker>>,
-    pub answer: std::sync::mpsc::Receiver<Result<crate::audio::LoadedFile, String>>,
-}
-
-/// What a revert remembers when it begins (its answer comes later).
-pub struct RevertJobStart {
-    pub id: u64,
-    pub version: u64,
-    pub saved_pos: Option<usize>,
-    pub path: Option<std::path::PathBuf>,
-    pub markers: Vec<crate::session::Marker>,
-    pub format: (u16, bool),
-    pub saved_markers: Option<Vec<crate::session::Marker>>,
-}
-
-impl RevertJobStart {
-    pub fn with_answer(self, answer: std::sync::mpsc::Receiver<Result<crate::audio::LoadedFile, String>>) -> RevertJob {
-        let RevertJobStart { id, version, saved_pos, path, markers, format, saved_markers } = self;
-        RevertJob { id, version, saved_pos, path, markers, format, saved_markers, answer }
-    }
 }
 
 /// The answer to a Media Browser folder listing: its entries (path, is a folder), or why not.

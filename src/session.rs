@@ -2298,8 +2298,12 @@ pub struct ChainCache {
     /// playing mix meanwhile). Let go through the dropper once they finish (`free`).
     pub(crate) held_mix: Option<Arc<Mix>>,
     /// Mixes let go while the dropper's queue was full, sent again on each `free` (never freed
-    /// in the callback; ISSUES #848). Room for a few is made with the live cache.
+    /// in the callback; ISSUES #848). Never grown by `free`: the interface keeps room for a few
+    /// (`top_up_reserves`; ISSUES #853).
     retired: Vec<Arc<Mix>>,
+    /// `held_mix` is no late block's any more: `free` found neither room in the queue nor in
+    /// `retired` for it, so it stays until a later `free` (ISSUES #853).
+    held_spent: bool,
     /// When the audio callback that renders this block began, and its buffer's time in seconds
     /// (live playback sets them; ISSUES #823): the pool's deadline counts from there.
     pub(crate) block_start: Option<Instant>,
@@ -2584,20 +2588,29 @@ impl ChainCache {
 
     /// Whether the cache may be changed now: false while the workers are busy (see
     /// `workers_busy`); else a late block is over, and the mix held for it goes to the dropper
-    /// (never freed on the audio thread; ISSUES #841). Never waits: the interface does what it
-    /// can't do now on a later frame, and the audio thread plays a silent block.
+    /// (never freed on the audio thread; ISSUES #841), or waits in `retired` or as a spent hold
+    /// while its queue is full (#848, #853). Never waits: the interface does what it can't do
+    /// now on a later frame, and the audio thread plays a silent block.
     pub(crate) fn free(&mut self) -> bool {
         if self.workers_busy() {
             return false;
         }
         self.pending = false;
-        self.retired.extend(self.held_mix.take());
+        // (put back where it was taken from: no room is made here)
         while let Some(m) = self.retired.pop() {
             if let Err(m) = crate::dsp::drop_mix_later(m) {
                 self.retired.push(m);
                 break;
             }
         }
+        if let Some(m) = self.held_mix.take() {
+            match crate::dsp::drop_mix_later(m) {
+                Ok(()) => {}
+                Err(m) if self.retired.len() < self.retired.capacity() => self.retired.push(m),
+                Err(m) => self.held_mix = Some(m),
+            }
+        }
+        self.held_spent = self.held_mix.is_some();
         self.note_touch();
         true
     }
@@ -2605,8 +2618,16 @@ impl ChainCache {
     /// Keep `m` alive for the workers late with a block of it (they read it through a plain
     /// pointer; ISSUES #821, #830). Only ever a new hold: one already held is the mix the late
     /// workers read (a later mix, set while they were still busy, played no block of its own),
-    /// and it goes once they finish (`free`, before any new block; ISSUES #841, #845).
+    /// and it goes once they finish (`free`, before any new block; ISSUES #841, #845). Only a
+    /// spent hold (`held_spent`) gives way to `m`, into `retired`: that grows here only when the
+    /// dropper's queue stayed full and the interface made no room over many late blocks (#853).
     pub(crate) fn hold_mix(&mut self, m: &Arc<Mix>) {
+        if self.held_spent {
+            self.held_spent = false;
+            if let Some(spent) = self.held_mix.take_if(|h| !Arc::ptr_eq(h, m)) {
+                self.retired.push(spent);
+            }
+        }
         if self.held_mix.is_none() {
             self.held_mix = Some(m.clone());
         }
@@ -2641,6 +2662,8 @@ impl ChainCache {
         if !self.free() {
             return;
         }
+        // room for mixes the audio thread's `free` can't send (ISSUES #853)
+        self.retired.reserve(8);
         for (_, c) in self.chains.iter_mut() {
             c.top_up_reserves();
         }
@@ -3579,12 +3602,9 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
-                    // a park counts as a rest only when it really slept (it may return at once)
                     let parked = Instant::now();
                     std::thread::park_timeout(Duration::from_millis(50));
-                    if parked.elapsed() >= Rest::PARK_RESTS {
-                        rest.slept(Instant::now());
-                    }
+                    rest.parked(parked.elapsed(), Instant::now());
                 }
                 continue;
             }
@@ -3614,10 +3634,15 @@ impl LivePool {
                 inner.by_workers.fetch_add(1, SeqCst);
                 // under rtkit's limit: a real sleep now and then, also inside a long block
                 if priority.limited && rest.due(Instant::now()) {
+                    #[cfg(test)]
+                    let asleep = Instant::now();
                     std::thread::sleep(Rest::FOR);
                     rest.slept(Instant::now());
                     #[cfg(test)]
-                    RESTS.fetch_add(1, SeqCst);
+                    {
+                        RESTS.fetch_add(1, SeqCst);
+                        RESTED_US.fetch_add(asleep.elapsed().as_micros() as u64, SeqCst);
+                    }
                 }
             }
             drop(busy);
@@ -3876,27 +3901,19 @@ struct Priority {
     limited: bool,
 }
 
-/// `RLIMIT_RTTIME` (soft, hard) in µs for rtkit's limit `max`, from the limits now: the hard one
-/// at most `max` (never raised), the soft one at half of it, so SIGXCPU comes first. Each SIGXCPU
-/// raises the soft limit by a second, past the hard one: set again before every grant, it comes
-/// back to half (ISSUES #837, #844).
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn rttime_limits(soft: u64, hard: u64, max: u64) -> (u64, u64) {
-    let hard = hard.min(max);
-    (soft.min(hard / 2), hard)
-}
-
 /// Workers of one pool that ask rtkit for real-time priority; the rest stay as they are (rtkit
 /// allows a few requests a burst, and a pool has up to 15 workers; ISSUES #844).
 #[cfg(all(target_os = "linux", not(test)))]
 const RTKIT_PER_POOL: usize = 4;
 
-/// For tests: workers count as under rtkit's limit (`Priority::limited`) without asking it, and
-/// how often a worker rested inside the claim loop.
+/// For tests: workers count as under rtkit's limit (`Priority::limited`) without asking it; how
+/// often a worker rested inside the claim loop, and for how long in all (µs).
 #[cfg(test)]
 pub static FORCE_LIMITED: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 pub static RESTS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(test)]
+pub static RESTED_US: AtomicU64 = AtomicU64::new(0);
 
 /// When a worker under rtkit's limit sleeps (ISSUES #837): after a track, once `EVERY` has
 /// passed since it last slept (parked between blocks or rested), it sleeps `FOR`, a real sleep,
@@ -3924,6 +3941,14 @@ impl Rest {
     /// The worker slept (rested or parked) until `now`.
     pub(crate) fn slept(&mut self, now: Instant) {
         self.since = now;
+    }
+
+    /// The worker parked between blocks for `took`, until `now`: a rest only when it really slept
+    /// (a park may return at once; ISSUES #844).
+    pub(crate) fn parked(&mut self, took: Duration, now: Instant) {
+        if took >= Rest::PARK_RESTS {
+            self.slept(now);
+        }
     }
 }
 

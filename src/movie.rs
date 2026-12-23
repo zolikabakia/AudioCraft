@@ -1133,8 +1133,7 @@ mod tests {
     /// past the video's claimed length is cut there while it decodes, not after).
     #[test]
     fn issue689_a_sound_decode_stops_at_its_cap() {
-        let d = std::env::temp_dir().join(format!("ac-issue689-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
+        let d = crate::tests_app::test_dir("ac-issue689");
         let p = d.join("long.wav");
         let data = crate::audio::AudioData { rate: 8000, ch: vec![vec![0.25; 8000 * 3]] };
         crate::audio::save_wav(&p, &data, 16, false).unwrap();
@@ -1154,8 +1153,7 @@ mod tests {
     /// (`video::audio_cap`), not all of the sound.
     #[test]
     fn issue745_decode_sound_stops_at_the_claimed_length() {
-        let d = std::env::temp_dir().join(format!("ac-issue745-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
+        let d = crate::tests_app::test_dir("ac-issue745");
         let out = d.join("long-sound.mp4");
         let rate = 48_000u32;
         let sound = crate::dsp::gen_tone(rate, 1, 40.0, 440.0, crate::dsp::Wave::Sine, -12.0);

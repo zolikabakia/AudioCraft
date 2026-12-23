@@ -1417,7 +1417,7 @@ impl App {
                 }
                 // click selects the slot, double-click opens the effect (anywhere on the row)
                 if row_resp.clicked() {
-                    let (shift, ctrl) = ui.input(|inp| (inp.modifiers.shift, inp.modifiers.ctrl || inp.modifiers.command));
+                    let (shift, ctrl) = crate::keys::shift_and_ctrl(ui);
                     self.pick_rack_slot(t, i, shift, ctrl, slots.len());
                     self.rack_selected = Some(i);
                     // Delete (and Ctrl+C, Ctrl+V) now work on the effects rather than a clip

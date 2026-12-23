@@ -4,8 +4,11 @@ and the licence and notice texts each one ships, plus the vendored notices (Soun
 Lucide, craft-libs). Every package copies it beside the program (REVIEW item 168).
 
     python scripts/third-party-licenses.py OUT.txt
+    python scripts/third-party-licenses.py --check-only LOCKFILE LICENCES.txt
 
-It reads `cargo metadata` (offline, from vendor/), so it needs nothing from the network.
+It reads `cargo metadata` (offline, from vendor/), so it needs nothing from the network. Both
+fail ("not listed: ...") when a crate of the lock file is missing from the list; `--check-only`
+only checks a list written before, against LOCKFILE.
 """
 import hashlib
 import json
@@ -62,7 +65,32 @@ def licence_files(folder: pathlib.Path):
     return out
 
 
+def unlisted(lock_text, listed):
+    """The crates `lock_text` (a Cargo.lock) names that `listed` lacks (AudioCraft aside)."""
+    locked = {l[len('name = "'):-1] for l in lock_text.splitlines() if l.startswith('name = "')}
+    return sorted(locked - set(listed) - {"audiocraft"})
+
+
+def check(lock_text, listed):
+    """Exit with the crates not listed, if any (REVIEW item 168: the packages are built only
+    when every crate is listed)."""
+    missing = unlisted(lock_text, listed)
+    if missing:
+        sys.exit(f"not listed: {', '.join(missing)}")
+
+
+def listed_in(text):
+    """The crates a written list names: its "name version: licence" lines, before the notices."""
+    head = text.split("\n\nVendored notices", 1)[0]
+    return {l.split(" ", 1)[0] for l in head.splitlines() if ": " in l and len(l.split(" ", 2)) == 3}
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--check-only":
+        lock, written = (pathlib.Path(a).read_text(encoding="utf-8") for a in sys.argv[2:])
+        check(lock, listed_in(written))
+        print("every locked crate is listed")
+        return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     out = pathlib.Path(sys.argv[1])
@@ -115,13 +143,7 @@ def main():
         for k, (name, text, who) in sorted(texts.items(), key=lambda t: t[1][2][0].lower()):
             w.write(f"\n--- [{k}] {name}, shipped by: {', '.join(who)} ---\n\n")
             w.write(text.rstrip() + "\n")
-    # every crate the lock file names is listed (the packages are built only if so; REVIEW
-    # item 168, checked here rather than in the test suite, ISSUES #849)
-    listed = {name for name, _, _, _ in rows}
-    lock = (APP / "Cargo.lock").read_text(encoding="utf-8")
-    missing = sorted({l[len('name = "'):-1] for l in lock.splitlines() if l.startswith('name = "')} - listed - {"audiocraft"})
-    if missing:
-        sys.exit(f"not listed: {', '.join(missing)}")
+    check((APP / "Cargo.lock").read_text(encoding="utf-8"), [name for name, _, _, _ in rows])
     print(f"{len(rows)} crates, {len(texts)} licence texts -> {out}")
 
 

@@ -5582,12 +5582,7 @@ The take is still open; save it with File > Save As."
         // places and track places mean other things there (REVIEW items 261, 141)
         self.multi_drag.key_sel = Default::default();
         self.multi_drag.key_sel_seen = Default::default();
-        self.rack_drag = None;
-        self.extra.rack_picked = (None, Vec::new());
-        if self.rack_window.is_some_and(|(t, _)| !matches!(t, crate::rack::RackTarget::File(_))) {
-            self.rack_window = None;
-        }
-        self.extra.rack_window_track = None;
+        self.forget_track_windows();
         // Relink Media belongs to the session it was opened for
         self.relink = None;
         self.extra.relinks.clear();
@@ -6083,8 +6078,8 @@ The take is still open; save it with File > Save As."
         Ok(())
     }
 
-    /// A track was removed: windows and picks that named rack places by track index let go
-    /// (the indices moved; REVIEW items 141, 153).
+    /// A track was removed, or the session closed: windows and picks that named rack places by
+    /// track index let go (the indices moved or mean nothing now; REVIEW items 141, 153).
     pub fn forget_track_windows(&mut self) {
         if self.rack_window.is_some_and(|(t, _)| !matches!(t, crate::rack::RackTarget::File(_))) {
             self.rack_window = None;

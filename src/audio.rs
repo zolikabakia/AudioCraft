@@ -814,6 +814,7 @@ pub fn fit<T: PartialOrd + Copy>(v: T, lo: T, hi: T) -> T {
 
 /// `v` clamped to `lo..=hi` (bounds that never cross), or `or` when it is not a number (a NaN
 /// or infinite setting read from a file).
+#[inline]
 pub fn fit_or(v: f32, lo: f32, hi: f32, or: f32) -> f32 {
     if v.is_finite() { v.clamp(lo, hi) } else { or }
 }

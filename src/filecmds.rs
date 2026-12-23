@@ -803,7 +803,7 @@ impl App {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("The saved file could not be read.".into()),
         };
-        let Some(job) = self.extra.revert_job.take() else { return };
+        let Some(crate::extras::RevertJob { start: job, .. }) = self.extra.revert_job.take() else { return };
         let lf = match answer {
             Ok(lf) => lf,
             Err(e) => {
@@ -1373,7 +1373,7 @@ impl App {
                     }
                 })
                 .map_err(|e| format!("Could not start reading the saved file: {e}"))?;
-                self.extra.revert_job = Some(snapshot.with_answer(rx));
+                self.extra.revert_job = Some(crate::extras::RevertJob { start: snapshot, answer: rx });
                 self.status = "Reverting to the saved file...".into();
             }
             "file.reveal" => {

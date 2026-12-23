@@ -1052,19 +1052,11 @@ fn adjusted(base: &Palette, b: f32, s: f32) -> Palette {
     // so every brightness stays readable
     let dark = luminance(p.panel) < DARK_SWITCH;
     let surfaces = [p.panel, p.panel_header, p.bg, p.control, p.track_head];
-    p.text = lift(p.text, &surfaces, 4.5, dark);
-    p.text_dim = lift(p.text_dim, &surfaces, 3.0, dark);
-    // blue labels (time readout, active tabs, links) stay visible on the new surfaces too
+    // blue labels (time readout, active tabs, links) stay visible on the new surfaces too, as
+    // do the text and the snapping indicator (`with_contrast`)
     p.time_blue = lift(p.time_blue, &surfaces, 3.0, dark);
     p.accent = lift(p.accent, &[p.panel, p.panel_header, p.bg], 3.0, dark);
-    // so does the snapping indicator on the timeline
-    p.snap_indicator = lift(
-        p.snap_indicator,
-        &[p.wave_bg, p.track_lane_a, p.track_lane_b],
-        3.0,
-        dark,
-    );
-    p
+    with_contrast(p, dark).0
 }
 
 /// Panel luminance below which text is light: at about 0.18 both white and black text reach

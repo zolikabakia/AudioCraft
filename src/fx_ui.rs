@@ -251,12 +251,8 @@ pub fn note(ui: &mut egui::Ui, t: impl Into<String>) {
         .show(ui);
 }
 
-/// A row label in an effect editor's grid (Scale:, Key: ...).
-pub fn label(ui: &mut egui::Ui, t: impl Into<String>) {
-    use craft_ui::contract::{Show as _};
-    let t: String = t.into();
-    craft_ui::display::Text::new(t.clone()).sample(t).shade(craft_ui::display::Shade::Muted).show(ui);
-}
+/// A row label in an effect editor's grid (Scale:, Key: ...): a muted cell.
+pub(crate) use crate::panels::muted_cell as label;
 
 /// A craft select over an effect parameter; true when the choice changed.
 pub fn pick<T: Clone + PartialEq + Send + Sync + 'static>(

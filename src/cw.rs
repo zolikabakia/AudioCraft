@@ -543,7 +543,7 @@ pub fn fill_height(ui: &egui::Ui) -> f32 {
         return room;
     }
     let visible = ui.clip_rect().bottom() - ui.cursor().top();
-    if visible.is_finite() { visible.clamp(0.0, screen) } else { screen }
+    crate::audio::fit_or(visible, 0.0, screen, screen)
 }
 
 /// Whether the tool window `key` (`tool_window`) is the window keys go to: craft-ui's top

@@ -745,9 +745,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ac-lib-{}-{name}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d
+        crate::tests_app::test_dir(&format!("ac-lib-{name}"))
     }
 
     #[test]

@@ -333,16 +333,24 @@ impl Shared {
         self.catch_up_owed();
     }
 
-    /// What late track workers kept off, done once they finish: a sync of the chains and a flush
-    /// of the effects (interface thread, each frame). Never waits for them (ISSUES #832, #838).
+    /// What late track workers kept off, done once they finish: the mix held for them let go, a
+    /// sync of the chains and a flush of the effects (interface thread, each frame). Never waits
+    /// for them (ISSUES #832, #838, #851).
     pub fn catch_up_owed(&mut self) {
-        if self.cache.workers_busy() {
+        if !self.cache.free() {
             return;
         }
         if self.mix_sync_owed {
             self.sync_mix_chains();
         }
-        if self.flush_owed {
+        self.catch_up_flush();
+    }
+
+    /// The flush late track workers kept off (a seek or Play-from during a stall), made once they
+    /// finish; until then playback waits, silent (ISSUES #847). Any thread: the interface's frame
+    /// and the waker, which goes on while the window doesn't draw (ISSUES #852).
+    fn catch_up_flush(&mut self) {
+        if self.flush_owed && self.cache.free() {
             self.flush_owed = false;
             self.rack.flush();
             self.cache.flush();
@@ -1240,6 +1248,19 @@ fn device_lead(info: &cpal::OutputCallbackInfo) -> Option<Duration> {
     t.playback.checked_duration_since(t.callback)
 }
 
+/// One step of the waker thread: a flush owed since a seek during a stall is made once the
+/// workers finish, also while the window doesn't draw (minimized, a seek through MCP; it waited
+/// for the next frame; ISSUES #852). Never waits for the lock: a busy one is tried again on the
+/// next step. True when an audio callback asked for a redraw.
+pub(crate) fn waker_step(shared: &std::sync::Weak<Mutex<Shared>>, wake: &AtomicBool) -> bool {
+    if let Some(shared) = shared.upgrade()
+        && let Ok(mut s) = shared.try_lock()
+    {
+        s.catch_up_flush();
+    }
+    wake.swap(false, Ordering::Relaxed)
+}
+
 /// Frames of the fade an output block plays when the engine's lock was not had in time.
 const MISS_FADE: usize = 64;
 
@@ -1531,6 +1552,12 @@ fn usable_format(f: cpal::SampleFormat) -> bool {
     matches!(f, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::U16 | cpal::SampleFormat::I32 | cpal::SampleFormat::F64)
 }
 
+/// A device format that runs at `rate`, in a sample format the callbacks take and with no more
+/// channels than they handle.
+fn usable_at(r: &cpal::SupportedStreamConfigRange, rate: u32) -> bool {
+    r.min_sample_rate() <= rate && rate <= r.max_sample_rate() && usable_format(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS
+}
+
 /// The device format with the most channels at the default format's rate. Windows' shared mode
 /// lists only the system's mix format; other systems list every layout a multichannel interface
 /// has. The default format wins ties, and among the rest the default's sample type comes first.
@@ -1539,8 +1566,7 @@ pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<It
     let fmt = default.sample_format();
     let best = ranges
         .into_iter()
-        .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
-        .filter(|r| usable_format(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .filter(|r| usable_at(r, rate))
         .filter(|r| r.channels() > default.channels())
         .max_by_key(|r| (r.channels(), r.sample_format() == fmt));
     match best {
@@ -1554,8 +1580,7 @@ pub fn widest(default: cpal::SupportedStreamConfig, ranges: impl IntoIterator<It
 pub fn at_rate(ranges: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>, rate: u32) -> Option<cpal::SupportedStreamConfig> {
     ranges
         .into_iter()
-        .filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate())
-        .filter(|r| usable_format(r.sample_format()) && (r.channels() as usize) <= MAX_CHANNELS)
+        .filter(|r| usable_at(r, rate))
         .max_by_key(|r| (r.channels(), r.sample_format() == cpal::SampleFormat::F32))
         .map(|r| r.with_sample_rate(rate))
 }
@@ -2112,8 +2137,9 @@ impl Engine {
         }
     }
 
-    /// Every live chain's empty rebuild reserves refilled, here on the interface thread (ISSUES
-    /// #781; see `Chain::top_up_reserves`). The copies are of the settings a slot holds with
+    /// Every live chain's empty rebuild reserves refilled, and what late track workers kept off
+    /// done (see `Shared::top_up`), here on the interface thread (ISSUES #781, #832; see
+    /// `Chain::top_up_reserves`). The copies are of the settings a slot holds with
     /// lists (an EQ's bands, a curve's points): small, made under the lock.
     pub fn top_up_reserves(&self) {
         self.lock().top_up();
@@ -2388,14 +2414,14 @@ impl Engine {
             .map_err(|e| e.to_string())
     }
 
-    /// Keep `ctx` as the window to wake, and start the thread that asks it to redraw when an
-    /// audio callback set the flag (at most every 15 ms).
+    /// Keep `ctx` as the window to wake, and start the thread that, every 15 ms, does
+    /// `waker_step` and asks the window to redraw when an audio callback set the flag.
     pub fn start_waker(&mut self, ctx: egui::Context) {
         self.ctx = Some(ctx.clone());
-        let wake = self.wake.clone();
+        let (shared, wake) = (Arc::downgrade(&self.shared), self.wake.clone());
         let _ = std::thread::Builder::new().name("audiocraft-audio-waker".into()).spawn(move || loop {
             std::thread::sleep(Duration::from_millis(15));
-            if wake.swap(false, Ordering::Relaxed) {
+            if waker_step(&shared, &wake) {
                 ctx.request_repaint();
             }
         });

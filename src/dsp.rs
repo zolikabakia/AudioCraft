@@ -4,6 +4,10 @@ use craft_ui::contract::{Props as _, Show as _};
 use crate::audio::{AudioData, db, fit, undb};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------- filters
 
@@ -64,7 +68,7 @@ impl Biquad {
         let q = fit(q, 0.05, 1000.0);
         // a gain far past any knob (-2000 dB from a session or preset) underflowed or overflowed
         // `a` and the band played silence for good (ISSUES #421); ±150 dB is still finite
-        let gain_db = if gain_db.is_finite() { gain_db.clamp(-150.0, 150.0) } else { 0.0 };
+        let gain_db = crate::audio::fit_or(gain_db, -150.0, 150.0, 0.0);
         let a = 10f32.powf(gain_db / 40.0);
         let w0 = 2.0 * PI * freq / rate;
         let (sn, cs) = w0.sin_cos();
@@ -423,10 +427,6 @@ impl Effect {
         e.limit_points();
         e
     }
-}
-
-pub fn default_eq_bands() -> Vec<EqBand> {
-    crate::equi::standard_bands()
 }
 
 // ---------------------------------------------------------------- effect definitions
@@ -1125,7 +1125,7 @@ impl Effect {
                 release_ms: 50.0,
             },
             Effect::ParametricEq {
-                bands: default_eq_bands(),
+                bands: crate::equi::standard_bands(),
                 master_db: 0.0,
             },
             Effect::Filter {
@@ -2891,7 +2891,7 @@ impl Effect {
             Effect::LoudnessMeter { radar, target } => {
                 let (m, s, i, pk) = crate::fx3::loudness_readings();
                 ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(100));
+                    .request_repaint_after(Duration::from_millis(100));
                 ch |= slider(ui, "Target Loudness", target, -36.0..=-6.0, " LUFS", false);
                 if *radar {
                     // the radar: short-term loudness as a ring around the target
@@ -3130,7 +3130,7 @@ impl Effect {
                     ui.vertical(|ui| {
                         let cents = crate::fx3::pitch_correction_cents();
                         ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(100));
+                            .request_repaint_after(Duration::from_millis(100));
                         crate::cw::text_as(ui, format!("Correction: {cents:.1} cents"), crate::cw::Look::new().muted());
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(70.0, 210.0), egui::Sense::hover());
@@ -3624,7 +3624,7 @@ impl Effect {
         MAKES.with(|m| m.set(m.get() + 1));
         if matches!(self, Effect::Plugin { .. }) {
             // a new plug-in instance: open editors look again for the one that plays
-            PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
         }
         match self.clone() {
             Effect::Amplify { gain_db } => Box::new(Gain { g: undb(fit(gain_db, -150.0, 150.0)) }),
@@ -4431,18 +4431,18 @@ pub struct EffectBuilder {
     done: std::sync::Mutex<std::sync::mpsc::Receiver<Built>>,
     /// Since when (ms on `clock_ms`, 0 for none) every rebuild asked of it was refused (its
     /// queue full): an automated effect is held meanwhile (ISSUES #802).
-    refused_since: std::sync::atomic::AtomicU64,
+    refused_since: AtomicU64,
     /// To the dropper: a thread of its own that frees what the audio thread hands over, so a
     /// free never waits behind builds.
     drops: std::sync::mpsc::SyncSender<Dropped>,
     /// For tests: the builder waits while this is set (its queue then fills).
     #[cfg(test)]
-    hold: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    hold: std::sync::Arc<AtomicBool>,
     /// For tests: requests sent to it, and requests it refused.
     #[cfg(test)]
-    sent: std::sync::atomic::AtomicUsize,
+    sent: AtomicUsize,
     #[cfg(test)]
-    refusals: std::sync::atomic::AtomicUsize,
+    refusals: AtomicUsize,
 }
 
 /// A processor the builder made: the instance it is for, its settings, and the processor.
@@ -4465,8 +4465,8 @@ pub struct BuildTag {
 
 /// A fresh request number (never 0: 0 is "nothing asked").
 fn next_build_seq() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 enum BuildJob {
@@ -4508,7 +4508,7 @@ fn spawn_builder() -> Option<EffectBuilder> {
         })
         .ok()?;
     #[cfg(test)]
-    let hold = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hold = std::sync::Arc::new(AtomicBool::new(false));
     #[cfg(test)]
     let held = hold.clone();
     std::thread::Builder::new()
@@ -4516,8 +4516,8 @@ fn spawn_builder() -> Option<EffectBuilder> {
         .spawn(move || {
             for job in rx {
                 #[cfg(test)]
-                while held.load(std::sync::atomic::Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                while held.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(1));
                 }
                 match job {
                     BuildJob::Build(tag, e) => {
@@ -4540,14 +4540,14 @@ fn spawn_builder() -> Option<EffectBuilder> {
         .map(|_| EffectBuilder {
             jobs,
             done: std::sync::Mutex::new(done),
-            refused_since: std::sync::atomic::AtomicU64::new(0),
+            refused_since: AtomicU64::new(0),
             drops,
             #[cfg(test)]
             hold,
             #[cfg(test)]
-            sent: std::sync::atomic::AtomicUsize::new(0),
+            sent: AtomicUsize::new(0),
             #[cfg(test)]
-            refusals: std::sync::atomic::AtomicUsize::new(0),
+            refusals: AtomicUsize::new(0),
         })
 }
 
@@ -4556,7 +4556,7 @@ thread_local! {
     /// For tests: this thread's own effect builder (see `use_own_builder`).
     static OWN_BUILDER: std::cell::Cell<Option<&'static EffectBuilder>> = const { std::cell::Cell::new(None) };
     /// For tests: the time a rebuild's answer is waited for on this thread (see `LOST_AFTER`).
-    pub static LOST_AFTER_TEST: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+    pub static LOST_AFTER_TEST: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
     /// For tests: rebuilds asked on this thread find the builder's queue full (ISSUES #802).
     pub static BUILD_REFUSED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -4581,7 +4581,7 @@ fn fft_size_entries() -> Vec<craft_ui::contract::Entry<u32>> {
 pub struct TestSwitches {
     own: Option<&'static EffectBuilder>,
     refused: bool,
-    lost_after: Option<std::time::Duration>,
+    lost_after: Option<Duration>,
 }
 
 #[cfg(test)]
@@ -4638,7 +4638,7 @@ fn effect_builder() -> Option<&'static EffectBuilder> {
 /// Ask for a processor of `e` (sent as it is, not copied); the effect comes back when the
 /// builder isn't running or is full.
 fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
-    use std::sync::atomic::Ordering::Relaxed;
+    use Ordering::Relaxed;
     let Some(b) = effect_builder() else { return Err(e) };
     let job = BuildJob::Build(tag, e);
     #[cfg(test)]
@@ -4667,22 +4667,22 @@ fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
 /// Milliseconds since the program's first look at this clock (no allocation: the audio thread
 /// calls it).
 fn clock_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 /// A new playback watches for refused rebuilds anew (the last one's are no news).
 pub fn forget_build_refusals() {
     if let Some(b) = effect_builder() {
-        b.refused_since.store(0, std::sync::atomic::Ordering::Relaxed);
+        b.refused_since.store(0, Ordering::Relaxed);
     }
 }
 
 /// How long every rebuild asked of the effect builder has been refused (its queue full): an
 /// automated effect's lane is held that long (ISSUES #802). None while it takes them.
-pub fn builds_refused_for() -> Option<std::time::Duration> {
-    let since = effect_builder()?.refused_since.load(std::sync::atomic::Ordering::Relaxed);
-    (since != 0).then(|| std::time::Duration::from_millis(clock_ms().saturating_sub(since)))
+pub fn builds_refused_for() -> Option<Duration> {
+    let since = effect_builder()?.refused_since.load(Ordering::Relaxed);
+    (since != 0).then(|| Duration::from_millis(clock_ms().saturating_sub(since)))
 }
 
 /// Hand an effect's settings over to be freed off the audio thread, by the dropper (freed here
@@ -4707,7 +4707,7 @@ pub fn drop_later(p: Box<dyn Processor>) {
 
 /// For tests: the dropper's queue counts as full (`drop_mix_later` gives every mix back).
 #[cfg(test)]
-pub static DROPS_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static DROPS_FULL: AtomicBool = AtomicBool::new(false);
 
 /// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
 /// window draws).
@@ -4728,7 +4728,7 @@ pub fn drop_answer_later(e: Effect, p: Box<dyn Processor>) {
 /// when no builder runs.
 pub fn drop_mix_later(m: std::sync::Arc<crate::session::Mix>) -> Result<(), std::sync::Arc<crate::session::Mix>> {
     #[cfg(test)]
-    if DROPS_FULL.load(std::sync::atomic::Ordering::SeqCst) {
+    if DROPS_FULL.load(Ordering::SeqCst) {
         return Err(m);
     }
     let Some(b) = effect_builder() else {
@@ -4744,14 +4744,14 @@ pub fn drop_mix_later(m: std::sync::Arc<crate::session::Mix>) -> Result<(), std:
 #[cfg(test)]
 pub fn hold_builder(on: bool) {
     if let Some(b) = effect_builder() {
-        b.hold.store(on, std::sync::atomic::Ordering::Relaxed);
+        b.hold.store(on, Ordering::Relaxed);
     }
 }
 
 /// For tests: requests this thread's builder took and refused so far.
 #[cfg(test)]
 pub fn builder_counts() -> (usize, usize) {
-    effect_builder().map_or((0, 0), |b| (b.sent.load(std::sync::atomic::Ordering::Relaxed), b.refusals.load(std::sync::atomic::Ordering::Relaxed)))
+    effect_builder().map_or((0, 0), |b| (b.sent.load(Ordering::Relaxed), b.refusals.load(Ordering::Relaxed)))
 }
 
 /// For tests: fill this thread's builder's queue with requests (true once it refuses one).
@@ -4801,8 +4801,8 @@ thread_local! {
 
 /// A fresh `EffectSlot::uid`.
 pub fn next_slot_uid() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl EffectSlot {
@@ -4824,11 +4824,11 @@ impl EffectSlot {
 /// Counts the plug-in instances built for playing chains (`Effect::make`): while it holds
 /// still, no open editor's playing instance can have been replaced, so the editors need not
 /// take the engine's lock to look (REVIEW item 133).
-static PLUGIN_ERA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PLUGIN_ERA: AtomicU64 = AtomicU64::new(0);
 
 /// See `PLUGIN_ERA`.
 pub fn plugin_era() -> u64 {
-    PLUGIN_ERA.load(std::sync::atomic::Ordering::Relaxed)
+    PLUGIN_ERA.load(Ordering::Relaxed)
 }
 
 /// A chain of processors built from slots.
@@ -4866,7 +4866,7 @@ pub struct Chain {
     /// temporary cache can take it) held the lane still until the next edit; past `LOST_AFTER`
     /// the request is made again (ISSUES #593). Time, not calls: two lanes on a slot, or small
     /// buffers, counted out a busy builder's queue in a few milliseconds (ISSUES #749).
-    asked_at: Vec<Option<std::time::Instant>>,
+    asked_at: Vec<Option<Instant>>,
     /// Per slot: the request a newer one replaced while it was out. Its answer is still taken
     /// (unless the newer one's came first): thrown away as outdated, every later answer was
     /// outdated too and a moving lane froze the effect (ISSUES #749).
@@ -4879,10 +4879,10 @@ pub struct Chain {
 
 /// How long a list effect's rebuild waits for its answer before it is asked again (shorter in the
 /// tests, which wait it out; ISSUES #849).
-pub(crate) const LOST_AFTER: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 150 } else { 500 });
+pub(crate) const LOST_AFTER: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 500 });
 
 /// `LOST_AFTER`, or a test's own limit for its thread.
-fn lost_after() -> std::time::Duration {
+fn lost_after() -> Duration {
     #[cfg(test)]
     if let Some(d) = LOST_AFTER_TEST.with(|c| c.get()) {
         return d;
@@ -5026,7 +5026,7 @@ impl Chain {
             // `make` (on the builder's thread, before this swap), an editor that looked in
             // between kept the old instance and never looked again (ISSUES.md #342)
             if matches!(self.slots[i].effect, Effect::Plugin { .. }) {
-                PLUGIN_ERA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
             }
             Ok(std::mem::replace(&mut self.procs[i].0, fresh))
         }
@@ -5247,7 +5247,7 @@ impl Chain {
                 }
                 *asked = tag.seq;
                 if let Some(t) = self.asked_at.get_mut(i) {
-                    *t = Some(std::time::Instant::now());
+                    *t = Some(Instant::now());
                 }
                 true
             }
@@ -5528,15 +5528,15 @@ pub trait Processor: Send + AsAny {
     /// block played then allocates nothing (ISSUES.md #417). `process` still sizes them for
     /// another channel count.
     fn prepare(&mut self, _channels: usize) {}
-    /// Take the settings of `fresh` (the same effect just built with new settings) and keep
-    /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
-    /// what makes automated effect settings glide: rebuilding on every change emptied a
-    /// reverb, so it fell silent for as long as its settings moved. False = rebuild.
     /// `retune` with the fresh processor lent mutably: what the playing one lets go of (an old
     /// filter kernel) can go into it, and is freed with it off the audio thread (ISSUES #800).
     fn retune_mut(&mut self, fresh: &mut dyn Processor) -> bool {
         self.retune(fresh)
     }
+    /// Take the settings of `fresh` (the same effect just built with new settings) and keep
+    /// this one's sound: reverb and delay tails, filter memory, envelope followers. This is
+    /// what makes automated effect settings glide: rebuilding on every change emptied a
+    /// reverb, so it fell silent for as long as its settings moved. False = rebuild.
     fn retune(&mut self, _fresh: &dyn Processor) -> bool {
         false
     }

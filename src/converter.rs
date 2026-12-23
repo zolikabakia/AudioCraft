@@ -1407,10 +1407,7 @@ mod tests {
     use crate::tests::video_fixture as fixture;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ac-conv-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+        crate::tests_app::fresh_test_dir(&format!("ac-conv-{name}"))
     }
 
     /// A stand-in FFmpeg (a script, never a program): `mode` "ok" writes its last argument,

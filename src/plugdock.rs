@@ -745,7 +745,7 @@ impl App {
             ui.add_space(8.0);
             craft_ui::display::Text::new("No plug-in windows are open.").show(ui);
             ui.add_space(4.0);
-            craft_ui::display::Text::new("Insert a VST3 or CLAP effect in the Effects Rack (or click one that is already there) and its own window opens here.").shade(craft_ui::display::Shade::Muted).show(ui);
+            crate::dialogs::craft_note(ui, "Insert a VST3 or CLAP effect in the Effects Rack (or click one that is already there) and its own window opens here.");
             if !native::SUPPORTED {
                 ui.add_space(4.0);
                 craft_ui::display::Text::new("On this system plug-in windows float; they are listed here while open.").role(craft_ui::style::TypeRole::Caption).shade(craft_ui::display::Shade::Muted).show(ui);

@@ -7,6 +7,7 @@ use crate::app::{App, CenterTab, Mode};
 use crate::video::{VideoFrame, VideoInfo, VideoMedia, VideoState};
 use egui::{Pos2, Rect, vec2};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// A mouse button event at `pos` (`pressed`: down, else up) with `mods` held.
 pub(crate) fn pointer(pos: Pos2, button: egui::PointerButton, pressed: bool, mods: egui::Modifiers) -> egui::Event {
@@ -52,9 +53,19 @@ pub(crate) fn named_slots(names: &[&str]) -> Vec<crate::dsp::EffectSlot> {
 
 /// A temporary folder `<tag>-<this process>`, made if missing (the tests' files go there).
 pub(crate) fn test_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
+    let d = test_path(tag);
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// `test_dir`, emptied first: a fresh folder for one test.
+pub(crate) fn fresh_test_dir(tag: &str) -> PathBuf {
+    let _ = std::fs::remove_dir_all(test_path(tag));
+    test_dir(tag)
+}
+
+fn test_path(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("{tag}-{}", std::process::id()))
 }
 
 pub struct Harness {
@@ -956,14 +967,14 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     assert_eq!(crate::session::MIXDOWNS.with(|c| c.get()), mixed_before, "no mixdown on the window's thread");
     assert!(h.app.extra.video_export.is_some() || matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "the export started");
     let mut saw_progress = false;
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while start.elapsed() < WAIT_DEADLINE {
         if h.app.extra.video_export.is_none() {
             break;
         }
         saw_progress |= shows_text(&mut h, "Exporting Video");
         h.frames(1);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert!(h.app.extra.video_export.is_none(), "the export finished");
     let written = dir.join("my video.mp4");
@@ -1112,13 +1123,13 @@ fn speech_preview_keeps_the_window_and_batch_runs_in_the_background() {
     );
     let mut msg = None;
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
+    let wait_end = Instant::now() + WAIT_DEADLINE;
+    while Instant::now() < wait_end {
         if let Some(m) = h.app.batch_poll() {
             msg = Some(m);
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     let msg = msg.expect("the batch finishes");
     assert!(msg.contains("Processed 1 of 1"), "{msg}");
@@ -1430,7 +1441,7 @@ fn video_playback_frame_times() {
     let mut h = Harness::new(false, false);
     h.app.show_panel(crate::workspace::PanelId::Video);
     h.app.open_path(&PathBuf::from(&p));
-    let t0 = std::time::Instant::now();
+    let t0 = Instant::now();
     while t0.elapsed().as_secs() < 60 {
         h.frames(1);
         if matches!(&h.app.video, VideoState::Ready(m) if m.complete)
@@ -1438,7 +1449,7 @@ fn video_playback_frame_times() {
         {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
     eprintln!("imported in {} ms", t0.elapsed().as_millis());
     let start = 300.0;
@@ -1447,13 +1458,13 @@ fn video_playback_frame_times() {
         e.playing = true;
         e.pos = start;
     }
-    let t1 = std::time::Instant::now();
+    let t1 = Instant::now();
     let (mut worst, mut total, mut n, mut restarts, mut last_start, mut shown) =
         (0.0f64, 0.0f64, 0usize, 0usize, f64::NAN, 0usize);
     let mut last_serial = 0;
     while t1.elapsed().as_secs_f64() < 6.0 {
         h.app.engine.lock().pos = start + t1.elapsed().as_secs_f64();
-        let f0 = std::time::Instant::now();
+        let f0 = Instant::now();
         h.frames(1);
         let ms = f0.elapsed().as_secs_f64() * 1000.0;
         worst = worst.max(ms);
@@ -1471,7 +1482,7 @@ fn video_playback_frame_times() {
             let _ = (b, &mut last_start);
             last_start = ps.fps;
         }
-        std::thread::sleep(std::time::Duration::from_millis(16));
+        std::thread::sleep(Duration::from_millis(16));
     }
     let ps = h.app.extra.play_stream.as_ref();
     eprintln!(
@@ -2964,7 +2975,6 @@ fn prerender_on(h: &mut Harness, ti: usize) -> u64 {
 /// fills while the track still plays live), and playback then uses the rendered audio.
 #[test]
 fn prerender_fills_the_whole_session_when_it_fits_the_cap() {
-    use std::time::Duration;
     let mut h = Harness::new(true, true);
     h.frames(2);
     assert!(h.app.prerender_gauge().is_none(), "no gauge without Pre-render");
@@ -3126,7 +3136,7 @@ fn a_following_prerender_keeps_up_with_playback() {
         h.app.session.as_mut().unwrap().cursor = t;
         // one frame's worth of rendering (8 ms), as during playback
         for _ in 0..3 {
-            h.app.prerender_tick(std::time::Duration::from_millis(8));
+            h.app.prerender_tick(Duration::from_millis(8));
         }
         let c = &h.app.prerender[&tid];
         if starts.last() != Some(&c.start) && c.start > t - 0.01 {
@@ -3473,27 +3483,11 @@ fn offline_media_keeps_its_clips_and_relinks() {
         st.detect.recursive = false;
     }
     h.app.relink_search();
-    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.app.relink_poll();
-        if h.app.relink.as_ref().unwrap().searching.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_relink_search(&mut h);
     assert!(h.app.relink.as_ref().unwrap().rows[0].found.is_empty(), "not in that folder itself");
     h.app.relink.as_mut().unwrap().detect.recursive = true;
     h.app.relink_search();
-    // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.app.relink_poll();
-        if h.app.relink.as_ref().unwrap().searching.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_relink_search(&mut h);
     assert_eq!(h.app.relink.as_ref().unwrap().rows[0].found.len(), 1, "found inside");
     h.app.relink_apply();
     // read on a worker through the import queue, swapped in when it arrives
@@ -3525,15 +3519,39 @@ fn offline_media_keeps_its_clips_and_relinks() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A mouse-wheel step of `dy` points with Alt held.
+fn alt_wheel(dy: f32) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::ALT,
+    }
+}
+
+/// Waits for the Relink Media search to end (up to the shared deadline, not a fixed count: a
+/// loaded machine took longer; ISSUES #464).
+fn wait_relink_search(h: &mut Harness) {
+    let wait_end = Instant::now() + WAIT_DEADLINE;
+    while Instant::now() < wait_end {
+        h.app.relink_poll();
+        if h.app.relink.as_ref().unwrap().searching.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Waits (at most `WAIT_DEADLINE`) for the relinks asked for to arrive and be swapped in.
 pub(crate) fn wait_relinks(h: &mut Harness) {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while start.elapsed() < WAIT_DEADLINE {
         h.frames(1);
         if h.app.extra.relinks.is_empty() {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     panic!("the relinks never arrived");
 }
@@ -4286,16 +4304,9 @@ fn resizing_tracks_keeps_the_view_where_it_is() {
     };
     let (ti, f) = under_mouse(&h);
     assert!(ti >= 5, "scrolled down: track {ti} is under the mouse");
-    let wheel = |dy: f32| egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, dy),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        modifiers: egui::Modifiers::ALT,
-    };
     let before: f32 = h.app.session.as_ref().unwrap().tracks[0].height;
     for dy in [80.0, 80.0, -40.0] {
-        h.frames_with(1, vec![egui::Event::PointerMoved(over), egui::Event::ModifiersChanged(egui::Modifiers::ALT), wheel(dy)]);
+        h.frames_with(1, vec![egui::Event::PointerMoved(over), egui::Event::ModifiersChanged(egui::Modifiers::ALT), alt_wheel(dy)]);
         h.frames_with(2, vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
     }
     h.frames_with(2, vec![egui::Event::ModifiersChanged(Default::default())]);
@@ -4341,20 +4352,13 @@ fn alt_wheel_resizes_the_tracks() {
         crate::ui_multi::track_anchor(&s.tracks, h.app.multi_drag.scroll_y + over.y - lanes.top())
     };
     let spot = under(&h);
-    let wheel = |dy: f32| egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, dy),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        modifiers: egui::Modifiers::ALT,
-    };
     for _ in 0..4 {
         h.frames_with(
             1,
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::ModifiersChanged(egui::Modifiers::ALT),
-                wheel(60.0),
+                alt_wheel(60.0),
             ],
         );
         h.frames_with(20, vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
@@ -4619,7 +4623,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}});
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..3 {
@@ -4641,7 +4645,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
     for _ in 0..90 {
         seen.extend(egui_warnings(&mut h, vec![]));
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert!(shows_text(&mut h, "Stop asking"), "the tooltip showed");
     seen.extend(egui_warnings(&mut h, vec![press(true)]));
@@ -4675,7 +4679,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // "MCP settings changed" (REVIEW item 208), so these must come after it
     h.frames(1);
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -5152,29 +5156,22 @@ fn mcp_over_http_needs_the_token_and_waits_for_allow() {
     let port = h.app.mcp.server.as_ref().expect("listening").port;
     assert!(h.app.mcp.status.contains("Listening"), "{}", h.app.mcp.status);
     let token = h.app.prefs.mcp_token.clone();
-    let raw = |req: String| -> String {
-        use std::io::{Read, Write};
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(req.as_bytes()).unwrap();
-        let mut out = String::new();
-        let _ = s.read_to_string(&mut out);
-        out
-    };
+    use crate::tests_review::mcp_raw;
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
     // no token
-    let r = raw(format!(
+    let r = mcp_raw(port, &format!(
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     ));
     assert!(r.starts_with("HTTP/1.1 401"), "{r}");
     // a web page's origin
-    let r = raw(format!(
+    let r = mcp_raw(port, &format!(
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://web.page.example\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     ));
     assert!(r.starts_with("HTTP/1.1 403"), "{r}");
     // GET is not served
-    let r = raw(format!(
+    let r = mcp_raw(port, &format!(
         "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n\r\n"
     ));
     assert!(r.starts_with("HTTP/1.1 405"), "{r}");
@@ -5186,14 +5183,14 @@ fn mcp_over_http_needs_the_token_and_waits_for_allow() {
     });
     let mut answer = None;
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
+    let wait_end = Instant::now() + WAIT_DEADLINE;
+    while Instant::now() < wait_end {
         h.frames(1);
         if worker.is_finished() {
             answer = Some(worker.join().unwrap());
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     }
     let (code, text) = answer.expect("answered").unwrap();
     assert_eq!(code, 200, "{text}");
@@ -5357,23 +5354,16 @@ fn mcp_http_sessions_and_versions() {
     let (code, text) = crate::mcp::post_in(port, &token, &batch, &mut link.clone()).unwrap();
     assert_eq!(code, 400, "no batches in 2025-11-25: {text}");
     // DELETE ends the session
-    let raw = |req: String| -> String {
-        use std::io::{Read, Write};
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(req.as_bytes()).unwrap();
-        let mut out = String::new();
-        let _ = s.read_to_string(&mut out);
-        out
-    };
+    use crate::tests_review::mcp_raw;
     let del = format!(
         "DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nMcp-Session-Id: {sid}\r\n\r\n"
     );
-    assert!(raw(del.clone()).starts_with("HTTP/1.1 200"));
-    assert!(raw(del).starts_with("HTTP/1.1 404"));
+    assert!(mcp_raw(port, &del).starts_with("HTTP/1.1 200"));
+    assert!(mcp_raw(port, &del).starts_with("HTTP/1.1 404"));
     let (code, _) = crate::mcp::post_in(port, &token, &ping, &mut link.clone()).unwrap();
     assert_eq!(code, 404, "the ended session is gone");
     // a page posting a form is turned away
-    let r = raw(format!(
+    let r = mcp_raw(port, &format!(
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{ping}",
         ping.len()
     ));
@@ -5487,7 +5477,6 @@ fn ctrl_slows_dragging_for_precision() {
         h.app.snapping = false;
         h.frames(3);
         let b = c_id(h.app.session.as_mut().unwrap());
-        let before = h.app.session.as_ref().unwrap().tracks[0].clips[0].env[1].1;
         let spot = h
             .app
             .multi_drag
@@ -5498,7 +5487,6 @@ fn ctrl_slows_dragging_for_precision() {
             .unwrap();
         drag_held(&mut h, spot, spot + vec2(0.0, -40.0), mods);
         h.frames(2);
-        let _ = before;
         // how far it moved on screen (the dB scale is not linear, the screen is)
         let after = h
             .app
@@ -5696,7 +5684,7 @@ fn auto_save_writes_and_prunes_backups() {
     // the timer: due, and the session changed since the last backup
     h.app.prefs.autosave_on = true;
     h.app.prefs.autosave_minutes = 1;
-    h.app.autosave_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
+    h.app.autosave_at = Some(Instant::now() - Duration::from_secs(61));
     {
         let s = h.app.session.as_mut().unwrap();
         s.tracks[0].volume_db = -3.0;
@@ -5708,7 +5696,7 @@ fn auto_save_writes_and_prunes_backups() {
     assert!(h.app.status.starts_with("Backup saved"), "{}", h.app.status);
     // nothing changed: no second backup at the next due time
     let n_before = std::fs::read_dir(dir.join("Backups")).unwrap().count();
-    h.app.autosave_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
+    h.app.autosave_at = Some(Instant::now() - Duration::from_secs(61));
     h.app.status.clear();
     h.app.autosave_tick();
     assert!(!h.app.status.starts_with("Backup saved"), "{}", h.app.status);
@@ -5919,7 +5907,7 @@ fn peak_files_are_cached_and_pruned() {
     assert!(cached.whole().is_some() && cached.whole() == built.whole(), "the same peaks come back");
     // a changed file is not mistaken for the old one
     let d2 = crate::dsp::gen_tone(48000, 2, 0.4, 440.0, crate::dsp::Wave::Sine, -6.0);
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(20));
     crate::audio::save_wav(&wav, &d2, 16, false).unwrap();
     let data2 = crate::audio::load(&wav).unwrap().data;
     assert!(crate::peakcache::load(&wav, &data2).is_none(), "the changed file has no cache yet");
@@ -6235,7 +6223,7 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
         path: dir.join("v.mp4"),
         progress: Default::default(),
         cancel: Default::default(),
-        started: std::time::Instant::now(),
+        started: Instant::now(),
     });
     let files_before = h.app.files.len();
     h.app.open_paths_asking(vec![dir.join("x.wav")]);
@@ -6680,7 +6668,7 @@ fn every_entry_point_opens_through_one_door() {
     h.app.dialog = None;
     // refused while busy: the editor stays where it is (Open Recent used to switch first)
     let (_keep, done) = std::sync::mpsc::channel();
-    h.app.extra.video_export = Some(crate::extras::VideoExportJob { done, path: dir.join("v.mp4"), progress: Default::default(), cancel: Default::default(), started: std::time::Instant::now() });
+    h.app.extra.video_export = Some(crate::extras::VideoExportJob { done, path: dir.join("v.mp4"), progress: Default::default(), cancel: Default::default(), started: Instant::now() });
     h.app.open_paths_asking(vec![wav.clone()]);
     assert_eq!(h.app.mode, Mode::Multitrack, "a refused open switches nothing");
     h.app.extra.video_export = None;
@@ -7982,9 +7970,8 @@ fn dragging_a_panel_tab_to_another_group_moves_it() {
     // beside a group: the lower quarter of the Files group makes a group of its own
     let tab = find_named(&mut h, "Markers").expect("the Markers tab");
     let files = find_named(&mut h, "Files").expect("the Files tab");
-    let (cols, fg) = group_of(&h, PanelId::Files).expect("Files docked");
+    let (cols, _) = group_of(&h, PanelId::Files).expect("Files docked");
     let n_before = cols.len();
-    let _ = fg;
     // the Files group's body runs from under its tab row to the next group's tab row
     let next_row = find_named(&mut h, "Effects Rack").map(|r| r.top()).unwrap_or(files.bottom() + 200.0);
     let low = Pos2::new(files.center().x + 40.0, next_row - 12.0);
@@ -8164,10 +8151,9 @@ fn craft_quick_widgets_report_changes() {
     let release = |p: Pos2| vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }];
     let c = hit[0].center();
     run(click(c), &mut v, &mut pick, &mut hit);
-    let (a, _) = run(release(c), &mut v, &mut pick, &mut hit);
+    run(release(c), &mut v, &mut pick, &mut hit);
     run(vec![], &mut v, &mut pick, &mut hit);
     assert!(v, "the check box flipped");
-    let _ = a;
     let r = hit[1].center();
     run(click(r), &mut v, &mut pick, &mut hit);
     run(release(r), &mut v, &mut pick, &mut hit);
@@ -8215,8 +8201,6 @@ fn panels_dock_beside_groups_and_against_the_editor() {
     h.frames(2);
     let tab = find_named(&mut h, "Properties").expect("the Properties tab");
     let right_cols_before = [&h.app.ws.layout.right, &h.app.ws.layout.right2].iter().filter(|c| !c.is_empty()).count();
-    let editor_right = Pos2::new(h.size.x - 330.0, h.size.y * 0.35);
-    let _ = editor_right;
     // the editor's right edge: just inside the editor, left of any right column
     let ed = h.app.extra.editor_rect;
     let at = Pos2::new(ed.right() - 12.0, ed.center().y);
@@ -8696,27 +8680,27 @@ pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
 /// Frames until the export job ends (looked at before each frame, 2 ms apart), up to the
 /// shared deadline, not a fixed count: a loaded machine took longer (ISSUES #464).
 fn export_ends(h: &mut Harness) {
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
+    let wait_end = Instant::now() + WAIT_DEADLINE;
+    while Instant::now() < wait_end {
         if h.app.extra.export_job.is_none() {
             break;
         }
         h.frames(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
 /// Draw frames, each followed by a look at `until` (then a pause of `sleep_ms`), until it holds
 /// or `WAIT_DEADLINE` passes: whether it held (the caller asserts what it needs).
 pub(crate) fn frames_until(h: &mut Harness, sleep_ms: u64, until: impl Fn(&Harness) -> bool) -> bool {
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
+    let wait_end = Instant::now() + WAIT_DEADLINE;
+    while Instant::now() < wait_end {
         h.frames(1);
         if until(h) {
             return true;
         }
         if sleep_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+            std::thread::sleep(Duration::from_millis(sleep_ms));
         }
     }
     false
@@ -8724,7 +8708,7 @@ pub(crate) fn frames_until(h: &mut Harness, sleep_ms: u64, until: impl Fn(&Harne
 
 /// How long a test waits for a worker: generous, so a busy machine (a virus scan, a loaded CI
 /// runner) slows a test down instead of failing it (REVIEW item 170).
-pub(crate) const WAIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const WAIT_DEADLINE: Duration = Duration::from_secs(60);
 
 /// A Stretch and Pitch test file: `secs` of a stereo tone, no selection, playhead at `at`,
 /// the dialog open at `ratio`.
@@ -9922,10 +9906,10 @@ fn queue_change(h: &mut Harness, msg: &serde_json::Value) -> std::sync::mpsc::Re
     h.app.mcp.pending.push_back(crate::mcp::McpPending {
         msg: msg.clone(),
         reply: tx,
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         what,
-        arrived: std::time::Instant::now(),
-        shown: Some(std::time::Instant::now() - std::time::Duration::from_secs(5)),
+        arrived: Instant::now(),
+        shown: Some(Instant::now() - Duration::from_secs(5)),
     });
     rx
 }
@@ -9981,7 +9965,7 @@ fn allow_runs_only_what_was_shown() {
     let add = tool_msg("add_track", json!({}));
     let rx = queue_change(&mut h, &add);
     if let Some(p) = h.app.mcp.pending.back_mut() {
-        p.arrived = std::time::Instant::now() - std::time::Duration::from_secs(80);
+        p.arrived = Instant::now() - Duration::from_secs(80);
     }
     h.app.mcp_decide(1, &ctx);
     assert!(answer(&rx).contains("stopped waiting"), "refused");
@@ -10001,9 +9985,9 @@ fn the_allow_buttons_wait_a_moment() {
     h.frames(1);
     let (tx, _rx) = std::sync::mpsc::channel();
     let msg = tool_msg("set_track", json!({"track": 1, "mute": true}));
-    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: std::time::Instant::now(), what: "change track 1".into(), arrived: std::time::Instant::now(), shown };
+    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown };
     // where Allow is (the window always sits in the middle): from one already awake
-    h.app.mcp.pending.push_back(pending(Some(std::time::Instant::now() - std::time::Duration::from_secs(5))));
+    h.app.mcp.pending.push_back(pending(Some(Instant::now() - Duration::from_secs(5))));
     h.frames(3);
     // (the "Allow all" button: the plain Allow is a dialog button whose name the test can't see)
     let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button");
@@ -10016,7 +10000,7 @@ fn the_allow_buttons_wait_a_moment() {
     assert_eq!(h.app.mcp.pending.len(), 1, "a click the moment it appears allows nothing");
     // (as if it came up longer ago than the arming takes: the arming reads only that)
     if let Some(p) = h.app.mcp.pending.front_mut() {
-        p.shown = p.shown.map(|t| t - crate::mcp::ALLOW_ARMS - std::time::Duration::from_millis(100));
+        p.shown = p.shown.map(|t| t - crate::mcp::ALLOW_ARMS - Duration::from_millis(100));
     }
     h.frames(1);
     h.click(r.center());

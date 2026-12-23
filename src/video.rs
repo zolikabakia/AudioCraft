@@ -1259,10 +1259,7 @@ mod tests {
     use crate::tests::{tone_hz as pitch, video_fixture as fixture};
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ac-video-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        let _ = std::fs::create_dir_all(&d);
-        d
+        crate::tests_app::fresh_test_dir(&format!("ac-video-{name}"))
     }
 
     #[test]

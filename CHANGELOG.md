@@ -9,6 +9,40 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.7 (2026-12-23)
+
+### Fixed
+Fix run, cycle 2 of 2 (ISSUES #850-#854), each with a test that fails without it.
+- **Linux: a worker that overruns is really put back in the normal class (#850).** The demotion
+  keeps the reset-on-fork flag rtkit grants (without it the system always refused, and the
+  worker was killed at the hard limit); the pause after a refusal or a demotion now ends (its
+  clock never started); a worker granted just as another overran is put back at once; and a
+  refused demotion stops the requests for the session.
+- **A mix held for late workers goes once they finish (#851)**, also after playback ended and
+  the session closed (it stayed until the next Play or edit).
+- **A seek during a stall plays again with the window minimized (#852):** the waker makes the
+  owed flush, not only the window's next frame.
+- **A full drop queue no longer grows memory on the audio thread (#853)**, except as a last
+  resort that keeps a late block's mix alive (the queue full over many late blocks with no
+  window frame in between).
+- **Tests (#854):** four tests now fail when what they check is undone (#847's window, #840 on
+  machines with many cores, #848's exit, the licence check).
+
+Full test suite (`cargo test`, one thread): 90.2 s before, 93.0-98.4 s (the eight new and five stronger tests add about 1.7 s; the rest varies from run to run; still well under the 120 s limit) after.
+
+### Changed
+- Cleanup with no change in behaviour or sound (cleanup-c6 F1-F20; the sound checked bit-exact
+  by hashing long renders before and after). Removed or merged: a doc on the wrong function
+  (`retune`), the `default_eq_bands` forwarder, dead test locals (six), the Revert job's copied
+  fields and `with_answer`, a copy of `forget_track_windows`, a copy of `with_contrast` in the
+  theme's brightness, the MCP finite-number argument (9 copies, now `number`) and rack-slot
+  checks (`mcp_rack_slot`), `fx_ui::label` (now `muted_cell`), a muted note and a modifier read
+  written out, three more "finite or a default" clamps (`fit_or`, now inlined), the device-range
+  filter (`usable_at`), the generators' target note, long `std::` paths in three files, the
+  tests' temporary-folder helpers (`test_dir`, `fresh_test_dir`), MCP HTTP, effect-allocation,
+  relink-wait, rack-file, wheel and stress-lookup copies. rtkit's rules moved out of the
+  Linux-only code (with `rttime_limits` from session.rs) so the tests build them.
+
 ## 0.38.6 (2026-12-23)
 
 ### Fixed

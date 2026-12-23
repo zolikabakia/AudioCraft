@@ -1014,8 +1014,7 @@ mod tests {
     /// REVIEW item 71: forgetting leaves another AudioCraft's record as it is.
     #[test]
     fn forget_leaves_another_record() {
-        let d = std::env::temp_dir().join(format!("ac-forget-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
+        let d = crate::tests_app::test_dir("ac-forget");
         let p = d.join("instance.json");
         let other = serde_json::json!({ "port": 1, "pid": 1 }).to_string();
         std::fs::write(&p, &other).unwrap();
@@ -1031,8 +1030,7 @@ mod tests {
     #[test]
     fn a_live_instance_keeps_its_record() {
         let (info, _rx) = running("tok", "proof-3");
-        let d = std::env::temp_dir().join(format!("ac-instance-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
+        let d = crate::tests_app::test_dir("ac-instance");
         let path = d.join("instance.json");
         let mut old = info.clone();
         old["pid"] = serde_json::json!(1);

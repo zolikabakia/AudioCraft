@@ -4,13 +4,11 @@
 use crate::audio::AudioData;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, Ordering::SeqCst};
 
 /// A fresh temporary folder for one test.
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ac-review-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+    crate::tests_app::fresh_test_dir(&format!("ac-review-{name}"))
 }
 
 /// Item 41: a read time from a session file's offset or speed (1e300, infinite, past 2^64
@@ -1069,7 +1067,7 @@ fn item36_a_failed_video_export_keeps_the_old_file() {
     let broken = d.join("broken.mp4");
     std::fs::write(&broken, b"not a video").unwrap();
     let audio = crate::dsp::gen_tone(8000, 2, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = AtomicBool::new(false);
     let r = crate::video::mux_audio_with(&broken, &audio, &out, 0.0, 0.5, &|_| {}, &cancel);
     let e = r.expect_err("a broken source fails");
     assert!(!e.is_empty());
@@ -1192,7 +1190,8 @@ fn item108_settings_bundles_carry_no_secrets() {
 }
 
 /// Item 168: every package script puts THIRD-PARTY-LICENSES.txt beside the program, and the
-/// generator that writes it checks it names every crate in Cargo.lock.
+/// generator that writes it fails when a crate of the lock file is not listed (its check run
+/// alone, on a small lock file: the whole generator takes seconds; ISSUES #849, #854).
 #[test]
 fn item168_packages_carry_every_crates_licence() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1200,10 +1199,26 @@ fn item168_packages_carry_every_crates_licence() {
         let text = std::fs::read_to_string(root.join("scripts").join(s)).unwrap();
         assert!(text.contains("third-party-licenses.py"), "{s} copies the third-party licences");
     }
-    // the generator checks that every crate of the lock file is listed, and the packages (built
-    // by those scripts on CI) fail without it: run there, not here (seconds; ISSUES #849)
-    let generator = std::fs::read_to_string(root.join("scripts").join("third-party-licenses.py")).unwrap();
-    assert!(generator.contains("Cargo.lock") && generator.contains("not listed"), "the generator checks every locked crate is listed");
+    let d = temp("third-party");
+    let package = |name: &str| format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\n\n");
+    std::fs::write(d.join("listed.lock"), package("audiocraft") + &package("alpha")).unwrap();
+    std::fs::write(d.join("more.lock"), package("audiocraft") + &package("alpha") + &package("gamma")).unwrap();
+    // (gamma named only among the notices is not listed)
+    std::fs::write(d.join("list.txt"), "AudioCraft: third-party software\n\nalpha 1.0.0: MIT\n\n\nVendored notices\n\ngamma 1.0.0: MIT\n").unwrap();
+    let check = |py: &str, lock: &str| {
+        std::process::Command::new(py)
+            .arg(root.join("scripts").join("third-party-licenses.py"))
+            .args(["--check-only".as_ref(), d.join(lock).as_os_str(), d.join("list.txt").as_os_str()])
+            .output()
+            .ok()
+    };
+    // the Python that passes a list naming every crate (a stand-in that only prints a hint fails it)
+    let py = ["python3", "python"].into_iter().find(|py| check(py, "listed.lock").is_some_and(|o| o.status.success()));
+    let py = py.expect("a Python that runs the generator's check");
+    let out = check(py, "more.lock").expect("(runs)");
+    let _ = std::fs::remove_dir_all(&d);
+    assert!(!out.status.success(), "a crate not listed fails the generator");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not listed: gamma"), "and says which");
 }
 
 /// Item 179: the AppImage tools are the files tools/appimage/SOURCE.md and SHA256SUMS name,
@@ -2392,7 +2407,7 @@ fn item310_stale_builds_are_not_taken() {
 }
 
 /// One raw HTTP exchange with the MCP server (the status line and the rest).
-fn mcp_raw(port: u16, req: &str) -> String {
+pub(crate) fn mcp_raw(port: u16, req: &str) -> String {
     use std::io::{Read as _, Write as _};
     let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) else { return String::new() };
     let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
@@ -3318,7 +3333,7 @@ fn item248_click_remover_sees_ahead_at_block_edges() {
 #[test]
 fn item7_connection_places_never_drift() {
     use crate::mcp::ConnSlot;
-    let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let active = std::sync::Arc::new(AtomicUsize::new(0));
     let a = ConnSlot::take(&active, 2).expect("one");
     let b = ConnSlot::take(&active, 2).expect("two");
     assert!(ConnSlot::take(&active, 2).is_none(), "never past the limit");
@@ -3331,9 +3346,9 @@ fn item7_connection_places_never_drift() {
     })
     .join();
     assert!(r.is_err());
-    assert_eq!(active.load(std::sync::atomic::Ordering::SeqCst), 2, "the failed thread gave its place back");
+    assert_eq!(active.load(SeqCst), 2, "the failed thread gave its place back");
     drop((b, c));
-    assert_eq!(active.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(active.load(SeqCst), 0);
 }
 
 /// REVIEW item 6: an endless request line is cut at the head's limit and answered 431.
@@ -3492,10 +3507,10 @@ fn item29_a_download_must_match_its_checksum() {
     std::fs::create_dir_all(dest.join("bin")).unwrap();
     std::fs::write(dest.join("bin").join("old"), b"the build already there").unwrap();
     let wrong = format!("{}  x.zip", "00".repeat(32));
-    let r = install_checked(&archive, &wrong, "x.zip", &dest, Path::new("tar"), &std::sync::atomic::AtomicBool::new(false));
+    let r = install_checked(&archive, &wrong, "x.zip", &dest, Path::new("tar"), &AtomicBool::new(false));
     assert!(r.is_err_and(|e| e.contains("does not match")));
     assert!(dest.join("bin").join("old").exists(), "the old build stays");
-    assert!(install_checked(&archive, "", "x.zip", &dest, Path::new("tar"), &std::sync::atomic::AtomicBool::new(false)).is_err(), "no checksum listed: nothing");
+    assert!(install_checked(&archive, "", "x.zip", &dest, Path::new("tar"), &AtomicBool::new(false)).is_err(), "no checksum listed: nothing");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -3509,30 +3524,37 @@ fn item38_effects_allocate_nothing_while_playing() {
         if matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) {
             continue;
         }
-        let mut p = e.make(48000.0);
-        let block = 512;
-        let mut k = 0;
-        while k + block <= 96000 {
-            let mut b: Vec<Vec<f32>> = tone.ch.iter().map(|c| c[k..k + block].to_vec()).collect();
-            p.process(&mut b);
-            k += block;
-        }
-        let mut bufs: Vec<Vec<Vec<f32>>> = vec![];
-        let mut j = k;
-        while j + block <= tone.frames() {
-            bufs.push(tone.ch.iter().map(|c| c[j..j + block].to_vec()).collect());
-            j += block;
-        }
-        let (_, n) = crate::alloc_count::count(|| {
-            for b in bufs.iter_mut() {
-                p.process(b);
-            }
-        });
+        let n = allocations_while_playing(&e, &tone);
         if n > 0 {
             found.push(format!("{} ({n})", e.name()));
         }
     }
     assert!(found.is_empty(), "allocate while playing: {}", found.join(", "));
+}
+
+/// The allocations effect `e` makes on this thread while it plays `tone`: made at 48 kHz, warmed
+/// up over its first 96000 frames, then counted over the rest in 512-frame blocks.
+fn allocations_while_playing(e: &crate::dsp::Effect, tone: &AudioData) -> usize {
+    let mut p = e.make(48000.0);
+    let block = 512;
+    let mut k = 0;
+    while k + block <= 96000 {
+        let mut b: Vec<Vec<f32>> = tone.ch.iter().map(|c| c[k..k + block].to_vec()).collect();
+        p.process(&mut b);
+        k += block;
+    }
+    let mut bufs: Vec<Vec<Vec<f32>>> = vec![];
+    let mut j = k;
+    while j + block <= tone.frames() {
+        bufs.push(tone.ch.iter().map(|c| c[j..j + block].to_vec()).collect());
+        j += block;
+    }
+    crate::alloc_count::count(|| {
+        for b in bufs.iter_mut() {
+            p.process(b);
+        }
+    })
+    .1
 }
 
 /// REVIEW item 24: the live multitrack render asks for no memory once playing (tracks with
@@ -3785,25 +3807,7 @@ fn issue38_effects_on_six_channels_allocate_nothing_while_playing() {
     let builtins: Vec<Effect> = crate::plugins::builtin_list().iter().map(crate::plugins::effect_for).collect();
     assert!(!builtins.is_empty(), "the built-in plug-ins are listed");
     for e in Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })).chain(builtins) {
-        let mut p = e.make(48000.0);
-        let block = 512;
-        let mut k = 0;
-        while k + block <= 96000 {
-            let mut b: Vec<Vec<f32>> = tone.ch.iter().map(|c| c[k..k + block].to_vec()).collect();
-            p.process(&mut b);
-            k += block;
-        }
-        let mut bufs: Vec<Vec<Vec<f32>>> = vec![];
-        let mut j = k;
-        while j + block <= tone.frames() {
-            bufs.push(tone.ch.iter().map(|c| c[j..j + block].to_vec()).collect());
-            j += block;
-        }
-        let (_, n) = crate::alloc_count::count(|| {
-            for b in bufs.iter_mut() {
-                p.process(b);
-            }
-        });
+        let n = allocations_while_playing(&e, &tone);
         if n > 0 {
             found.push(format!("{} ({n})", e.name()));
         }
@@ -5653,16 +5657,16 @@ fn issue618_clipboard_chords_keep_all_their_keys() {
 /// builder's shared queue and drops them (others' are kept for their takers), as a Harness
 /// frame's `ChainCache::take_built` on another thread does; it stops when dropped (ISSUES #778).
 struct AnswerThief {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    stop: std::sync::Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl AnswerThief {
     fn start(uid: u64) -> Self {
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::spawn(move || {
-            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+            while !flag.load(Ordering::Relaxed) {
                 crate::dsp::take_built_for(uid, |_, eff, p| {
                     crate::dsp::drop_answer_later(eff, p);
                 });
@@ -5675,7 +5679,7 @@ impl AnswerThief {
 
 impl Drop for AnswerThief {
     fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -7742,7 +7746,6 @@ fn issue613_shift_delete_sent_as_cut_is_ripple_delete() {
 fn issue614_a_zero_length_selection_changes_nothing() {
     let mut h = crate::tests_app::Harness::new(true, false);
     h.frames(2);
-    let ctx = h.ctx.clone();
     let before = h.app.cur().map(|f| (f.data.frames(), f.history.len())).expect("a file");
     let marker = crate::dsp::gen_tone(48_000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     h.app.clipboard = Some(marker.clone());
@@ -7759,7 +7762,6 @@ fn issue614_a_zero_length_selection_changes_nothing() {
             }
         }
     });
-    let _ = ctx;
     let after = h.app.cur().map(|f| (f.data.frames(), f.history.len())).expect("a file");
     assert_eq!(after, before, "nothing cropped, cut or processed");
     assert_eq!(h.app.clipboard.as_ref().map(|c| c.frames()), Some(marker.frames()), "the clipboard as it was");
@@ -8895,7 +8897,6 @@ fn issue391_an_edit_at_a_full_history_is_listed() {
     h.app.add_file("t.wav".into(), None, d, 16, false, "test");
     h.frames(2);
     h.app.note_changes("you");
-    let ctx = h.ctx.clone();
     // a full history: the oldest step goes as the new one comes, so the step and count stay
     {
         let f = h.app.cur_mut().expect("a file");
@@ -8917,7 +8918,6 @@ fn issue391_an_edit_at_a_full_history_is_listed() {
         f.push("Amplify", d);
     }
     h.app.note_changes("you");
-    let _ = ctx;
     assert!(h.app.mcp.activity.back().map(|a| a.seq) != before, "the edit is listed");
     assert!(h.app.mcp.activity.back().is_some_and(|a| a.what.contains("Amplify")), "as itself");
     // the session side: at a full history, a new step named as the one before (step, count and
@@ -9015,7 +9015,7 @@ fn issue619_damaged_workspace_weights_are_repaired() {
     let mut w = crate::workspace::Workspaces::default();
     w.layout.left[0].weight = 1e30;
     std::fs::write(&p, serde_json::to_string(&w).unwrap()).unwrap();
-    let back = crate::workspace::Workspaces::load_from(&p, &std::sync::atomic::AtomicBool::new(false));
+    let back = crate::workspace::Workspaces::load_from(&p, &AtomicBool::new(false));
     assert_eq!(back.layout.left[0].weight, 1.0, "repaired as it loads");
     assert_eq!(back.layout.bottom.last().map(|g| g.weight), Some(keep), "and the fixed-size weight kept");
     let _ = std::fs::remove_dir_all(&dir);
@@ -9346,7 +9346,7 @@ fn issue562_the_bad_copy_keeps_the_original_bytes() {
     let q = dir.join("loaded.json");
     let bytes = b"{\"show_tooltips\": false, \"zoom_factor\": \"\xff\xfe big\"}".to_vec();
     std::fs::write(&q, &bytes).unwrap();
-    let prefs = crate::prefs::load_from(&q, &std::sync::atomic::AtomicBool::new(false));
+    let prefs = crate::prefs::load_from(&q, &AtomicBool::new(false));
     assert!(!prefs.show_tooltips, "(the fields it can read are kept)");
     assert_eq!(std::fs::read(q.with_extension("json.bad")).unwrap(), bytes, "loading keeps the exact bytes");
     let _ = std::fs::remove_dir_all(&dir);
@@ -10725,11 +10725,11 @@ fn issue818_no_stamp_is_read_when_overviews_are_not_saved() {
     let open = |on: bool| {
         crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(on)));
         let mut h = crate::tests_app::Harness::new(false, false);
-        let before = crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst);
+        let before = crate::peakcache::STAMPS_TEST.load(SeqCst);
         h.app.open_path(&wav);
         let id = h.app.files.last().map(|f| f.id).expect("the file appears");
         crate::tests_app::wait_for(&mut h, &|h| h.app.file(id).is_some_and(|f| !f.importing));
-        crate::peakcache::STAMPS_TEST.load(std::sync::atomic::Ordering::SeqCst) - before
+        crate::peakcache::STAMPS_TEST.load(SeqCst) - before
     };
     assert_eq!(open(false), 0, "overviews not saved: no stamp read");
     assert!(open(true) > 0, "(saved: the stamp is read)");
@@ -10913,11 +10913,11 @@ fn issue822_making_the_pool_waits_for_no_worker() {
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
-            crate::session::WORKER_START_DELAY_MS.store(0, std::sync::atomic::Ordering::SeqCst);
+            crate::session::WORKER_START_DELAY_MS.store(0, SeqCst);
         }
     }
     let _restore = Restore;
-    crate::session::WORKER_START_DELAY_MS.store(300, std::sync::atomic::Ordering::SeqCst);
+    crate::session::WORKER_START_DELAY_MS.store(300, SeqCst);
     let (mix, rate) = pool_session(2);
     let mut cache = crate::session::ChainCache::live();
     let (_, took) = timed(|| cache.sync(&mix, rate as f32));
@@ -10985,20 +10985,29 @@ fn issue824_a_dropped_pools_workers_count_no_more() {
 }
 
 /// ISSUES #829: Apply Effects Rack is one Undo step: after it (and the frames that follow) one
-/// Undo gives the original audio with the effect back in the rack, not the processed audio with
-/// the effect on it again.
-#[test]
-fn issue829_apply_effects_rack_is_one_undo_step() {
+/// A window with a file in the Waveform Editor whose rack holds Amplify -6 dB, set to apply to
+/// the whole file: the harness, its context and the file's id.
+fn amplify_rack_file() -> (crate::tests_app::Harness, egui::Context, u64) {
     use crate::dsp::{Effect, EffectSlot};
     let mut h = crate::tests_app::Harness::new(true, false);
     h.app.mode = crate::app::Mode::Waveform;
     let ctx = h.ctx.clone();
     let id = h.app.cur().map(|f| f.id).expect("a file");
-    let original = h.app.file(id).unwrap().data.ch[0].clone();
     h.app.file_mut(id).unwrap().rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -6.0 })];
     h.frames(2);
-    let steps = h.app.file(id).unwrap().history.len();
     h.app.rack_entire = true;
+    (h, ctx, id)
+}
+
+/// Undo gives the original audio with the effect back in the rack, not the processed audio with
+/// the effect on it again.
+#[test]
+fn issue829_apply_effects_rack_is_one_undo_step() {
+    use crate::dsp::Effect;
+    let (mut h, ctx, id) = amplify_rack_file();
+    // (the rack plays live: the file's audio and history are as before it)
+    let original = h.app.file(id).unwrap().data.ch[0].clone();
+    let steps = h.app.file(id).unwrap().history.len();
     h.app.exec("rack.apply", &ctx).expect("applied");
     h.frames(3);
     let f = h.app.file(id).unwrap();
@@ -11176,7 +11185,7 @@ fn let_go(weak: &std::sync::Weak<crate::session::Mix>) -> bool {
 }
 
 fn touched_while_busy() -> usize {
-    crate::session::TOUCHED_WHILE_BUSY.load(std::sync::atomic::Ordering::SeqCst)
+    crate::session::TOUCHED_WHILE_BUSY.load(SeqCst)
 }
 
 /// ISSUES #830: a pre-roll block the pool's workers make late holds the playing mix for them
@@ -11389,7 +11398,7 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
 /// (never freed under the worker) instead of waiting for ever.
 #[test]
 fn issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     let (mix, rate) = pool_session(16);
     // the held worker finishes into the lists left for it and reads the mix till then, after the
     // test has ended: on the heap and never freed (a mix on the test's stack crashed a later test)
@@ -11458,7 +11467,7 @@ fn issue833_the_engine_counts_a_failed_track_once() {
 /// goes with the failure (a worker failing outside a track's guard stayed marked as it ended).
 #[test]
 fn issue833_a_worker_that_fails_prints_nothing_and_is_unmarked() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     crate::session::quiet_worker_panics();
     let before = crate::session::QUIET_PANICS.load(SeqCst);
     let after = std::thread::spawn(|| {
@@ -11521,14 +11530,7 @@ fn issue834_the_deadline_counts_from_the_callbacks_start() {
 /// the file has loaded Apply works and is one Undo step.
 #[test]
 fn issue835_apply_effects_rack_waits_for_the_file_to_load() {
-    use crate::dsp::{Effect, EffectSlot};
-    let mut h = crate::tests_app::Harness::new(true, false);
-    h.app.mode = crate::app::Mode::Waveform;
-    let ctx = h.ctx.clone();
-    let id = h.app.cur().map(|f| f.id).expect("a file");
-    h.app.file_mut(id).unwrap().rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -6.0 })];
-    h.frames(2);
-    h.app.rack_entire = true;
+    let (mut h, ctx, id) = amplify_rack_file();
     let f = h.app.file(id).unwrap();
     let (audio, steps, hist) = (f.data.ch[0].clone(), f.history.len(), f.rack_hist.clone());
     h.app.file_mut(id).unwrap().importing = true;
@@ -11755,15 +11757,21 @@ fn issue839_the_callback_counts_from_its_start_with_the_device_lead() {
     assert!((budget - 0.18).abs() < 1e-9, "the pool has 90% of the device's lead: {budget}");
 }
 
-/// ISSUES #840: 64-frame callbacks, a latent chain and workers held 2 ms on each track: the
-/// pre-roll's chunks have their own time, so none goes late, each is fed once, and playback
-/// starts within 50 callbacks (the callback's cut silenced every chunk: Play never started).
+/// ISSUES #840: 64-frame callbacks, a latent chain, and eight workers rendering every track,
+/// held 1 ms on each (two tracks each: about 2 ms a chunk on any machine, past a 64-frame
+/// callback's 1.3 ms and within a chunk's own 5.3 ms): the pre-roll's chunks have their own
+/// time, so none goes late, each is fed once, and playback starts within 50 callbacks (the
+/// callback's cut silenced every chunk: Play never started).
 #[test]
 fn issue840_tiny_callbacks_still_preroll() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     let (mix, rate) = latent_pool_session(16);
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
-    let (mut s, _weak) = playing_shared(mix, rate);
+    let mut s = crate::engine::Shared::new();
+    s.cache_mut().pool = crate::session::LivePool::new(8);
+    play_mix(&mut s, mix, rate, 10.0);
+    std::thread::sleep(Duration::from_millis(30));
+    s.cache_mut().pool.as_ref().expect("(a pool of eight)").audio_claims(false);
     let tiny = Duration::from_secs_f64(64.0 / rate as f64);
     hold(s.cache_mut(), 1);
     let chunks = crate::session::PREROLL_CHUNKS.load(SeqCst);
@@ -11783,7 +11791,7 @@ fn issue840_tiny_callbacks_still_preroll() {
 /// starts (each fed once meanwhile; re-fed, a slow machine never started).
 #[test]
 fn issue840_two_late_chunks_end_the_preroll() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     let (mix, rate) = latent_pool_session(16);
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
     assert!(lead > 512, "(a pre-roll of more than two chunks: {lead})");
@@ -11831,7 +11839,7 @@ fn issue841_the_held_mix_is_the_one_the_late_workers_read() {
 /// there before (only the workers' are kept quiet).
 #[test]
 fn issue843_other_threads_panics_reach_the_hook_before() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     crate::session::quiet_worker_panics();
     let before = crate::session::PASSED_ON.load(SeqCst);
     std::thread::spawn(|| {
@@ -11846,20 +11854,13 @@ fn issue843_other_threads_panics_reach_the_hook_before() {
 /// status at "Ready") and keeps the rack.
 #[test]
 fn issue843_a_refused_apply_says_why() {
-    use crate::dsp::{Effect, EffectSlot};
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
             crate::app::REFUSE_PUSH.with(|c| c.set(false));
         }
     }
-    let mut h = crate::tests_app::Harness::new(true, false);
-    h.app.mode = crate::app::Mode::Waveform;
-    let ctx = h.ctx.clone();
-    let id = h.app.cur().map(|f| f.id).expect("a file");
-    h.app.file_mut(id).unwrap().rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -6.0 })];
-    h.frames(2);
-    h.app.rack_entire = true;
+    let (mut h, ctx, id) = amplify_rack_file();
     h.app.status.clear();
     let _restore = Restore;
     crate::app::REFUSE_PUSH.with(|c| c.set(true));
@@ -12028,7 +12029,7 @@ fn issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read() {
 /// callback) and sent once there is room.
 #[test]
 fn issue848_a_full_drop_queue_keeps_the_mix_for_later() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -12049,21 +12050,68 @@ fn issue848_a_full_drop_queue_keeps_the_mix_for_later() {
     assert!(let_go(&weak_a), "and sent once there is room");
 }
 
-/// ISSUES #844: the real-time limits come back to rtkit's after a SIGXCPU raised the soft one a
-/// second past the hard one: the hard limit at most rtkit's, the soft one at half of it.
+/// ISSUES #851: a mix held for late workers when playback ended and the session closed goes once
+/// they finish, on the interface's next look (it stayed until the next Play or edit).
 #[test]
-fn issue844_the_rttime_limit_comes_back_to_half_the_hard_one() {
-    use crate::session::rttime_limits;
-    assert_eq!(rttime_limits(200_000 + 1_000_000, 200_000, 200_000), (100_000, 200_000), "after a SIGXCPU");
-    assert_eq!(rttime_limits(u64::MAX, u64::MAX, 200_000), (100_000, 200_000), "no limit before: rtkit's");
-    assert_eq!(rttime_limits(50_000, 150_000, 200_000), (50_000, 150_000), "lower ones are kept");
+fn issue851_a_mix_held_after_playback_ends_goes_once_the_workers_finish() {
+    let (a, rate) = pool_session(16);
+    let (mut s, weak_a) = playing_shared(a, rate);
+    late_engine_block(&mut s, HOLD_MS);
+    // playback ended in the callback during the stall, then the session closed
+    s.playing = false;
+    s.source = crate::engine::Source::None;
+    hold(s.cache_mut(), 0);
+    workers_finish(s.cache_mut());
+    s.catch_up_owed();
+    assert!(let_go(&weak_a), "the held mix goes");
+}
+
+/// ISSUES #853: with the dropper's queue full, late blocks one after another grow nothing on the
+/// audio thread (`retired` filled up, then grew); and a hold left spent that way gives way to the
+/// next late block's mix, which stays alive while its workers read it.
+#[test]
+fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
+    use SeqCst;
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::dsp::DROPS_FULL.store(false, SeqCst);
+        }
+    }
+    let (a, rate) = pool_session(16);
+    let (mut s, weak_a) = playing_shared(a, rate);
+    // (a first late block warms what a late block makes)
+    late_engine_block(&mut s, 40);
+    release(s.cache_mut());
+    let _restore = Restore;
+    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    let mut allocs = 0;
+    for _ in 0..12 {
+        let ((), late) = crate::alloc_count::count(|| late_engine_block(&mut s, 40));
+        hold(s.cache_mut(), 0);
+        workers_finish(s.cache_mut());
+        let (freed, n) = crate::alloc_count::count(|| s.cache_mut().free());
+        assert!(freed, "(free)");
+        allocs += late + n;
+    }
+    let b = std::sync::Arc::new(pool_session(16).0);
+    let weak_b = std::sync::Arc::downgrade(&b);
+    s.source = crate::engine::Source::Mix(b);
+    late_engine_block(&mut s, HOLD_MS);
+    s.source = crate::engine::Source::None;
+    let held_b = (weak_b.upgrade().is_some(), s.cache_mut().workers_busy());
+    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    release(s.cache_mut());
+    assert_eq!(allocs, 0, "12 late blocks with the queue full allocate nothing on the audio thread");
+    assert_eq!(held_b, (true, true), "a new mix's late block is held while its workers are busy");
+    assert!(let_go(&weak_a) && let_go(&weak_b), "both go once there is room");
 }
 
 /// ISSUES #844: a worker under rtkit's limit rests inside a long block: one worker claiming every
 /// track, 8 ms each (about 128 ms), rests at least twice in the claim loop.
 #[test]
 fn issue844_a_worker_rests_inside_a_long_block() {
-    use std::sync::atomic::Ordering::SeqCst;
+    use SeqCst;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -12079,15 +12127,32 @@ fn issue844_a_worker_rests_inside_a_long_block() {
     let pool = cache.pool.as_ref().expect("(a pool of one)");
     pool.audio_claims(false);
     pool.hold_workers(8);
-    let rests = crate::session::RESTS.load(SeqCst);
+    let (rests, slept) = (crate::session::RESTS.load(SeqCst), crate::session::RESTED_US.load(SeqCst));
     // one block the audio thread waits a second for: the worker renders every track
     cache.block_start = Some(Instant::now());
     cache.block_time = 1.0;
     let mut b = Bufs::default();
     b.block(&mix, rate, &mut cache, 0, 256);
     let rested = crate::session::RESTS.load(SeqCst) - rests;
+    let slept = crate::session::RESTED_US.load(SeqCst) - slept;
     release(&mut cache);
     assert!(rested >= 2, "rested {rested} times in about 128 ms of claims");
+    // each rest a real sleep (ISSUES #850: the count alone passed without one)
+    assert!(slept >= 100 * rested as u64, "{rested} rests slept {slept} µs in all");
+}
+
+/// ISSUES #844, #850: a park between blocks counts as a rest only when it really slept (a park
+/// may return at once).
+#[test]
+fn issue850_only_a_park_that_slept_counts_as_a_rest() {
+    use crate::session::Rest;
+    let t0 = Instant::now();
+    let later = t0 + Rest::EVERY;
+    let mut r = Rest::new(t0);
+    r.parked(Duration::from_micros(10), later);
+    assert!(r.due(later), "a park that returned at once is no rest");
+    r.parked(Duration::from_micros(200), later);
+    assert!(!r.due(later), "a park that slept is");
 }
 
 /// ISSUES #846: the device's lead is trusted up to a bound: whatever a driver says (a second of
@@ -12128,6 +12193,13 @@ fn issue847_a_seek_during_a_stall_waits_for_its_flush() {
     }
     hold(e.lock().cache_mut(), 0);
     workers_finish(e.lock().cache_mut());
+    // the workers are done, the flush not made yet: still silent where the seek put it (ISSUES #854)
+    {
+        let mut s = e.lock();
+        s.render(256);
+        let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loud == 0.0 && s.pos == 1.0, "until the flush is made: silent ({loud}) and at the new place ({})", s.pos);
+    }
     e.catch_up_owed();
     let heard = {
         let mut s = e.lock();
@@ -12144,22 +12216,47 @@ fn issue847_a_seek_during_a_stall_waits_for_its_flush() {
     assert!(worst < 1e-6, "the first block is the new position's own sound: {worst}");
 }
 
-/// ISSUES #848: the exit waits for late workers at its real call site: the engine's exit with a
-/// block made late past the give-up limit returns only once they finish, and leaves no cache's
-/// lists behind.
+/// ISSUES #852: a seek during a stall plays again once the workers finish through the waker's
+/// step alone, with no interface frame (a minimized window, a seek through MCP): it stayed
+/// silent until the window drew again.
 #[test]
-fn issue848_the_engines_exit_waits_for_late_workers() {
-    use std::sync::atomic::Ordering::SeqCst;
+fn issue852_the_waker_makes_the_owed_flush_without_a_frame() {
     let (mix, rate) = pool_session(16);
-    let mut e = crate::engine::Engine::new();
+    let e = crate::engine::Engine::new();
     play_mix(&mut e.lock(), mix, rate, 10.0);
     std::thread::sleep(Duration::from_millis(30));
+    late_engine_block(&mut e.lock(), HOLD_MS);
+    e.flush_effects_then(|s| s.pos = 1.0);
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    let asked = AtomicBool::new(false);
+    assert!(!crate::engine::waker_step(&std::sync::Arc::downgrade(&e.shared), &asked), "(no redraw asked)");
+    let mut s = e.lock();
+    s.render(256);
+    let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(!s.flush_owed() && loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: owed {}, peak {loud}, at {}", s.flush_owed(), s.pos);
+}
+
+/// ISSUES #848, #854: the exit waits for late workers at its real call site: the engine's exit
+/// with a block made late past the give-up limit returns only once they finish (the time they
+/// are held), leaves no cache's lists behind, and lets the mix they read go (an exit that gave up
+/// at the limit kept it for ever).
+#[test]
+fn issue848_the_engines_exit_waits_for_late_workers() {
+    use SeqCst;
+    let (mix, rate) = pool_session(16);
+    let mut e = crate::engine::Engine::new();
+    let weak = play_mix(&mut e.lock(), mix, rate, 10.0);
+    std::thread::sleep(Duration::from_millis(30));
+    let held = Instant::now();
     late_engine_block(&mut e.lock(), past_settle_ms());
     hold(e.lock().cache_mut(), 0);
     let left = crate::session::CACHES_LEFT.load(SeqCst);
-    let (_, took) = timed(|| e.shutdown());
+    e.shutdown();
+    let waited = held.elapsed();
     assert_eq!(crate::session::CACHES_LEFT.load(SeqCst), left, "no lists left for a worker");
-    assert!(took >= crate::session::LivePool::SETTLE_LIMIT, "it waited past the limit for them ({took:?})");
+    assert!(waited >= Duration::from_millis(past_settle_ms()).mul_f64(0.9), "it waited for them ({waited:?} of {} ms)", past_settle_ms());
+    assert!(let_go(&weak), "and the mix they read goes");
 }
 
 /// ISSUES #848: a track that fails during the pre-roll is counted for the interface too.

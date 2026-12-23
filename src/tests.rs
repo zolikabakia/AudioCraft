@@ -471,8 +471,7 @@ fn wav_metadata_is_written_and_read_back() {
 /// files decode back to the tone, the right length, and carry the title.
 #[test]
 fn mp3_and_aac_exports_are_written_through_craftlibs() {
-    let dir = std::env::temp_dir().join(format!("audiocraft-lossy-export-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("audiocraft-lossy-export");
     let d = dsp::gen_tone(44100, 2, 1.0, 440.0, Wave::Sine, -12.0);
     let mut meta = std::collections::BTreeMap::new();
     meta.insert("Title".to_string(), "Zörgő tone".to_string());
@@ -498,8 +497,7 @@ fn mp3_and_aac_exports_are_written_through_craftlibs() {
 /// quarter of a 256 kbit/s one.
 #[test]
 fn item98_the_chosen_bit_rate_reaches_the_mp3() {
-    let dir = std::env::temp_dir().join(format!("audiocraft-item98-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("audiocraft-item98");
     let d = dsp::gen_noise(44100, 2, 4.0, NoiseColor::White, -12.0);
     let size = |kbps: u32| {
         let p = dir.join(format!("{kbps}.mp3"));
@@ -516,8 +514,7 @@ fn item98_the_chosen_bit_rate_reaches_the_mp3() {
 /// shared one temporary WAV, so one could encode or delete the other's).
 #[test]
 fn item15_exports_at_once_keep_their_own_audio() {
-    let dir = std::env::temp_dir().join(format!("audiocraft-item15-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("audiocraft-item15");
     for round in 0..3 {
         let jobs: Vec<_> = (1..=4)
             .map(|k| {
@@ -741,8 +738,7 @@ fn recent_files_hold_sessions_only() {
         assert!(!is_recent_kind(Path::new(p)), "{p}");
     }
     // an .xml counts only when it holds a session
-    let dir = std::env::temp_dir().join(format!("ac-recent-xml-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-recent-xml");
     let (sesx, other) = (dir.join("mix.xml"), dir.join("feed.xml"));
     std::fs::write(&sesx, "<?xml version=\"1.0\"?><sesx version=\"1.9\"></sesx>").unwrap();
     std::fs::write(&other, "<?xml version=\"1.0\"?><rss></rss>").unwrap();
@@ -2656,8 +2652,7 @@ fn oversized_audio_is_refused_and_wav_still_loads() {
         assert!(e.contains("Not enough memory"), "{e}");
     }
     assert!(crate::audio::ensure_room(1024).is_ok());
-    let dir = std::env::temp_dir().join(format!("ac-wav-load-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-wav-load");
     let p = dir.join("t.wav");
     let mut d = crate::audio::AudioData::new(48000, 2, 1000);
     for i in 0..1000 {

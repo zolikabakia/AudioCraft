@@ -1579,7 +1579,7 @@ impl App {
                 }
                 Dialog::Tone { freq, wave, db, secs } => {
                     let before = (*freq, *wave, *db, *secs);
-                    let where_to = if self.cur().is_some() && self.mode == Mode::Waveform { "Inserted at the playhead of the current file." } else { "Creates a new file." };
+                    let where_to = self.gen_target_note();
                     let previewing = self.preview_audio.is_some();
                     let mut pressed = false;
                     craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
@@ -1604,7 +1604,7 @@ impl App {
                 }
                 Dialog::Noise { color, db, secs } => {
                     let before = (*color, *db, *secs);
-                    let where_to = if self.cur().is_some() && self.mode == Mode::Waveform { "Inserted at the playhead of the current file." } else { "Creates a new file." };
+                    let where_to = self.gen_target_note();
                     let previewing = self.preview_audio.is_some();
                     let mut pressed = false;
                     craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
@@ -2764,6 +2764,11 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Where a generator's sound goes, as its dialog says.
+    fn gen_target_note(&self) -> &'static str {
+        if self.cur().is_some() && self.mode == Mode::Waveform { "Inserted at the playhead of the current file." } else { "Creates a new file." }
     }
 
     /// The sample rate and channels a generator makes: the current file's in the Waveform

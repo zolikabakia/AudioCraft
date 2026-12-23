@@ -2227,7 +2227,7 @@ pub struct DryWet {
 
 impl DryWet {
     pub fn new(inner: Box<dyn Processor>, mix: f32) -> DryWet {
-        let mix = if mix.is_finite() { mix.clamp(0.0, 1.0) } else { 1.0 };
+        let mix = crate::audio::fit_or(mix, 0.0, 1.0, 1.0);
         DryWet { inner, mix, dry: vec![] }
     }
 }

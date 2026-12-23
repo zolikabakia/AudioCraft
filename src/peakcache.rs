@@ -101,8 +101,7 @@ fn issue373_the_clip_setting_is_part_of_the_cache_key() {
     }
     let _restore = Restore;
     let setting = |on: bool| crate::prefs::CLIP_FLOAT_TEST.with(|c| c.set(Some(on)));
-    let dir = std::env::temp_dir().join(format!("ac-issue373-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-issue373");
     let f = dir.join("loud.wav");
     let data = AudioData { rate: 8000, ch: vec![(0..8000).map(|i| (i as f32 * 0.01).sin() * 1.5).collect()] };
     crate::audio::save_wav(&f, &data, 32, true).expect("written");
@@ -120,8 +119,7 @@ fn issue373_the_clip_setting_is_part_of_the_cache_key() {
 /// just built and in one read back from the media cache (whose file holds the buckets only).
 #[test]
 fn issue663_a_non_finite_sample_shows_zoomed_out() {
-    let dir = std::env::temp_dir().join(format!("ac-issue663-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-issue663");
     let f = dir.join("odd.wav");
     let n = 48_000 * 10;
     let quiet: Vec<f32> = (0..n).map(|i| (i as f32 * 0.05).sin() * 0.25).collect();
@@ -158,8 +156,7 @@ fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
     }
     let _restore = Restore;
     crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(true)));
-    let dir = std::env::temp_dir().join(format!("ac-issue653-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-issue653");
     let f = dir.join("take.wav");
     let tone = |hz: f32| crate::dsp::gen_tone(8000, 1, 1.0, hz, crate::dsp::Wave::Sine, -6.0);
     let (first, second) = (tone(220.0), tone(880.0));
@@ -210,8 +207,7 @@ fn issue653_a_file_rewritten_while_it_opened_keeps_no_old_overview() {
 /// twice gives the same stamp.
 #[test]
 fn issue783_spread_blocks_see_a_rewrite_of_the_middle() {
-    let dir = std::env::temp_dir().join(format!("ac-issue783-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = crate::tests_app::test_dir("ac-issue783");
     let f = dir.join("long.bin");
     let len = 40 << 20;
     let mut bytes: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();

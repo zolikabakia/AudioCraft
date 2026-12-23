@@ -1606,12 +1606,12 @@ impl App {
                     t.name = n;
                     changed.push("name");
                 }
-                if let Some(v) = args.get("volume_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(v) = number(args.get("volume_db")) {
                     t.volume_db = (v as f32)
                         .clamp(crate::session::TRACK_DB_MIN, crate::session::TRACK_DB_MAX);
                     changed.push("volume");
                 }
-                if let Some(v) = args.get("pan").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(v) = number(args.get("pan")) {
                     t.pan = (v as f32 / 100.0).clamp(-1.0, 1.0);
                     changed.push("pan");
                 }
@@ -1774,7 +1774,7 @@ impl App {
                     c.name = n;
                     changed.push("name");
                 }
-                if let Some(g) = args.get("gain_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(g) = number(args.get("gain_db")) {
                     c.gain_db = (g as f32).clamp(-60.0, 24.0);
                     changed.push("gain");
                 }
@@ -1783,7 +1783,7 @@ impl App {
                     changed.push("mute");
                 }
                 // the stretch first: the fades asked for are fitted into the new length
-                if let Some(p) = args.get("stretch_percent").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(p) = number(args.get("stretch_percent")) {
                     // the same audio over a longer or shorter time, as the stretch handle does
                     let source = c.len * c.speed;
                     c.speed = (100.0 / p.clamp(10.0, 1000.0)).clamp(0.1, 10.0);
@@ -1815,11 +1815,11 @@ impl App {
                     c.auto_out = false;
                     changed.push("fade-out");
                 }
-                if let Some(v) = args.get("fade_in_shape").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(v) = number(args.get("fade_in_shape")) {
                     c.curves.fin_shape = (v as f32).clamp(-1.0, 1.0);
                     changed.push("fade-in shape");
                 }
-                if let Some(v) = args.get("fade_out_shape").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(v) = number(args.get("fade_out_shape")) {
                     c.curves.fout_shape = (v as f32).clamp(-1.0, 1.0);
                     changed.push("fade-out shape");
                 }
@@ -1924,13 +1924,11 @@ impl App {
                 Ok(json!({"rack": rack, "effects": list}))
             }
             "set_effect" => {
-                let target = self.mcp_rack(args)?;
-                let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
-                let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
-                let e = slots.get_mut(slot).ok_or_else(|| format!("there is no effect in slot {slot}"))?;
+                let (target, slot, mut slots) = self.mcp_rack_slot(args)?;
+                let e = &mut slots[slot];
                 let mut changed = vec![];
                 if let Some(want) = args.get("param").and_then(|v| v.as_str()) {
-                    let v = args.get("value").and_then(|v| v.as_f64()).filter(|v| v.is_finite()).ok_or("value must be a number")?;
+                    let v = number(args.get("value")).ok_or("value must be a number")?;
                     let k = find_knob(&e.effect, want).ok_or_else(|| {
                         let names: Vec<String> = knobs(&e.effect).into_iter().map(|k| k.path).collect();
                         format!("{} has no knob {want}; its knobs: {}", e.effect.name(), names.join(", "))
@@ -1953,7 +1951,7 @@ impl App {
                     e.enabled = on;
                     changed.push(if on { "on".into() } else { "off".into() });
                 }
-                if let Some(m) = args.get("mix").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(m) = number(args.get("mix")) {
                     e.mix = (m as f32).clamp(0.0, 1.0);
                     changed.push(format!("mix {:.2}", e.mix));
                 }
@@ -1965,12 +1963,7 @@ impl App {
                 Ok(msg.into())
             }
             "remove_effect" => {
-                let target = self.mcp_rack(args)?;
-                let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
-                let (_, mut slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
-                if slot >= slots.len() {
-                    return Err(format!("there is no effect in slot {slot}"));
-                }
+                let (target, slot, mut slots) = self.mcp_rack_slot(args)?;
                 let gone = slots.remove(slot);
                 // (`rack_set` moves the automation with the effects)
                 self.mcp_rack_set(target, slots, "Assistant: Remove Effect");
@@ -2072,7 +2065,7 @@ impl App {
                     t.send.on = on;
                     changed.push(format!("send {}", if on { "on" } else { "off" }));
                 }
-                if let Some(d) = args.get("send_db").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                if let Some(d) = number(args.get("send_db")) {
                     t.send.level_db = (d as f32).clamp(-96.0, 15.0);
                     changed.push(format!("send level {:.1} dB", t.send.level_db));
                 }
@@ -2192,6 +2185,18 @@ impl App {
             }
             _ => Err(format!("unknown tool {name}")),
         }
+    }
+
+    /// The rack a tool's arguments name (see `mcp_rack`), its `slot` and its effects, the slot
+    /// checked to hold one.
+    fn mcp_rack_slot(&self, args: &Value) -> Result<(crate::rack::RackTarget, usize, Vec<crate::dsp::EffectSlot>), String> {
+        let target = self.mcp_rack(args)?;
+        let slot = index_arg(args, "slot", "slot must be a slot index from get_effects")?;
+        let (_, slots, _) = self.rack_get(target).ok_or("that rack is not there")?;
+        if slot >= slots.len() {
+            return Err(format!("there is no effect in slot {slot}"));
+        }
+        Ok((target, slot, slots))
     }
 
     /// The rack a tool's `track` (and `clip`) names: a track's, the Master's ("master"), the open
@@ -2518,9 +2523,14 @@ fn each_request(msg: &Value) -> &[Value] {
     msg.as_array().map_or(std::slice::from_ref(msg), Vec::as_slice)
 }
 
+/// A finite number.
+fn number(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|x| x.is_finite())
+}
+
 /// A number of seconds, 0 or more and at most the time fields' limit (REVIEW item 33).
 fn seconds(v: Option<&Value>) -> Option<f64> {
-    v.and_then(|v| v.as_f64()).filter(|t| t.is_finite() && (0.0..=crate::panels::TIME_MAX).contains(t))
+    number(v).filter(|t| (0.0..=crate::panels::TIME_MAX).contains(t))
 }
 
 /// The index argument `key` of a tool call, or `why` when it is missing or not a whole number.
@@ -2669,20 +2679,19 @@ fn handle_arg(v: Option<&Value>) -> Result<Option<(f64, f32)>, String> {
 /// A keyframe: `[seconds, value]`, or `{"seconds", "value", "curve", "in", "out"}`.
 fn key_spec(k: &Value, default_curve: Option<crate::curves::Interp>) -> Result<KeySpec, String> {
     let bad = || format!("{k} is not a keyframe: give [seconds (0 or more), value] or {{\"seconds\", \"value\", \"curve\", \"in\", \"out\"}}");
-    let num = |v: Option<&Value>| v.and_then(|v| v.as_f64()).filter(|x| x.is_finite());
     let (t, v, curve, h_in, h_out) = if let Some(a) = k.as_array() {
         if a.len() != 2 {
             return Err(bad());
         }
-        (num(a.first()), num(a.get(1)), default_curve, None, None)
+        (number(a.first()), number(a.get(1)), default_curve, None, None)
     } else if let Some(o) = k.as_object() {
         let curve = match o.get("curve") {
             Some(c) => Some(curve_named(c)?),
             None => default_curve,
         };
         (
-            num(o.get("seconds").or_else(|| o.get("time")).or_else(|| o.get("t"))),
-            num(o.get("value").or_else(|| o.get("v"))),
+            number(o.get("seconds").or_else(|| o.get("time")).or_else(|| o.get("t"))),
+            number(o.get("value").or_else(|| o.get("v"))),
             curve,
             handle_arg(o.get("in"))?,
             handle_arg(o.get("out"))?,
