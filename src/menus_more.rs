@@ -327,9 +327,7 @@ impl App {
     }
 
     fn menus_run(&mut self, ui: &mut egui::Ui, id: &str, ctx: &egui::Context) {
-        if let Err(e) = self.exec(id, ctx) {
-            self.status = e;
-        }
+        self.exec_or_status(id, ctx);
         ui.close();
     }
 

@@ -1696,7 +1696,7 @@ impl Effect {
                     (750.0, "750".into()),
                     (1000.0, "1000 ms".into()),
                 ];
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 let marks = vec![
                     (tm.min(1000.0), "1st".into(), crate::fx_ui::value_col()),
                     (
@@ -1759,14 +1759,8 @@ impl Effect {
                 mix,
             } => {
                 let (sz, damp) = (*room, *damping);
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 crate::fx_ui::graph(
                     ui,
                     128.0,
@@ -1816,27 +1810,7 @@ impl Effect {
                 mix,
             } => {
                 let sp = *r;
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(-1.0, "-1".into()), (0.0, "0".into()), (1.0, "1".into())];
-                crate::fx_ui::graph(
-                    ui,
-                    120.0,
-                    0.0,
-                    1.0,
-                    -1.0,
-                    1.0,
-                    |x| (x * sp * std::f32::consts::TAU).sin(),
-                    &ticks,
-                    &yticks,
-                    &[],
-                    false,
-                );
+                crate::fx_ui::lfo_graph(ui, sp);
                 ch |= crate::fx_ui::bank(ui, "Modulation", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =
@@ -1865,27 +1839,7 @@ impl Effect {
                 mix,
             } => {
                 let (sp, dep, fb) = (*r, *depth_ms, *feedback);
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(-1.0, "-1".into()), (0.0, "0".into()), (1.0, "1".into())];
-                crate::fx_ui::graph(
-                    ui,
-                    120.0,
-                    0.0,
-                    1.0,
-                    -1.0,
-                    1.0,
-                    |x| (x * sp * std::f32::consts::TAU).sin(),
-                    &ticks,
-                    &yticks,
-                    &[],
-                    false,
-                );
+                crate::fx_ui::lfo_graph(ui, sp);
                 ch |= crate::fx_ui::bank(ui, "Modulation", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =
@@ -1921,13 +1875,7 @@ impl Effect {
             Effect::Distortion { drive_db, mix } => {
                 let drive = undb(*drive_db).max(0.01);
                 let norm = drive.tanh().max(1e-3);
-                let ticks = vec![
-                    (-1.0, "-1".into()),
-                    (-0.5, "-0.5".into()),
-                    (0.0, "0".into()),
-                    (0.5, "0.5".into()),
-                    (1.0, "1".into()),
-                ];
+                let ticks = crate::fx_ui::ticks(crate::fx_ui::SIGNED_HALVES);
                 crate::fx_ui::graph(
                     ui,
                     140.0,
@@ -1996,27 +1944,7 @@ impl Effect {
                 mix,
             } => {
                 let sp = *r;
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(-1.0, "-1".into()), (0.0, "0".into()), (1.0, "1".into())];
-                crate::fx_ui::graph(
-                    ui,
-                    120.0,
-                    0.0,
-                    1.0,
-                    -1.0,
-                    1.0,
-                    |x| (x * sp * std::f32::consts::TAU).sin(),
-                    &ticks,
-                    &yticks,
-                    &[],
-                    false,
-                );
+                crate::fx_ui::lfo_graph(ui, sp);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::count_slider(ui, "Stages", stages, 2, 12, 2);
@@ -2047,27 +1975,7 @@ impl Effect {
                 mix,
             } => {
                 let sp = *r;
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(-1.0, "-1".into()), (0.0, "0".into()), (1.0, "1".into())];
-                crate::fx_ui::graph(
-                    ui,
-                    120.0,
-                    0.0,
-                    1.0,
-                    -1.0,
-                    1.0,
-                    |x| (x * sp * std::f32::consts::TAU).sin(),
-                    &ticks,
-                    &yticks,
-                    &[],
-                    false,
-                );
+                crate::fx_ui::lfo_graph(ui, sp);
                 ch |= crate::fx_ui::bank(ui, "Type", |ui| {
                     let mut b = crate::cw::radio_value(ui, flanger, false, "Chorus").changed();
                     b |= crate::cw::radio_value(ui, flanger, true, "Flanger").changed();
@@ -2114,7 +2022,7 @@ impl Effect {
             } => {
                 let (tm, fb) = ((*time_ms).max(1.0), *feedback);
                 let ticks = crate::fx_ui::db_ticks(0.0, 1000.0, 250.0);
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 crate::fx_ui::graph(
                     ui,
                     128.0,
@@ -2200,7 +2108,7 @@ impl Effect {
             } => {
                 let (lt, rt) = ((*left_ms).max(1.0), (*right_ms).max(1.0));
                 let ticks = crate::fx_ui::db_ticks(0.0, 1000.0, 250.0);
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 crate::fx_ui::graph(
                     ui,
                     128.0,
@@ -2825,8 +2733,6 @@ impl Effect {
                 let mut remove = None;
                 for (i, f) in freqs.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        let sp = *f * 0.01;
-                        let _ = sp;
                         ch |= crate::fx_ui::number(ui, "Notch frequency", f, 20.0, 20000.0, 1.0, "Hz");
                         if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new("close"))
                             .label("Remove notch")
@@ -3088,14 +2994,8 @@ impl Effect {
                 wet,
             } => {
                 let (dec, damp) = (*decay, *damping);
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 crate::fx_ui::graph(
                     ui,
                     128.0,
@@ -3279,7 +3179,7 @@ impl Effect {
                 crate::fx_ui::note(ui, "Finds how far one channel lags the other and lines them up.");
             }
             Effect::StudioReverb {
-                full,
+                full: _,
                 decay,
                 predelay_ms,
                 damping,
@@ -3288,16 +3188,9 @@ impl Effect {
                 dry,
                 wet,
             } => {
-                let _ = full;
                 let (dec, pre, damping_v) = (*decay, *predelay_ms, *damping);
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (0.25, "0.25".into()),
-                    (0.5, "0.5".into()),
-                    (0.75, "0.75".into()),
-                    (1.0, "1 s".into()),
-                ];
-                let yticks = vec![(0.0, "0".into()), (0.5, "0.5".into()), (1.0, "1".into())];
+                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
+                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
                 crate::fx_ui::graph(
                     ui,
                     128.0,
@@ -3375,13 +3268,7 @@ impl Effect {
                 mix,
             } => {
                 let d = *drive;
-                let ticks = vec![
-                    (-1.0, "-1".into()),
-                    (-0.5, "-0.5".into()),
-                    (0.0, "0".into()),
-                    (0.5, "0.5".into()),
-                    (1.0, "1".into()),
-                ];
+                let ticks = crate::fx_ui::ticks(crate::fx_ui::SIGNED_HALVES);
                 let norm = (d + 0.01).tanh().max(1e-3);
                 crate::fx_ui::graph(
                     ui,
@@ -3586,7 +3473,7 @@ impl Effect {
             Effect::PhaseShifter {
                 left_deg,
                 right_deg,
-                freq,
+                freq: _,
                 points,
                 log,
                 range360,
@@ -3598,7 +3485,6 @@ impl Effect {
                 let old = points.len() < 2;
                 let mut shown = if old {
                     let d = (*right_deg - *left_deg).clamp(-180.0, 180.0);
-                    let _ = freq;
                     vec![(20.0, d), (20000.0, d)]
                 } else {
                     points.clone()

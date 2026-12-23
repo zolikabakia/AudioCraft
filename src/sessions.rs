@@ -33,6 +33,14 @@ pub struct SessionRow {
 }
 
 impl App {
+    /// Make `s` the session being edited, its undo history starting with one step `label`
+    /// ("New Session", "Open Session"). The one before is put aside first by the caller.
+    pub fn set_session(&mut self, s: Session, label: &str) {
+        self.session_hist = vec![(label.into(), s.hist_state())];
+        self.session_hist_pos = 0;
+        self.session = Some(s);
+    }
+
     /// Put the session being edited aside: it stays open as it is (with its undo history,
     /// pre-renders and video) and no session is current. Playback (and a recording) stops
     /// first, so a take lands in the session it was recorded for. False when none was open.

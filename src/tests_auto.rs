@@ -104,8 +104,7 @@ fn live_automation_builds_nothing_on_the_audio_thread() {
     let i = tr.auto.param_mut("fx.0.time_ms", "Delay: Time", "Delay", 0.0, 2000.0);
     tr.auto.params[i].env = vec![(0.0, 100.0), (4.0, 900.0)];
     let mix = s.snapshot(&|_| Some(data.clone()));
-    let mut cache = ChainCache::live();
-    cache.sync(&mix, 48000.0);
+    let mut cache = ChainCache::live_synced(&mix, 48000.0);
     let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
     let before = crate::dsp::MAKES.with(|m| m.get());
     let mut t0 = 0.0;
@@ -138,8 +137,7 @@ fn a_loop_with_latency_plays_its_start_after_each_wrap() {
     let latent = Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::AutoPitch { .. })).expect("pitch correction");
     s.tracks[0].rack.push(EffectSlot::new(latent));
     let mix = s.snapshot(&|_| Some(data.clone()));
-    let mut cache = ChainCache::live();
-    cache.sync(&mix, rate as f32);
+    let mut cache = ChainCache::live_synced(&mix, rate as f32);
     let (ls, le) = (0.0, 0.25);
     cache.loop_range = Some((ls, le));
     let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);

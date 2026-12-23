@@ -38,16 +38,29 @@ fn note() {
     }
 }
 
-/// Mark this thread as doing the audio thread's work: its allocations count in
+/// This thread does the audio thread's work while the mark lives: its allocations count in
 /// `audio_workers` (the live pool's workers render tracks the audio thread waits for; counted
-/// per thread only, the stress test and the tests saw none of them; ISSUES #806).
-pub fn mark_audio_worker() {
-    let _ = AUDIO_WORKER.try_with(|c| c.set(true));
+/// per thread only, the stress test and the tests saw none of them; ISSUES #806). Dropped, also
+/// by a worker that fails, the thread no longer counts (ISSUES #824, #833).
+pub struct AudioWorkerMark(());
+
+impl AudioWorkerMark {
+    #[allow(clippy::new_without_default)] // a mark is made on purpose, never by default
+    pub fn new() -> AudioWorkerMark {
+        let _ = AUDIO_WORKER.try_with(|c| c.set(true));
+        AudioWorkerMark(())
+    }
 }
 
-/// This thread no longer does the audio thread's work (a pool's worker as it ends; ISSUES #824).
-pub fn unmark_audio_worker() {
-    let _ = AUDIO_WORKER.try_with(|c| c.set(false));
+impl Drop for AudioWorkerMark {
+    fn drop(&mut self) {
+        let _ = AUDIO_WORKER.try_with(|c| c.set(false));
+    }
+}
+
+/// Whether this thread is marked as doing the audio thread's work (see `AudioWorkerMark`).
+pub fn is_audio_worker() -> bool {
+    AUDIO_WORKER.try_with(Cell::get).unwrap_or(false)
 }
 
 /// Allocations, reallocations and frees made so far on the threads marked as audio workers.

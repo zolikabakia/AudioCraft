@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-23: 29 open issues** (0 High, 7 Medium, 22 Low; 23 open, 6 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-23: 29 open issues** (0 High, 7 Medium, 22 Low; 16 open, 2 fixed in part, 11 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,21 +11,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 799 | Audio engine | Medium | Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time | Fixed in part | 2026-12-21 | 2026-12-23 |
-| 807 | Audio engine | Medium | The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback | Fixed in part | 2026-12-22 | 2026-12-23 |
-| 821 | Audio engine | Medium | #807: the audio callback still waits without bound on a late pool worker, so one late worker drops the whole output | Fixed in part | 2026-12-22 | 2026-12-23 |
-| 823 | Audio engine | Low | Late blocks are measured from the wrong start, never reset, logged every frame under overload, and the engine link has no test | Fixed in part | 2026-12-22 | 2026-12-23 |
-| 830 | Audio engine | Medium | A late pool block during the pre-roll leaves the playing `Mix` unheld: an edit then frees it while a worker still reads it | Open | 2026-12-23 |  |
-| 831 | Audio engine | Medium | #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test | Open | 2026-12-23 |  |
-| 832 | Audio engine | Low | The interface's every-frame reserve top-up waits for late workers with the engine lock held, with no time limit | Open | 2026-12-23 |  |
-| 833 | Audio engine | Low | A track that fails on every block runs the panic message and the console lock on the audio thread each block | Open | 2026-12-23 |  |
-| 834 | Audio engine | Low | #823's first part: the late-block deadline is measured from after the engine lock, not from the callback's start | Open | 2026-12-23 |  |
+| 799 | Audio engine | Medium | Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time | Fixed | 2026-12-21 | 2026-12-23 |
+| 807 | Audio engine | Medium | The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback | Fixed | 2026-12-22 | 2026-12-23 |
+| 821 | Audio engine | Medium | #807: the audio callback still waits without bound on a late pool worker, so one late worker drops the whole output | Fixed | 2026-12-22 | 2026-12-23 |
+| 823 | Audio engine | Low | Late blocks are measured from the wrong start, never reset, logged every frame under overload, and the engine link has no test | Fixed | 2026-12-22 | 2026-12-23 |
+| 830 | Audio engine | Medium | A late pool block during the pre-roll leaves the playing `Mix` unheld: an edit then frees it while a worker still reads it | Fixed | 2026-12-23 | 2026-12-23 |
+| 831 | Audio engine | Medium | #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test | Fixed | 2026-12-23 | 2026-12-23 |
+| 832 | Audio engine | Low | The interface's every-frame reserve top-up waits for late workers with the engine lock held, with no time limit | Fixed | 2026-12-23 | 2026-12-23 |
+| 833 | Audio engine | Low | A track that fails on every block runs the panic message and the console lock on the audio thread each block | Fixed | 2026-12-23 | 2026-12-23 |
+| 834 | Audio engine | Low | #823's first part: the late-block deadline is measured from after the engine lock, not from the callback's start | Fixed | 2026-12-23 | 2026-12-23 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
-| 835 | Interface | Medium | #829: Apply Effects Rack while a file is still importing deletes the rack's effects, with no Undo | Open | 2026-12-23 |  |
-| 836 | Interface | Low | #828's edge cases: a click in the field, a Tab with a key in the same frame, or a drag right after typing split or merge Undo steps | Open | 2026-12-23 |  |
+| 835 | Interface | Medium | #829: Apply Effects Rack while a file is still importing deletes the rack's effects, with no Undo | Fixed | 2026-12-23 | 2026-12-23 |
+| 836 | Interface | Low | #828's edge cases: a click in the field, a Tab with a key in the same frame, or a drag right after typing split or merge Undo steps | Fixed | 2026-12-23 | 2026-12-23 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Open | 2026-12-09 |  |
@@ -54,7 +54,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 799. Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time (Medium)
 
-- **Status:** Fixed in part, see #807
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the rest is #807 (with #821 and #831) (fixed in the same version).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: see #807 (with #821 and #831).
 - **Fixed:** 0.38.3: the rest is #821 (with #807) (fixed in the same version).
 - **Note:** 2026-12-23: the fixer's own check, not a validation: see #821 (with #807).
 - **Fixed:** 0.38.2: the rest is #806, #807 and #808 (fixed in the same version).
@@ -75,7 +77,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 807. The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback (Medium)
 
-- **Status:** Fixed in part, see #821
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the rest is #821 (with #831) (fixed in the same version).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: see #821 (with #831).
 - **Fixed:** 0.38.3: the rest is #821 (fixed in the same version).
 - **Note:** 2026-12-23: the fixer's own check, not a validation: see #821.
 - **Fixed:** 0.38.2: the plan's "silence for a claimed track past the budget" was not done: a claimed track's worker is still writing its chain, its buffer and its signal slot, and the next block clears and refills those same lists (and may replace the `Mix` it reads), so leaving it behind is a data race; making it safe means giving each track's work its own lists. Done instead: the workers ask for the audio thread's urgency on Linux (real-time FIFO at a low priority, where the system allows it) and macOS (the user-interactive class) as on Windows (`raise_priority`); the audio thread's wait spins briefly, then gives the processor away (`yield_now`: on a busy machine the worker put aside may need this very core); and a block whose wait outlasts the block's own time is counted as a dropout (`LivePool::take_late`, `ChainCache::take_late`, `Shared::late_blocks`), shown in the CPU readout's tip (its colour turns to a warning) and said once in the console per rise (`App::watch_late_blocks`) (src/session.rs, src/engine.rs, src/app.rs, src/layout.rs). Tests: `issue807_a_worker_held_past_the_block_is_counted_as_late` (a test hook holds each worker 30 ms on every track it claims: the blocks are counted late) and `issue807_late_blocks_are_said_in_the_console` (src/tests_review.rs).
@@ -92,7 +96,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 821. #807: the audio callback still waits without bound on a late pool worker, so one late worker drops the whole output (Medium)
 
-- **Status:** Fixed in part, see #831
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the rest is #831 (fixed in the same version).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: see #831.
 - **Fixed:** 0.38.3: the pool's wait has a deadline: the block's time from the callback's start (`POOL_DEADLINE`, `ChainCache::block_start`, `block_time`, set by `Shared::render`; else from the wait's start). Not the plan's 80%: with 80% the stress run's B2 (paced like a device) had about twice the dropouts of the old unbounded wait (3 over and 18 silent, against 10 over), as blocks that finish between 80% and 100% of their time were silenced; a block not done at 100% misses the device anyway. With 100% B2's mean and dropouts are those of 0.38.2 (see the stress note in the commit). Past it the block is silence, counted late, and the cache is marked `pending` with every list put back untouched; while the workers are still busy each later block is silence too (checked before `take_built`, so nothing of theirs is touched); once they finish rendering resumes. Every interface-thread path that changes the cache waits for them first (`ChainCache::settle` at the start of `sync`, `top_up_reserves` and `flush`; the engine's `live_chain` and `flush_outside`; a dropped pool settles before it quits). The `Mix` the late block read is held (`held_mix`) until the workers finish, so it is not freed under them. Not done: rtkit priority on Linux (the `audio_thread_priority` crate is a new dependency this offline run could not add; the bounded wait makes a pre-empted worker cost silent blocks, not a stall) (src/session.rs, src/engine.rs). Test: `issue821_a_late_worker_costs_silent_blocks_not_a_stalled_callback` (src/tests_review.rs): with `hold_workers(40)` each block returns in under 20 ms, silent and counted late while the workers are late; `sync` waits for them; then the blocks play. `issue807_...` now settles before it reads the workers' count.
 - **Note:** 2026-12-23: the fixer's own check, not a validation: with the deadline ignored (waiting for the workers as before) a block took 40.6 ms and the test fails; with the settle taken out of `sync` it fails at "sync waited for them"; with the fix it passes (also under `hold_workers`, as the person asked).
 - **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #807
@@ -106,7 +112,9 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 ### - [x] 823. Late blocks are measured from the wrong start, never reset, logged every frame under overload, and the engine link has no test (Low)
 
-- **Status:** Fixed in part, see #834
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the rest is #834 (fixed in the same version).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: see #834.
 - **Fixed:** 0.38.3: (1) the late check measures from the callback's start against the block's time (#821); (2) `late_blocks` and `late_seen` start at 0 with each playback (`App::play`); (3) the console line is said once per playback, with the count ("N late block(s): ... the CPU readout's tip keeps the count"); (4) the engine's link has a test (src/engine.rs, src/app.rs). Tests: `issue823_the_engine_counts_late_blocks` (`Shared::render` on a pool session with `hold_workers(40)` raises `late_blocks`) and `issue823_late_blocks_start_again_each_playback_and_are_said_once` (100 late frames give one line; stop and play give 0 again) (src/tests_review.rs).
 - **Note:** 2026-12-23: the fixer's own check, not a validation: with `late_blocks += take_late()` taken out the first test fails; with the reset in `play` taken out the second fails at "a new playback counts afresh"; with the line said on every rise it fails at "one line for the playback"; with the fix both pass.
 - **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #807
@@ -118,9 +126,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** Measure from the callback's start against the device buffer time; reset `late_blocks` and `late_seen` when playback starts (where `build_refusal_said` is reset); log at most one line per playback (or per second) with the count. **Tests:** play, a late block, stop, play: the tone isn't Warn; `Engine::render` on a pool session with `hold_workers(30)` raises `Shared::late_blocks`; 100 late frames give one console line.
 
-### - [ ] 830. A late pool block during the pre-roll leaves the playing `Mix` unheld: an edit then frees it while a worker still reads it (Medium)
+### - [x] 830. A late pool block during the pre-roll leaves the playing `Mix` unheld: an edit then frees it while a worker still reads it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: every part of the plan. A pre-roll block the workers make late holds the playing mix (`held_mix`) as the main loop does, and its late and failed counts are taken (src/engine.rs); `preroll_step` returns at once, reading nothing (the chains' latencies included), while late workers are busy, and counts a chunk as fed only when it was rendered (a late chunk is fed again; src/session.rs); every replacement of what plays goes through `Shared::set_source`, which waits for late workers first and, past the wait's limit (#832), keeps the old mix alive for them (app.rs: the new mix and both file swaps; dialogs.rs: the four previews; engine.rs: the reset). Tests: `issue830_a_late_preroll_block_holds_the_mix_and_feeds_nothing` (with `hold_workers(60)` on a 16-track session with Automatic Pitch Correction: the late pre-roll block holds the mix and leaves `pre_done`; the next block feeds and reads nothing; with `source` replaced directly a `Weak` to the old mix stays alive until the workers finish, then it goes) and `issue830_replacing_the_source_waits_for_late_workers` (src/tests_review.rs).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the pre-roll hold taken out the first test crashed (an access violation: the use-after-free itself); with the late chunk counted as fed it fails at "a late pre-roll chunk is not counted as fed"; with the check at the top of `preroll_step` taken out it fails at "nothing of theirs is read meanwhile" (a test-only count of touches while workers are late, `TOUCHED_WHILE_BUSY`); with `set_source` not waiting the second fails at "set_source waited for the workers"; with the fix both pass.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -128,9 +138,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** In the pre-roll branch, before `break 'mix`, do as the main loop does: `if self.cache.workers_late() && self.cache.held_mix.is_none() { self.cache.held_mix = Some(m.clone()); }`. Settle before every `source` replacement: add `Shared::set_source(&mut self, src: Source)` that calls `self.cache.settle()` then assigns, and use it at app.rs:4438 and every `Source::File` swap. At the top of `preroll_step` return false with `pre_done` unchanged when `pending` is set and the workers are busy; add to `pre_done` only for a rendered chunk. **Test:** `hold_workers(40)` with a latent chain in pre-roll: after a late pre-roll block `held_mix.is_some()`; replace the source through `set_source`; a `Weak` to the old `Mix` stays alive until the workers finish; `pre_done` doesn't move on silent blocks. Each part must fail its test when undone.
 
-### - [ ] 831. #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test (Medium)
+### - [x] 831. #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: (1) `audio_thread_priority` 0.38 is a Linux-only dependency (vendored with `dbus` 0.9.12, `libdbus-sys` 0.2.7 and, for the lock file, `mach2` 0.4.3): a worker whose `pthread_setschedparam` is refused asks rtkit over D-Bus (`promote_current_thread_to_real_time(4800, 48000)`: rtkit's limit on running without a sleep becomes 100 ms) and keeps the grant for its life; a worker under that limit sleeps 1 µs whenever 50 ms pass without a sleep, so a steady load never reaches it (the system ends the program past it) (`Priority`, `raise_priority`, src/session.rs; not in the tests, which reach no D-Bus). Linux builds need the D-Bus development package: added to CI's four Linux jobs, `scripts/build-linux.sh` (with a check) and the README; the cross build makes a D-Bus stand-in as it does for ALSA (`scripts/build-linux-cross.py`); the program now needs `libdbus-1.so.3`, on every desktop. (2) Tests, each failing without its guard: `issue831_a_block_under_late_workers_is_silent_at_once_and_touches_nothing` (the guard at the top of `render_mix`), `issue831_every_interface_path_waits_for_late_workers` (`flush`, `sync`, the frame's top-up, a dropped cache), `issue831_the_engine_waits_for_late_workers_before_handing_out_chains` (`live_chain`, `flush_outside`) and `issue831_a_late_playback_block_holds_the_mix` (`held_mix`) (src/tests_review.rs), with a test-only count of touches of the cache while late workers are busy (`ChainCache::note_touch`, `TOUCHED_WHILE_BUSY`).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: each guard taken out on its own fails its test: the `render_mix` guard ("nothing of theirs touched"), the settles in `flush`, `sync` and the cache's `Drop`, the top-up's skip, the settles in `live_chain` and `flush_outside`, and the `held_mix` hold in playback; with them all in place all pass. (1) checked by building: `cargo check --target x86_64-unknown-linux-gnu` (tests and program) and `scripts/build-linux-cross.py` (the program links and needs `libdbus-1.so.3`, `libasound.so.2` and glibc only); the rtkit call itself needs a Linux desktop (#332).
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -138,9 +150,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** (1) Add `audio_thread_priority` as a Linux-only dependency (`[target.'cfg(target_os = "linux")'.dependencies]`) and call `promote_current_thread_to_real_time(block_frames, rate)` at worker start after the `pthread_setschedparam` try, ignoring failure (keep the handle alive for the thread's life). Check `cargo check --target x86_64-unknown-linux-gnu` and CI on Linux. If the crate can't be fetched, write down why here and leave this part open. (2) Tests with `hold_workers(40)`: after a late block the next `render_mix` returns in under 2 ms, silent, and `ctx` unchanged; one test per settle path, each failing without its settle (e.g. a `cfg(test)` counter of chain or list changes made while `busy != 0`, asserted 0); `held_mix.is_some()` after a late `Shared::render`.
 
-### - [ ] 832. The interface's every-frame reserve top-up waits for late workers with the engine lock held, with no time limit (Low)
+### - [x] 832. The interface's every-frame reserve top-up waits for late workers with the engine lock held, with no time limit (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the frame's reserve top-up does nothing while late workers are busy (no wait under the engine's lock) and fills the reserves on the first frame after; `LivePool::settle` waits at most `SETTLE_LIMIT` (1 s) and says whether the workers finished; `ChainCache::settle`, `sync` and `flush` give up past it (the block stays pending, the mix held), `Shared::sync_mix_chains` then owes the sync and `Shared::top_up` (each playing frame) makes it once the workers are done; `live_chain` hands out no chain and `flush_outside` skips the flush; a cache dropped with workers still running leaves (never frees) its chains, block buffers, lists and held mix (`ChainCache`'s `Drop`; src/session.rs, src/engine.rs). Tests: `issue832_the_frames_top_up_never_waits_for_late_workers`, `issue832_a_worker_that_does_not_return_freezes_nothing` (a worker held 2.5 s: `sync` and `settle` give up after about a second, the sync is owed and made after) and `issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists` (src/tests_review.rs).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the top-up waiting again the first test fails (the frame took the workers' time); with no limit the second fails (sync took 2.5 s); with no sync retry it fails at "the first frame after they finish syncs"; with the lists freed instead of left the third crashed (freed under the worker); with the fix all pass.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -148,9 +162,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** In `top_up_reserves` replace `self.settle();` with `if self.pending { return; }`: the reserves fill on the first frame after the workers finish. Give `LivePool::settle` a limit (about 1 s) and return `bool`; `sync` returns early when it fails and retries on the next frame; a cache dropped with workers still running `mem::forget`s its chains instead of freeing them under a worker. **Test:** `pending` forced on: a frame returns at once and the reserves fill after it clears; a worker held 3 s: `settle` returns false after about 1 s.
 
-### - [ ] 833. A track that fails on every block runs the panic message and the console lock on the audio thread each block (Low)
+### - [x] 833. A track that fails on every block runs the panic message and the console lock on the audio thread each block (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: a track whose render fails is flagged (`PoolInner::failed`, per track) and not tried again until the next `sync` (silence meanwhile); the failure is counted (`take_failed`, `Shared::failed_tracks`) and the interface says it in the console once a playback (`App::watch_failed_tracks`; the count starts again at Play), never the audio thread; one panic hook, set by the first pool, prints nothing on threads marked as audio workers and passes the rest on (`quiet_worker_panics`); the mark is a guard (`alloc_count::AudioWorkerMark`) whose `Drop` unmarks, also when a worker fails (src/session.rs, src/alloc_count.rs, src/engine.rs, src/app.rs). Tests: `issue833_a_track_failing_every_block_is_tried_once` (50 blocks: tried once, 0 allocations on the audio thread or a worker after the first, one failure counted, silent, tried again after a sync), `issue833_the_engine_counts_a_failed_track_once`, `issue833_a_worker_that_fails_prints_nothing_and_is_unmarked` and `issue833_a_failed_track_is_told_once_a_playback` (src/tests_review.rs); #820's test now checks the count instead of the console.
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the failed flag not checked the first test fails (tried every block); without the engine's count the second fails; without the hook, or with the mark's `Drop` doing nothing, the third fails; without the interface's watch, or without the reset at Play, the fourth fails; with the fix all pass.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -158,9 +174,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** Keep a failed flag per pool slot (an `AtomicBool` in `PoolInner`): after the first failure `render_one` skips that track (silence) until the next `sync`. Set an atomic `track_failed` instead of calling `console::log`; the interface reads it (as with `late_blocks`) and logs once. Install one panic hook at startup that prints nothing on threads marked as audio workers (the `alloc_count` mark) and passes the rest to the default hook. Make the audio-worker mark a guard whose `Drop` unmarks. **Test:** a track made to panic on every block for 50 blocks: one console line, the track's render tried once, 0 allocations counted on the audio thread after the first block.
 
-### - [ ] 834. #823's first part: the late-block deadline is measured from after the engine lock, not from the callback's start (Low)
+### - [x] 834. #823's first part: the late-block deadline is measured from after the engine lock, not from the callback's start (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the output callback takes the clock as its first line and passes it in (`Shared::render_from`; `render` keeps taking the clock for the other callers), so the pool's deadline counts from the callback's start, before the wait for the engine's lock (src/engine.rs). Test: `issue834_the_deadline_counts_from_the_callbacks_start` (a 4096-frame block begun 60% of its time ago, workers held 300 ms: cut off within 80% of a block, src/tests_review.rs).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the clock taken inside the render again the test fails (the call lasted a whole block); with the fix it passes.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -215,9 +233,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
 
-### - [ ] 835. #829: Apply Effects Rack while a file is still importing deletes the rack's effects, with no Undo (Medium)
+### - [x] 835. #829: Apply Effects Rack while a file is still importing deletes the rack's effects, with no Undo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: Apply Effects Rack refuses while the file is loading ("Wait until the file has loaded") before changing anything, and changes the rack and its history only when the step was made (`AudioFile::push` now says whether it made one; src/rack.rs, src/app.rs); the Apply button is greyed out while the file loads, with a tooltip saying why. Test: `issue835_apply_effects_rack_waits_for_the_file_to_load` (src/tests_review.rs): Apply on a loading file leaves the audio, the rack and the rack's history and says why; once loaded it is one step.
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the check at the start taken out the test fails at the status (the rack is still kept, by the push check); with both taken out it fails at "the rack keeps its effect"; with the fix it passes. The greyed button by reading.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -225,9 +245,11 @@ src/session.rs:3290-3297 still loops `while busy != 0 { spin / yield_now }`. On 
 
 **Fix:** In `apply_rack` return false with a status ("Wait until the file has loaded") when `f.importing`, before any change. Also keep `hist_pos` before `push` and do the `retain` and the `rack_hist` overwrite only if `push` made a step, so any other refusal is safe too. Disable the Apply button while importing. **Test:** a file marked importing with an enabled Amplify in the rack: Apply leaves the audio, the rack and `rack_hist` unchanged and sets the status; after the import ends Apply works and is one Undo step.
 
-### - [ ] 836. #828's edge cases: a click in the field, a Tab with a key in the same frame, or a drag right after typing split or merge Undo steps (Low)
+### - [x] 836. #828's edge cases: a click in the field, a Tab with a key in the same frame, or a drag right after typing split or merge Undo steps (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 0.38.4: the plan's fix: the field keeps waiting whatever the pointer does (a click inside it no longer ends the wait), a field the focus moved to with a key takes over, and the number typed into the field just left gets its own step on that frame even with the pointer down (src/layout.rs). Case (2), Tab with a key in the same frame, did not go wrong in a real window: the number field writes the rack a frame after its key, so the move is seen first; a test keeps it so. (A same-frame detection of Tab and presses outside the field was tried and dropped: no test could fail without it.) Tests: `issue836_a_click_in_the_typed_field_keeps_one_step`, `issue836_tab_and_a_key_in_one_frame_make_one_step_a_field` and `issue836_a_drag_right_after_typing_is_its_own_step` (each with what Undo brings back; a real Amplify Rack Effect window, src/tests_review.rs).
+- **Note:** 2026-12-23: the fixer's own check, not a validation: with the wait ended while the pointer is down the first test fails (two steps); with the step for the field just left taken out the third fails (Undo took back the typed gain with the drag); the second passes before and after the fix (see above); with the fix all pass.
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

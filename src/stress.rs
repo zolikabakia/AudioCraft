@@ -468,13 +468,7 @@ pub fn part_a_stalls(sc: &Scale) -> Vec<Row> {
     let mut rows = Vec::new();
     let codes: Vec<usize> = (0..sc.channels).collect();
     // the pool lasts this long without a refill (the case below must outlast it)
-    let pool = crate::engine::RecBuf::new(sc.channels, sc.rate).map(|r| r.chunks_wanted()).unwrap_or(0);
-    let _ = pool;
-    let ahead_secs = {
-        let by_secs = (sc.rate as usize * crate::engine::RecBuf::AHEAD_SECS).div_ceil(crate::engine::REC_CHUNK);
-        let by_bytes = crate::engine::RecBuf::POOL_BYTES / (sc.channels * crate::engine::REC_CHUNK * 4);
-        (by_secs.min(by_bytes).max(2) * crate::engine::REC_CHUNK) as f64 / sc.rate as f64
-    };
+    let ahead_secs = (crate::engine::RecBuf::ahead_chunks(sc.channels, sc.rate) * crate::engine::REC_CHUNK) as f64 / sc.rate as f64;
     let long = (ahead_secs + 2.0).max(sc.rt_secs);
     // what an input device keeps while the lock is held (its ring, ISSUES #796)
     let ring_secs = crate::engine::InputState::new(sc.channels, sc.rate as f64).room_frames() as f64 / sc.rate as f64;
@@ -908,26 +902,7 @@ fn stress_session(sc: &Scale, secs: f64, lanes: bool) -> (crate::session::Sessio
     for (t, tr) in s.tracks.iter_mut().enumerate() {
         let id = t as u64 + 1;
         files.push(Arc::new(crate::dsp::gen_tone(sc.rate, 2, secs as f32, 110.0 + 7.0 * t as f32, crate::dsp::Wave::Sawtooth, -18.0)));
-        tr.clips.push(crate::session::Clip {
-            id: 1000 + id,
-            file_id: id,
-            name: format!("t{t}"),
-            start: 0.0,
-            offset: 0.0,
-            len: secs,
-            gain_db: 0.0,
-            muted: false,
-            fade_in: 0.0,
-            fade_out: 0.0,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: false,
-            auto_out: false,
-            curves: Default::default(),
-        });
+        tr.clips.push(crate::session::Clip { auto_in: false, auto_out: false, ..crate::session::Clip::new(1000 + id, id, format!("t{t}"), 0.0, secs) });
         tr.rack = (0..sc.chain).map(|k| EffectSlot::new(effects[(t * sc.chain + k) % effects.len()].clone())).collect();
         if lanes {
             for slot in 0..sc.chain.min(2) {
@@ -948,9 +923,7 @@ fn stress_session(sc: &Scale, secs: f64, lanes: bool) -> (crate::session::Sessio
 fn live_cache(mix: &crate::session::Mix, rate: f32) -> crate::session::ChainCache {
     crate::engine::flush_denormals_to_zero();
     crate::dsp::start_effect_builder();
-    let mut cache = crate::session::ChainCache::live();
-    cache.sync(mix, rate);
-    cache
+    crate::session::ChainCache::live_synced(mix, rate)
 }
 
 /// B2: the session played through the live path (`render_mix` with the live chain cache and the
@@ -1212,43 +1185,22 @@ pub fn part_b_automation(sc: &Scale) -> Vec<Row> {
 /// B4: an automation change that can't be applied: a lane naming a setting the effect no longer
 /// has, a lane whose slot now holds another effect. The live path skips them; the lane list
 /// marks them and playback names them (ISSUES #802).
-pub fn part_b_errors(sc: &Scale) -> Vec<Row> {
+pub fn part_b_errors() -> Vec<Row> {
     let rate = 48_000u32;
     let secs = 0.5f64;
     let mut s = crate::session::Session::new("lanes", rate, 1);
     let data = Arc::new(crate::dsp::gen_tone(rate, 2, secs as f32, 440.0, crate::dsp::Wave::Sine, -6.0));
     let tr = &mut s.tracks[0];
-    tr.clips.push(crate::session::Clip {
-        id: 9,
-        file_id: 1,
-        name: "t".into(),
-        start: 0.0,
-        offset: 0.0,
-        len: secs,
-        gain_db: 0.0,
-        muted: false,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        env: vec![],
-        pan_env: vec![],
-        rack: vec![],
-        speed: 1.0,
-        fx: Default::default(),
-        auto_in: false,
-        auto_out: false,
-        curves: Default::default(),
-    });
+    tr.clips.push(crate::session::Clip { auto_in: false, auto_out: false, ..crate::session::Clip::new(9, 1, "t".into(), 0.0, secs) });
     tr.rack = vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })];
     // a lane on a setting Amplify doesn't have (the effect was changed after it was drawn)
     let i = tr.auto.param_mut("fx.0.no_such_setting", "Gone", "Amplify", -40.0, 24.0);
     tr.auto.params[i].env = vec![(0.0, -40.0)];
     let mix = s.snapshot(&|_| Some(data.clone()));
-    let mut cache = crate::session::ChainCache::live();
-    cache.sync(&mix, rate as f32);
+    let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
     let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
     crate::session::render_mix(&mix, &mut cache, rate as f32, 0.1, 4800, &mut out, &mut tmp, &mut peaks);
     let level = out.first().map_or(0.0, |c| rms(c));
-    let _ = sc;
     let tr = &s.tracks[0];
     let why = tr.auto.params.first().and_then(|p| crate::lanes::lane_problem(tr, p));
     let said = crate::lanes::session_lane_problems(&s);
@@ -1771,7 +1723,7 @@ pub fn run_parts(sc: &Scale, dir: &Path, progress: &dyn Fn(&str)) -> Vec<Row> {
         ("B1 effect costs", Box::new(|| part_b_cost(sc))),
         ("B2 session", Box::new(|| part_b_session(sc))),
         ("B3 automation sweep", Box::new(|| part_b_automation(sc))),
-        ("B4 changes not applied", Box::new(|| part_b_errors(sc))),
+        ("B4 changes not applied", Box::new(part_b_errors)),
         ("B5 rebuilds under load", Box::new(|| part_b_rebuilds(sc))),
         ("C1 effect panels", Box::new(|| part_c_panels(sc))),
         ("C2 video", Box::new(|| part_c_video(sc, dir))),
@@ -1992,7 +1944,7 @@ mod tests {
         assert!(rows[0].result.contains("0 NaN/inf"), "{rows:?}");
         let rows = part_b_automation(&sc);
         assert_eq!(rows[0].verdict, Verdict::Ok, "no NaN, inf or subnormal: {rows:?}");
-        let rows = part_b_errors(&sc);
+        let rows = part_b_errors();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].verdict, Verdict::Ok, "the lane is marked and named (ISSUES #802): {rows:?}");
         let rows = part_b_session(&sc);

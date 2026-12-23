@@ -1109,14 +1109,7 @@ impl App {
     }
 
     pub(crate) fn selected_clip_ids(&self) -> Vec<u64> {
-        let Some(s) = &self.session else {
-            return vec![];
-        };
-        if !s.selected_clips.is_empty() {
-            s.selected_clips.clone()
-        } else {
-            s.selected_clip.into_iter().collect()
-        }
+        self.session.as_ref().map(|s| s.picked_clip_ids()).unwrap_or_default()
     }
 
     /// Open Append: the files are read (and a new file joined) on a worker; `tick_append`

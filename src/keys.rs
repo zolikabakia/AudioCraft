@@ -978,8 +978,6 @@ impl App {
         s.touch();
     }
 
-    /// Alt+drag on a keyframe: fresh smooth handles, the out handle at the pointer and the in
-    /// handle mirrored through the keyframe.
     /// The floating readout while a curve handle is dragged: the keyframe's value and how much
     /// the handle rises over how long.
     fn handle_readout(&mut self, v: &KeyView, idx: usize, inside: bool, pp: Pos2) {
@@ -1010,6 +1008,8 @@ impl App {
         ));
     }
 
+    /// Alt+drag on a keyframe: fresh smooth handles, the out handle at the pointer and the in
+    /// handle mirrored through the keyframe.
     fn pull_handles(&mut self, v: &KeyView, idx: usize, pp: Pos2) {
         let Some(s) = self.session.as_mut() else {
             return;

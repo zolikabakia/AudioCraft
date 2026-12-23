@@ -160,8 +160,7 @@ fn p2_finds_the_open_file_by_identity() {
     let data = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_any(&p, &data, 16, false, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, false);
-    h.app.add_file("take.wav".into(), Some(p.clone()), data, 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
+    let id = h.app.add_file("take.wav".into(), Some(p.clone()), data, 16, false, "test");
     std::fs::create_dir_all(d.join("x")).unwrap();
     assert_eq!(h.app.file_at(&d.join("x").join("..").join("take.wav")), Some(id));
     if cfg!(windows) {
@@ -805,8 +804,7 @@ fn offline_session(name: &str) -> (crate::tests_app::Harness, u64, PathBuf) {
     let data = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&wav, &data, 16, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, true);
-    h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
+    let id = h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
     h.app.insert_into_multitrack(id);
     let sess = d.join("s.acsession");
     h.app.session.as_mut().unwrap().path = Some(sess.clone());
@@ -888,8 +886,7 @@ fn relink_refuses_a_file_with_unsaved_changes() {
     let data = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&wav, &data, 16, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, true);
-    h.app.add_file("kick.wav".into(), Some(wav.clone()), data.clone(), 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
+    let id = h.app.add_file("kick.wav".into(), Some(wav.clone()), data.clone(), 16, false, "test");
     h.app.file_mut(id).unwrap().saved_pos = Some(0);
     h.app.file_mut(id).unwrap().push("Edit", data);
     let e = h.app.relink_file(id, &d.join("elsewhere.wav"), false).unwrap_err();
@@ -973,8 +970,7 @@ fn a_source_there_but_unreadable_says_why() {
     let data = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&wav, &data, 16, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, true);
-    h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
+    let id = h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
     h.app.insert_into_multitrack(id);
     let sess = d.join("s.acsession");
     h.app.session.as_mut().unwrap().path = Some(sess.clone());
@@ -1009,8 +1005,7 @@ fn issue404_an_edit_during_a_relink_survives() {
     crate::audio::save_wav(&wav, &data, 16, false).unwrap();
     crate::audio::save_wav(&other, &data, 16, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, true);
-    h.app.add_file("kick.wav".into(), Some(wav.clone()), data.clone(), 16, false, "Open");
-    let id = h.app.files.last().unwrap().id;
+    let id = h.app.add_file("kick.wav".into(), Some(wav.clone()), data.clone(), 16, false, "Open");
     h.app.file_mut(id).unwrap().saved_pos = Some(0);
     h.app.relink_file(id, &other, false).unwrap();
     // Amplify while the relink reads (before any frame takes its answer)
@@ -1042,8 +1037,7 @@ fn issue516_two_rows_picking_one_file_link_only_one() {
         let _ = std::fs::create_dir_all(&dir);
         let data = crate::dsp::gen_tone(8000, 1, 0.5, hz, crate::dsp::Wave::Sine, -12.0);
         crate::audio::save_wav(&dir.join("rain.wav"), &data, 16, false).unwrap();
-        h.app.add_file("rain.wav".into(), Some(dir.join("rain.wav")), data, 16, false, "test");
-        let id = h.app.files.last().unwrap().id;
+        let id = h.app.add_file("rain.wav".into(), Some(dir.join("rain.wav")), data, 16, false, "test");
         h.app.insert_into_multitrack(id);
     }
     let sess = d.join("s.acsession");

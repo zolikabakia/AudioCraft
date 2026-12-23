@@ -484,7 +484,7 @@ impl App {
         let started = self.relink.as_ref().map(|s| s.start_offline).unwrap_or(0);
         // every file that was missing is linked again: say so plainly
         let all_found = started > 0 && offline_n == 0;
-        let mut __shut = false;
+        let mut shut = false;
         crate::cw::tool_window(ctx, "Relink Media", "relink_media", &mut open, egui::vec2(680.0, 520.0), |ui| {
                 let Some(st) = self.relink.as_mut() else {
                     return;
@@ -500,7 +500,7 @@ impl App {
                         .action(craft_ui::notices::NoticeAction::new("Done"))
                         .show(ui);
                     if out.action.is_some() {
-                        __shut = true;
+                        shut = true;
                     }
                     ui.add_space(4.0);
                 } else if !st.message.is_empty() {
@@ -604,7 +604,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if all_found {
                         if crate::cw::button(ui, "Done").clicked() {
-                            __shut = true;
+                            shut = true;
                         }
                         return;
                     }
@@ -625,7 +625,7 @@ impl App {
                     }
                 });
             });
-        if __shut { open = false; }
+        if shut { open = false; }
         if browse {
             let start = self.relink.as_ref().map(|s| s.folder.clone()).unwrap_or_default();
             let mut dlg = rfd::FileDialog::new();

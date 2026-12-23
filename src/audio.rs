@@ -1383,20 +1383,6 @@ pub fn save_any(
     save_with_meta(path, d, bits, float, bwf, &Default::default())
 }
 
-/// `save_with_meta` at a bit rate (kbit/s) for MP3/AAC (REVIEW item 98: the Export dialog's
-/// choice was ignored and every file was 256 kbit/s).
-pub fn save_with_meta_kbps(
-    path: &Path,
-    d: &AudioData,
-    bits: u16,
-    float: bool,
-    bwf: bool,
-    meta: &std::collections::BTreeMap<String, String>,
-    kbps: u32,
-) -> Result<(), String> {
-    save_encoded(path, d, bits, float, bwf, meta, kbps)
-}
-
 /// Like [`save_any`], writing the file's metadata too (WAV: bext, LIST/INFO and iXML; MP3/AAC:
 /// title, artist, album, genre, comment, date).
 pub fn save_with_meta(
@@ -1407,10 +1393,12 @@ pub fn save_with_meta(
     bwf: bool,
     meta: &std::collections::BTreeMap<String, String>,
 ) -> Result<(), String> {
-    save_encoded(path, d, bits, float, bwf, meta, 256)
+    save_with_meta_kbps(path, d, bits, float, bwf, meta, 256)
 }
 
-fn save_encoded(
+/// `save_with_meta` at a bit rate (kbit/s) for MP3/AAC (REVIEW item 98: the Export dialog's
+/// choice was ignored and every file was 256 kbit/s).
+pub fn save_with_meta_kbps(
     path: &Path,
     d: &AudioData,
     bits: u16,

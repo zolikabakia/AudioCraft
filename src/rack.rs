@@ -863,6 +863,12 @@ impl App {
             self.status = "The Effects Rack is switched off: nothing to apply".into();
             return false;
         }
+        // a file still loading takes no edit: Apply made none but emptied the rack, with no
+        // Undo to bring its effects back (ISSUES #835)
+        if f.importing {
+            self.status = "Wait until the file has loaded".into();
+            return false;
+        }
         let mut slots: Vec<EffectSlot> = f.rack.iter().filter(|s| s.enabled).cloned().collect();
         crate::plugdock::with_states(&mut slots, &states);
         let (gi, go, mix) = (
@@ -896,7 +902,11 @@ impl App {
             }
         }
         if let Some(f) = self.file_mut(id) {
-            f.push("Effects Rack", d);
+            // the rack changes only with the step that applied it: an edit refused for any
+            // reason leaves the rack and its history as they were (ISSUES #835)
+            if !f.push("Effects Rack", d) {
+                return false;
+            }
             // only what was applied leaves the rack: a bypassed slot was never applied (REVIEW 239)
             f.rack.retain(|s| !s.enabled);
             // the applied step holds the rack as Apply leaves it: the frame's catch-up saw the
@@ -1469,8 +1479,7 @@ impl App {
                     let kind = if has { SlotArrow::Filled } else { SlotArrow::Empty };
                     paint_slot_arrow(row.painter(), opener.rect, kind, opener.hovered(), opener.is_pointer_button_down_on(), open);
                     let tip = if has { "Change, edit or remove this effect" } else { "Choose an effect for this slot" };
-                    let menu_resp = opener.clone().on_hover_text(tip);
-                    let _ = menu_resp;
+                    let _ = opener.clone().on_hover_text(tip);
                     // This is a menu, not a drag handle. In particular, do not inherit the
                     // filled effect row's open-hand cursor.
                     opener.on_hover_cursor(egui::CursorIcon::Default);
@@ -1639,10 +1648,13 @@ impl App {
             if let RackTarget::File(id) = t {
                 ui.add_space(6.0);
                 let power = self.file(id).is_some_and(|f| f.rack_power);
-                let can = !slots.is_empty() && power;
+                let loading = self.file(id).is_some_and(|f| f.importing);
+                let can = !slots.is_empty() && power && !loading;
                 if craft_ui::buttons::Button::new("Apply")
                     .enabled(can)
-                    .tooltip(if power {
+                    .tooltip(if loading {
+                        "The file is still loading: apply the rack once it has loaded"
+                    } else if power {
                         "Process the audio with the rack, then clear it"
                     } else {
                         "The rack is switched off: turn it on to apply it"

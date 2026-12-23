@@ -1737,10 +1737,9 @@ impl App {
         if touched {
             s.touch();
         }
-        if let Some(id) = run
-            && let Err(e) = self.exec(id, &ctx) {
-                self.status = e;
-            }
+        if let Some(id) = run {
+            self.exec_or_status(id, &ctx);
+        }
     }
 
     /// Metadata of the current file: one tab per schema, each with its own fields. RIFF INFO,
@@ -2924,7 +2923,6 @@ impl App {
                 ui.allocate_rect(r, Sense::click_and_drag());
             });
         // the same window style, buttons and hover as every other dialog
-        let mut __shut = false;
         egui::Window::new("Save Changes")
             .id(egui::Id::unique("close_prompt"))
             .resizable(false)
@@ -2934,7 +2932,7 @@ impl App {
             .default_pos(ctx.content_rect().center())
             .constrain(true)
             .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, "Save Changes", false) { __shut = true; }
+                crate::cw::window_header(ui, "Save Changes", false);
                 ui.set_width(520.0);
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -3001,7 +2999,6 @@ impl App {
                     });
                 });
             });
-        let _ = __shut;
         // keep hover feedback moving while the question is up
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
         let save = |app: &mut App, it: CloseItem, as_new: bool| match it {

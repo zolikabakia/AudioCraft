@@ -140,8 +140,10 @@ pub struct Extras {
     pub video_sound: Option<PathBuf>,
     /// The late blocks (dropouts) of this playback already looked at (ISSUES #807, #823).
     pub late_seen: u64,
+    /// `Shared::failed_tracks` as last seen (see `App::watch_failed_tracks`).
+    pub failed_seen: u64,
     /// The field being typed into whose changes to the rack wait for their step until the focus
-    /// leaves it (ISSUES #828).
+    /// leaves it (ISSUES #828, #836).
     pub rack_typed: Option<egui::Id>,
     /// This playback was told that an automated effect's rebuilds are refused (ISSUES #802).
     pub build_refusal_said: bool,
@@ -328,6 +330,7 @@ impl Default for Extras {
             rec_mem: RecMemory::default(),
             video_sound: None,
             late_seen: 0,
+            failed_seen: 0,
             rack_typed: None,
             build_refusal_said: false,
             live: LiveTake::default(),
@@ -502,8 +505,7 @@ pub fn hash_of(parts: &[&str]) -> u64 {
 
 impl App {
     /// Run one of `EXTRA_COMMANDS`. `Ok(false)` = not one of these.
-    pub fn exec_extra(&mut self, id: &str, ctx: &egui::Context) -> Result<bool, String> {
-        let _ = ctx;
+    pub fn exec_extra(&mut self, id: &str) -> Result<bool, String> {
         match id {
             "window.new_window" => {
                 self.ws.layout.new_window(vec![]);

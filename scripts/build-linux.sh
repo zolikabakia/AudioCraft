@@ -60,31 +60,31 @@ install_deps() {
     if ! command -v sudo >/dev/null 2>&1; then
       echo "System libraries may be missing and sudo is not available. Install them as root, then run:" >&2
       echo "  bash scripts/build-linux.sh --no-deps" >&2
-      echo "Fedora: gcc pkgconf-pkg-config alsa-lib-devel libxkbcommon libxkbcommon-x11 libX11 libXcursor libXi libXrandr mesa-libGL mesa-libEGL libwayland-client libwayland-cursor libwayland-egl" >&2
-      echo "Debian/Ubuntu: build-essential pkg-config libasound2-dev libxkbcommon0 libxkbcommon-x11-0 libx11-6 libxcursor1 libxi6 libxrandr2 libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-egl1" >&2
+      echo "Fedora: gcc pkgconf-pkg-config alsa-lib-devel dbus-devel libxkbcommon libxkbcommon-x11 libX11 libXcursor libXi libXrandr mesa-libGL mesa-libEGL libwayland-client libwayland-cursor libwayland-egl" >&2
+      echo "Debian/Ubuntu: build-essential pkg-config libasound2-dev libdbus-1-dev libxkbcommon0 libxkbcommon-x11-0 libx11-6 libxcursor1 libxi6 libxrandr2 libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-egl1" >&2
       return 0
     fi
     # sudo asks for the password when it needs one
     SUDO=sudo
   fi
   if command -v dnf >/dev/null 2>&1; then
-    $SUDO dnf install -y gcc pkgconf-pkg-config alsa-lib-devel \
+    $SUDO dnf install -y gcc pkgconf-pkg-config alsa-lib-devel dbus-devel \
       libxkbcommon libxkbcommon-x11 libX11 libXcursor libXi libXrandr \
       mesa-libGL mesa-libEGL libwayland-client libwayland-cursor libwayland-egl
   elif command -v apt-get >/dev/null 2>&1; then
     $SUDO apt-get update
-    $SUDO apt-get install -y build-essential pkg-config libasound2-dev \
+    $SUDO apt-get install -y build-essential pkg-config libasound2-dev libdbus-1-dev \
       libxkbcommon0 libxkbcommon-x11-0 libx11-6 libxcursor1 libxi6 libxrandr2 \
       libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-egl1
   elif command -v pacman >/dev/null 2>&1; then
-    $SUDO pacman -S --needed base-devel pkgconf alsa-lib libxkbcommon libxkbcommon-x11 \
+    $SUDO pacman -S --needed base-devel pkgconf alsa-lib dbus libxkbcommon libxkbcommon-x11 \
       libx11 libxcursor libxi libxrandr mesa wayland
   elif command -v zypper >/dev/null 2>&1; then
-    $SUDO zypper install -y gcc pkg-config alsa-devel libxkbcommon0 libxkbcommon-x11-0 \
+    $SUDO zypper install -y gcc pkg-config alsa-devel dbus-1-devel libxkbcommon0 libxkbcommon-x11-0 \
       libX11-6 libXcursor1 libXi6 libXrandr2 Mesa-libGL1 Mesa-libEGL1 \
       libwayland-client0 libwayland-cursor0 libwayland-egl1
   else
-    echo "Unknown package manager: install a C compiler, pkg-config and the ALSA development package." >&2
+    echo "Unknown package manager: install a C compiler, pkg-config and the ALSA and D-Bus development packages." >&2
   fi
 }
 
@@ -95,6 +95,13 @@ fi
 if ! pkg-config --exists alsa 2>/dev/null; then
   echo "The ALSA development files (alsa.pc) are missing: install alsa-lib-devel (Fedora)," >&2
   echo "libasound2-dev (Debian/Ubuntu) or alsa-lib (Arch), then run this again." >&2
+  exit 1
+fi
+
+# the track workers ask the desktop's rtkit for real-time priority over D-Bus (ISSUES #831)
+if ! pkg-config --exists dbus-1 2>/dev/null; then
+  echo "The D-Bus development files (dbus-1.pc) are missing: install dbus-devel (Fedora)," >&2
+  echo "libdbus-1-dev (Debian/Ubuntu), dbus (Arch) or dbus-1-devel (openSUSE), then run this again." >&2
   exit 1
 fi
 

@@ -3,19 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Sense, Stroke, pos2, vec2};
 
-#[allow(non_snake_case)]
-fn PANEL() -> Color32 {
-    crate::theme::gray(29)
-}
-#[allow(non_snake_case)]
-fn PLOT() -> Color32 {
-    crate::theme::gray(16)
-}
-#[allow(non_snake_case)]
-fn GRID() -> Color32 {
-    crate::theme::gray(48)
-}
-use crate::fx_ui::{LABEL, value_col};
+use crate::fx_ui::{GRID, LABEL, PANEL, PLOT, value_col};
 
 pub fn tract_ui(ui: &mut egui::Ui, p: &mut crate::tract::TractParams) {
     // the tract seen from the side: glottis at the left, lips at the right, nose above

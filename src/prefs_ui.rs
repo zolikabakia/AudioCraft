@@ -336,7 +336,6 @@ impl App {
         }
         let (mut ok, mut cancel, mut reset) = (false, false, false);
         let mut open = true;
-        let mut __shut = false;
         // a field being typed in or an open list takes this frame's Escape for itself: it never
         // cancels the whole window (ISSUES.md #451)
         // (the search field has the keys from the start: with nothing typed in it, Esc still
@@ -450,7 +449,6 @@ impl App {
                 ui.min_rect()
             });
         self.extra.prefs_window_rect = win;
-        if __shut { open = false; }
         ok |= f_ok.get();
         cancel |= f_cancel.get();
         reset |= f_reset.get();
@@ -1323,9 +1321,7 @@ impl App {
             let test = craft_ui::buttons::Button::new("Send Test Note").enabled(self.extra.midi_out.is_some()).tooltip("A short middle C on the MIDI output").show(ui).clicked();
             if test {
                 let ctx = ui.ctx().clone();
-                if let Err(e) = self.exec("midi.test_note", &ctx) {
-                    self.status = e;
-                }
+                self.exec_or_status("midi.test_note", &ctx);
             }
         });
         crate::cw::text_as(ui, "The MIDI In and Out lights in the status bar flash when a message comes in or goes out.", crate::cw::Look::new().caption().muted());

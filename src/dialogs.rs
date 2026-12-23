@@ -24,6 +24,30 @@ const NEW_RATES: [u32; 13] = [
     192000, 176400, 96000, 88200, 64000, 48000, 44100, 32000, 22050, 16000, 11025, 8000, 6000,
 ];
 
+/// The Cancel and OK buttons of a New dialog's footer (`close` and `ok` set when clicked).
+fn ok_cancel_footer(ui: &mut egui::Ui, ok: &mut bool, close: &mut bool) {
+    if Button::new("Cancel").show(ui).clicked() {
+        *close = true;
+    }
+    if Button::new("OK").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
+        *ok = true;
+    }
+}
+
+/// After a New dialog's frame: Enter in a field (`entered`) or anywhere is OK, Escape
+/// (`escaped`) closes it.
+fn finish_form(ui: &egui::Ui, entered: bool, escaped: bool, ok: &mut bool, close: &mut bool) {
+    if entered {
+        *ok = true;
+    }
+    if escaped {
+        *close = true;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        *ok = true;
+    }
+}
+
 /// The body of the New Audio File dialog on craft-ui: the guidelines' dialog frame with the
 /// form's fields and the footer's Cancel/OK — the first dialog moved (see docs/CRAFT-LIBS.md).
 /// `ok`/`close` are the shared dialog flags; Enter accepts, as the classic dialogs' does.
@@ -43,14 +67,7 @@ fn new_file_craft_body(
     let mut entered = false;
     let mut escaped = false;
     DialogFrame::new(title.to_owned())
-        .footer(|ui, _| {
-            if Button::new("Cancel").show(ui).clicked() {
-                *close = true;
-            }
-            if Button::new("OK").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
-                *ok = true;
-            }
-        })
+        .footer(|ui, _| ok_cancel_footer(ui, ok, close))
         .show(ui, |ui, _| {
             // one group: the labels share a column, so the fields line up as in the classic dialog
             FieldGroup::new("New file settings").show(ui, |ui, _| {
@@ -109,15 +126,7 @@ fn new_file_craft_body(
                 .label("Make this the default path")
                 .show(ui);
         });
-    if entered {
-        *ok = true;
-    }
-    if escaped {
-        *close = true;
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        *ok = true;
-    }
+    finish_form(ui, entered, escaped, ok, close);
 }
 
 /// The footer of a craft form dialog: the cancel button (when there is one) and the primary
@@ -351,14 +360,7 @@ fn new_session_craft_body(
     let mut entered = false;
     let mut escaped = false;
     DialogFrame::new(title.to_owned())
-        .footer(|ui, _| {
-            if Button::new("Cancel").show(ui).clicked() {
-                *close = true;
-            }
-            if Button::new("OK").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
-                *ok = true;
-            }
-        })
+        .footer(|ui, _| ok_cancel_footer(ui, ok, close))
         .show(ui, |ui, _| {
             FieldGroup::new("New session settings").show(ui, |ui, _| {
             Field::new("Session Name").show(ui, |ui, _| {
@@ -424,15 +426,7 @@ fn new_session_craft_body(
                 .label("Make this the default path")
                 .show(ui);
         });
-    if entered {
-        *ok = true;
-    }
-    if escaped {
-        *close = true;
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        *ok = true;
-    }
+    finish_form(ui, entered, escaped, ok, close);
 }
 
 /// Where new sessions go unless the person picks another folder.
@@ -797,7 +791,7 @@ impl App {
             let data = f.data.clone();
             {
                 let mut s = self.engine.lock();
-                s.source = crate::engine::Source::File(data.clone());
+                s.set_source(crate::engine::Source::File(data.clone()));
                 s.prepare_chains();
             }
             let len = data.duration();
@@ -854,7 +848,7 @@ impl App {
         self.engine.ensure_output();
         {
             let mut s = self.engine.lock();
-            s.source = crate::engine::Source::File(part.data.clone());
+            s.set_source(crate::engine::Source::File(part.data.clone()));
             s.prepare_chains();
             s.end = part.data.duration();
             s.pos = at;
@@ -877,7 +871,7 @@ impl App {
         {
             let mut s = self.engine.lock();
             let frac = if s.end > 0.0 { (s.pos / s.end).clamp(0.0, 1.0) } else { 0.0 };
-            s.source = crate::engine::Source::File(data.clone());
+            s.set_source(crate::engine::Source::File(data.clone()));
             s.prepare_chains();
             s.end = data.duration();
             s.pos = frac * s.end;
@@ -897,7 +891,7 @@ impl App {
         self.reset_level_meters();
         {
             let mut s = self.engine.lock();
-            s.source = crate::engine::Source::File(data.clone());
+            s.set_source(crate::engine::Source::File(data.clone()));
             s.prepare_chains();
             s.pos = 0.0;
             s.end = data.duration();
@@ -1215,13 +1209,7 @@ impl App {
                 Dialog::Batch { inputs, preset, out_dir, suffix, result } => {
                     let running = self.extra.batch.is_some();
                     let lines = self.extra.batch_lines.clone();
-                    let open_files: Vec<String> = self
-                        .files
-                        .iter()
-                        .filter_map(|f| f.path.as_ref())
-                        .filter(|p| crate::audio::is_audio_path(p))
-                        .map(|p| p.to_string_lossy().to_string())
-                        .collect();
+                    let open_files = self.open_audio_paths();
                     let presets: Vec<Entry<usize>> =
                         crate::commands::BATCH_PRESETS.iter().enumerate().map(|(i, (n, _))| Entry::new(i, *n)).collect();
                     let (mut add, mut add_open, mut clear, mut browse, mut open_out) = (false, false, false, false, false);
@@ -2570,9 +2558,7 @@ impl App {
                         s.path = Some(path.clone());
                         // the session being edited stays open, put aside
                         self.park_session();
-                        self.session_hist = vec![("New Session".into(), s.hist_state())];
-                        self.session_hist_pos = 0;
-                        self.session = Some(s);
+                        self.set_session(s, "New Session");
                         self.mode = Mode::Multitrack;
                         self.center_tab = CenterTab::Editor;
                         self.save_session(false);
@@ -2582,9 +2568,7 @@ impl App {
                         // keep the session in memory, but tell the person why it was not saved
                         // (the session being edited stays open, put aside)
                         self.park_session();
-                        self.session_hist = vec![("New Session".into(), s.hist_state())];
-                        self.session_hist_pos = 0;
-                        self.session = Some(s);
+                        self.set_session(s, "New Session");
                         self.mode = Mode::Multitrack;
                         self.center_tab = CenterTab::Editor;
                         self.status = format!(

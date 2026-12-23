@@ -1382,7 +1382,6 @@ impl App {
         let mut open = true;
         let mut changed = false;
         let eq_title = format!("Track EQ: {}", t.name);
-        let mut __shut = false;
         crate::cw::tool_window(ctx, &eq_title, "track_eq", &mut open, egui::vec2(760.0, 520.0), |ui| {
                 if t.eq.is_empty() {
                     t.eq = crate::equi::standard_bands();
@@ -1401,7 +1400,6 @@ impl App {
                     crate::cw::text_as(ui, format!("Track: {}", t.name), crate::cw::Look::new().muted());
                 });
             });
-        if __shut { open = false; }
         if changed {
             s.touch();
             self.extra.track_eq_changed = true;
@@ -3136,9 +3134,7 @@ impl App {
                 s.master_selected = false;
             }
             let ctx = ui.ctx().clone();
-            if let Err(e) = self.exec(id, &ctx) {
-                self.status = e;
-            }
+            self.exec_or_status(id, &ctx);
         }
         if let Some((id, color)) = want_color {
             self.dialog = Some(crate::app::Dialog::TrackColor { track: id, color });
@@ -4211,8 +4207,7 @@ impl App {
                 exclude,
             );
             for p in pts {
-                for (cand, off) in [(p, 0.0), (p - len, len)] {
-                    let _ = off;
+                for cand in [p, p - len] {
                     if (cand - t).abs() < bd {
                         bd = (cand - t).abs();
                         best = cand;
@@ -5426,23 +5421,10 @@ impl App {
                     pos2(master.right(), master.bottom() - 2.0),
                 );
                 paint_lane_bg(&p, ar);
-                let (line, read) = {
+                let line = {
                     let m = &self.session.as_ref().unwrap().master;
-                    (
-                        paint_auto_env(
-                            &p,
-                            ar,
-                            &m.vol_env,
-                            &m.vol_h,
-                            &x_of,
-                            false,
-                            true,
-                            m.automation != 0,
-                        ),
-                        m.automation != 0,
-                    )
+                    paint_auto_env(&p, ar, &m.vol_env, &m.vol_h, &x_of, false, true, m.automation != 0)
                 };
-                let _ = read;
                 p.text(
                     pos2(ar.left() + 6.0, ar.top() + 3.0),
                     egui::Align2::LEFT_TOP,

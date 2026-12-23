@@ -74,8 +74,6 @@ pub struct Movie {
     pub fps: f64,
 }
 
-/// The longest video kept (as `video::MAX_VIDEO_SECONDS`).
-const MAX_SECONDS: f64 = 48.0 * 3600.0;
 
 /// The container in the first bytes of a file, or the name of one CraftLibs can't read.
 fn sniff(head: &[u8]) -> Result<&'static str, MovieError> {
@@ -258,7 +256,7 @@ impl Movie {
             if self.audio.is_some() {
                 return;
             }
-            let first: Vec<Vec<u8>> = (0..t.samples.len().min(8)).filter_map(|i| self.read_raw(false, t.index, i).ok()).collect();
+            let first: Vec<Vec<u8>> = (0..t.samples.len().min(8)).filter_map(|i| self.read_raw(t.index, i).ok()).collect();
             if sound_decodable(&t.params, &first) {
                 self.audio = Some(t);
             } else if self.unreadable_audio.is_none() {
@@ -460,11 +458,10 @@ impl Movie {
         if !self.duration.is_finite() || self.duration < 0.0 {
             self.duration = 0.0;
         }
-        self.duration = self.duration.min(MAX_SECONDS);
+        self.duration = self.duration.min(crate::video::MAX_VIDEO_SECONDS);
     }
 
-    fn read_raw(&self, video: bool, index: usize, i: usize) -> Result<Vec<u8>, String> {
-        let _ = video;
+    fn read_raw(&self, index: usize, i: usize) -> Result<Vec<u8>, String> {
         let src = &*self.src;
         match &self.store {
             Store::Mp4(f) => f.read_sample(src, index, i).map_err(|e| e.to_string()),
@@ -478,7 +475,7 @@ impl Movie {
     /// Sample `i` of the picture track.
     pub fn read_picture(&self, i: usize) -> Result<Vec<u8>, String> {
         let t = self.video.as_ref().ok_or("no picture track")?;
-        self.read_raw(true, t.index, i)
+        self.read_raw(t.index, i)
     }
 
     /// The header packets of an Ogg Theora track (its decoder starts from them).
@@ -530,7 +527,7 @@ impl Movie {
         }
         let chs = usize::from(dec.channels()).max(1);
         let mut ch: Vec<Vec<f32>> = vec![Vec::new(); chs];
-        let cap = most_secs.min(MAX_SECONDS) * rate as f64;
+        let cap = most_secs.min(crate::video::MAX_VIDEO_SECONDS) * rate as f64;
         crate::audio::ensure_room((cap * chs as f64 * 4.0) as u64)?;
         // each channel asked for at its most at once: grown by doubling, a long sound needed two
         // to three times the room checked (FIXED #317's rule; ISSUES #711)
@@ -628,7 +625,7 @@ impl Movie {
                 let chunks = &f.streams.get(*stream).ok_or("no AVI stream")?.chunks;
                 found.get(i).ok_or("no such packet")?.read(&*self.src, chunks).map_err(|e| e.to_string())
             }
-            SoundPackets::Samples(index, _) => self.read_raw(false, *index, i),
+            SoundPackets::Samples(index, _) => self.read_raw(*index, i),
         }
     }
 }

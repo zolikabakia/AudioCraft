@@ -1312,6 +1312,23 @@ impl App {
         }
     }
 
+    /// The open files that are audio, by path (Batch Process starts with them).
+    pub fn open_audio_paths(&self) -> Vec<String> {
+        self.files
+            .iter()
+            .filter_map(|f| f.path.as_ref())
+            .filter(|p| crate::audio::is_audio_path(p))
+            .map(|p| p.to_string_lossy().to_string())
+            .collect()
+    }
+
+    /// `exec`, a refusal shown in the status bar (menus, toolbar buttons, shortcuts).
+    pub fn exec_or_status(&mut self, id: &str, ctx: &egui::Context) {
+        if let Err(e) = self.exec(id, ctx) {
+            self.status = e;
+        }
+    }
+
     /// Run a command by ID. Unknown IDs return an error instead of panicking.
     pub fn exec(&mut self, id: &str, ctx: &egui::Context) -> Result<(), String> {
         // the one gate: no command (palette, assistants, panels) while the question is up
@@ -2179,13 +2196,7 @@ impl App {
             // ---- batch work and analysis ------------------------------------------------------
             "file.batch_process" => {
                 // start with the files that are open, into a Batch folder beside the sessions
-                let inputs: Vec<String> = self
-                    .files
-                    .iter()
-                    .filter_map(|f| f.path.as_ref())
-                    .filter(|p| crate::audio::is_audio_path(p))
-                    .map(|p| p.to_string_lossy().to_string())
-                    .collect();
+                let inputs = self.open_audio_paths();
                 let out_dir = std::path::Path::new(&crate::dialogs::default_session_folder())
                     .join("Batch")
                     .to_string_lossy()
@@ -2248,7 +2259,7 @@ impl App {
             }
             _ => {
                 if !self.exec_more(id, ctx)?
-                    && !self.exec_extra(id, ctx)?
+                    && !self.exec_extra(id)?
                     && !self.exec_menus(id)?
                 {
                     return Err(format!("Unknown command '{id}'"));

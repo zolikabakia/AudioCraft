@@ -8,6 +8,39 @@ use crate::video::{VideoFrame, VideoInfo, VideoMedia, VideoState};
 use egui::{Pos2, Rect, vec2};
 use std::path::PathBuf;
 
+/// A mouse button event at `pos` (`pressed`: down, else up) with `mods` held.
+pub(crate) fn pointer(pos: Pos2, button: egui::PointerButton, pressed: bool, mods: egui::Modifiers) -> egui::Event {
+    egui::Event::PointerButton { pos, button, pressed, modifiers: mods }
+}
+
+/// The primary (left) button at `pos`, down or up, no keys held.
+pub(crate) fn primary(pos: Pos2, pressed: bool) -> egui::Event {
+    pointer(pos, egui::PointerButton::Primary, pressed, egui::Modifiers::NONE)
+}
+
+/// A take saved as `name` in `test_dir(tag)` (a -12 dB tone), opened with an Amplify edit (to
+/// -3 dB) not saved yet, and placed in a new Multitrack session: the folder, the take's own file,
+/// the harness and the file's id (the session save tests).
+pub(crate) fn edited_take(tag: &str, name: &str) -> (PathBuf, PathBuf, Harness, u64) {
+    let dir = test_dir(tag);
+    let own = dir.join(name);
+    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let mut h = Harness::new(false, true);
+    let id = h.app.add_file(name.into(), Some(own.clone()), d, 16, false, "test");
+    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
+    h.app.file_mut(id).unwrap().push("Amplify", louder);
+    h.app.insert_into_multitrack(id);
+    (dir, own, h, id)
+}
+
+/// A temporary folder `<tag>-<this process>`, made if missing (the tests' files go there).
+pub(crate) fn test_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
 pub struct Harness {
     pub ctx: egui::Context,
     pub app: App,
@@ -172,12 +205,7 @@ impl Harness {
 
     /// A click at `p` (press and release), then a frame for it to take effect.
     pub fn click(&mut self, p: Pos2) {
-        let ev = |pressed| egui::Event::PointerButton {
-            pos: p,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
+        let ev = |pressed| primary(p, pressed);
         self.frames_with(1, vec![egui::Event::PointerMoved(p), ev(true)]);
         self.frames_with(2, vec![ev(false)]);
     }
@@ -185,12 +213,7 @@ impl Harness {
     /// A click at `p` with modifier keys held (press and release). The modifiers are set for
     /// both the press and the release, then cleared again.
     pub fn click_mods(&mut self, p: Pos2, mods: egui::Modifiers) {
-        let ev = |pressed| egui::Event::PointerButton {
-            pos: p,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: mods,
-        };
+        let ev = |pressed| pointer(p, egui::PointerButton::Primary, pressed, mods);
         self.frames_with(
             1,
             vec![
@@ -205,12 +228,7 @@ impl Harness {
 
     /// Press at `from`, drag to `to` (with modifiers held the whole way), release there.
     pub fn drag_mods(&mut self, from: Pos2, to: Pos2, mods: egui::Modifiers) {
-        let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: mods,
-        };
+        let ev = |pos, pressed| pointer(pos, egui::PointerButton::Primary, pressed, mods);
         self.frames_with(
             1,
             vec![
@@ -228,6 +246,15 @@ impl Harness {
         );
         self.frames_with(2, vec![ev(to, false)]);
         self.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
+    }
+
+    /// A 0.1 s tone (440 Hz, -12 dB, 8 kHz mono) added as a new file `name` and placed in the
+    /// Multitrack session; its file's id.
+    pub fn tone_clip(&mut self, name: &str) -> u64 {
+        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
+        let id = self.app.add_file(name.into(), None, d, 16, true, "test");
+        self.app.insert_into_multitrack(id);
+        id
     }
 
     pub fn run(&mut self, id: &str) -> Result<(), String> {
@@ -311,8 +338,7 @@ fn every_command_in_a_multitrack_session() {
 
 #[test]
 fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
-    let dir = std::env::temp_dir().join(format!("audiocraft-import-test-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-import-test");
     let path = dir.join("tone.wav");
     let spec = hound::WavSpec {
         channels: 1,
@@ -336,13 +362,7 @@ fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
     );
     assert!(h.app.status.starts_with("Importing"), "{}", h.app.status);
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.status.starts_with("Opened") {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.status.starts_with("Opened"));
     assert!(h.app.status.starts_with("Opened"), "{}", h.app.status);
     let f = h.app.cur().expect("finished file");
     assert_eq!(f.data.frames(), 8000);
@@ -352,11 +372,7 @@ fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
 
 #[test]
 fn multitrack_placement_waits_for_the_real_clip_length() {
-    let dir = std::env::temp_dir().join(format!(
-        "audiocraft-multi-import-test-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-multi-import-test");
     let path = dir.join("clip.wav");
     let spec = hound::WavSpec {
         channels: 1,
@@ -390,13 +406,7 @@ fn multitrack_placement_waits_for_the_real_clip_length() {
             .unwrap_or(true)
     );
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.status.starts_with("Opened") {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.status.starts_with("Opened"));
     assert!(h.app.status.starts_with("Opened"), "{}", h.app.status);
     let len = h
         .app
@@ -442,9 +452,7 @@ fn drop_test_session() -> Harness {
 
 #[test]
 fn dropping_a_sound_into_the_files_browser_does_not_insert_a_clip() {
-    let dir =
-        std::env::temp_dir().join(format!("audiocraft-files-drop-test-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-files-drop-test");
     let path = drop_test_wav(&dir, "into_browser.wav");
     let mut h = drop_test_session();
     assert!(
@@ -498,13 +506,7 @@ fn dropping_a_sound_into_the_files_browser_does_not_insert_a_clip() {
         "the centre view did not change"
     );
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.status.starts_with("Opened") {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.status.starts_with("Opened"));
     assert!(
         h.app
             .session
@@ -522,22 +524,12 @@ fn dropping_a_sound_into_the_files_browser_does_not_insert_a_clip() {
 
 #[test]
 fn re_dropping_an_open_sound_keeps_the_view_and_playback() {
-    let dir = std::env::temp_dir().join(format!(
-        "audiocraft-files-redrop-test-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-files-redrop-test");
     let path = drop_test_wav(&dir, "already_open.wav");
     let mut h = drop_test_session();
     h.app.open_path(&path);
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.status.starts_with("Opened") {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.status.starts_with("Opened"));
     assert!(h.app.status.starts_with("Opened"), "{}", h.app.status);
     let id = h
         .app
@@ -630,11 +622,7 @@ fn browser_drop_targets_follow_visible_active_tabs() {
 
 #[test]
 fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
-    let dir = std::env::temp_dir().join(format!(
-        "audiocraft-timeline-drop-test-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-timeline-drop-test");
     let path = drop_test_wav(&dir, "onto_timeline.wav");
     let mut h = drop_test_session();
     h.app.files_drop_rects.clear();
@@ -650,13 +638,7 @@ fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
         .unwrap_or(cursor);
 
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.status.starts_with("Opened") {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.status.starts_with("Opened"));
     let clip = h
         .app
         .session
@@ -742,8 +724,7 @@ fn an_env_guard_restores_after_a_panic() {
 #[test]
 fn opening_an_unreadable_file_offers_the_converter() {
     let mut h = Harness::new(false, false);
-    let dir = std::env::temp_dir().join(format!("ac-unreadable-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-unreadable");
     let wma = dir.join("tone.wma");
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/tone.wma"), &wma).unwrap();
     h.app.open_path(&wma);
@@ -834,7 +815,7 @@ fn video_export_sets_the_sound_and_picture_ranges() {
     // the field, right of its label (both carry the name)
     let r = find_all_named(&mut h, "Sound From").into_iter().max_by(|a, b| a.min.x.total_cmp(&b.min.x)).expect("the Sound From field");
     let at = r.center();
-    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let button = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(at), button(at, true)]);
     for k in 1..=5 {
         h.frames_with(1, vec![egui::Event::PointerMoved(at + egui::vec2(8.0 * k as f32, 0.0))]);
@@ -875,8 +856,7 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
     use crate::app::Dialog;
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let dir = std::env::temp_dir().join(format!("audiocraft-video-taken-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-video-taken");
     let clip = dir.join("clip.mp4");
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
     let taken = dir.join("final.mp4");
@@ -905,8 +885,7 @@ fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
 fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     use crate::app::Dialog;
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let dir = std::env::temp_dir().join(format!("audiocraft-video-window-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-video-window");
     let clip = dir.join("clip.mp4");
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
     let mut h = Harness::new(true, true);
@@ -1074,8 +1053,7 @@ fn speech_preview_keeps_the_window_and_batch_runs_in_the_background() {
     );
     h.frames(2);
 
-    let dir = std::env::temp_dir().join(format!("ac-batch-bg-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-batch-bg");
     let inp = dir.join("in.wav");
     let t = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&inp, &t, 16, false).expect("write");
@@ -1495,13 +1473,7 @@ fn a_dropped_folder_opens_the_media_inside_it() {
         "both files in the folder are imported, the text file is skipped"
     );
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.imports.is_empty() {
-            break;
-        }
-    }
+    frames_until(&mut h, 0, |h| h.app.imports.is_empty());
     assert!(h.app.files.iter().all(|f| f.data.frames() == 800));
     let empty = dir.join("empty");
     let _ = std::fs::create_dir_all(&empty);
@@ -1923,16 +1895,12 @@ fn escape_closes_popups_first() {
 /// unrelated file already there, are never overwritten.
 #[test]
 fn session_save_never_overwrites_same_named_audio() {
-    let dir = std::env::temp_dir().join(format!("ac-save-names-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-save-names");
     let other = dir.join("take.wav");
     std::fs::write(&other, b"not ours").unwrap();
     let mut h = Harness::new(false, true);
     for _ in 0..2 {
-        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-        h.app.add_file("take.wav".into(), None, d, 16, true, "test");
-        let id = h.app.files.last().unwrap().id;
-        h.app.insert_into_multitrack(id);
+        h.tone_clip("take.wav");
     }
     h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
     h.app.save_session(false);
@@ -1970,12 +1938,7 @@ fn menu_bar_menus_close_after_hovering_away() {
         out.textures_delta.clear();
     };
     let file = Pos2::new(18.0, 12.0);
-    let btn = |pressed| egui::Event::PointerButton {
-        pos: file,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let btn = |pressed| primary(file, pressed);
     frame(&mut h, vec![egui::Event::PointerMoved(file)], &mut t);
     frame(&mut h, vec![btn(true)], &mut t);
     frame(&mut h, vec![btn(false)], &mut t);
@@ -3404,12 +3367,7 @@ fn a_trimmed_clip_edge_snaps_to_clips_on_other_tracks() {
         let to = Pos2::new(x_of(target) + 3.0, from.y);
         // a person's drag: real time, the pointer slowing to a stop near the target
         h.clock = Some(0.0);
-        let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
+        let press = |pos, pressed| primary(pos, pressed);
         h.frames_with(1, vec![egui::Event::PointerMoved(from), press(from, true)]);
         let steps = 40;
         for k in 1..=steps {
@@ -3804,12 +3762,7 @@ fn slow_drag(h: &mut Harness, from: Pos2, to: Pos2) {
     if h.clock.is_none() {
         h.clock = Some(100.0);
     }
-    let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let press = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(from)]);
     h.frames_with(3, vec![]);
     h.frames_with(1, vec![press(from, true)]);
@@ -4121,12 +4074,7 @@ fn the_colour_picker_keeps_its_hue_when_grey() {
     // press inside the square, drag to its left edge (no saturation), release
     let a = top_left + vec2(150.0, 40.0);
     let b = top_left + vec2(-30.0, 40.0);
-    let btn = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let btn = |pos, pressed| primary(pos, pressed);
     frame(vec![egui::Event::PointerMoved(a), btn(a, true)], &mut rgb, &mut top_left);
     for k in 1..=10 {
         let p = a + (b - a) * (k as f32 / 10.0);
@@ -4168,7 +4116,7 @@ fn alt_drag_copies_a_track_and_the_headers_widen() {
     let first_clips: Vec<u64> = h.app.session.as_ref().unwrap().tracks[0].clips.iter().map(|c| c.id).collect();
     let steps = h.app.session_hist_pos;
     let drag = |h: &mut Harness, from: Pos2, to: Pos2, mods: egui::Modifiers| {
-        let ev = |p: Pos2, down| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: mods };
+        let ev = |p, down| pointer(p, egui::PointerButton::Primary, down, mods);
         h.frames_with(1, vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(from), ev(from, true)]);
         for k in 1..=10 {
             let p = from + (to - from) * (k as f32 / 10.0);
@@ -4297,7 +4245,7 @@ fn picked_tracks_are_deleted_with_delete() {
         Pos2::new(lanes.left() - 8.0, lanes.top() + top + s.tracks[ti].shown_height() - 5.0)
     };
     let click = |h: &mut Harness, p: Pos2, mods: egui::Modifiers| {
-        let ev = |down| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: mods };
+        let ev = |down| pointer(p, egui::PointerButton::Primary, down, mods);
         h.frames_with(1, vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(p), ev(true)]);
         h.frames_with(1, vec![ev(false)]);
         h.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
@@ -4708,7 +4656,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // the person's case: pressing "Allow all until AudioCraft closes" (two requests waiting),
     // after resting on it long enough for its tooltip
     let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button");
-    let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    let press = |down| primary(r.center(), down);
     let mut seen = Vec::new();
     seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
     for _ in 0..90 {
@@ -4756,7 +4704,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // the question shows over Preferences and answers (ISSUES #465: when it never appeared the
     // press was skipped and the test passed)
     let r = find_named(&mut h, "Allow all until AudioCraft closes").expect("the Allow all button over Preferences");
-    let press = |down: bool| egui::Event::PointerButton { pos: r.center(), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+    let press = |down| primary(r.center(), down);
     seen.extend(egui_warnings(&mut h, vec![egui::Event::PointerMoved(r.center())]));
     seen.extend(egui_warnings(&mut h, vec![press(true)]));
     seen.extend(egui_warnings(&mut h, vec![press(false)]));
@@ -5188,34 +5136,20 @@ fn an_assistant_edit_waits_while_the_person_drags() {
     let token = h.app.prefs.mcp_token.clone();
     // the person holds the mouse down (somewhere in the window)
     let at = Pos2::new(700.0, 870.0);
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let button = |pressed| primary(at, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(at), button(true)]);
     let edit = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}})
     .to_string();
     let worker = std::thread::spawn(move || crate::mcp::post(port, &token, &edit));
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if !h.app.mcp.held.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    frames_until(&mut h, 5, |h| !h.app.mcp.held.is_empty());
     assert_eq!(h.app.mcp.held.len(), 1, "the edit waits while the mouse is down");
     h.frames(3);
     assert!(!h.app.session.as_ref().unwrap().tracks[1].mute, "nothing changed under the person's hand");
     h.frames_with(1, vec![button(false)]);
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if worker.is_finished() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    frames_until(&mut h, 5, |_| worker.is_finished());
     let (code, text) = worker.join().unwrap().unwrap();
     assert_eq!(code, 200, "{text}");
     assert!(h.app.session.as_ref().unwrap().tracks[1].mute, "let go: the edit is done");
@@ -5293,14 +5227,7 @@ fn mcp_over_http_needs_the_token_and_waits_for_allow() {
         move || crate::mcp::post(port, &token, &edit)
     });
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if !h.app.mcp.pending.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    frames_until(&mut h, 5, |h| !h.app.mcp.pending.is_empty());
     assert_eq!(h.app.mcp.pending.len(), 1, "waiting for Allow");
     assert!(
         !h.app.session.as_ref().unwrap().tracks[1].mute,
@@ -5418,14 +5345,7 @@ fn mcp_http_sessions_and_versions() {
             (r, link)
         });
         // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-        let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-        while std::time::Instant::now() < wait_end {
-            h.frames(1);
-            if worker.is_finished() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        frames_until(h, 5, |_| worker.is_finished());
         let (r, link) = worker.join().unwrap();
         (r.unwrap(), link)
     };
@@ -5539,12 +5459,7 @@ fn dragging_a_keyframe_shows_its_value_and_change() {
         .map(|s| s.2)
         .expect("keyframe drawn");
     assert!(h.app.multi_drag.readout.is_none(), "nothing before a drag");
-    let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let press = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(spot), press(spot, true)]);
     let to = spot + vec2(12.0, -30.0);
     h.frames_with(1, vec![egui::Event::PointerMoved(spot + vec2(6.0, -15.0))]);
@@ -5566,12 +5481,7 @@ fn dragging_a_keyframe_shows_its_value_and_change() {
 
 /// A drag with the given modifiers held all the way: press, move in steps, release.
 fn drag_held(h: &mut Harness, from: Pos2, to: Pos2, mods: egui::Modifiers) {
-    let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: mods,
-    };
+    let press = |pos, pressed| pointer(pos, egui::PointerButton::Primary, pressed, mods);
     h.frames_with(
         1,
         vec![egui::Event::ModifiersChanged(mods), egui::Event::PointerMoved(from), press(from, true)],
@@ -5850,8 +5760,7 @@ fn data_preferences_dither_clip_and_smooth_delete() {
     assert_eq!(d.without_smooth(400, 995, 10).frames(), 405);
     assert_eq!(d.without_smooth(400, 1000, 10).frames(), 400);
     // dither
-    let tmp = std::env::temp_dir().join(format!("ac-dither-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = test_dir("ac-dither");
     let mut c = crate::audio::AudioData::new(8000, 1, 2000);
     for v in c.ch[0].iter_mut() {
         *v = 0.3;
@@ -6308,8 +6217,7 @@ fn send_delays_bus_loops_and_prerender_keys() {
 #[test]
 fn handed_sessions_ask_first_and_held_sound_plays_out() {
     use crate::app::Dialog;
-    let dir = std::env::temp_dir().join(format!("ac-handover-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-handover");
     let mut h = Harness::new(true, true);
     h.frames(2);
     // another session on disk (A), and unsaved work in the open one
@@ -6435,8 +6343,7 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
 fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-fifth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-fifth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     let a = dir.join("A.acsession");
@@ -6621,8 +6528,7 @@ fn delay_lines_are_sample_exact() {
     let worst = plain.ch[0].iter().zip(&held.ch[0]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
     assert!(worst < 1e-6, "held back and on time, to the last sample (worst difference {worst})");
     // rendered in small blocks, as the sound card asks, the same
-    let mut cache = crate::session::ChainCache::live();
-    cache.sync(&mix, s.rate as f32);
+    let mut cache = crate::session::ChainCache::live_synced(&mix, s.rate as f32);
     let rate = s.rate as f32;
     let (mut out, mut tmp, mut pk) = (vec![], vec![], vec![]);
     let mut got: Vec<f32> = vec![];
@@ -6655,8 +6561,7 @@ fn delay_lines_are_sample_exact() {
 #[test]
 fn every_way_to_open_a_session_asks_first() {
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-sixth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sixth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     let a = dir.join("Song.acsession");
@@ -6746,8 +6651,7 @@ fn every_way_to_open_a_session_asks_first() {
 fn every_entry_point_opens_through_one_door() {
     use crate::app::{Dialog, Mode};
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-seventh-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-seventh");
     let mut h = Harness::new(true, true);
     h.frames(2);
     // the audio in the session's own format (no sample-rate question in between)
@@ -6970,8 +6874,7 @@ fn project_folders_mismatches_and_answered_closes() {
 fn queued_work_follows_its_session() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-ninth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-ninth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     let fid = h.app.files[0].id;
@@ -7069,8 +6972,7 @@ fn queued_work_follows_its_session() {
 fn one_check_for_what_is_on_screen() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-tenth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-tenth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     {
@@ -7149,8 +7051,7 @@ fn one_check_for_what_is_on_screen() {
 fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-eleventh-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-eleventh");
     let mut h = Harness::new(true, true);
     h.frames(2);
     let dirty = |h: &mut Harness| {
@@ -7232,8 +7133,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
 fn one_thing_on_top_and_one_action_waiting() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-twelfth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-twelfth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     {
@@ -7306,8 +7206,7 @@ fn one_thing_on_top_and_one_action_waiting() {
 fn nothing_gets_past_the_question() {
     use crate::app::Dialog;
     use crate::dock::CloseItem;
-    let dir = std::env::temp_dir().join(format!("ac-thirteenth-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-thirteenth");
     let mut h = Harness::new(true, true);
     h.frames(2);
     {
@@ -7414,8 +7313,7 @@ fn groups_stay_whole_save_keeps_its_name_and_crossfade_prefs_restamp() {
         }
     }
     // a plain Save keeps an unusual name exactly
-    let dir = std::env::temp_dir().join(format!("ac-save-name-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-save-name");
     // (an upper-case extension: the old Save wrote "take.sesx", another file on Linux)
     let odd = dir.join("Take.SESX");
     let _ = std::fs::remove_file(&odd);
@@ -7955,12 +7853,7 @@ fn craft_toolbar_and_transport_buttons_act() {
     h.app.set_cursor(4.0);
     let rw = find_named(&mut h, "Rewind (hold)").expect("the Rewind button");
     let p = rw.center();
-    let ev = |pressed| egui::Event::PointerButton {
-        pos: p,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let ev = |pressed| primary(p, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(p), ev(true)]);
     h.frames(5);
     h.frames_with(1, vec![ev(false)]);
@@ -8078,12 +7971,7 @@ fn dragging_a_panel_tab_reorders_its_group() {
     let fav = smallest_named(&mut h, "Favorites", below_menus).expect("the Favorites tab");
     let from = fav.center();
     let to = Pos2::new(files.left() + 3.0, files.center().y);
-    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let ev = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
     for k in 1..=8 {
         let p = from + (to - from) * (k as f32 / 8.0);
@@ -8100,12 +7988,7 @@ fn dragging_a_panel_tab_reorders_its_group() {
 
 /// Drags from `from` to `to` in small steps with the clock running, then releases.
 fn drag_slowly(h: &mut Harness, from: Pos2, to: Pos2) {
-    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let ev = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
     for k in 1..=10 {
         let p = from + (to - from) * (k as f32 / 10.0);
@@ -8540,7 +8423,7 @@ fn sliding_across_the_menu_bar_draws_no_error_marks() {
     let titles = ["Window", "Help", "Favorites", "Effects", "Clip", "Multitrack", "Edit", "File", "View"];
     let spots: Vec<Option<Pos2>> = titles.iter().map(|n| find_named(&mut h, n).map(|r| r.center())).collect();
     let view = find_named(&mut h, "View").map(|r| r.center()).expect("the View title");
-    let btn = |pos: Pos2, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let btn = |pos, pressed| primary(pos, pressed);
     frame(&mut h, vec![egui::Event::PointerMoved(view)], &mut t, &mut reds);
     frame(&mut h, vec![btn(view, true)], &mut t, &mut reds);
     frame(&mut h, vec![btn(view, false)], &mut t, &mut reds);
@@ -8671,7 +8554,7 @@ fn dsp_slider_rows_drag() {
         }
         let tr = names.iter().copied().filter(|r| r.width() > 60.0).min_by(|a, b| a.width().total_cmp(&b.width())).expect("the track");
         let from = Pos2::new(tr.left() + 8.0 + 0.5 * (tr.width() - 16.0), tr.top() + 10.0);
-        let btn = |p: Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let btn = |p, pressed| primary(p, pressed);
         run(vec![egui::Event::PointerMoved(from), btn(from, true)], &mut v, &mut t);
         for k in 1..=8 {
             run(vec![egui::Event::PointerMoved(from + vec2(5.0 * k as f32, 0.0))], &mut v, &mut t);
@@ -8763,8 +8646,7 @@ fn the_mixer_asks_for_a_session_instead_of_making_one() {
 fn a_file_dropped_on_a_panel_window_is_imported() {
     let mut h = Harness::new(false, false);
     h.frames(1);
-    let dir = std::env::temp_dir().join(format!("audiocraft-windrop-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("audiocraft-windrop");
     let wav = dir.join("tone.wav");
     let d = crate::audio::AudioData { rate: 48000, ch: vec![vec![0.25; 4800]] };
     crate::audio::save_wav(&wav, &d, 16, false).expect("a test file");
@@ -8772,14 +8654,7 @@ fn a_file_dropped_on_a_panel_window_is_imported() {
     let before = h.app.files.len();
     h.app.drop_into_window(id, vec![wav.clone()]);
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.files.len() > before {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    frames_until(&mut h, 5, |h| h.app.files.len() > before);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(h.app.files.len() > before, "the dropped file was imported");
 }
@@ -8869,15 +8744,25 @@ fn typing_a_new_duration_sets_the_stretch() {
 /// Draw frames until `until` holds, for at most `WAIT_DEADLINE`; past it the test fails
 /// with a clear message instead of going on as if it had happened (REVIEW item 170).
 pub(crate) fn wait_for(h: &mut Harness, until: &dyn Fn(&Harness) -> bool) {
-    let start = std::time::Instant::now();
-    while start.elapsed() < WAIT_DEADLINE {
+    if !frames_until(h, 5, until) {
+        panic!("waited {WAIT_DEADLINE:?} and it never happened");
+    }
+}
+
+/// Draw frames, each followed by a look at `until` (then a pause of `sleep_ms`), until it holds
+/// or `WAIT_DEADLINE` passes: whether it held (the caller asserts what it needs).
+pub(crate) fn frames_until(h: &mut Harness, sleep_ms: u64, until: impl Fn(&Harness) -> bool) -> bool {
+    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
+    while std::time::Instant::now() < wait_end {
         h.frames(1);
         if until(h) {
-            return;
+            return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        if sleep_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+        }
     }
-    panic!("waited {WAIT_DEADLINE:?} and it never happened");
+    false
 }
 
 /// How long a test waits for a worker: generous, so a busy machine (a virus scan, a loaded CI
@@ -9009,7 +8894,7 @@ fn dragging_the_stretch_sliders_lays_each_frame_out_once() {
     h.clock = Some(10.0);
     h.app.dialog = Some(crate::app::Dialog::Speed { ratio: 1.0, semis: 0.0, mode: 1 });
     h.frames(4);
-    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let ev = |pos, pressed| primary(pos, pressed);
     for (name, at) in [("Stretch", 0.1), ("Pitch Shift", 0.5)] {
         let track = slider_track(&mut h, name);
         let from = Pos2::new(track.left() + 8.0 + at * (track.width() - 16.0), track.top() + 10.0);
@@ -9049,14 +8934,7 @@ fn stretch_and_pitch_plays_with_space_and_shows_when_it_renders() {
         assert!(shown, "the dialog shows that it is rendering");
     }
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
-    let wait_end = std::time::Instant::now() + WAIT_DEADLINE;
-    while std::time::Instant::now() < wait_end {
-        h.frames(1);
-        if h.app.preview_audio.is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    frames_until(&mut h, 5, |h| h.app.preview_audio.is_some());
     let heard = h.app.preview_audio.clone().expect("the stretched sound takes over");
     assert!(heard.duration() > 0.5, "the stretched sound has length ({})", heard.duration());
     assert_eq!(h.app.extra.stretch_playing.map(|(_, t)| t), Some(0.5), "at the dialog's half speed");
@@ -9089,7 +8967,7 @@ fn the_pitch_shift_slider_follows_a_whole_drag() {
         Some(crate::app::Dialog::Speed { semis, .. }) => *semis,
         _ => f32::NAN,
     };
-    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let ev = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
     let mut seen = Vec::new();
     for k in 1..=12 {
@@ -9130,7 +9008,7 @@ fn an_effect_setting_dragged_while_playing_is_heard_at_once() {
         })
     };
     let before = live(&h);
-    let ev = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let ev = |pos, pressed| primary(pos, pressed);
     h.frames_with(1, vec![egui::Event::PointerMoved(from), ev(from, true)]);
     let mut seen = Vec::new();
     for k in 1..=10 {
@@ -9179,15 +9057,11 @@ fn mcp_token_preview_cuts_by_characters() {
 /// message naming the clip, and no session file is written.
 #[test]
 fn a_session_save_refuses_a_clip_without_its_source() {
-    let dir = std::env::temp_dir().join(format!("ac-save-lost-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-save-lost");
     let mut h = Harness::new(false, true);
     let mut ids = vec![];
     for name in ["first.wav", "second.wav"] {
-        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-        h.app.add_file(name.into(), None, d, 16, true, "test");
-        let id = h.app.files.last().unwrap().id;
-        h.app.insert_into_multitrack(id);
+        let id = h.tone_clip(name);
         ids.push(id);
     }
     // the second clip's source goes away behind the session's back
@@ -9236,10 +9110,7 @@ fn a_session_that_cannot_be_saved_says_so_before_asking_where() {
     let mut h = Harness::new(false, true);
     let mut ids = vec![];
     for name in ["first.wav", "second.wav"] {
-        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-        h.app.add_file(name.into(), None, d, 16, true, "test");
-        let id = h.app.files.last().unwrap().id;
-        h.app.insert_into_multitrack(id);
+        let id = h.tone_clip(name);
         ids.push(id);
     }
     h.app.files.retain(|f| f.id != ids[1]);
@@ -9257,13 +9128,9 @@ fn a_session_that_cannot_be_saved_says_so_before_asking_where() {
 /// open file as it was.
 #[test]
 fn a_session_save_that_does_not_happen_leaves_its_sources_alone() {
-    let dir = std::env::temp_dir().join(format!("ac-save-undo-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-save-undo");
     let mut h = Harness::new(false, true);
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    h.app.add_file("take.wav".into(), None, d, 16, true, "test");
-    let id = h.app.files.last().unwrap().id;
-    h.app.insert_into_multitrack(id);
+    let id = h.tone_clip("take.wav");
     let saved_before = h.app.file(id).unwrap().saved_pos;
     let wav = dir.join("take.wav");
     // 1. a .sesx save waiting on the compatibility question (a shaped fade-in)
@@ -9325,13 +9192,9 @@ fn an_assistant_fade_and_stretch_keep_the_fade() {
 /// written) instead of pointing the session at a WAV that was never written.
 #[test]
 fn a_waiting_sesx_save_writes_what_was_planned() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-wait-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-wait");
     let setup = |h: &mut Harness| -> u64 {
-        let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-        h.app.add_file("take.wav".into(), None, d, 16, true, "test");
-        let id = h.app.files.last().unwrap().id;
-        h.app.insert_into_multitrack(id);
+        let id = h.tone_clip("take.wav");
         let s = h.app.session.as_mut().unwrap();
         let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
         c.fade_in = 0.05;
@@ -9374,18 +9237,8 @@ fn a_waiting_sesx_save_writes_what_was_planned() {
 /// and never put back), and leaves no staging file behind.
 #[test]
 fn a_failed_session_save_keeps_the_sources_own_wav() {
-    let dir = std::env::temp_dir().join(format!("ac-save-own-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let own = dir.join("take.wav");
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let (dir, own, mut h, id) = edited_take("ac-save-own", "take.wav");
     let before = std::fs::read(&own).unwrap();
-    let mut h = Harness::new(false, true);
-    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
-    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
-    h.app.file_mut(id).unwrap().push("Amplify", louder);
-    h.app.insert_into_multitrack(id);
     let blocked = dir.join("s.acsession");
     let _ = std::fs::create_dir_all(&blocked);
     h.app.session.as_mut().unwrap().path = Some(blocked.clone());
@@ -9402,16 +9255,14 @@ fn a_failed_session_save_keeps_the_sources_own_wav() {
 /// next file (several questions replaced each other, and those files were left unsaved).
 #[test]
 fn save_all_waits_for_each_question() {
-    let dir = std::env::temp_dir().join(format!("ac-save-all-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-save-all");
     let mut h = Harness::new(false, false);
     let mut ids = vec![];
     for name in ["one.wav", "two.wav"] {
         let p = dir.join(name);
         let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
         crate::audio::save_any(&p, &d, 16, false, false).unwrap();
-        h.app.add_file(name.into(), Some(p), d.clone(), 16, false, "test");
-        let id = h.app.files.last().unwrap().id;
+        let id = h.app.add_file(name.into(), Some(p), d.clone(), 16, false, "test");
         h.app.file_mut(id).unwrap().push("Edit", d);
         ids.push(id);
     }
@@ -9500,10 +9351,7 @@ fn a_trimmable_clip_edge_shows_a_bracket() {
 /// A session with a shaped fade (so a .sesx save asks the compatibility question), its source
 /// "take" not yet on disk, and the question waiting. Returns the source's id.
 fn sesx_question_waiting(h: &mut Harness, dir: &std::path::Path, name: &str) -> u64 {
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    h.app.add_file(name.into(), None, d, 16, true, "test");
-    let id = h.app.files.last().unwrap().id;
-    h.app.insert_into_multitrack(id);
+    let id = h.tone_clip(name);
     let s = h.app.session.as_mut().unwrap();
     let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
     c.fade_in = 0.05;
@@ -9526,8 +9374,7 @@ fn answer_sesx(h: &mut Harness) {
 /// not take the first session's file. The question goes, and nothing is written.
 #[test]
 fn a_waiting_sesx_save_never_applies_to_another_session() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-other-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-other");
     let mut h = Harness::new(false, true);
     sesx_question_waiting(&mut h, &dir, "take.wav");
     // session B replaces A while the question is up
@@ -9543,8 +9390,7 @@ fn a_waiting_sesx_save_never_applies_to_another_session() {
 /// saved afterwards. The source written to a new WAV shows its new name in its tab.
 #[test]
 fn an_edit_while_the_sesx_question_waits_stays_unsaved() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-edit-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-edit");
     let mut h = Harness::new(false, true);
     let id = sesx_question_waiting(&mut h, &dir, "song.mp3");
     {
@@ -9567,8 +9413,7 @@ fn an_edit_while_the_sesx_question_waits_stays_unsaved() {
 /// the save stops with a message, and nothing is written.
 #[test]
 fn a_file_that_appears_while_the_question_waits_is_kept() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-appear-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-appear");
     let mut h = Harness::new(false, true);
     sesx_question_waiting(&mut h, &dir, "take.wav");
     std::fs::write(dir.join("take.wav"), b"someone else's").unwrap();
@@ -9586,18 +9431,8 @@ fn a_file_that_appears_while_the_question_waits_is_kept() {
 #[test]
 fn a_source_that_cannot_be_put_in_place_fails_the_save() {
     use std::os::windows::fs::OpenOptionsExt as _;
-    let dir = std::env::temp_dir().join(format!("ac-save-locked-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let own = dir.join("take.wav");
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
+    let (dir, own, mut h, id) = edited_take("ac-save-locked", "take.wav");
     let before = std::fs::read(&own).unwrap();
-    let mut h = Harness::new(false, true);
-    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
-    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
-    h.app.file_mut(id).unwrap().push("Amplify", louder);
-    h.app.insert_into_multitrack(id);
     // the old WAV cannot be moved aside: another program holds it, sharing nothing, longer
     // than the rename's retries wait
     let hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(&own).unwrap();
@@ -9621,8 +9456,7 @@ fn a_source_that_cannot_be_put_in_place_fails_the_save() {
 /// the session keeps its path until a save really happens.
 #[test]
 fn save_as_audiocraft_session_asks_before_replacing() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-native-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-native");
     let existing = dir.join("A.acsession");
     std::fs::write(&existing, b"keep me").unwrap();
     let mut h = Harness::new(false, true);
@@ -9645,8 +9479,7 @@ fn save_as_audiocraft_session_asks_before_replacing() {
 /// differs) left the session looking edited for good.
 #[test]
 fn a_sesx_save_under_another_name_leaves_the_session_saved() {
-    let dir = std::env::temp_dir().join(format!("ac-sesx-name-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-sesx-name");
     let mut h = Harness::new(false, true);
     sesx_question_waiting(&mut h, &dir, "take.wav");
     assert_ne!(h.app.session.as_ref().unwrap().name, "A", "the session is named otherwise");
@@ -9661,8 +9494,7 @@ fn a_sesx_save_under_another_name_leaves_the_session_saved() {
 /// where its audio is, instead of being left unsaid under the backup's name.
 #[test]
 fn a_rollback_that_cannot_restore_says_where_the_audio_is() {
-    let dir = std::env::temp_dir().join(format!("ac-rollback-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-rollback");
     let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     let w = crate::app::SourceWrite {
         id: 1,
@@ -9691,17 +9523,7 @@ fn a_rollback_that_cannot_restore_says_where_the_audio_is() {
 #[cfg(windows)]
 #[test]
 fn a_source_replaces_itself_whatever_its_names_case() {
-    let dir = std::env::temp_dir().join(format!("ac-save-case-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let own = dir.join("Song.WAV");
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
-    let mut h = Harness::new(false, true);
-    h.app.add_file("Song.WAV".into(), Some(own.clone()), d.clone(), 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
-    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
-    h.app.file_mut(id).unwrap().push("Amplify", louder);
-    h.app.insert_into_multitrack(id);
+    let (dir, own, mut h, id) = edited_take("ac-save-case", "Song.WAV");
     h.app.session.as_mut().unwrap().path = Some(dir.join("s.acsession"));
     h.app.save_session(false);
     assert!(dir.join("s.acsession").exists(), "saved");
@@ -9717,17 +9539,7 @@ fn a_source_replaces_itself_whatever_its_names_case() {
 /// later save (succeeding or failing) leaves it alone.
 #[test]
 fn a_later_save_leaves_an_earlier_saves_backup_alone() {
-    let dir = std::env::temp_dir().join(format!("ac-save-backup-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let own = dir.join("take.wav");
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_any(&own, &d, 16, false, false).unwrap();
-    let mut h = Harness::new(false, true);
-    h.app.add_file("take.wav".into(), Some(own.clone()), d.clone(), 16, false, "test");
-    let id = h.app.files.last().unwrap().id;
-    let louder = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -3.0);
-    h.app.file_mut(id).unwrap().push("Amplify", louder);
-    h.app.insert_into_multitrack(id);
+    let (dir, _own, mut h, _id) = edited_take("ac-save-backup", "take.wav");
     // what an earlier failed save left: the original audio under a backup name of this run
     let earlier = dir.join(format!("take.replaced-{}.wav", std::process::id()));
     std::fs::write(&earlier, b"the original audio").unwrap();
@@ -9745,8 +9557,7 @@ fn a_later_save_leaves_an_earlier_saves_backup_alone() {
 #[cfg(windows)]
 #[test]
 fn open_recent_lists_a_session_once() {
-    let dir = std::env::temp_dir().join(format!("ac-recent-dupe-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-recent-dupe");
     let a = dir.join("Song.sesx");
     std::fs::write(&a, b"<sesx/>").unwrap();
     let b = std::path::PathBuf::from(a.to_string_lossy().to_lowercase().replace('\\', "/"));
@@ -9766,8 +9577,7 @@ fn open_recent_lists_a_session_once() {
 /// over the original.
 #[test]
 fn a_rollback_never_moves_another_saves_backup() {
-    let dir = std::env::temp_dir().join(format!("ac-rollback-own-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-rollback-own");
     let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     let w = crate::app::SourceWrite {
         id: 1,
@@ -9819,8 +9629,7 @@ fn a_missing_xml_is_not_a_session() {
 /// A list from an older version keeps one entry per session.
 #[test]
 fn recent_json_keeps_one_entry_per_session() {
-    let dir = std::env::temp_dir().join(format!("ac-recent-dupes-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-recent-dupes");
     let mut h = Harness::new(false, false);
     let shot = h.app.screenshot.take();
     // recent.json with two spellings of one session (tests keep it in a temporary folder)
@@ -9861,8 +9670,7 @@ fn paths_compare_after_dots_and_verbatim_prefixes() {
 #[test]
 fn overwriting_asks_the_disk_when_spellings_differ() {
     use crate::library::same_file as same_file_on_disk;
-    let dir = std::env::temp_dir().join(format!("ac-same-disk-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = test_dir("ac-same-disk");
     let kick = dir.join("kick.wav");
     std::fs::write(&kick, b"x").unwrap();
     assert!(same_file_on_disk(&kick, &kick));

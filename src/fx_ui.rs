@@ -4,16 +4,18 @@
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
+/// A graph panel's background, its plot area and its grid lines (the effect windows and the
+/// Vocal Tract tab).
 #[allow(non_snake_case)]
-fn PANEL() -> Color32 {
+pub(crate) fn PANEL() -> Color32 {
     crate::theme::gray(29)
 }
 #[allow(non_snake_case)]
-fn PLOT() -> Color32 {
+pub(crate) fn PLOT() -> Color32 {
     crate::theme::gray(16)
 }
 #[allow(non_snake_case)]
-fn GRID() -> Color32 {
+pub(crate) fn GRID() -> Color32 {
     crate::theme::gray(48)
 }
 #[allow(non_snake_case)]
@@ -37,8 +39,8 @@ fn arc_col() -> Color32 {
 pub fn value_col() -> Color32 {
     crate::theme::info()
 }
-/// The curve colour: the theme's value blue, a little deeper.
-fn curve_col() -> Color32 {
+/// The curve colour: the theme's value blue, a little deeper (ISSUES.md #318).
+pub(crate) fn curve_col() -> Color32 {
     crate::theme::lerp_color(crate::theme::info(), Color32::from_rgb(70, 40, 255), 0.35)
 }
 
@@ -366,6 +368,25 @@ pub fn count_slider(ui: &mut egui::Ui, label: &str, v: &mut u32, lo: u32, hi: u3
         *v = crate::audio::fit(snapped, lo as f64, hi as f64) as u32;
     }
     *v != before
+}
+
+/// A graph axis's ticks (place, label) as `graph` takes them.
+pub(crate) fn ticks(pts: &[(f32, &str)]) -> Vec<(f32, String)> {
+    pts.iter().map(|(v, l)| (*v, (*l).to_string())).collect()
+}
+
+/// Ticks for one second along a graph.
+pub(crate) const SECONDS: &[(f32, &str)] = &[(0.0, "0"), (0.25, "0.25"), (0.5, "0.5"), (0.75, "0.75"), (1.0, "1 s")];
+/// Ticks for 0 to 1.
+pub(crate) const UNIT: &[(f32, &str)] = &[(0.0, "0"), (0.5, "0.5"), (1.0, "1")];
+/// Ticks for -1 to 1.
+pub(crate) const BIPOLAR: &[(f32, &str)] = &[(-1.0, "-1"), (0.0, "0"), (1.0, "1")];
+/// Ticks for -1 to 1 in halves.
+pub(crate) const SIGNED_HALVES: &[(f32, &str)] = &[(-1.0, "-1"), (-0.5, "-0.5"), (0.0, "0"), (0.5, "0.5"), (1.0, "1")];
+
+/// A modulation effect's graph: one second of its `hz` sine (Chorus, Flanger, Phaser).
+pub(crate) fn lfo_graph(ui: &mut egui::Ui, hz: f32) {
+    graph(ui, 120.0, 0.0, 1.0, -1.0, 1.0, |x| (x * hz * std::f32::consts::TAU).sin(), &ticks(SECONDS), &ticks(BIPOLAR), &[], false);
 }
 
 /// A graph on a dark grid: `curve(x)` is the plotted line, `ticks` are axis labels and `markers`

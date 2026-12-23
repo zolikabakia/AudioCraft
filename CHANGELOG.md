@@ -9,6 +9,37 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.4 (2026-12-23)
+
+### Fixed
+Fix run, cycle 4 (ISSUES #830-#836, and the parts of #799, #807, #821 and #823 they finish), each
+with a test that fails without it.
+- **A late track worker during the start of playback (#830):** the mix it reads stays alive (an
+  edit could free it under the worker), the read-ahead waits for it, and every change of what
+  plays waits for late workers first.
+- **Linux (#831):** the track workers ask the desktop's rtkit for real-time priority when they
+  may not take it themselves (the program now needs `libdbus-1.so.3`, on every desktop; building
+  needs the D-Bus development package). Every guard against late workers has a test.
+- **A worker that never comes back freezes nothing (#832):** the interface waits for late
+  workers a second at most, and the frame's reserve top-up never waits under the engine's lock.
+- **A track that fails every block (#833)** is tried once, plays silent until the session
+  changes, and is told once by the interface; worker panics print nothing.
+- **Dropouts are timed from the start of the audio callback (#834).**
+- **Apply Effects Rack while a file loads (#835)** waits ("Wait until the file has loaded")
+  instead of emptying the rack with no Undo; the button is greyed out meanwhile.
+- **Typing in a Rack Effect window (#836):** a click in the field keeps one step, and a number
+  typed before a drag is a step of its own.
+
+### Changed
+- Cleanup with no change in behaviour or sound: unused bindings and arguments, the dead window
+  flags, a misplaced doc comment, the stress run's throwaway recording buffer (`RecBuf::ahead_chunks`),
+  `Clip::new`, `App::set_session`, the Open Session tail, Delete and Ripple Delete
+  (`Session::picked_clip_ids`), `App::exec_or_status`, `App::open_audio_paths`, the loop wrap
+  (`loop_time`), the shared graph colours and the video length limit, the bit-rate save, the
+  effect graphs' ticks and modulation graph, the New dialogs' footer, the menu entries and the
+  Ripple Delete submenu, the fade on a missed output block, `ChainCache::live_synced`, and the
+  tests' folder, tone, take, wait, pointer and effect helpers.
+
 ## 0.38.3 (2026-12-23)
 
 ### Fixed

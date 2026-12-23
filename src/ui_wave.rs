@@ -683,12 +683,11 @@ impl App {
             self.spectral = spec;
         }
 
-        let (data, peaks_ok) = {
+        let data = {
             let f = self.cur_mut().unwrap();
             f.refresh_peaks();
-            (f.data.clone(), true)
+            f.data.clone()
         };
-        let _ = peaks_ok;
         let dur = data.duration().max(1e-6);
         let nav = Rect::from_min_size(pos2(full.left(), strip.bottom()), vec2(full.width(), 30.0));
         // a wider scale column while the pitch display shows note names

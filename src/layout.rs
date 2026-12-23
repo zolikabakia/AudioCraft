@@ -484,12 +484,19 @@ impl eframe::App for App {
             && let Some(f) = self.cur_mut()
         {
             f.marker_catch_up(down);
+            // the number typed into the field just left is a step of its own, even with the
+            // pointer down (a drag that followed took it into its own step; ISSUES #836)
+            if left_field {
+                f.rack_catch_up(false);
+            }
             // (keys typed into a focused field: the field may write the rack later in the frame,
             // as the Rack Effect window draws after this)
             let typed = typing && keys;
             let by_keys = (typed || waiting.is_some()) && !left_field;
             f.rack_catch_up(pointer || by_keys);
-            if by_keys && !pointer {
+            // the field keeps waiting whatever the pointer does (a click inside it ended the
+            // wait; ISSUES #836), and a field the focus moved to with a key takes over
+            if by_keys || typed {
                 next = focused;
             }
         }
@@ -711,9 +718,7 @@ impl App {
             return;
         }
         if let Some(id) = c.strip_prefix("cmd:") {
-            if let Err(e) = self.exec(id, ctx) {
-                self.status = e;
-            }
+            self.exec_or_status(id, ctx);
             return;
         }
         if self.mode == Mode::Multitrack
@@ -874,9 +879,7 @@ impl App {
             }
             "marker" => self.add_marker(),
             "autolane" => {
-                if let Err(e) = self.exec("view.volume_automation", ctx) {
-                    self.status = e;
-                }
+                self.exec_or_status("view.volume_automation", ctx);
             }
             "nextmarker" | "prevmarker" | "gain" | "dupclip" | "duptrack" => {
                 let id = match c {
@@ -886,9 +889,7 @@ impl App {
                     "dupclip" => "clip.duplicate",
                     _ => "track.duplicate",
                 };
-                if let Err(e) = self.exec(id, ctx) {
-                    self.status = e;
-                }
+                self.exec_or_status(id, ctx);
             }
             "zoomin" => self.zoom(0.5, None),
             "zoomout" => self.zoom(2.0, None),
@@ -914,9 +915,7 @@ impl App {
             // a command id handed over without its `cmd:` prefix runs as that command instead
             // of doing nothing (ISSUES #553: the clip menu's Edit Original was lost this way)
             other if crate::commands::find(other).is_some() => {
-                if let Err(e) = self.exec(other, ctx) {
-                    self.status = e;
-                }
+                self.exec_or_status(other, ctx);
             }
             _ => {}
         }
@@ -1070,9 +1069,7 @@ impl App {
                     }
                 }
                 id => {
-                    if let Err(e) = self.exec(id, ctx) {
-                        self.status = e;
-                    }
+                    self.exec_or_status(id, ctx);
                 }
             }
         }
@@ -1233,21 +1230,14 @@ impl App {
         id: &str,
         ctx: &egui::Context,
     ) {
-        let sc = crate::shortcuts::for_command(id);
-        let sc = sc.as_str();
-        let doc = crate::commands::find(id).map(|c| c.doc).unwrap_or("");
-        let r = crate::cmenu::check(ui, enabled, on, label, sc);
+        let (sc, doc) = cmd_shortcut_doc(id);
+        let r = crate::cmenu::check(ui, enabled, on, label, &sc);
         let r = if doc.is_empty() {
             r
         } else {
             r.on_hover_text(doc)
         };
-        if r.clicked() {
-            ui.close();
-            if let Err(e) = self.exec(id, ctx) {
-                self.status = e;
-            }
-        }
+        self.menu_clicked(ui, r.clicked(), id, ctx);
     }
 
     pub(crate) fn menu_cmd(
@@ -1258,16 +1248,27 @@ impl App {
         id: &str,
         ctx: &egui::Context,
     ) {
-        let sc = crate::shortcuts::for_command(id);
-        let sc = sc.as_str();
-        let doc = crate::commands::find(id).map(|c| c.doc).unwrap_or("");
-        let r = crate::cmenu::item(ui, enabled, label, sc, doc);
-        if r.clicked() {
+        let (sc, doc) = cmd_shortcut_doc(id);
+        let r = crate::cmenu::item(ui, enabled, label, &sc, doc);
+        self.menu_clicked(ui, r.clicked(), id, ctx);
+    }
+
+    /// A menu entry of command `id` `clicked`: the menu closes, then the command runs.
+    fn menu_clicked(&mut self, ui: &mut egui::Ui, clicked: bool, id: &str, ctx: &egui::Context) {
+        if clicked {
             ui.close();
-            if let Err(e) = self.exec(id, ctx) {
-                self.status = e;
-            }
+            self.exec_or_status(id, ctx);
         }
+    }
+
+    /// Edit and Clip menus' Ripple Delete submenu (the Multitrack editor only).
+    fn ripple_delete_menu(&mut self, ui: &mut egui::Ui, multi_on: bool, clip_sel: bool, multi_sel: bool, ctx: &egui::Context) {
+        ui.add_enabled_ui(multi_on, |ui| {
+            crate::cmenu::submenu(ui, "Ripple Delete", |ui| {
+                self.menu_cmd(ui, clip_sel, "Selected Clips", "edit.ripple_delete_clips", ctx);
+                self.menu_cmd(ui, multi_sel, "Time Selection in All Tracks", "edit.ripple_delete_time", ctx);
+            });
+        });
     }
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
@@ -1623,24 +1624,7 @@ impl App {
                     this.run("delete", &ctx);
                     ui.close();
                 }
-                ui.add_enabled_ui(multi_on, |ui| {
-                    crate::cmenu::submenu(ui, "Ripple Delete", |ui| {
-                        this.menu_cmd(
-                            ui,
-                            clip_sel,
-                            "Selected Clips",
-                            "edit.ripple_delete_clips",
-                            &ctx,
-                        );
-                        this.menu_cmd(
-                            ui,
-                            multi_sel,
-                            "Time Selection in All Tracks",
-                            "edit.ripple_delete_time",
-                            &ctx,
-                        );
-                    });
-                });
+                this.ripple_delete_menu(ui, multi_on, clip_sel, multi_sel, &ctx);
                 crate::cmenu::sep(ui);
                 if crate::cmenu::item(ui, wave_file && has_wave_sel, "Crop", "Ctrl+T", "")
                     .clicked()
@@ -1953,24 +1937,7 @@ impl App {
                     this.delete_selected_clip();
                     ui.close();
                 }
-                ui.add_enabled_ui(multi_on, |ui| {
-                    crate::cmenu::submenu(ui, "Ripple Delete", |ui| {
-                        this.menu_cmd(
-                            ui,
-                            clip_sel,
-                            "Selected Clips",
-                            "edit.ripple_delete_clips",
-                            &ctx,
-                        );
-                        this.menu_cmd(
-                            ui,
-                            multi_sel,
-                            "Time Selection in All Tracks",
-                            "edit.ripple_delete_time",
-                            &ctx,
-                        );
-                    });
-                });
+                this.ripple_delete_menu(ui, multi_on, clip_sel, multi_sel, &ctx);
                 crate::cmenu::sep(ui);
                 this.menu_cmd(
                     ui,
@@ -2880,4 +2847,9 @@ impl App {
             });
         });
     }
+}
+
+/// A command's shortcut (as shown in menus) and its doc line.
+fn cmd_shortcut_doc(id: &str) -> (String, &'static str) {
+    (crate::shortcuts::for_command(id), crate::commands::find(id).map(|c| c.doc).unwrap_or(""))
 }

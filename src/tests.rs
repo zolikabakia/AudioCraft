@@ -2518,12 +2518,7 @@ fn drag_toggle_sweeps_across_toggles() {
         });
         out.textures_delta.clear();
     };
-    let btn = |p, pressed| egui::Event::PointerButton {
-        pos: p,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Default::default(),
-    };
+    let btn = |p, pressed| crate::tests_app::primary(p, pressed);
     frame(vec![egui::Event::PointerMoved(pos(0))], &mut vals);
     frame(vec![btn(pos(0), true)], &mut vals);
     assert_eq!(

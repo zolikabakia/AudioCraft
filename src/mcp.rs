@@ -1203,14 +1203,13 @@ impl App {
         let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).min(REPLY_WAIT.saturating_sub(p.arrived.elapsed())).as_secs();
         let more = self.mcp.pending.len() - 1;
         let mut choice: Option<u8> = None;
-        let mut __shut = false;
         egui::Window::new("AI assistant request")
             .id(egui::Id::unique("mcp_confirm"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .title_bar(false).frame(crate::cw::window_frame(ctx)).show(ctx, |ui| {
-            if crate::cw::window_header(ui, "AI assistant request", false) { __shut = true; }
+                crate::cw::window_header(ui, "AI assistant request", false);
                 crate::cw::label(ui, "An AI assistant connected over MCP wants to:");
                 ui.add_space(4.0);
                 crate::cw::text_as(ui, &what, crate::cw::Look::new().strong());
@@ -1238,7 +1237,6 @@ impl App {
                     });
                 });
             });
-        let _ = __shut;
         // (Enter on Allow counts only once the buttons are awake too)
         if let Some(c) = choice.filter(|c| *c == 0 || armed) {
             self.mcp_decide(c, ctx);

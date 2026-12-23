@@ -698,10 +698,12 @@ impl AudioFile {
             self.saved_pos = None;
         }
     }
-    pub fn push(&mut self, label: &str, data: AudioData) {
+    /// A new history step `label` holding `data`; false when it was refused (the file is still
+    /// loading), with nothing changed.
+    pub fn push(&mut self, label: &str, data: AudioData) -> bool {
         if self.importing {
             self.refused_edit = true;
-            return;
+            return false;
         }
         // a rack change not in the history yet (the Rack Effect window's edit) is a step of its
         // own first: the audio edit took it into its step, and Undo of the edit undid both
@@ -742,6 +744,7 @@ impl AudioFile {
             self.saved_pos = self.saved_pos.and_then(|s| s.checked_sub(1));
         }
         self.set_data(data);
+        true
     }
     /// The format of the step just pushed (the last in `history`), the steps before it kept.
     fn note_fmt(&mut self) {
@@ -1874,74 +1877,21 @@ impl App {
         let blen = self.file(bid).map(|f| f.data.duration()).unwrap_or(1.0);
         let c1 = s.id();
         s.tracks[0].clips.push(crate::session::Clip {
-            id: c1,
-            file_id: id,
-            name: "Demo Melody".into(),
-            start: 0.5,
-            offset: 0.0,
-            len,
-            gain_db: 0.0,
-            muted: false,
             env: vec![(0.0, 0.0), (2.5, -8.0), (4.5, 0.0)],
             pan_env: vec![(0.0, 0.0), (2.0, -0.6), (4.0, 0.6)],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
             fade_in: 0.3,
             fade_out: 0.8,
+            ..crate::session::Clip::new(c1, id, "Demo Melody".into(), 0.5, len)
         });
         let c2 = s.id();
-        s.tracks[1].clips.push(crate::session::Clip {
-            id: c2,
-            file_id: bid,
-            name: "Demo Beat".into(),
-            start: 0.0,
-            offset: 0.0,
-            len: blen,
-            gain_db: -2.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        });
+        s.tracks[1].clips.push(crate::session::Clip { gain_db: -2.0, ..crate::session::Clip::new(c2, bid, "Demo Beat".into(), 0.0, blen) });
         let c3 = s.id();
-        s.tracks[1].clips.push(crate::session::Clip {
-            id: c3,
-            file_id: bid,
-            name: "Demo Beat".into(),
-            start: blen + 0.5,
-            offset: 0.0,
-            len: blen,
-            gain_db: -2.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        });
+        s.tracks[1].clips.push(crate::session::Clip { gain_db: -2.0, ..crate::session::Clip::new(c3, bid, "Demo Beat".into(), blen + 0.5, blen) });
         // Fit the timeline to the sample clips so the waveform fills the editor, as in
         // a session that has been opened and zoomed to the project.
         s.view = (0.0, 10.0);
         s.dirty = false;
-        self.session_hist = vec![("New Session".into(), s.hist_state())];
-        self.session_hist_pos = 0;
-        self.session = Some(s);
+        self.set_session(s, "New Session");
         self.current = Some(id);
     }
 
@@ -3597,29 +3547,26 @@ impl App {
     }
 
     pub fn delete_selected_clip(&mut self) {
+        self.delete_picked(crate::filecmds::delete_clips_plain, "Delete Clip", "Delete Clips");
+    }
+
+    /// The picked empty spans closed, then the picked clips (or the active one) deleted with
+    /// `del`; one Undo step, `one` or `many` after the clips' count.
+    fn delete_picked(&mut self, del: fn(&mut Session, &[u64]) -> usize, one: &str, many: &str) {
         let Some(s) = self.session.as_mut() else {
             return;
         };
-        let ids: Vec<u64> = if s.selected_clips.is_empty() {
-            s.selected_clip.into_iter().collect()
-        } else {
-            s.selected_clips.clone()
-        };
+        let ids = s.picked_clip_ids();
         let gaps = std::mem::take(&mut s.selected_gaps);
         let mut n = 0;
         if !gaps.is_empty() {
             n += crate::filecmds::ripple_delete_gaps(s, &gaps);
         }
         if !ids.is_empty() {
-            n += crate::filecmds::delete_clips_plain(s, &ids);
+            n += del(s, &ids);
         }
         if n > 0 {
-            let label = if ids.len() > 1 {
-                "Delete Clips"
-            } else {
-                "Delete Clip"
-            };
-            self.session_push(label);
+            self.session_push(if ids.len() > 1 { many } else { one });
         }
     }
 
@@ -3639,30 +3586,7 @@ impl App {
     /// picked clip goes and the gap it leaves closes — the later clips of its track pull
     /// left — and every picked empty span closes the same way.
     pub fn ripple_delete_selection(&mut self) {
-        let Some(s) = self.session.as_mut() else {
-            return;
-        };
-        let ids: Vec<u64> = if s.selected_clips.is_empty() {
-            s.selected_clip.into_iter().collect()
-        } else {
-            s.selected_clips.clone()
-        };
-        let gaps = std::mem::take(&mut s.selected_gaps);
-        let mut n = 0;
-        if !gaps.is_empty() {
-            n += crate::filecmds::ripple_delete_gaps(s, &gaps);
-        }
-        if !ids.is_empty() {
-            n += crate::filecmds::ripple_delete_clips(s, &ids);
-        }
-        if n > 0 {
-            let label = if ids.len() > 1 {
-                "Ripple Delete Clips"
-            } else {
-                "Ripple Delete"
-            };
-            self.session_push(label);
-        }
+        self.delete_picked(crate::filecmds::ripple_delete_clips, "Ripple Delete", "Ripple Delete Clips");
     }
 
     pub fn split_at_playhead(&mut self) {
@@ -3835,8 +3759,13 @@ impl App {
     pub fn play(&mut self) {
         // a new playback starts with no dropouts counted (the CPU readout stayed amber for the
         // rest of the session after one; ISSUES #823)
-        self.engine.lock().late_blocks = 0;
+        {
+            let mut sh = self.engine.lock();
+            sh.late_blocks = 0;
+            sh.failed_tracks = 0;
+        }
         self.extra.late_seen = 0;
+        self.extra.failed_seen = 0;
         // Record was pressed first: Play starts the recording (see extras::toggle_record)
         if self.extra.record_ready && !self.is_recording() {
             self.extra.record_ready = false;
@@ -3876,7 +3805,7 @@ impl App {
                 );
                 let far = {
                     let mut s = self.engine.lock();
-                    s.source = Source::File(data);
+                    s.set_source(Source::File(data));
                     s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
                     (s.pos - start).abs() > 0.01
                 };
@@ -3971,6 +3900,21 @@ impl App {
             );
         }
         self.extra.late_seen = late;
+    }
+
+    /// Tracks whose render failed on the track workers this playback (each plays silent until
+    /// the mix changes): said in the console once a playback, here on the interface thread (the
+    /// audio thread logged it itself; ISSUES #820, #833).
+    fn watch_failed_tracks(&mut self) {
+        let failed = self.engine.lock().failed_tracks;
+        if failed > self.extra.failed_seen && self.extra.failed_seen == 0 {
+            crate::console::log(
+                crate::console::Level::Error,
+                "playback",
+                "A track failed to render (an error in its effects or clips): it plays silent until the session changes.",
+            );
+        }
+        self.extra.failed_seen = failed;
     }
 
     /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
@@ -4344,26 +4288,7 @@ The take is still open; save it with File > Save As."
                     for (ti, fid, name, len) in placed {
                         let cid = s.id();
                         if let Some(tr) = s.tracks.get_mut(ti) {
-                            tr.clips.push(crate::session::Clip {
-                                id: cid,
-                                file_id: fid,
-                                name: name.trim_end_matches(".wav").into(),
-                                start: at,
-                                offset: 0.0,
-                                len,
-                                gain_db: 0.0,
-                                muted: false,
-                                env: vec![],
-                                pan_env: vec![],
-                                rack: vec![],
-                                speed: 1.0,
-                                fx: Default::default(),
-                                auto_in: true,
-                                auto_out: true,
-                                curves: Default::default(),
-                                fade_in: 0.0,
-                                fade_out: 0.0,
-                            });
+                            tr.clips.push(crate::session::Clip::new(cid, fid, name.trim_end_matches(".wav").into(), at, len));
                             s.selected_clip = Some(cid);
                         }
                     }
@@ -4435,7 +4360,7 @@ The take is still open; save it with File > Save As."
         if sh.playing && sh.end < 1e8 && !sh.looping && !sh.hold_end {
             sh.end = sh.end.max(mix.length);
         }
-        sh.source = Source::Mix(Arc::new(mix));
+        sh.set_source(Source::Mix(Arc::new(mix)));
         sh.sync_mix_chains();
     }
 
@@ -4909,9 +4834,7 @@ The take is still open; save it with File > Save As."
     pub fn ensure_mixer_session(&mut self) {
         if self.session.is_none() {
             let s = mixer_session();
-            self.session_hist = vec![("New Session".into(), s.hist_state())];
-            self.session_hist_pos = 0;
-            self.session = Some(s);
+            self.set_session(s, "New Session");
             self.status = "Created a session for the Mixer".into();
         }
     }
@@ -4935,6 +4858,7 @@ The take is still open; save it with File > Save As."
         if playing {
             self.watch_build_refusals();
             self.watch_late_blocks();
+            self.watch_failed_tracks();
             // a lost rebuild answer whose refill copy was lost with it leaves no reserve: the
             // copy is made here, never on the audio thread (ISSUES #781)
             self.engine.top_up_reserves();
@@ -4967,7 +4891,7 @@ The take is still open; save it with File > Save As."
                         if playing {
                             s.end = s.end.min(data.duration());
                         }
-                        s.source = Source::File(data);
+                        s.set_source(Source::File(data));
                         s.prepare_chains();
                         s.reset_meters();
                         self.meter_hold = [0.0; 2];
@@ -5576,19 +5500,23 @@ The take is still open; save it with File > Save As."
         s.path = s.path.clone().or_else(|| Some(path.to_path_buf()));
         // a name saved earlier with its extension stacked on ("xyz.sesx") loses it
         s.name = crate::library::bare_name(&s.name);
+        self.finish_open_session(s, path, missing.len(), &unreadable);
+        Ok(())
+    }
+
+    /// The rest of opening session `s` from `path` (its path and name already set): shown whole,
+    /// saved as it is, made the session being edited (the one before stays open, put aside with
+    /// its media; the Files panel lists it and a double-click brings it back), added to Open
+    /// Recent and played from; `missing` media files are said and Relink Media opened.
+    fn finish_open_session(&mut self, mut s: Session, path: &std::path::Path, missing: usize, unreadable: &[String]) {
         s.view = (0.0, (s.length() * 1.1).max(30.0));
         s.mark_saved();
-        // the session being edited stays open, put aside with its media (the Files panel
-        // lists it; a double-click brings it back)
         self.park_session();
-        self.session_hist = vec![("Open Session".into(), s.hist_state())];
-        self.session_hist_pos = 0;
-        self.session = Some(s);
+        self.set_session(s, "Open Session");
         self.mode = Mode::Multitrack;
         self.add_recent(path);
         self.refresh_mix(true);
-        self.media_offline_notice(missing.len(), &unreadable);
-        Ok(())
+        self.media_offline_notice(missing, unreadable);
     }
 
     /// After opening a session with missing media: say so and open Relink Media.
@@ -5831,18 +5759,7 @@ The take is still open; save it with File > Save As."
         let maxid = maxid.max(s.groups.values().copied().max().unwrap_or(0));
         s.next_id = maxid.saturating_add(1);
         s.path = Some(path.to_path_buf());
-        s.view = (0.0, (s.length() * 1.1).max(30.0));
-        s.mark_saved();
-        // the session being edited stays open, put aside with its media (the Files panel
-        // lists it; a double-click brings it back)
-        self.park_session();
-        self.session_hist = vec![("Open Session".into(), s.hist_state())];
-        self.session_hist_pos = 0;
-        self.session = Some(s);
-        self.mode = Mode::Multitrack;
-        self.add_recent(path);
-        self.refresh_mix(true);
-        self.media_offline_notice(missing, &unreadable);
+        self.finish_open_session(s, path, missing, &unreadable);
         if thinned > 0 {
             self.status = format!(
                 "{thinned} automation envelope(s) had more than {} keyframes: thinned to that many, keeping their shape (saving keeps the thinned version)",
@@ -5914,9 +5831,7 @@ The take is still open; save it with File > Save As."
         if self.session.is_none() {
             let mut s = Session::new("Untitled Session 1", rate, 6);
             s.bits = bits;
-            self.session_hist = vec![("New Session".into(), s.hist_state())];
-            self.session_hist_pos = 0;
-            self.session = Some(s);
+            self.set_session(s, "New Session");
         }
         // A file that is still decoding has no duration yet. Queue the drop and let the import
         // worker's completion place it, instead of adding a zero-length clip that never plays.
@@ -5949,26 +5864,7 @@ The take is still open; save it with File > Save As."
             None => s.add_track(stereo),
         };
         let id = s.id();
-        s.tracks[ti].clips.push(crate::session::Clip {
-            id,
-            file_id,
-            name,
-            start: at,
-            offset: 0.0,
-            len,
-            gain_db: 0.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        });
+        s.tracks[ti].clips.push(crate::session::Clip::new(id, file_id, name, at, len));
         s.selected_clip = Some(id);
         s.selected_track = ti;
         if s.view.1 < at + len {
@@ -6012,9 +5908,7 @@ The take is still open; save it with File > Save As."
             let name = self.untitled_session_name();
             self.park_session();
             let s = Session::new(&name, rate, 6);
-            self.session_hist = vec![("New Session".into(), s.hist_state())];
-            self.session_hist_pos = 0;
-            self.session = Some(s);
+            self.set_session(s, "New Session");
         }
         let (track, at) = self
             .session
@@ -6104,26 +5998,7 @@ The take is still open; save it with File > Save As."
             s.add_track(stereo);
         }
         let id = s.id();
-        s.tracks[track].clips.push(crate::session::Clip {
-            id,
-            file_id,
-            name,
-            start: at.max(0.0),
-            offset: 0.0,
-            len,
-            gain_db: 0.0,
-            muted: false,
-            env: vec![],
-            pan_env: vec![],
-            rack: vec![],
-            speed: 1.0,
-            fx: Default::default(),
-            auto_in: true,
-            auto_out: true,
-            curves: Default::default(),
-            fade_in: 0.0,
-            fade_out: 0.0,
-        });
+        s.tracks[track].clips.push(crate::session::Clip::new(id, file_id, name, at.max(0.0), len));
         s.selected_clip = Some(id);
         s.selected_track = track;
         self.session_push("Insert Clip");
@@ -6236,9 +6111,7 @@ The take is still open; save it with File > Save As."
     pub fn ensure_session(&mut self) {
         if self.session.is_none() {
             let s = Session::new("Untitled Session 1", 48000, 0);
-            self.session_hist = vec![("New Session".into(), s.hist_state())];
-            self.session_hist_pos = 0;
-            self.session = Some(s);
+            self.set_session(s, "New Session");
         }
     }
 

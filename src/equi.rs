@@ -4,12 +4,9 @@
 
 use crate::audio::db;
 use crate::dsp::{Biquad, EqBand, FilterKind};
+use crate::fx_ui::curve_col;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
-/// The curve colour: the theme's value blue, a little deeper (ISSUES.md #318).
-fn curve_col() -> Color32 {
-    crate::theme::lerp_color(crate::theme::info(), Color32::from_rgb(70, 40, 255), 0.35)
-}
 #[allow(non_snake_case)]
 fn GRID() -> Color32 {
     crate::theme::gray(52)
