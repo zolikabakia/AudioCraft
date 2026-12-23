@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUES(38).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUES(29).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-22: 808 fixed**: 780 numbered issues (27 High, 297 Medium, 456 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-23: 824 fixed**: 796 numbered issues (28 High, 304 Medium, 464 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 7 | 41 | 39 | 87 |
+| Audio engine | 8 | 44 | 41 | 93 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 81 | 81 | 171 |
-| Effects and plug-ins | 6 | 38 | 50 | 94 |
-| Interface | 1 | 55 | 84 | 140 |
-| Tests and startup | 0 | 10 | 72 | 82 |
+| Files: open, import, export | 9 | 81 | 82 | 172 |
+| Effects and plug-ins | 6 | 38 | 52 | 96 |
+| Interface | 1 | 59 | 84 | 144 |
+| Tests and startup | 0 | 10 | 75 | 85 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **27** | **297** | **456** | **780** |
+| **All numbered** | **28** | **304** | **464** | **796** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (87: 7 High, 41 Medium, 39 Low)
+## Audio engine (93: 8 High, 44 Medium, 41 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -558,6 +558,42 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
 - **Fixed:** 0.38.2: the rest is #809 (fixed in the same version).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: its rest, #809, proven (see #809)
+
+### 820. A panic while a pool worker renders a track freezes the whole app: the audio callback waits on it forever with the engine lock held (High)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #799
+- **Fixed:** 0.38.3: a pool worker leaves a block's count through a guard (`BusyGuard`, its `Drop` lowers `busy`), so a worker that fails anywhere in its claims still lets the block go; each track's render on a worker or the audio thread runs inside `catch_unwind` (`render_guarded`): a failing track plays silent (its signal slot stays empty) and the console says so once per pool ("A track failed to render ..."). The audio thread's other waits were read: the callbacks take the engine with `lock_within`, `take_built` uses `try_lock`, `drop_later` `try_send`, and the pool's wait now has a deadline (#821); the blocking engine locks are on the recording helper and interface threads (src/session.rs). Test: `issue820_a_failing_track_on_the_pool_never_freezes_playback` (src/tests_review.rs): a test switch makes a track's render panic on five blocks: each block returns with the other tracks sounding and one console line; a worker made to panic outside a track's render leaves the pool free and later blocks play.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: `catch_unwind` in `render_guarded` (session.rs:3400) taken out fails `issue820_…` ("said once: 0 vs 1"); `BusyGuard` taken out (busy lowered after the claims, as before) hangs it (killed at 120 s). The repeated panic message per block: #833
+
+### 822. Adding a track during playback can drop blocks: #806's pool waits for its workers while the engine lock is held (Medium)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #806
+- **Fixed:** 0.38.3: making the pool no longer waits for its workers: each worker makes its scratch (`Scratch::with_room`) before its claim loop, and one not ready yet claims nothing, so the audio thread renders those tracks (`LivePool::new`, src/session.rs). Test: `issue822_making_the_pool_waits_for_no_worker` (src/tests_review.rs): with a test delay of 300 ms on each worker's start, `sync` returns in under 150 ms and the first block renders every track.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: the ready-wait put back in `LivePool::new` makes `sync` take 302 ms and fails `issue822_…` (150 ms bound)
+
+### 824. Exiting pool workers still count as audio workers, so their frees after a pool is dropped make the allocation checks flaky (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #806
+- **Fixed:** 0.38.3: a pool worker unmarks itself as an audio worker (`alloc_count::unmark_audio_worker`) as soon as it sees `quit`, before its buffers and chains are freed (`LivePool::work`, src/session.rs, src/alloc_count.rs). Test: `issue824_a_dropped_pools_workers_count_no_more` (src/tests_review.rs): the audio-worker count is the same 150 ms after a pool is dropped.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: `unmark_audio_worker()` removed (session.rs:3357) fails `issue824_…` (160 counted against 24)
+
+### 814. #781's top-up of the multitrack chains (tracks, master, clips) has no test that fails without it (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 1 (fix run 0.38.1) (the review session) at `45aea0d7`; the rest of #781
+- **Fixed:** 0.38.3: the rest is #825 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: this run edited its test: the track loop (session.rs:2485), the Master (2487) and the engine call (engine.rs:1917) each removed fail `issue814_…`; the clip chains through #825
+
+### 781. A lost rebuild answer and its reserve copy are lost together, and the list effect's automation freezes again (Medium)
+
+- **Found:** 2026-12-21, commit `f304581c` (medium `/code-review` of 680bc0a0..f304581c, cycle 3, part 1); the rest of #765
+- **Fixed:** 0.38.3: the rest is #825 (with #814) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: its last part, the clip chains, proven through #825; the parts proven earlier still pass
+
+### 765. From the second lost rebuild answer on, a list effect's automation freezes again (the reserve copy is never refilled) (Medium)
+
+- **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1); brought in by #749's fix (0.36.29), the #593 freeze back
+- **Fixed:** 0.38.3: the rest is #825 (with #781 and #814) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #781, #814 and #825; its test passes
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -1396,7 +1432,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (171: 9 High, 81 Medium, 81 Low)
+## Files: open, import, export (172: 9 High, 81 Medium, 82 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2463,7 +2499,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 0.38.2: the frame seeker has a generation (`era`): every request carries the one it was asked in, `forget` moves it on (under the lock the picture is kept under) and clears what was asked, and the worker keeps a picture only if its generation is still current, checked under that lock: a decode running when the video is imported again drops the old render's picture (src/video.rs). Test: `issue816_a_decode_running_at_forget_drops_its_picture` (the worker held after a decode by a test hook, `forget`, released: no picture; a new request is answered).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: the generation check (video.rs:959) always true fails `issue816_a_decode_running_at_forget_drops_its_picture`; `forget` clearing every path's `asked` by a read (harmless)
 
-## Effects and plug-ins (94: 6 High, 38 Medium, 50 Low)
+### 818. #783's stamp re-reads files up to 64 MB even when no overview is saved (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 1 (fix run 0.38.1) (the review session) at `45aea0d7`; the rest of #783
+- **Fixed:** 0.38.3: the rest is #826 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: after the move to `imports::prepare` the same mutation in `start_gated` (imports.rs:~132) fails `issue818_…` (2 stamps against 0) while the relink test passes: each site has its own test
+
+## Effects and plug-ins (96: 6 High, 38 Medium, 52 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -3045,7 +3087,19 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 0.38.2: the rest is #810 (fixed in the same version).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: its rest, #810, proven (see #810)
 
-## Interface (140: 1 High, 55 Medium, 84 Low)
+### 817. Several Convolution Reverbs still do their block-fill FFTs in the same block: #805's staggering of instances isn't done (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 1 (fix run 0.38.1) (the review session) at `45aea0d7`; the rest of #805
+- **Fixed:** 0.38.3: the rest is #827 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: its last part, #827's test, proven; the earlier parts proven at `6be3a6ef`. The Convolution Reverb output is bit-identical to `36fff627` after the cleanup (4 presets with the long cathedral tail, 48/96/192 kHz, 1-3 channels, uneven buffers: hash `15c3ab5acb74876c` both)
+
+### 805. Convolution Reverb does a long impulse response's work in one block of 32: a 64-track 192 kHz session with ~14 of them runs over the block's deadline every 85 ms (Low)
+
+- **Found:** 2026-12-22, `audiocraft --stress` re-run after #799 (0.37.1), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.38.3: the rest is #827 (with #817) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #817 and #827
+
+## Interface (144: 1 High, 59 Medium, 84 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3905,7 +3959,31 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 0.38.2: the lane picker keeps what it worked out about each lane (`lanes::lane_problem_kept`, keyed by the session's revision and a hash of the lane, its effect's name and the rack's instances; `select_combo` takes the revision): a frame with nothing changed walks no effect's settings (src/lanes.rs, src/ui_multi.rs). Test: `issue813_the_lane_picker_keeps_its_lane_checks` (a count of `auto_params` calls, tests only: the picker drawn again walks none; after a change it looks again).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: `select_combo` calling `lane_problem` directly (lanes.rs:364, :386) fails "a frame with nothing changed walks no effect's settings"; the revision out of the cache key (:103) fails "after a change it looks again"
 
-## Tests and startup (82: 10 Medium, 72 Low)
+### 828. Since #811 every key typed into a Rack Effect window's number field is its own Undo step (Medium)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #811
+- **Fixed:** 0.38.3: while a text field has the focus a rack change waits for the field to be left: the first frame a key changes it notes the field (`extra.rack_typed`), and the step is made when the focus moves or ends (Enter, Tab, a click); pointer edits keep the release rule, and `push`'s and Undo's catch-ups still cover an edit made in between (src/layout.rs, src/extras.rs). Test: `issue828_a_number_typed_into_a_rack_window_is_one_step` (src/tests_review.rs): "1", "2" and Enter typed into Amplify's gain field in a real Rack Effect window make one step, and one Undo gives 0 dB.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: three parts each fail `issue828_…` alone: `rack_catch_up` without `by_keys` (layout.rs:491), `left_field` forced false (:481), `rack_typed` not kept between frames (:496); the test types 1, 2, Enter into a real Rack Effect window: one step. Edge cases left: #836
+
+### 829. Apply Effects Rack makes two Undo steps: one Undo brings the rack back on processed audio, so the effect plays twice (Medium)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #803
+- **Fixed:** 0.38.3: after Apply Effects Rack empties the rack's enabled effects, the step it pushed records the rack as it is left (`apply_rack`, src/rack.rs), so the next frame makes no second step. Test: `issue829_apply_effects_rack_is_one_undo_step` (src/tests_review.rs): Apply and three frames make one step; one Undo gives the original audio with the effect back in the rack.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: `*r = f.rack.clone()` (rack.rs:906) taken out fails `issue829_…` (4 vs 3 steps); one Undo after Apply gives the original audio bit for bit with the effect back in the rack. A refused Apply: #835
+
+### 803. Undo doesn't restore an effect setting changed in a file's Rack Effect window (Medium)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.38.3: the rest is #828 (with #811) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #811, #828 and #829
+
+### 811. While the Rack Effect window has keyboard focus, its edits make no Undo step until Undo is pressed: an audio edit in between takes the rack change into its own step (Medium)
+
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #803
+- **Fixed:** 0.38.3: the rest is #828 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #828 and #829
+
+## Tests and startup (85: 10 Medium, 75 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4405,6 +4483,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #804
 - **Fixed:** 0.38.2: #804's test says what it checks: within 100 ms at the median after the first second, and within 200 ms where `CI` is set (GitHub sets it: a shared machine's load adds to every wait), still far from the 1.1 s it fell behind without the jumps (src/video.rs). A clock not tied to time was not done: the decoder's cost is real sleeps on its own thread and the stream blocks on its channel, so the test and the decoder would have to run in lockstep.
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: by a read (a test-only change): the comment matches the assert (100 ms, 200 ms on CI)
+
+### 825. #814's top-up of clip chains has no test (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #814
+- **Fixed:** 0.38.3: test (no code change): `issue814_the_interface_refills_the_sessions_chains_reserves` (src/tests_review.rs) now also gives clip 0 a Graphic EQ of its own, takes its live chain's reserve away and checks the next frame refills it.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: the clip-chain top-up removed from `ChainCache::top_up_reserves` (session.rs:2489) fails `issue814_the_interface_refills_the_sessions_chains_reserves` at tests_review.rs:10851 ((true,true,false) against (true,true,true))
+
+### 826. #818's relink site has no test (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #818
+- **Fixed:** 0.38.3: test (no code change): `a_relink_reads_no_stamp_when_overviews_are_not_saved` (src/tests_rules.rs): a relink through `start_relink` with overview saving off takes no stamp. (The import and relink workers now share `imports::prepare`, cleanup item B4; the test covers the shared code.)
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: `true` instead of `saving` in `start_relink` (imports.rs:141) fails `a_relink_reads_no_stamp_when_overviews_are_not_saved` (2 stamps, 0 expected)
+
+### 827. #817's test doesn't see the forward transforms land together (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #817
+- **Fixed:** 0.38.3: test (no code change): `several_long_rooms_spread_their_work_over_the_calls` (src/tests.rs) also counts the forward transforms of each call on their own and asserts at most 4 in any call (one instance's share).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: the forward transform put back at block fill (`slice_forward()` at the end of `slice_start`, fx2.rs:1572) fails the test at tests.rs:3417 ("at most 4 transforms in one call")
 
 ## Build and release (32: 12 Medium, 20 Low)
 
