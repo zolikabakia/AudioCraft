@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(30).md](ISSUES(30).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(28).md](ISSUES(28).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-23: 836 fixed**: 808 numbered issues (28 High, 311 Medium, 469 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-23: 843 fixed**: 815 numbered issues (29 High, 314 Medium, 472 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 8 | 49 | 45 | 102 |
+| Audio engine | 9 | 51 | 46 | 106 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
 | Effects and plug-ins | 6 | 38 | 52 | 96 |
 | Interface | 1 | 61 | 85 | 147 |
-| Tests and startup | 0 | 10 | 75 | 85 |
+| Tests and startup | 0 | 11 | 77 | 88 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **28** | **311** | **469** | **808** |
+| **All numbered** | **29** | **314** | **472** | **815** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (102: 8 High, 49 Medium, 45 Low)
+## Audio engine (106: 9 High, 51 Medium, 46 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -648,6 +648,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(30).md](ISSUE
 - **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
 - **Fixed:** 0.38.5: a pre-roll chunk's workers have the chunk's own time (`block_time` raised to the chunk's length for its render: its sound is not played); a chunk that goes late is counted as fed (its workers finish it; the tracks on the audio thread skip it), so no chain is fed twice and the pre-roll always moves on; two late chunks in a row end it and playback starts (`preroll_late`, src/session.rs). Differs from the plan in one point: the non-pooled tracks are not fed the late chunk afterwards (that needs a second, partial render of an abandoned block while its lists are still the workers'); they miss that one chunk of read-ahead, only after an overload. Tests: `issue840_tiny_callbacks_still_preroll` (64-frame callbacks, workers held 2 ms: playing within 50 callbacks, each chunk fed once, `PREROLL_CHUNKS`) and `issue840_two_late_chunks_end_the_preroll`; #830's test now expects a late chunk fed once (src/tests_review.rs).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: the chunk's own time, the two-late rule and counting a late chunk each fail their test when undone; a late chunk skipped by the plain tracks gives no lasting offset (reads go by position), a one-time lag of up to 256 frames after an overload only
+
+### 845. #841 brought back the use-after-free: a source change during a worker stall frees the mix the late workers still read (High)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: `ChainCache::hold_mix` only ever adds a hold (`if held_mix.is_none()`): the mix held is the one the late workers read, and it goes only through `free`, once they are found finished, before any new block. `Shared::set_source` is gone: it only assigned the field, since the late block already holds the mix (callers set `source`) (src/session.rs, src/engine.rs). Test: `issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read` (a late block on A, a source change and a silent block, then a second change in the same stall: A lives on while the workers are busy, and goes once they finish).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: the 0.38.5 replace path put back in `hold_mix` (session.rs:2609-2613) crashes `issue845` with STATUS_ACCESS_VIOLATION; by read, `held_mix` is set only while `pending` is, and `free()` clears both, so the first hold in a stall is always the mix the workers read; no allocation or lock added on the audio thread
+
+### 841. A stale `held_mix` can leave a newer mix unheld, so #830's use-after-free can still happen after two stalls (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: `ChainCache::hold_mix` holds the mix the late workers read, replacing a different one held before (an earlier late block's, whose workers had finished), which goes to the dropper (`dsp::drop_mix_later`, a new `Dropped::Mix`); `free` lets the held mix go (to the dropper) as soon as the workers are found finished, on the audio thread or the interface; `set_source` holds the old mix while they are busy (src/session.rs, src/engine.rs, src/dsp.rs). Test: `issue841_the_held_mix_is_the_one_the_late_workers_read` (A held; replaced by B; B's late block holds B; A is let go; the hold ends with the block after the workers finish) (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: its rest, #845, proven; removing `self.retired.extend(self.held_mix.take())` in `free` (session.rs:2594) fails `issue841` ("B's late block holds B")
+
+### 846. The device lead from cpal's timestamps is not clamped: a stalled worker can hold the callback, and the engine lock, for seconds (Medium)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: `pool_budget` trusts the device's lead up to `MAX_LEAD_BUDGET` (50 ms) or four blocks if those are longer, never less than the block (the floor applied last, so the bounds can't cross). A negative lead is already none (`checked_duration_since`), and a `Duration` has no non-finite value (src/session.rs). `workers_busy()` stays the one place that decides; no wait was added on the audio thread. Test: `issue846_the_device_lead_is_bounded` (64, 1024 and 8192 frames, leads of 0, a block, 2 s, 10 s and `Duration::MAX`).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: removing the `.min(MAX_LEAD_BUDGET.max(4.0 * block))` clamp (session.rs:2323) fails `issue846` (a 2 s lead gave 1.8 s); `pool_budget` is the only path from the lead to the deadline, and the clamp also removes an overflow at `start + Duration` with a huge lead
+
+### 847. A seek or Play-from during a worker stall plays the new position through the old effect tails, then the owed flush cuts in and pre-rolls again (Medium)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: while a flush is owed (`flush_owed`: a seek or Play-from while the workers were late), `Shared::render_from` outputs silence and leaves the position where the seek put it (meters fall back, input monitoring goes on: `idle_block`, shared with the stopped path; held time is counted while recording). `catch_up_owed` makes the flush once the workers are free, and playback then starts with a normal pre-roll. No wait on the audio thread; `workers_busy()` still decides (src/engine.rs). Test: `issue847_a_seek_during_a_stall_waits_for_its_flush` (40 blocks of tails, a late block, a seek to 1 s: the blocks before the flush are silent and the position stays; after `catch_up_owed` the output matches a fresh render from 1 s within 1e-6).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: removing the `flush_owed` silence block (engine.rs:508) fails `issue847` on the position; the test misses the window after the workers finish and before `catch_up_owed` (#854)
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -4055,7 +4079,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(30).md](ISSUE
 - **Fixed:** 0.38.5: the rest is #842 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: its rest, #842, proven (all three cases and the Tab case now have failing mutations)
 
-## Tests and startup (85: 10 Medium, 75 Low)
+## Tests and startup (88: 11 Medium, 77 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4573,6 +4597,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(30).md](ISSUE
 - **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #817
 - **Fixed:** 0.38.3: test (no code change): `several_long_rooms_spread_their_work_over_the_calls` (src/tests.rs) also counts the forward transforms of each call on their own and asserts at most 4 in any call (one instance's share).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: the forward transform put back at block fill (`slice_forward()` at the end of `slice_start`, fx2.rs:1572) fails the test at tests.rs:3417 ("at most 4 transforms in one call")
+
+### 848. #843's holes and three flaky timing tests from 0.38.5 (Low)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: (3a) under `cfg(test)` the previous panic hook is wrapped, so `PASSED_ON` counts inside it (a hook not called fails the test). (5) an Engine test reaches the real exit: a block made late past the settle limit, then `Engine::shutdown()` waits for the workers (`settle_at_exit`) and no cache is left over. The pre-roll's failed-track count has a test. Flaky tests: #843's exit test and #832's give-up test hold past three settle limits (derived from it, #849); #832's dropped-cache test leaks its mix (`Box::leak`) instead of a 700 ms sleep and drop, so a starved worker never reads freed memory; #840's tiny-callback test holds 1 ms. Drop queue full: `dsp::drop_mix_later` gives the mix back, and `free` keeps it in `retired` (room reserved with the live cache) and sends it again on the next `free`; it is never freed in the callback (src/session.rs, src/dsp.rs). Tests: `issue848_a_full_drop_queue_keeps_the_mix_for_later` (a test switch makes the queue count as full), `issue848_the_engines_exit_waits_for_late_workers`, `issue848_a_track_failing_in_the_preroll_is_counted`, and the reworked #843 hook test.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: the outer hook's `before(info)` (session.rs:3826), `settle_at_exit` in `release_plugins` (engine.rs:262), the pre-roll failed count (engine.rs:656) and the full-drop-queue keep (session.rs:2596) each fail their test when undone; the three flaky tests and the two new timing tests passed 50 runs on a busy machine
+
+### 843. Test holes and timing-fragile tests from 0.38.4 (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: (1) `note_touch` counts on a worker rendering a track this moment (a test-only count around each render), whatever `pending` says; (2) the cycle-4 and cycle-5 pool tests check times as shares of the time workers are held (`HOLD_MS`, `hold_share`), never fixed milliseconds; (3) tests for the holes: a panic on another thread reaches the hook before (`PASSED_ON`), `set_source` keeps the old mix for late workers, a late pre-roll chunk is counted (in #830's test), and the output callback starts its clock before the lock (#839's callback test); (4) Apply Effects Rack refused by `push` for any reason says so ("nothing was applied"); (5) at exit `release_plugins` waits for late workers without a limit and says so in the console past a second (`settle_at_exit`), so plug-in chains end before their modules' exits (src/session.rs, src/engine.rs, src/rack.rs, src/app.rs). Tests: `issue843_other_threads_panics_reach_the_hook_before`, `issue843_a_refused_apply_says_why` (a test switch makes `push` refuse), `issue843_the_exit_waits_for_late_workers`, and the rewritten `issue830_replacing_the_source_keeps_the_old_mix_for_late_workers` (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: its rest, #848, proven; (3b) went with `set_source`'s removal
+
+### 849. The full test suite takes 120-150 s, over the project's 120 s limit (Medium)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: `SETTLE_LIMIT`, `dsp::LOST_AFTER` and `app::REFUSALS_SAID_AFTER` are 150 ms under `cfg(test)` (1 s, 500 ms and 1 s in the app), and the tests that waited them out derive their waits from them. The every_command and odd-audio loops close what a command opened instead of building a new harness each time (`run_and_close`), and the clicking test settles only when something opened. item168 checks that the scripts run the licence generator and that it refuses an unlisted crate (it now checks every Cargo.lock crate is listed), instead of running it. The stress `_short` runs are shorter where the check keeps its meaning; #378, #133 and #391 wait less; cleanup-c5 E23 (b)-(d) replace fixed sleeps with the checks they stood for. Kept, so no test is weaker: `--test-threads=1`, #804's 3 s video run, the stress drift recording. Time of the full suite (`cargo test`, 1108 tests before, 1116 after): 121.5 s before, 88.8-89.8 s on a quiet machine (97 s with other programs using the processor) after.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: the full suite at 98fc8ba1 on a quiet machine: 1116 passed in 95.2 s (128.7 s while three validators compiled); `LOST_AFTER`, `SETTLE_LIMIT`, every_command's `run_and_close`, E23 (d) and #133's cut each still fail when their behaviour is undone. item168 now checks only the generator's source (#854)
 
 ## Build and release (32: 12 Medium, 20 Low)
 
