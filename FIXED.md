@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUES(29).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(30).md](ISSUES(30).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-23: 831 fixed**: 803 numbered issues (28 High, 307 Medium, 468 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-23: 836 fixed**: 808 numbered issues (28 High, 311 Medium, 469 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 8 | 46 | 45 | 99 |
+| Audio engine | 8 | 49 | 45 | 102 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
 | Effects and plug-ins | 6 | 38 | 52 | 96 |
-| Interface | 1 | 60 | 84 | 145 |
+| Interface | 1 | 61 | 85 | 147 |
 | Tests and startup | 0 | 10 | 75 | 85 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **28** | **307** | **468** | **803** |
+| **All numbered** | **28** | **311** | **469** | **808** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (99: 8 High, 46 Medium, 45 Low)
+## Audio engine (102: 8 High, 49 Medium, 45 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -630,6 +630,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #807
 - **Fixed:** 0.38.4: the rest is #831 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: its tests (#831 part 2) proven: each guard (the `render_mix` pending guard, `top_up_reserves`, `flush`, `ChainCache::drop`, `live_chain`, `flush_outside`, the main-loop `held_mix`) removed fails its test; the deadline's worst case measured at 1.06-1.21 of a block. Linux priority: #831, #837; small buffers: #839
+
+### 838. During a worker stall over 1 s the interface still freezes: the owed-sync retry waits a second every frame, and Play or a seek is lost (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: one test decides whether late workers are busy (`ChainCache::workers_busy`), and nothing on the interface waits for them any more: `ChainCache::free` (busy: false; else the late block is over) opens `sync`, `flush`, the frame's reserve top-up, `live_chain` and `flush_outside`; a sync or flush kept off is owed and made by `Shared::catch_up_owed` on the first frame after the workers finish, each frame whether playing or not (src/session.rs, src/engine.rs, src/app.rs). `flush_outside` always runs its `after` (the new position, Play), skipping only the flush while the workers are busy. Only a cache going away still waits (`settle`, 1 s; at exit without a limit, #843). Tests: `issue832_a_worker_that_does_not_return_freezes_nothing` (a sync owed at once and the top-up back at once with a worker held 2.5 s; the sync made after) and `issue831_the_engine_waits_for_late_workers_before_handing_out_chains` (no chain and no flush while busy, waiting for none; `after` sets the position at once; the owed flush made once they finish) (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: four undos each fail their test: `after()` dropped from `flush_outside`'s busy path, `sync` waiting again (a worker held 1.3 s), the owed flush off, `live_chain` waiting again; `workers_busy()` is the one place that decides. A seek during a stall: #847
+
+### 839. Small device buffers: #821's deadline turns worker jitter into sure silent blocks that the device's queue would have absorbed (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: the pool's deadline is the time the device has: the output callback reads cpal's timestamp (playback minus callback, `device_lead`) and passes it through `Shared::render_from`, and `pool_budget` gives 90% of it, never less than the block; without it two blocks, at least `NO_LEAD_FLOOR` (src/session.rs, src/engine.rs). The output callback is now built by `output_callback` so a test can run it. Two differences from the plan: the floor without a lead is 20 ms, not 2 ms (drivers give the timestamp; renders outside a callback, the tests' among them, don't, and a 2 ms cut silenced a block on CI); and the extra 25% wait in `render_mix`'s pending guard is not done, as the person asked for no new waits on the audio thread. The special deadline d0637bef gave `delay_lines_are_sample_exact` is removed and the test passes. Tests: `issue839_the_deadline_is_the_time_the_device_has` (with a three-block lead, workers held 1.5 blocks make no block silent; held 4 blocks the block is silent and counted) and `issue839_the_callback_counts_from_its_start_with_the_device_lead` (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: `render_from` ignoring the lead and `device_lead` returning None each fail; the special deadline from d0637bef is gone and `delay_lines_are_sample_exact` passes; the no-lead floor is never shorter than the block. The lead is not clamped: #846
+
+### 840. At small buffers a latent chain's live pre-roll can stay silent forever: Play never starts (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: a pre-roll chunk's workers have the chunk's own time (`block_time` raised to the chunk's length for its render: its sound is not played); a chunk that goes late is counted as fed (its workers finish it; the tracks on the audio thread skip it), so no chain is fed twice and the pre-roll always moves on; two late chunks in a row end it and playback starts (`preroll_late`, src/session.rs). Differs from the plan in one point: the non-pooled tracks are not fed the late chunk afterwards (that needs a second, partial render of an abandoned block while its lists are still the workers'); they miss that one chunk of read-ahead, only after an overload. Tests: `issue840_tiny_callbacks_still_preroll` (64-frame callbacks, workers held 2 ms: playing within 50 callbacks, each chunk fed once, `PREROLL_CHUNKS`) and `issue840_two_late_chunks_end_the_preroll`; #830's test now expects a late chunk fed once (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: the chunk's own time, the two-late rule and counting a late chunk each fail their test when undone; a late chunk skipped by the plain tracks gives no lasting offset (reads go by position), a one-time lag of up to 256 frames after an overload only
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -3135,7 +3153,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Fixed:** 0.38.3: the rest is #827 (with #817) (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #817 and #827
 
-## Interface (145: 1 High, 60 Medium, 84 Low)
+## Interface (147: 1 High, 61 Medium, 85 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4024,6 +4042,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
 - **Fixed:** 0.38.4: Apply Effects Rack refuses while the file is loading ("Wait until the file has loaded") before changing anything, and changes the rack and its history only when the step was made (`AudioFile::push` now says whether it made one; src/rack.rs, src/app.rs); the Apply button is greyed out while the file loads, with a tooltip saying why. Test: `issue835_apply_effects_rack_waits_for_the_file_to_load` (src/tests_review.rs): Apply on a loading file leaves the audio, the rack and the rack's history and says why; once loaded it is one step.
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: the `importing` early return removed (rack.rs:869-872) fails at the status ("Ready"); with the `push` check (rack.rs:907-909) removed too it fails at "the rack keeps its effect"; the greyed Apply button by read
+
+### 842. #836: after a key goes into a Rack Effect field, graph drags make no Undo step until the field loses focus (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: the plan's rule: a press outside the waiting field (`press_origin` outside its rect, or the field gone) ends the wait, so the typed number is its step and a graph drag (which takes no focus) its own (src/layout.rs). Tests: `issue842_graph_drags_after_typing_are_steps_of_their_own` (Parametric Equalizer: Mix "0", two drags of band 4's handle: three steps, Undo takes the drags back one at a time) and `issue842_tab_with_a_key_in_the_band_table_makes_a_step_a_field` (#836's case 2: "100" in band 1's frequency, Tab and "2" in one frame, "00", Enter: two steps, Undo brings band 2 back, then band 1) (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: the press-outside rule removed (layout.rs:485) fails the graph-drags test (2 steps instead of 5); `|| typed` removed (layout.rs:503) fails the Tab test (5 instead of 4); every press ending the wait fails #836's click test
+
+### 836. #828's edge cases: a click in the field, a Tab with a key in the same frame, or a drag right after typing split or merge Undo steps (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.5: the rest is #842 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: its rest, #842, proven (all three cases and the Tab case now have failing mutations)
 
 ## Tests and startup (85: 10 Medium, 75 Low)
 
