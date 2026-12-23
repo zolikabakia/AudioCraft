@@ -21,8 +21,9 @@
 - **Definition of done:** registered command, tests (including undo/redo where it edits audio), menu
   or shortcut, checked by screenshot (`audiocraft --screenshot out.png [--demo] [--multitrack|--mixer]`),
   `cargo build` and `cargo test` passing, docs updated.
-- **Version:** `version` in `Cargo.toml` is the only version number (`0.MINOR.PATCH` until 1.0 is
-  declared). A round that adds or changes features raises MINOR; a round of fixes raises PATCH.
+- **Version:** `version` in `Cargo.toml` is the only version number (`MAJOR.MINOR.PATCH`; 1.0.0 was
+  declared on 2026-12-23). A round that adds or changes features raises MINOR; a round of fixes
+  raises PATCH; a change that breaks saved projects, settings or the command IDs raises MAJOR.
   Add an entry to `CHANGELOG.md` in the same change.
 - **Packaging:** a new folder or file the build, the tests or the scripts read goes into
   `build-files.txt`. `python scripts/check-build-files.py` must print OK.

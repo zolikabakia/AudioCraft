@@ -105,7 +105,7 @@ const HELP: &str = "AudioCraft - audio editor and multitrack mixer
 
 Usage:
   audiocraft [files...]                      open files in the editor
-  audiocraft --version                       print the version (0.MINOR.PATCH, see CHANGELOG.md)
+  audiocraft --version                       print the version (MAJOR.MINOR.PATCH, see CHANGELOG.md)
   audiocraft --bench [OUT]                   time every effect and the offline work; OUT.md and OUT.tsv
   audiocraft --stress [OUT]                  stress test: 64-channel recording, effects, automation,
                                              the interface and video (minutes; OUT.md and OUT.tsv)

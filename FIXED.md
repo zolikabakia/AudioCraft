@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(28).md](ISSUES(28).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(21).md](ISSUES(21).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-23: 843 fixed**: 815 numbered issues (29 High, 314 Medium, 472 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-23: 853 fixed**: 825 numbered issues (32 High, 317 Medium, 476 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 9 | 51 | 46 | 106 |
+| Audio engine | 12 | 54 | 49 | 115 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
 | Effects and plug-ins | 6 | 38 | 52 | 96 |
 | Interface | 1 | 61 | 85 | 147 |
-| Tests and startup | 0 | 11 | 77 | 88 |
+| Tests and startup | 0 | 11 | 78 | 89 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **29** | **314** | **472** | **815** |
+| **All numbered** | **32** | **317** | **476** | **825** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (106: 9 High, 51 Medium, 46 Low)
+## Audio engine (115: 12 High, 54 Medium, 49 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -672,6 +672,60 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(28).md](ISSUE
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Fixed:** 0.38.6: while a flush is owed (`flush_owed`: a seek or Play-from while the workers were late), `Shared::render_from` outputs silence and leaves the position where the seek put it (meters fall back, input monitoring goes on: `idle_block`, shared with the stopped path; held time is counted while recording). `catch_up_owed` makes the flush once the workers are free, and playback then starts with a normal pre-roll. No wait on the audio thread; `workers_busy()` still decides (src/engine.rs). Test: `issue847_a_seek_during_a_stall_waits_for_its_flush` (40 blocks of tails, a late block, a seek to 1 s: the blocks before the flush are silent and the position stays; after `catch_up_owed` the output matches a fresh render from 1 s within 1e-6).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: removing the `flush_owed` silence block (engine.rs:508) fails `issue847` on the position; the test misses the window after the workers finish and before `catch_up_owed` (#854)
+
+### 850. Linux: #844's SIGXCPU demotion is always refused (EPERM) and its 30 s pause never ends, so an overrun still gets the app killed (High)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
+- **Fixed:** 0.38.7: (1) a demotion asks for `SCHED_OTHER | SCHED_RESET_ON_FORK` (`DEMOTED_POLICY`, checked against libc's values at compile time on Linux), in the SIGXCPU handler and after a grant that doesn't stand (`demote`); its return value is checked, and a refused demotion (not a thread that had ended) stops rtkit requests for the session, since real-time without a working demotion ends in SIGKILL. (2) `START` is at module scope and started by `may_ask` with `get_or_init`, the first step of `make_realtime`, before rtkit is reached and the handler installed; the handler only reads it. Where the plan said `connect()`: `may_ask` runs before `connect` on every path and is what the tests can call, so the start is proven by a test. (3) `make_realtime` reads `DEMOTED_AT` before asking and, after the grant, demotes this thread and returns None when a SIGXCPU came meanwhile or the soft limit is above half the hard one (`grant_stands`). (4) the rest test also counts the time slept (`RESTED_US`, at least 100 µs a rest). (5) the 50 µs park rule is `Rest::parked`, with a test. The rules (`clock`, `recent`, `may_ask_at`, `grant_stands`, `DEMOTED_POLICY`, `rttime_limits`, moved from session.rs) are built in the tests on every system; the D-Bus and signal code stays Linux only (src/rtkit.rs, src/main.rs, src/session.rs). Tests: `issue850_the_clock_runs_once_asked`, `issue850_the_pause_after_a_refusal_ends`, `issue850_the_demotion_keeps_reset_on_fork`, `issue850_a_grant_during_a_sigxcpu_does_not_stand`, `issue850_only_a_park_that_slept_counts_as_a_rest`, the stronger `issue844_a_worker_rests_inside_a_long_block`, and #844's limit test moved to rtkit.rs.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: plain SCHED_OTHER as the demotion policy (rtkit.rs:73) fails its unit test, and by the kernel's `_sched_setscheduler` the kept reset-on-fork bit is no longer refused; `get_or_init` removed (rtkit.rs:57), the pause never ending (:45), the refused-demotion rule dropped (:51) and both halves of `grant_stands` (:65) each fail their test; the rest test fails with the sleep removed (session.rs:3639). The 50 µs rule is proven in `Rest::parked`; its call site (session.rs:3607) by read only (#857). Linux wiring by read
+
+### 844. Linux: after one SIGXCPU the real-time time limit is gone, so the next overrun gets the app killed again (#837's rest) (High)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
+- **Fixed:** 0.38.6: rtkit's `RTTimeUSecMax` is kept with its proxy and `RLIMIT_RTTIME` is set again before every `MakeThreadRealtime` (`session::rttime_limits`: the hard limit at most rtkit's, the soft one at half of it, so a soft limit a SIGXCPU raised past the hard one comes back). The SIGXCPU handler demotes the thread it hit and every registered worker, notes the time, and keeps `errno`; after a refusal or a demotion no worker asks rtkit for 30 s, then they ask again (the permanent `REFUSED` is gone). At most 4 workers of a pool ask rtkit (`RTKIT_PER_POOL`). The D-Bus connection gives up a call after 500 ms. A park counts as a rest only when it slept at least 50 µs (`Rest::PARK_RESTS`). The module comment says SIGXCPU goes to the thread (src/rtkit.rs, src/session.rs). Tests: `issue844_the_rttime_limit_comes_back_to_half_the_hard_one` (the pure limit function: hard + 1 s soft gives half the hard one; a lower hard one is kept) and `issue844_a_worker_rests_inside_a_long_block` (a test switch `FORCE_LIMITED` makes the workers count as limited; one worker claiming 16 tracks of 8 ms rests at least twice, counted by `RESTS` at the claim-loop sleep).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: its rest, #850, proven: the demotion now works and the pause ends
+
+### 837. Linux: the rtkit priority from #831 can get the app killed (RLIMIT_RTTIME), and makes libdbus a hard start-up dependency (High)
+
+- **Found:** 2026-12-23, validation and review of cycle 4 (fix run 0.38.4) (the review session) at `d0637bef`
+- **Fixed:** 0.38.5: `audio_thread_priority` is gone (with its four vendored crates, `libdbus-1-dev` in CI, `scripts/build-linux.sh`'s D-Bus package and check, and the cross build's D-Bus stand-in: those files are back as they were in 0.38.3). A small rtkit helper on zbus (already in the Linux build through accesskit; its blocking API switched on, no new crate) asks rtkit once per process for its limits, sets `RLIMIT_RTTIME` within them and calls `MakeThreadRealtime` per worker; a refusal is remembered and later workers don't ask; every error is ignored (`src/rtkit.rs`). Two choices differ from the plan: the soft limit is half the hard one, not equal to it (with both equal the kernel checks the hard limit first and sends SIGKILL, so a SIGXCPU handler never runs); and the SIGXCPU handler demotes every registered worker to the normal class (the signal goes to the process, not to the late thread), with plain system calls only. A worker under rtkit's limit rests after each track once 40 ms have passed since it last slept (`Rest`, a real 100 µs sleep, inside the claim loop) (src/session.rs). The README credits zbus instead. Test: `issue837_a_busy_worker_rests_within_a_long_block` (a fake clock: 5 ms tracks for 120 ms rest at least twice, never more than 40 ms plus a track apart).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: its rest, #850, proven; with soft = hard/2 SIGXCPU comes before the hard limit and a demoted thread stops counting real-time ticks (posix-cpu-timers.c, sched/rt.c), and the handler demotes the current thread and every registered worker. A run on a real Linux desktop is still #332
+
+### 831. #821's rest: Linux pool workers get no real-time priority, and most of the late-worker guards have no test (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.5: the rest is #837 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: its rest, #837/#844/#850, proven
+
+### 807. The audio callback spins without limit waiting for #799's pool workers: on Linux and macOS a pre-empted worker stalls playback (Medium)
+
+- **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #799
+- **Fixed:** 0.38.5: the rest is #831 (with #837) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: its rest, the Linux priority (#831, #837, #844, #850), proven
+
+### 799. Live playback renders every track on one thread: 64 tracks with ten effects each at 192 kHz play at a quarter of real time (Medium)
+
+- **Found:** 2026-12-21, `audiocraft --stress` (the stress mode, 0.37.0), on this computer (Windows, 32 logical processors, 62 GB)
+- **Fixed:** 0.38.5: the rest is #807 (with #831 and #837) (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: its rest, #807, proven
+
+### 851. After playback ends during a stall and the session is closed, the held mix is never freed until the next Play or edit (Low)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
+- **Fixed:** 0.38.7: `Shared::catch_up_owed` starts with `if !self.cache.free() { return; }` (validator A's fix), so once the workers finish the held mix is let go on the interface's next look, also after playback ended and the session closed (src/engine.rs). Test: `issue851_a_mix_held_after_playback_ends_goes_once_the_workers_finish` (a late block, playback ended, the source gone, the workers finish, one `catch_up_owed`: the mix goes).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: the old `workers_busy()` line put back in `catch_up_owed` (engine.rs:340) fails `issue851` ("the held mix goes")
+
+### 852. A seek during a stall stays silent until the window draws again (minimized window, MCP seek) (Low)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
+- **Fixed:** 0.38.7: the 15 ms waker thread does `waker_step`: with a weak link to the engine's shared state and `try_lock` (it never waits), it makes the owed flush once the workers finish (`Shared::catch_up_flush`, the same flush the interface's catch-up makes, under the lock as that one is), then asks for a redraw as before. The chain sync stays on the interface (it builds chains). Not taken from the plan's alternatives: playing on after 250 ms would bring back #847's old tails; taking the chains out of the lock on the waker could put plug-in instances back after the exit released them (src/engine.rs). Test: `issue852_the_waker_makes_the_owed_flush_without_a_frame` (a seek during a stall, the workers finish, only `waker_step` runs: the flush is made and playback goes on from the new place).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: removing `s.catch_up_flush()` from `waker_step` (engine.rs:1259) fails `issue852`; the waker only `try_lock`s the engine and holds no other lock (no deadlock); at exit `release_plugins` has emptied the rack and cache first. The `&& free()` guard in `catch_up_flush` is untested (#857)
+
+### 853. `retired` can still grow (allocate) on the audio thread while the drop queue stays full (Low)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
+- **Fixed:** 0.38.7: `free` never grows `retired`: a mix the dropper's queue can't take goes to `retired` only while it has room, else it stays in `held_mix`, marked spent (`held_spent`), until a later `free`; the interface keeps room for 8 more in `retired` each playing frame (`top_up_reserves`). Different from the plan: a spent mix left in `held_mix` would have stopped the next late block's mix from being held (`hold_mix` adds only when none is held), bringing back #845's use-after-free if the source changed during that stall; so `hold_mix` lets a spent hold give way (into `retired`, the one place left that can grow, only when the queue stayed full and the interface made no room over many late blocks) (src/session.rs). Test: `issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread` (a full queue, 12 late blocks one after another: no allocation on the audio thread; then a new mix's late block is held while its workers are busy; both mixes go once there is room).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: removing the room check in `free` (session.rs:2609) fails `issue853` (one allocation, expected 0); disabling the spent hold giving way (:2625) segfaults the test (#845's use-after-free); by read a held mix is freed only when the workers are idle. The last-resort push in `hold_mix` (:2628) can still grow `retired`: memory-safe, judged acceptable (#857)
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -4079,7 +4133,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(28).md](ISSUE
 - **Fixed:** 0.38.5: the rest is #842 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: its rest, #842, proven (all three cases and the Tab case now have failing mutations)
 
-## Tests and startup (88: 11 Medium, 77 Low)
+## Tests and startup (89: 11 Medium, 78 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4615,6 +4669,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(28).md](ISSUE
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.5 (the review session) at `f8b3142e`
 - **Fixed:** 0.38.6: `SETTLE_LIMIT`, `dsp::LOST_AFTER` and `app::REFUSALS_SAID_AFTER` are 150 ms under `cfg(test)` (1 s, 500 ms and 1 s in the app), and the tests that waited them out derive their waits from them. The every_command and odd-audio loops close what a command opened instead of building a new harness each time (`run_and_close`), and the clicking test settles only when something opened. item168 checks that the scripts run the licence generator and that it refuses an unlisted crate (it now checks every Cargo.lock crate is listed), instead of running it. The stress `_short` runs are shorter where the check keeps its meaning; #378, #133 and #391 wait less; cleanup-c5 E23 (b)-(d) replace fixed sleeps with the checks they stood for. Kept, so no test is weaker: `--test-threads=1`, #804's 3 s video run, the stress drift recording. Time of the full suite (`cargo test`, 1108 tests before, 1116 after): 121.5 s before, 88.8-89.8 s on a quiet machine (97 s with other programs using the processor) after.
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `98fc8ba1`: the full suite at 98fc8ba1 on a quiet machine: 1116 passed in 95.2 s (128.7 s while three validators compiled); `LOST_AFTER`, `SETTLE_LIMIT`, every_command's `run_and_close`, E23 (d) and #133's cut each still fail when their behaviour is undone. item168 now checks only the generator's source (#854)
+
+### 854. Test holes from 0.38.6: #847's window, #840 on many cores, #848's exit test, item168 (Low)
+
+- **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
+- **Fixed:** 0.38.7: (1) #847's test renders a block after the workers finish and before `catch_up_owed`: silent, at the new place. (2) #840's tiny-callback test runs eight workers that render every track (`audio_claims(false)`), held 1 ms each: about 2 ms a chunk on any machine, past a 64-frame callback's 1.3 ms and within a chunk's own 5.3 ms; its doc says so. (3) #848's exit test checks the held time passed (90% of it) and that the mix the workers read is let go after `shutdown`. (4) the licence generator has a `--check-only LOCKFILE LICENCES` mode (the same check its full run makes after writing); item168 runs it on a small lock file with an unlisted crate and expects a failure naming it, after a list naming every crate passes (src/tests_review.rs, scripts/third-party-licenses.py).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: (1) the gate narrowed to `flush_owed && workers_busy()` (engine.rs:516) fails `issue847`; (2) the pre-roll chunk back on the callback's time (session.rs:2531) fails `issue840` (pool fixed at 8 workers); (3) an exit that gives up at the limit and leaks fails `issue848` ("170 ms of 450 ms"); (4) `sys.exit` turned into `print` in the generator fails item168
 
 ## Build and release (32: 12 Medium, 20 Low)
 

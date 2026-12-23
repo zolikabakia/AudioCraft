@@ -1,13 +1,27 @@
 # Changelog
 
-AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` in
+AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `version` in
 `Cargo.toml`, and it shows in Help > About and through `audiocraft --version`.
 
-- A round that adds or changes features raises MINOR (0.9.0 → 0.10.0) and sets PATCH back to 0.
-- A round of fixes only raises PATCH (0.9.0 → 0.9.1).
-- 1.0.0 comes when AudioCraft is declared ready; until then every version starts with 0.
+- A round that adds or changes features raises MINOR (1.0.0 → 1.1.0) and sets PATCH back to 0.
+- A round of fixes only raises PATCH (1.0.0 → 1.0.1).
+- A change that breaks saved projects, settings or the command IDs raises MAJOR.
+- 1.0.0 (2026-12-23) declared AudioCraft ready; the versions before it started with 0.
 
 Each version gets an entry here, newest first.
+
+## 1.0.0 (2026-12-23)
+
+AudioCraft is declared ready: the first stable version. No code changes from 0.38.7.
+- Released after the review cycles of 2026-12-22 and 2026-12-23: every fix of 0.38.1-0.38.7 was
+  proven by a separate validation (each test fails with its fix undone), and the final review of
+  0.38.7 found nothing release-blocking. The four platforms (Windows, Linux, macOS arm64 and
+  macOS Intel) build and pass the tests on CI.
+- 21 issues stay open in `ISSUES(21).md`, none High: one Medium and 20 Low, among them checks
+  still to make on real hardware and on macOS (#164, #327-#332, #339, #345, #363, #624, #680),
+  #667 (needs craft-libs), #380 (waits for the person's decision), four test failures not
+  reproduced (#338, #747, #748, #763) and #855-#857 from the final review.
+- From now on the version is `MAJOR.MINOR.PATCH` (see above).
 
 ## 0.38.7 (2026-12-23)
 
