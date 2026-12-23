@@ -112,12 +112,7 @@ fn new_file_craft_body(
                     }
                 }
             });
-            let depths = [
-                Entry::new(8u16, "8"),
-                Entry::new(16u16, "16"),
-                Entry::new(24u16, "24"),
-                Entry::new(32u16, "32 (float)"),
-            ];
+            let depths = bit_depths();
             Field::new("Bit Depth").show(ui, |ui, _| {
                 Select::new("Bit Depth", Bind::bound(bits), &depths).show(ui);
             });
@@ -240,6 +235,25 @@ fn craft_preview_button(ui: &mut egui::Ui, previewing: bool) -> bool {
 /// A muted line of explanation in a craft form.
 pub(crate) fn craft_note(ui: &mut egui::Ui, text: impl Into<String>) {
     craft_ui::display::Text::new(text.into()).shade(craft_ui::display::Shade::Muted).show(ui);
+}
+
+/// The bit depths a new file or a conversion offers.
+fn bit_depths() -> [Entry<u16>; 4] {
+    [Entry::new(8u16, "8"), Entry::new(16u16, "16"), Entry::new(24u16, "24"), Entry::new(32u16, "32 (float)")]
+}
+
+/// A dialog asking for a name: an optional `note` (what is named), the Name field, OK and
+/// Cancel; Enter in the field is OK, Escape Cancel.
+fn name_form(ui: &mut egui::Ui, title: &str, note: Option<&str>, name: &mut String, canvas: Option<egui::Id>, ok: &mut bool, close: &mut bool) {
+    let mut keys = (false, false);
+    craft_form(ui, title, Footer::ok_cancel("OK"), ok, close, |ui| {
+        if let Some(note) = note {
+            craft_note(ui, note);
+        }
+        keys = craft_name_field(ui, "Name", name, canvas);
+    });
+    *ok |= keys.0;
+    *close |= keys.1;
 }
 
 /// A labelled text field that takes the focus when the dialog opens (from nothing or the editor
@@ -979,7 +993,7 @@ impl App {
     /// in the form's measuring run): `pressed` toggles playback of what OK would insert (looping,
     /// at most 10 s); while it plays, every change is heard at once (also while a slider is still
     /// moving), from the same point of the sound.
-    fn gen_preview_after(&mut self, _ctx: &egui::Context, pressed: bool, changed: bool, make: impl FnOnce() -> AudioData) {
+    fn gen_preview_after(&mut self, pressed: bool, changed: bool, make: impl FnOnce() -> AudioData) {
         let previewing = self.preview_audio.is_some();
         if pressed && previewing {
             self.stop_preview();
@@ -1126,15 +1140,7 @@ impl App {
                 .max_height((screen.height() * 0.9).max(200.0))
         };
         win.show(ctx, |ui| match &mut dlg {
-                Dialog::NewWorkspace { name } => {
-                    let canvas = self.editor_canvas;
-                    let mut keys = (false, false);
-                    craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
-                        keys = craft_name_field(ui, "Name", name, canvas);
-                    });
-                    ok |= keys.0;
-                    close |= keys.1;
-                }
+                Dialog::NewWorkspace { name } => name_form(ui, &title, None, name, self.editor_canvas, &mut ok, &mut close),
                 Dialog::EditWorkspaces => {
                     let rows: Vec<(String, bool, bool, bool)> = self
                         .ws
@@ -1180,25 +1186,11 @@ impl App {
                 }
                 Dialog::RenameMarker { index, name, .. } => {
                     let what = format!("Marker {} at {}", *index + 1, self.fmt(self.marker_snapshot().get(*index).map(|m| m.time).unwrap_or(0.0)));
-                    let canvas = self.editor_canvas;
-                    let mut keys = (false, false);
-                    craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
-                        craft_note(ui, what.as_str());
-                        keys = craft_name_field(ui, "Name", name, canvas);
-                    });
-                    ok |= keys.0;
-                    close |= keys.1;
+                    name_form(ui, &title, Some(&what), name, self.editor_canvas, &mut ok, &mut close);
                 }
                 Dialog::RenameTrack { index, name, .. } => {
                     let what = format!("Track {}", *index + 1);
-                    let canvas = self.editor_canvas;
-                    let mut keys = (false, false);
-                    craft_form(ui, &title, Footer::ok_cancel("OK"), &mut ok, &mut close, |ui| {
-                        craft_note(ui, what.as_str());
-                        keys = craft_name_field(ui, "Name", name, canvas);
-                    });
-                    ok |= keys.0;
-                    close |= keys.1;
+                    name_form(ui, &title, Some(&what), name, self.editor_canvas, &mut ok, &mut close);
                 }
                 Dialog::Gain { db } => {
                     craft_form(ui, &title, Footer::ok_cancel("Apply"), &mut ok, &mut close, |ui| {
@@ -1606,7 +1598,7 @@ impl App {
                     });
                     let (f, w, d, s) = (*freq, *wave, *db, *secs);
                     let (rate, chs) = self.gen_format();
-                    self.gen_preview_after(ctx, pressed, before != (f, w, d, s), move || {
+                    self.gen_preview_after(pressed, before != (f, w, d, s), move || {
                         dsp::gen_tone(rate, chs, s.min(10.0), f, w, d)
                     });
                 }
@@ -1629,7 +1621,7 @@ impl App {
                     });
                     let (c, d, s) = (*color, *db, *secs);
                     let (rate, chs) = self.gen_format();
-                    self.gen_preview_after(ctx, pressed, before != (c, d, s), move || {
+                    self.gen_preview_after(pressed, before != (c, d, s), move || {
                         dsp::gen_noise(rate, chs, s.min(10.0), c, d)
                     });
                 }
@@ -1718,12 +1710,7 @@ impl App {
                         Field::new("Channels").show(ui, |ui, _| {
                             Select::new("Channels", Bind::bound(channels), &chans).show(ui);
                         });
-                        let depths = [
-                            Entry::new(8u16, "8"),
-                            Entry::new(16u16, "16"),
-                            Entry::new(24u16, "24"),
-                            Entry::new(32u16, "32 (float)"),
-                        ];
+                        let depths = bit_depths();
                         Field::new("Bit Depth").show(ui, |ui, _| {
                             Select::new("Bit Depth", Bind::bound(bits), &depths).show(ui);
                         });
@@ -1953,7 +1940,7 @@ impl App {
                     let now = (digits.clone(), *tone_ms, *pause_ms, *db);
                     let (rate, chs) = self.gen_format();
                     let changed = before != now;
-                    self.gen_preview_after(ctx, pressed, changed, move || {
+                    self.gen_preview_after(pressed, changed, move || {
                         crate::procs::dtmf(rate, chs, &now.0, now.1, now.2, now.3)
                     });
                 }

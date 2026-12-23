@@ -99,8 +99,8 @@ pub struct Shared {
     pub scope: std::collections::VecDeque<[f32; 2]>,
     /// Audio processing load, percent of the time each output buffer lasts.
     pub dsp_load: f32,
-    /// Blocks played late because the track workers took longer than the block (ISSUES #807):
-    /// dropouts, shown with the load.
+    /// Blocks that went out silent because the track workers were late: not done by the block's
+    /// deadline, or still on an earlier block (ISSUES #807, #821): dropouts, shown with the load.
     pub late_blocks: u64,
     /// Tracks whose render failed on the track workers (each plays silent until the mix changes;
     /// ISSUES #833): told by the interface, never by the audio thread.
@@ -108,6 +108,8 @@ pub struct Shared {
     /// `sync_mix_chains` was kept from bringing the chains in line by late workers: the
     /// interface asks again each frame (ISSUES #832).
     mix_sync_owed: bool,
+    /// A flush of the effects late workers kept off: done on a later frame (ISSUES #838).
+    flush_owed: bool,
     cache: ChainCache,
     pub(crate) scratch: Vec<Vec<f32>>,
     tmp: Vec<Vec<f32>>,
@@ -174,6 +176,7 @@ impl Shared {
             late_blocks: 0,
             failed_tracks: 0,
             mix_sync_owed: false,
+            flush_owed: false,
             cache: ChainCache::live(),
             scratch: vec![],
             tmp: vec![],
@@ -184,23 +187,18 @@ impl Shared {
     /// The playing chain of a rack: the file rack (`None`), a track's (`Some(Ok(index))`, the
     /// Master at `MASTER_INDEX`) or a clip's (`Some(Err(clip id))`). UI thread.
     pub fn live_chain(&mut self, which: Option<Result<usize, u64>>) -> Option<&mut Chain> {
+        let Some(which) = which else {
+            return Some(&mut self.rack);
+        };
+        // no worker may still be rendering the chain handed out: none while one is (ISSUES #821,
+        // #838; the callers do without a chain)
+        if !self.cache.free() {
+            return None;
+        }
         match which {
-            None => Some(&mut self.rack),
-            // no worker may still be rendering the chain handed out (ISSUES #821)
-            // (none while one is still rendering after the wait's limit; ISSUES #832)
-            Some(Ok(i)) if i == crate::session::MASTER_INDEX => self.cache_free().then_some(&mut self.cache.master.1),
-            Some(Ok(i)) => {
-                if !self.cache_free() {
-                    return None;
-                }
-                self.cache.chains.get_mut(i).map(|c| &mut c.1)
-            }
-            Some(Err(id)) => {
-                if !self.cache_free() {
-                    return None;
-                }
-                self.cache.clips.get_mut(&id).map(|c| &mut c.1)
-            }
+            Ok(crate::session::MASTER_INDEX) => Some(&mut self.cache.master.1),
+            Ok(i) => self.cache.chains.get_mut(i).map(|c| &mut c.1),
+            Err(id) => self.cache.clips.get_mut(&id).map(|c| &mut c.1),
         }
     }
 
@@ -256,6 +254,8 @@ impl Shared {
         self.rack = Chain::default();
         self.rack_slots.clear();
         self.rack_gen += 1;
+        // the plug-in chains end here, before their modules' exits: never left for a late worker
+        self.cache.settle_at_exit();
         self.cache = ChainCache::live();
         self.preview = None;
         self.preview_chain = None;
@@ -321,25 +321,34 @@ impl Shared {
         self.scope.clear();
     }
 
-    /// Bring the per-track chains in line with the multitrack snapshot. UI thread only.
-    /// Whether the session's chains are free to touch: late track workers waited for (see
-    /// `ChainCache::settle`).
-    fn cache_free(&mut self) -> bool {
-        if !self.cache.settle() {
-            return false;
-        }
-        self.cache.note_touch();
-        true
-    }
-
-    /// Every live chain's empty rebuild reserves refilled, and a sync late workers kept off asked
-    /// again (interface thread, each playing frame; ISSUES #781, #832).
+    /// Every live chain's empty rebuild reserves refilled, and what late workers kept off done
+    /// (interface thread, each playing frame; ISSUES #781, #832).
     pub fn top_up(&mut self) {
         self.rack.top_up_reserves();
         self.cache.top_up_reserves();
+        self.catch_up_owed();
+    }
+
+    /// What late track workers kept off, done once they finish: a sync of the chains and a flush
+    /// of the effects (interface thread, each frame). Never waits for them (ISSUES #832, #838).
+    pub fn catch_up_owed(&mut self) {
+        if self.cache.workers_busy() {
+            return;
+        }
         if self.mix_sync_owed {
             self.sync_mix_chains();
         }
+        if self.flush_owed {
+            self.flush_owed = false;
+            self.rack.flush();
+            self.cache.flush();
+        }
+    }
+
+    /// For tests: a flush is still owed (see `catch_up_owed`).
+    #[cfg(test)]
+    pub fn flush_owed(&self) -> bool {
+        self.flush_owed
     }
 
     /// For tests: a sync is still owed (see `top_up`).
@@ -348,6 +357,7 @@ impl Shared {
         self.mix_sync_owed
     }
 
+    /// Bring the per-track chains in line with the multitrack snapshot. UI thread only.
     pub fn sync_mix_chains(&mut self) {
         self.mix_sync_owed = false;
         if let Source::Mix(m) = &self.source {
@@ -357,18 +367,27 @@ impl Shared {
         }
     }
 
-    /// Play `src` from now on. Late track workers may still read the mix being replaced, so
-    /// they are waited for first; past the wait's limit the old mix is kept alive for them
-    /// (an edit freed it under a worker after a late pre-roll block; ISSUES #830). Interface
-    /// thread.
+    /// Play `src` from now on. Track workers still late with a block read the mix being
+    /// replaced: it is kept alive for them (an edit freed it under a worker after a late pre-roll
+    /// block; ISSUES #830, #841). Interface thread; never waits for them (#838).
     pub fn set_source(&mut self, src: Source) {
-        if !self.cache.settle()
-            && self.cache.held_mix.is_none()
-            && let Source::Mix(m) = &self.source
+        if let Source::Mix(m) = &self.source
+            && !self.cache.free()
         {
-            self.cache.held_mix = Some(m.clone());
+            self.cache.hold_mix(m);
         }
         self.source = src;
+    }
+
+    /// After a block the track pool rendered (a pre-roll chunk too): its silent blocks and
+    /// failed tracks counted, and the mix kept alive while its workers are still on it (let go
+    /// once they finish, off the audio thread; ISSUES #821, #830, #841).
+    fn note_pool_block(&mut self, m: &Arc<crate::session::Mix>) {
+        self.late_blocks += self.cache.take_late() as u64;
+        self.failed_tracks += self.cache.take_failed() as u64;
+        if self.cache.workers_late() {
+            self.cache.hold_mix(m);
+        }
     }
 
     /// Render the file-browser preview independently of the main transport. A preview owns
@@ -424,24 +443,25 @@ impl Shared {
         }
     }
 
-    /// Render `n` frames of output into self.scratch (2 channels).
     /// For tests: the session's live chains.
     #[cfg(test)]
     pub(crate) fn cache_mut(&mut self) -> &mut ChainCache {
         &mut self.cache
     }
 
+    /// Render `n` frames of output into self.scratch (2 channels), the device's lead unknown.
     pub(crate) fn render(&mut self, n: usize) {
-        self.render_from(n, std::time::Instant::now());
+        self.render_from(n, std::time::Instant::now(), None);
     }
 
-    /// `render`, for the audio callback that began at `began`: the track pool's deadline counts
-    /// from there, against the buffer's time (the clock started after the engine's lock was had,
-    /// which can take most of the buffer; ISSUES #823, #834).
-    pub(crate) fn render_from(&mut self, n: usize, began: std::time::Instant) {
+    /// `render`, for the audio callback that began at `began`, whose device plays the block
+    /// `lead` after the callback when the driver says: the track pool's deadline counts from the
+    /// callback's start (the clock started after the engine's lock was had, which can take most
+    /// of the buffer; ISSUES #823, #834), for the time the device has (#839).
+    pub(crate) fn render_from(&mut self, n: usize, began: std::time::Instant, lead: Option<std::time::Duration>) {
         let rate = self.out_rate as f32;
         self.cache.block_start = Some(began);
-        self.cache.block_time = n as f64 / f64::from(self.out_rate.max(1));
+        self.cache.block_time = crate::session::pool_budget(n, f64::from(self.out_rate.max(1)), lead);
         self.scratch.resize(2, vec![]);
         for c in self.scratch.iter_mut() {
             c.clear();
@@ -626,12 +646,7 @@ impl Shared {
                 if scrubbing {
                     self.cache.skip_preroll();
                 } else if !self.cache.preroll_step(&m, rate, self.pos, &mut self.tmp, &mut self.track_meters, n.max(256)) {
-                    self.late_blocks += self.cache.take_late() as u64;
-                    self.failed_tracks += self.cache.take_failed() as u64;
-                    // as below: workers late with a pre-roll block still read the mix (ISSUES #830)
-                    if self.cache.workers_late() && self.cache.held_mix.is_none() {
-                        self.cache.held_mix = Some(m.clone());
-                    }
+                    self.note_pool_block(&m);
                     for c in self.scratch.iter_mut().chain(self.direct_out.iter_mut()) {
                         c.fill(0.0);
                     }
@@ -674,13 +689,7 @@ impl Shared {
                         &mut self.tmp,
                         &mut self.track_meters,
                     );
-                    self.late_blocks += self.cache.take_late() as u64;
-                    self.failed_tracks += self.cache.take_failed() as u64;
-                    // workers still on this block: the mix they read stays alive until they finish
-                    // (let go on the interface thread; ISSUES #821)
-                    if self.cache.workers_late() && self.cache.held_mix.is_none() {
-                        self.cache.held_mix = Some(m.clone());
-                    }
+                    self.note_pool_block(&m);
                     for c in 0..2 {
                         out[c][done..done + len].copy_from_slice(&part[c]);
                     }
@@ -761,9 +770,6 @@ impl Shared {
         self.push_scope(n);
     }
 
-    /// Make up for `frames` of output given up on (REVIEW item 303): playing, the position
-    /// moves on by them (round the loop when looping); held for the pre-roll while recording,
-    /// they count as held time (item 302).
     /// The output's play run as a callback leaves it: the position while playing, None when
     /// stopped. Blocks missed after it are made up for only in that same run (`catch_up`).
     pub fn run_mark(&self) -> Option<f64> {
@@ -780,6 +786,9 @@ impl Shared {
         }
     }
 
+    /// Make up for `frames` of output given up on (REVIEW item 303): playing, the position
+    /// moves on by them (round the loop when looping); held for the pre-roll while recording,
+    /// they count as held time (item 302).
     pub fn skip_frames(&mut self, frames: usize) {
         if !self.playing || frames == 0 {
             return;
@@ -1112,6 +1121,116 @@ pub(crate) fn block_wait(frames: usize, rate: f64) -> std::time::Duration {
 pub(crate) fn input_wait(frames: usize, rate: f64, out_block_us: u64) -> std::time::Duration {
     let render = std::time::Duration::from_micros(out_block_us.min(200_000)).mul_f64(1.1);
     block_wait(frames, rate).max(render)
+}
+
+/// The main output device's callback: each block rendered from the engine (its lock waited for
+/// briefly, else a fade from the last frame), mapped onto the device's `chans` channels at
+/// `rate` Hz. Made here so a test can run it with a callback's info of its own.
+pub(crate) fn output_callback<T>(
+    shared: Arc<Mutex<Shared>>,
+    chans: usize,
+    rate: f64,
+    out_block: Arc<std::sync::atomic::AtomicU64>,
+    wake: Arc<std::sync::atomic::AtomicBool>,
+) -> impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    // the last frame played, per channel: what a missed block fades out from
+    let mut tail = [0.0f32; MAX_CHANNELS];
+    // frames of blocks given up on (the lock not had in time), not yet made up for, and the
+    // play run they belong to (`Shared::run_mark` after the last block rendered)
+    let mut missed = 0usize;
+    let mut run: Option<f64> = None;
+    move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+        // the block's deadlines count from here (ISSUES #834)
+        let began = std::time::Instant::now();
+        flush_denormals_to_zero();
+        let frames = data.len() / chans.max(1);
+        out_block.store((frames as f64 / rate * 1e6) as u64, std::sync::atomic::Ordering::Relaxed);
+        // the engine's lock, waited for three quarters of this buffer at most
+        // (`block_wait`): a short hold by the interface costs nothing, a long one
+        // (effect tails flushed after Stop) never leaves the sound card without
+        // samples. Then this block fades out from the last frame instead of
+        // clicking (REVIEW items 2, 303, 315)
+        let Some(mut s) = lock_within(&shared, block_wait(frames, rate)) else {
+            fade_from_tail(data, chans, &mut tail);
+            // the next block moves the position on by this one: playback keeps
+            // time with the input, so a take is not shifted by the gap
+            missed += frames;
+            return;
+        };
+        if missed > 0 {
+            s.catch_up(std::mem::take(&mut missed), run);
+        }
+        // timed from here: waiting for the lock (the interface flushing effect
+        // tails after Stop, for example) is not audio work, and counting it showed
+        // loads of thousands of percent
+        let started = std::time::Instant::now();
+        let was = s.playing || s.files_preview.is_some();
+        s.render_from(frames, began, device_lead(info));
+        run = s.run_mark();
+        // DSP load, as audio programs show it: the share of the buffer's own
+        // duration spent working it out (smoothed; peaks held briefly)
+        let budget = frames as f64 / s.out_rate.max(1) as f64;
+        if budget > 0.0 {
+            let load = (started.elapsed().as_secs_f64() / budget * 100.0) as f32;
+            s.dsp_load = if load > s.dsp_load {
+                load
+            } else {
+                s.dsp_load * 0.97 + load * 0.03
+            };
+        }
+        // the Master plays on its mapped channels (Preferences > Audio Channel
+        // Mapping), tracks sent to a hardware pair on theirs
+        // every numbered output: this device's first, then the extra devices'
+        let total = out_total(s.out_channels, chans);
+        let pick = |m: usize, fallback: usize| if m < total { m } else { fallback };
+        let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(total - 1)));
+        let cap = extra_cap(s.out_rate);
+        for (i, fr) in data.chunks_mut(chans).enumerate() {
+            let l = s.scratch[0].get(i).copied().unwrap_or(0.0);
+            let r = s.scratch[1].get(i).copied().unwrap_or(0.0);
+            let mut frame = [0.0f32; MAX_CHANNELS];
+            for (c, v) in frame.iter_mut().enumerate().take(total) {
+                *v = s.direct_out.get(c).and_then(|d| d.get(i)).copied().unwrap_or(0.0);
+                if total == 1 {
+                    *v += 0.5 * (l + r);
+                } else {
+                    if c == ml {
+                        *v += l;
+                    }
+                    if c == mr {
+                        *v += r;
+                    }
+                }
+            }
+            // never a NaN or an infinite blast at the sound card, whatever a file or
+            // a gain held (REVIEW item 48)
+            for v in frame.iter_mut() {
+                *v = safe_out(*v);
+            }
+            tail = frame;
+            // a device with more channels than AudioCraft mixes (MADI, Dante): the
+            // ones past MAX_CHANNELS stay silent
+            for (c, smp) in fr.iter_mut().enumerate() {
+                *smp = T::from_sample(frame.get(c).copied().unwrap_or(0.0));
+            }
+            for e in s.extra_out.iter_mut() {
+                e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
+            }
+        }
+        if was {
+            wake.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// How long after the callback the device plays the block it asks for, when the driver says
+/// (ISSUES #839).
+fn device_lead(info: &cpal::OutputCallbackInfo) -> Option<std::time::Duration> {
+    let t = info.timestamp();
+    t.playback.checked_duration_since(t.callback)
 }
 
 /// Frames of the fade an output block plays when the engine's lock was not had in time.
@@ -1993,6 +2112,12 @@ impl Engine {
         self.lock().top_up();
     }
 
+    /// What late track workers kept off, done once they finish (each frame; see
+    /// `Shared::catch_up_owed`).
+    pub fn catch_up_owed(&self) {
+        self.lock().catch_up_owed();
+    }
+
     /// For tests: the session's live chains.
     #[cfg(test)]
     pub(crate) fn with_cache<R>(&self, f: impl FnOnce(&mut ChainCache) -> R) -> R {
@@ -2033,14 +2158,16 @@ impl Engine {
         let (mut rack, mut cache, playing, began) = {
             let mut s = self.lock();
             s.preview_chain = None;
-            let playing = std::mem::replace(&mut s.playing, false);
-            let began = std::time::Instant::now();
-            // no worker may still be rendering the chains flushed outside the lock (ISSUES #821);
-            // one still at it after the wait's limit: no flush now (ISSUES #832)
-            if !s.cache.settle() {
-                s.playing = playing;
+            // no worker may still be rendering the chains flushed outside the lock (ISSUES #821):
+            // while one is, the flush waits for a later frame, and what follows it (a new
+            // position, Play) happens now all the same (ISSUES #838)
+            if !s.cache.free() {
+                s.flush_owed = true;
+                after(&mut s);
                 return;
             }
+            let playing = std::mem::replace(&mut s.playing, false);
+            let began = std::time::Instant::now();
             (std::mem::take(&mut s.rack), std::mem::replace(&mut s.cache, ChainCache::live()), playing, began)
         };
         work(&mut rack, &mut cache);
@@ -2283,98 +2410,11 @@ impl Engine {
         let chans = device_channels(config.channels);
         let wake = self.wake.clone();
         let rate = config.sample_rate.max(1) as f64;
-        // the last frame played, per channel: what a missed block fades out from
-        let mut tail = [0.0f32; MAX_CHANNELS];
-        // frames of blocks given up on (the lock not had in time), not yet made up for, and
-        // the play run they belong to (`Shared::run_mark` after the last block rendered)
-        let mut missed = 0usize;
-        let mut run: Option<f64> = None;
         let out_block = self.out_block_us.clone();
         device
             .build_output_stream(
                 config,
-                move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                    // the block's deadlines count from here (ISSUES #834)
-                    let began = std::time::Instant::now();
-                    flush_denormals_to_zero();
-                    let frames = data.len() / chans.max(1);
-                    out_block.store((frames as f64 / rate * 1e6) as u64, std::sync::atomic::Ordering::Relaxed);
-                    // the engine's lock, waited for three quarters of this buffer at most
-                    // (`block_wait`): a short hold by the interface costs nothing, a long one
-                    // (effect tails flushed after Stop) never leaves the sound card without
-                    // samples. Then this block fades out from the last frame instead of
-                    // clicking (REVIEW items 2, 303, 315)
-                    let Some(mut s) = lock_within(&shared, block_wait(frames, rate)) else {
-                        fade_from_tail(data, chans, &mut tail);
-                        // the next block moves the position on by this one: playback keeps
-                        // time with the input, so a take is not shifted by the gap
-                        missed += frames;
-                        return;
-                    };
-                    if missed > 0 {
-                        s.catch_up(std::mem::take(&mut missed), run);
-                    }
-                    // timed from here: waiting for the lock (the interface flushing effect
-                    // tails after Stop, for example) is not audio work, and counting it showed
-                    // loads of thousands of percent
-                    let started = std::time::Instant::now();
-                    let was = s.playing || s.files_preview.is_some();
-                    s.render_from(frames, began);
-                    run = s.run_mark();
-                    // DSP load, as audio programs show it: the share of the buffer's own
-                    // duration spent working it out (smoothed; peaks held briefly)
-                    let budget = frames as f64 / s.out_rate.max(1) as f64;
-                    if budget > 0.0 {
-                        let load = (started.elapsed().as_secs_f64() / budget * 100.0) as f32;
-                        s.dsp_load = if load > s.dsp_load {
-                            load
-                        } else {
-                            s.dsp_load * 0.97 + load * 0.03
-                        };
-                    }
-                    // the Master plays on its mapped channels (Preferences > Audio Channel
-                    // Mapping), tracks sent to a hardware pair on theirs
-                    // every numbered output: this device's first, then the extra devices'
-                    let total = out_total(s.out_channels, chans);
-                    let pick = |m: usize, fallback: usize| if m < total { m } else { fallback };
-                    let (ml, mr) = (pick(s.out_map[0], 0), pick(s.out_map[1], 1.min(total - 1)));
-                    let cap = extra_cap(s.out_rate);
-                    for (i, fr) in data.chunks_mut(chans).enumerate() {
-                        let l = s.scratch[0].get(i).copied().unwrap_or(0.0);
-                        let r = s.scratch[1].get(i).copied().unwrap_or(0.0);
-                        let mut frame = [0.0f32; MAX_CHANNELS];
-                        for (c, v) in frame.iter_mut().enumerate().take(total) {
-                            *v = s.direct_out.get(c).and_then(|d| d.get(i)).copied().unwrap_or(0.0);
-                            if total == 1 {
-                                *v += 0.5 * (l + r);
-                            } else {
-                                if c == ml {
-                                    *v += l;
-                                }
-                                if c == mr {
-                                    *v += r;
-                                }
-                            }
-                        }
-                        // never a NaN or an infinite blast at the sound card, whatever a file or
-                        // a gain held (REVIEW item 48)
-                        for v in frame.iter_mut() {
-                            *v = safe_out(*v);
-                        }
-                        tail = frame;
-                        // a device with more channels than AudioCraft mixes (MADI, Dante): the
-                        // ones past MAX_CHANNELS stay silent
-                        for (c, smp) in fr.iter_mut().enumerate() {
-                            *smp = T::from_sample(frame.get(c).copied().unwrap_or(0.0));
-                        }
-                        for e in s.extra_out.iter_mut() {
-                            e.push(&frame[e.first.min(MAX_CHANNELS)..(e.first + e.chans).min(MAX_CHANNELS)], cap);
-                        }
-                    }
-                    if was {
-                        wake.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                },
+                output_callback::<T>(shared, chans, rate, out_block, wake),
                 move |e| {
                     eprintln!("audio output error: {e}");
                     if device_gone(&e) {

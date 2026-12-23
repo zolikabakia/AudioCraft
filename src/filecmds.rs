@@ -1108,6 +1108,25 @@ impl App {
             .collect()
     }
 
+    /// `f` on each picked clip (see `selected_clip_ids`), then one Undo step `label`; an error
+    /// when none is picked.
+    pub(crate) fn each_picked_clip(&mut self, label: &str, mut f: impl FnMut(&mut crate::session::Clip)) -> Result<(), String> {
+        let ids = self.selected_clip_ids();
+        if ids.is_empty() {
+            return Err("Select a clip first.".into());
+        }
+        if let Some(s) = self.session.as_mut() {
+            for cid in ids {
+                if let Some(c) = s.clip_mut(cid) {
+                    f(c);
+                }
+            }
+            s.touch();
+        }
+        self.session_push(label);
+        Ok(())
+    }
+
     pub(crate) fn selected_clip_ids(&self) -> Vec<u64> {
         self.session.as_ref().map(|s| s.picked_clip_ids()).unwrap_or_default()
     }
@@ -1639,21 +1658,7 @@ impl App {
                 s.touch();
                 self.session_push("Trim Clip");
             }
-            "clip.mute" => {
-                let ids = self.selected_clip_ids();
-                if ids.is_empty() {
-                    return Err("Select a clip first.".into());
-                }
-                if let Some(s) = self.session.as_mut() {
-                    for cid in ids {
-                        if let Some(c) = s.clip_mut(cid) {
-                            c.muted = !c.muted;
-                        }
-                    }
-                    s.touch();
-                }
-                self.session_push("Mute Clip");
-            }
+            "clip.mute" => self.each_picked_clip("Mute Clip", |c| c.muted = !c.muted)?,
             "clip.edit_source" => self.edit_selected_clip_source(),
             "clip.edit_original" => {
                 let cid = self

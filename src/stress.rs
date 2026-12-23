@@ -935,6 +935,7 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
     let rate = sc.rate as f32;
     let frames = 512usize;
     let blocks = (secs * sc.rate as f64 / frames as f64) as usize;
+    let block = Duration::from_secs_f64(frames as f64 / sc.rate as f64);
     let handle = std::thread::Builder::new().name("stress-audio".into()).spawn(move || {
         let mut cache = live_cache(&mix, rate);
         let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
@@ -948,7 +949,6 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
         // blocks are asked for at the device's pace (block `k` at `k` block times from the
         // start, at once when behind), as a sound card asks: back to back, a late block's
         // workers would still be busy for the next several, which a device leaves time for
-        let block = Duration::from_secs_f64(frames as f64 / rate as f64);
         let run_start = Instant::now();
         for k in 0..blocks {
             if k == WARM_BLOCKS {
@@ -960,6 +960,10 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
             }
             let t0 = k as f64 * frames as f64 / rate as f64;
             let started = Instant::now();
+            // as a sound card's callback: the block's clock starts here, and the pool has the
+            // time of a device that queues two blocks (ISSUES #839)
+            cache.block_start = Some(started);
+            cache.block_time = crate::session::pool_budget(frames, f64::from(rate), Some(block * 2));
             let ((), a) = crate::alloc_count::count(|| crate::session::render_mix(&mix, &mut cache, rate, t0, frames, &mut out, &mut tmp, &mut peaks));
             ns.push(started.elapsed().as_nanos().min(u32::MAX as u128) as u32);
             if k >= WARM_BLOCKS {
@@ -979,7 +983,6 @@ pub fn part_b_session(sc: &Scale) -> Vec<Row> {
     let Ok(Ok((mut ns, allocs, bad, late))) = handle.map(|h| h.join()) else {
         return vec![row("B", "B2 session", Verdict::Problem, "the render thread failed")];
     };
-    let block = Duration::from_secs_f64(frames as f64 / sc.rate as f64);
     let t = timing(&mut ns, block);
     let fits = sc.tracks as f64 * t.deadline_us / t.mean_us.max(1e-9);
     vec![row(

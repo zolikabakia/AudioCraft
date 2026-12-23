@@ -682,8 +682,8 @@ impl Peaks {
         self.parts.iter().all(|p| p.levels.levels().is_empty())
     }
 
-    /// Whether the parts cover `d` exactly (worked out once, in `extent`).
-    /// Whether the overview covers `d` (and so `range` reads it, not the samples).
+    /// Whether the overview covers `d` exactly (worked out once, in `extent`), so `range` reads it,
+    /// not the samples.
     pub(crate) fn fits(&self, d: &AudioData) -> bool {
         self.covers == Some((d.frames(), d.channels()))
     }

@@ -186,25 +186,13 @@ impl App {
                     self.status = format!("Tempo {:.0} BPM", s.metronome.bpm);
                 }
             }
-            "clip.gain_up" | "clip.gain_down" | "clip.gain_reset" => {
-                let ids = self.selected_clip_ids();
-                if ids.is_empty() {
-                    return Err("Select a clip first.".into());
-                }
-                if let Some(s) = self.session.as_mut() {
-                    for cid in ids {
-                        if let Some(c) = s.clip_mut(cid) {
-                            c.gain_db = match id {
-                                "clip.gain_up" => (c.gain_db + 1.0).min(48.0),
-                                "clip.gain_down" => (c.gain_db - 1.0).max(-96.0),
-                                _ => 0.0,
-                            };
-                        }
-                    }
-                    s.touch();
-                }
-                self.session_push("Clip Gain");
-            }
+            "clip.gain_up" | "clip.gain_down" | "clip.gain_reset" => self.each_picked_clip("Clip Gain", |c| {
+                c.gain_db = match id {
+                    "clip.gain_up" => (c.gain_db + 1.0).min(48.0),
+                    "clip.gain_down" => (c.gain_db - 1.0).max(-96.0),
+                    _ => 0.0,
+                };
+            })?,
             "clip.group" | "clip.ungroup" => {
                 let ids = self.selected_clip_ids();
                 let s = self
@@ -275,30 +263,16 @@ impl App {
                 self.session_push("Bring to Front");
             }
             "clip.fade_in_remove" | "clip.fade_out_remove" => {
-                let ids = self.selected_clip_ids();
-                if ids.is_empty() {
-                    return Err("Select a clip first.".into());
-                }
                 let fin = id == "clip.fade_in_remove";
-                if let Some(s) = self.session.as_mut() {
-                    for cid in ids {
-                        if let Some(c) = s.clip_mut(cid) {
-                            if fin {
-                                c.fade_in = 0.0;
-                                c.auto_in = false;
-                            } else {
-                                c.fade_out = 0.0;
-                                c.auto_out = false;
-                            }
-                        }
+                self.each_picked_clip(if fin { "Remove Fade In" } else { "Remove Fade Out" }, |c| {
+                    if fin {
+                        c.fade_in = 0.0;
+                        c.auto_in = false;
+                    } else {
+                        c.fade_out = 0.0;
+                        c.auto_out = false;
                     }
-                    s.touch();
-                }
-                self.session_push(if fin {
-                    "Remove Fade In"
-                } else {
-                    "Remove Fade Out"
-                });
+                })?;
             }
             _ => return Ok(false),
         }

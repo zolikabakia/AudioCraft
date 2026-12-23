@@ -5,6 +5,8 @@ use crate::curves::{self, Handles};
 use crate::dsp::{Chain, EffectSlot, RackOpts};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
@@ -864,7 +866,7 @@ pub struct Session {
 
 /// A fresh `Session::uid`.
 pub fn next_session_uid() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -2235,8 +2237,9 @@ pub struct ChainCache {
     /// Clip effect chains by clip id.
     pub clips: std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)>,
     pub rate: f32,
-    cbuf: Vec<Vec<f32>>,
-    dry: Vec<Vec<f32>>,
+    /// The scratch buffers the tracks rendered on this thread use, lent for each render
+    /// (`Scratch::lent`) and put back after.
+    scratch: Scratch,
     /// Live playback only: tracks with a hardware output pair go into `direct` (one buffer per
     /// device channel) instead of the Master. Offline renders leave this off, so a mixdown or
     /// an export always holds every track.
@@ -2286,28 +2289,48 @@ pub struct ChainCache {
     pub(crate) held_mix: Option<Arc<Mix>>,
     /// When the audio callback that renders this block began, and its buffer's time in seconds
     /// (live playback sets them; ISSUES #823): the pool's deadline counts from there.
-    pub(crate) block_start: Option<std::time::Instant>,
+    pub(crate) block_start: Option<Instant>,
     pub(crate) block_time: f64,
+    /// Pre-roll chunks in a row the workers made late (two end the pre-roll; ISSUES #840).
+    preroll_late: u32,
 }
 
-/// How long the audio thread waits for the track pool's workers, as a share of the block's
-/// time from the callback's start (ISSUES #821). A block not done by then can't reach the device
-/// in time anyway, so it goes out silent; an earlier cut (80% was tried) silenced blocks that
-/// would have made it: the stress run's B2 had twice the dropouts of the unbounded wait.
-const POOL_DEADLINE: f64 = 1.0;
+/// How long the audio thread waits for the track pool's workers on a block of `frames` at `rate`
+/// Hz, in seconds from the callback's start (ISSUES #821, #839): the time the device really has
+/// before it plays the block, `lead` (callback to playback) when the driver says, 90% of it and
+/// never less than the block itself (a device that queues several blocks absorbs a worker's
+/// jitter that a one-block cut turned into silence); without it two blocks, at least
+/// `NO_LEAD_FLOOR`. A block not done by then goes out silent.
+pub(crate) fn pool_budget(frames: usize, rate: f64, lead: Option<Duration>) -> f64 {
+    let block = frames as f64 / rate.max(1.0);
+    match lead {
+        Some(l) => (0.9 * l.as_secs_f64()).max(block),
+        None => (2.0 * block).max(NO_LEAD_FLOOR),
+    }
+}
+
+/// The least a block waits for the workers when the device's lead is not known (drivers give it;
+/// renders outside a sound card's callback, the tests' among them, don't): a slow machine's
+/// short pause no longer silences a tiny block (it did on CI at 2 ms; ISSUES #839).
+const NO_LEAD_FLOOR: f64 = 0.020;
+
+/// For tests: pre-roll chunks rendered (each is fed once; ISSUES #840).
+#[cfg(test)]
+pub static PREROLL_CHUNKS: AtomicUsize = AtomicUsize::new(0);
 
 /// For tests: the cache's chains, buffers or block lists touched while late workers were still
 /// rendering into them (each one a race; ISSUES #831).
 #[cfg(test)]
-pub static TOUCHED_WHILE_BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static TOUCHED_WHILE_BUSY: AtomicUsize = AtomicUsize::new(0);
 
 impl ChainCache {
-    /// For tests: a touch of the chains or lists made now is counted when late workers are still
-    /// rendering into them (see `TOUCHED_WHILE_BUSY`). Nothing outside the tests.
+    /// For tests: a touch of the chains or lists made now is counted when a worker is rendering a
+    /// track (see `TOUCHED_WHILE_BUSY`), whatever `pending` says (a guard that cleared it without
+    /// waiting went unseen; ISSUES #843). Nothing outside the tests.
     #[cfg(test)]
     pub(crate) fn note_touch(&self) {
-        if self.pending && self.pool.as_ref().is_some_and(LivePool::busy) {
-            TOUCHED_WHILE_BUSY.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.pool.as_ref().is_some_and(LivePool::rendering) {
+            TOUCHED_WHILE_BUSY.fetch_add(1, SeqCst);
         }
     }
 
@@ -2463,11 +2486,8 @@ impl ChainCache {
         }
         // the workers still on an earlier block: nothing of theirs is read (the chains'
         // latencies included) and the read-ahead waits for them (ISSUES #830)
-        if self.pending {
-            if self.pool.as_ref().is_some_and(LivePool::busy) {
-                return false;
-            }
-            self.pending = false;
+        if !self.free() {
+            return false;
         }
         let lead = self.max_lead(mix);
         if self.pre_done >= lead {
@@ -2482,18 +2502,25 @@ impl ChainCache {
         // `render_mix` sized them anew on every block, ISSUES.md #487)
         let pre = std::mem::take(&mut self.pre_direct);
         let direct = std::mem::replace(&mut self.direct, pre);
+        // its sound is not played: the workers have the chunk's own time, however short the
+        // callback (a 64-frame callback's cut silenced every chunk; ISSUES #840)
+        let block_time = self.block_time;
+        self.block_time = block_time.max(n as f64 / f64::from(rate.max(1.0)));
+        #[cfg(test)]
+        PREROLL_CHUNKS.fetch_add(1, SeqCst);
         render_mix(mix, self, rate, from, n, &mut buf, tmp, peaks);
+        self.block_time = block_time;
         self.pre_direct = std::mem::replace(&mut self.direct, direct);
         self.pre_buf = buf;
-        // a chunk the workers made late went out silent, not rendered: it is fed again once they
-        // finish (ISSUES #830)
-        if self.pending {
-            return false;
-        }
+        // a chunk the workers made late is fed once all the same (they finish it; the tracks on
+        // this thread skip it), never twice, so the pre-roll always moves on; two late chunks
+        // in a row end it and playback starts (ISSUES #840)
         self.pre_done += n;
-        if self.pre_done >= lead {
+        self.preroll_late = if self.pending { self.preroll_late + 1 } else { 0 };
+        if self.pre_done >= lead || self.preroll_late >= 2 {
             self.primed = true;
             self.pre_done = 0;
+            self.preroll_late = 0;
             return true;
         }
         false
@@ -2503,16 +2530,18 @@ impl ChainCache {
     pub fn reprime(&mut self) {
         self.primed = false;
         self.pre_done = 0;
+        self.preroll_late = 0;
     }
 
     /// Play without the read-ahead (scrubbing).
     pub fn skip_preroll(&mut self) {
         self.primed = true;
         self.pre_done = 0;
+        self.preroll_late = 0;
     }
 
-    /// Blocks whose wait for the live pool's workers outlasted the block, since the last look
-    /// (see `LivePool::take_late`).
+    /// Blocks that went out silent because of the workers, since the last look (see
+    /// `PoolInner::late`).
     pub fn take_late(&self) -> usize {
         self.pool.as_ref().map_or(0, LivePool::take_late)
     }
@@ -2527,28 +2556,71 @@ impl ChainCache {
         self.pool.as_ref().map_or(0, LivePool::take_failed)
     }
 
-    /// Wait (on the interface thread) until no worker is rendering, so what follows may change
-    /// the chains and lists (ISSUES #821); the late block is over, and the mix kept for it is let
-    /// go here. False when a worker is still rendering after `LivePool::SETTLE_LIMIT`: then
-    /// nothing of theirs may be touched (the block stays pending, the mix held; ISSUES #832).
+    /// Whether the pool's workers are still rendering a late block, so nothing of theirs (the
+    /// chains, buffers, block lists, the mix) may be touched (ISSUES #821, #838). The one test
+    /// of it.
+    pub fn workers_busy(&self) -> bool {
+        self.pending && self.pool.as_ref().is_some_and(LivePool::busy)
+    }
+
+    /// Whether the cache may be changed now: false while the workers are busy (see
+    /// `workers_busy`); else a late block is over, and the mix held for it goes to the dropper
+    /// (never freed on the audio thread; ISSUES #841). Never waits: the interface does what it
+    /// can't do now on a later frame, and the audio thread plays a silent block.
+    pub(crate) fn free(&mut self) -> bool {
+        if self.workers_busy() {
+            return false;
+        }
+        self.pending = false;
+        if let Some(m) = self.held_mix.take() {
+            crate::dsp::drop_mix_later(m);
+        }
+        self.note_touch();
+        true
+    }
+
+    /// Keep `m` alive for the workers late with a block of it (they read it through a plain
+    /// pointer; ISSUES #821, #830). A mix held for an earlier late block (whose workers finished,
+    /// or no block of `m` could have started) is let go to the dropper: a stale one left the
+    /// newer mix unheld (ISSUES #841).
+    pub(crate) fn hold_mix(&mut self, m: &Arc<Mix>) {
+        if self.held_mix.as_ref().is_some_and(|h| Arc::ptr_eq(h, m)) {
+            return;
+        }
+        if let Some(old) = self.held_mix.replace(m.clone()) {
+            crate::dsp::drop_mix_later(old);
+        }
+    }
+
+    /// Wait until no worker is rendering, `LivePool::SETTLE_LIMIT` at most, then `free`: false
+    /// when one still is. Only where the cache goes away (its `Drop`, the exit) and in the
+    /// tests: everything else uses `free` and never waits (ISSUES #832, #838).
     #[must_use]
     pub fn settle(&mut self) -> bool {
         if self.pool.as_ref().is_some_and(|p| !p.settle()) {
             return false;
         }
-        self.pending = false;
-        self.held_mix = None;
-        true
+        self.free()
+    }
+
+    /// At exit: late workers are waited for however long they take (the plug-in chains must end
+    /// before their modules' exits; a cache left for a worker kept them), and the console says
+    /// so past the first second (ISSUES #843).
+    pub fn settle_at_exit(&mut self) {
+        if self.settle() {
+            return;
+        }
+        crate::console::log(crate::console::Level::Warn, "playback", "Waiting for the track workers to finish before closing.");
+        while !self.settle() {}
     }
 
     /// Every chain's empty reserves refilled (interface thread, every playing frame; see
-    /// `Chain::top_up_reserves`). Workers still on a late block: nothing now, and no wait for
-    /// them under the engine's lock; the next frame after they finish fills them (ISSUES #832).
+    /// `Chain::top_up_reserves`). Workers still on a late block: nothing now; the next frame
+    /// after they finish fills them (ISSUES #832).
     pub fn top_up_reserves(&mut self) {
-        if self.pool.as_ref().is_some_and(LivePool::busy) || !self.settle() {
+        if !self.free() {
             return;
         }
-        self.note_touch();
         for (_, c) in self.chains.iter_mut() {
             c.top_up_reserves();
         }
@@ -2559,13 +2631,14 @@ impl ChainCache {
     }
 
     /// Clear every track, clip and master effect's held sound (see `Chain::flush`).
+    /// Nothing while the workers are busy (see `free`; the engine flushes on a later frame).
     pub fn flush(&mut self) {
-        if !self.settle() {
+        if !self.free() {
             return;
         }
-        self.note_touch();
         self.primed = false;
         self.pre_done = 0;
+        self.preroll_late = 0;
         for (_, a, b) in self.path_delays.iter_mut() {
             a.clear();
             b.clear();
@@ -2596,14 +2669,13 @@ impl ChainCache {
         want
     }
 
-    /// Bring the chains in line with `mix` (interface thread). False when late workers kept it
-    /// from doing so (see `settle`): the caller asks again (ISSUES #832). A cache that is not
-    /// playing never is.
+    /// Bring the chains in line with `mix` (interface thread). False while late workers are busy
+    /// (see `free`): the caller asks again on a later frame (ISSUES #832, #838). A cache that is
+    /// not playing never is.
     pub fn sync(&mut self, mix: &Mix, rate: f32) -> bool {
-        if !self.settle() {
+        if !self.free() {
             return false;
         }
-        self.note_touch();
         // a track that failed is tried again with the new mix (ISSUES #833)
         if let Some(p) = self.pool.as_ref() {
             p.clear_failed();
@@ -2722,17 +2794,14 @@ pub fn render_mix(
     }
     // the pool's workers are still on an earlier block: this one is silent and leaves the
     // cache alone (their chains, buffers and lists) until they finish (ISSUES #821)
-    if cache.pending {
-        if cache.pool.as_ref().is_some_and(LivePool::busy) {
-            if let Some(p) = cache.pool.as_ref() {
-                p.count_late();
-            }
-            for b in cache.direct.iter_mut() {
-                b.fill(0.0);
-            }
-            return;
+    if !cache.free() {
+        if let Some(p) = cache.pool.as_ref() {
+            p.count_late();
         }
-        cache.pending = false;
+        for b in cache.direct.iter_mut() {
+            b.fill(0.0);
+        }
+        return;
     }
     if cache.route_direct {
         cache.take_built();
@@ -2844,15 +2913,15 @@ pub fn render_mix(
                 #[cfg(test)]
                 tests: crate::dsp::test_switches(),
             };
-            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
-            // the callback's own start and buffer time when playback set them, else this block's
+            let mut scratch = cache.scratch.lent(cache.route_direct, cache.loop_range);
+            // from the callback's start, for the time the device has (`Shared::render_from`); a
+            // render outside a callback from now, for the block's own budget
             let deadline = match cache.block_start {
-                Some(start) => start + std::time::Duration::from_secs_f64(POOL_DEADLINE * cache.block_time),
-                None => std::time::Instant::now() + std::time::Duration::from_secs_f64(POOL_DEADLINE * n as f64 / f64::from(rate.max(1.0))),
+                Some(start) => start + Duration::from_secs_f64(cache.block_time),
+                None => Instant::now() + Duration::from_secs_f64(pool_budget(n, f64::from(rate), None)),
             };
             let done = pool.render(ctx, &mut scratch, deadline);
-            cache.cbuf = scratch.cbuf;
-            cache.dry = scratch.dry;
+            cache.scratch = scratch;
             if !done {
                 // past the deadline with workers still rendering: the block goes out silent and
                 // every list goes back untouched (the workers still write into them); the next
@@ -2871,7 +2940,7 @@ pub fn render_mix(
                 return;
             }
         }
-        let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
+        let mut scratch = cache.scratch.lent(cache.route_direct, cache.loop_range);
         for &ti in plain.iter() {
             if pooled && par.contains(&ti) {
                 continue;
@@ -2881,8 +2950,7 @@ pub fn render_mix(
             let sig = track_signal(mix, ti, rate, t0, n, lead_own, lead_after, chain, &mut cache.clips, &mut scratch, &mut bufs[slot], None);
             sigs[ti] = Some(sig);
         }
-        cache.cbuf = scratch.cbuf;
-        cache.dry = scratch.dry;
+        cache.scratch = scratch;
         rs.par = par;
     } else {
         // each plain track's chains, apart from every other track's
@@ -2942,10 +3010,9 @@ pub fn render_mix(
                 out
             })
         } else {
-            let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
+            let mut scratch = cache.scratch.lent(cache.route_direct, cache.loop_range);
             let out = run(work, &mut scratch);
-            cache.cbuf = scratch.cbuf;
-            cache.dry = scratch.dry;
+            cache.scratch = scratch;
             out
         };
         for (ti, sig, clips) in results {
@@ -2961,11 +3028,10 @@ pub fn render_mix(
                 // a bus renders in its turn: everything sent to it is in by now (its input lent,
                 // not copied; REVIEW item 24)
                 let input = cache.bus_in.get_mut(ti).map(std::mem::take);
-                let mut scratch = Scratch { cbuf: std::mem::take(&mut cache.cbuf), dry: std::mem::take(&mut cache.dry), live: cache.route_direct, wrap: cache.loop_range };
+                let mut scratch = cache.scratch.lent(cache.route_direct, cache.loop_range);
                 let chain = cache.chains.get_mut(ti);
                 let sig = track_signal(mix, ti, rate, t0, n, lead_own, lead_after, chain, &mut cache.clips, &mut scratch, &mut bufs[slot], input.as_ref());
-                cache.cbuf = scratch.cbuf;
-                cache.dry = scratch.dry;
+                cache.scratch = scratch;
                 if let (Some(i), Some(b)) = (input, cache.bus_in.get_mut(ti)) {
                     *b = i;
                 }
@@ -3096,7 +3162,7 @@ pub fn render_mix(
     // the Master track's effects, then its fader
     if !mix.master_fx.is_neutral(cache.master.1.is_empty()) {
         let mut chain = std::mem::take(&mut cache.master.1);
-        crate::dsp::run_rack(&mut chain, &mix.master_fx, out, &mut cache.dry);
+        crate::dsp::run_rack(&mut chain, &mix.master_fx, out, &mut cache.scratch.dry);
         cache.master.1 = chain;
     }
     if mix.mono_out
@@ -3309,52 +3375,57 @@ impl BlockCtx {
 struct PoolInner {
     /// Generation (24 bits), track count (20 bits) and the next track to claim (20 bits): one
     /// word, so a claim never mixes up two blocks.
-    job: std::sync::atomic::AtomicU64,
+    job: AtomicU64,
     /// Workers between "may claim" and "done with this block's claims".
-    busy: std::sync::atomic::AtomicUsize,
-    quit: std::sync::atomic::AtomicBool,
+    busy: AtomicUsize,
+    quit: AtomicBool,
     ctx: std::cell::UnsafeCell<BlockCtx>,
     /// Tracks the workers rendered (the tests look).
-    by_workers: std::sync::atomic::AtomicUsize,
-    /// Blocks that went out late or silent because of the workers (a dropout; ISSUES #807).
-    late: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    by_workers: AtomicUsize,
+    /// Blocks that went out silent because of the workers (a dropout; ISSUES #807, #821).
+    late: AtomicUsize,
     /// Per track (by its index in the mix): its render failed (a panic), so it plays silent and
     /// is not tried again until the next `sync` (a track failing every block ran the panic
     /// machinery each time; ISSUES #820, #833). Tracks past the list are tried each block.
-    failed: Box<[std::sync::atomic::AtomicBool]>,
+    failed: Box<[AtomicBool]>,
     /// Tracks that failed, not yet told: the interface says so (never the audio thread).
-    new_failures: std::sync::atomic::AtomicUsize,
+    new_failures: AtomicUsize,
     /// For tests: each worker holds every track it claimed this long first (a worker put aside
-    /// mid-track by the system), and the next track a worker renders fails (a panic).
+    /// mid-track by the system).
     #[cfg(test)]
-    hold_ms: std::sync::atomic::AtomicU64,
+    hold_ms: AtomicU64,
+    /// For tests: the next track a worker renders fails (a panic).
     #[cfg(test)]
-    fail_next: std::sync::atomic::AtomicBool,
+    fail_next: AtomicBool,
     /// For tests: the next claim a worker makes panics outside the track's guard (the worker
     /// ends).
     #[cfg(test)]
-    fail_outside: std::sync::atomic::AtomicBool,
+    fail_outside: AtomicBool,
     /// For tests: the track (its mix index + 1; 0 none) that fails each time it renders, and how
     /// often its render was tried.
     #[cfg(test)]
-    fail_track: std::sync::atomic::AtomicUsize,
+    fail_track: AtomicUsize,
     #[cfg(test)]
-    tries: std::sync::atomic::AtomicUsize,
+    tries: AtomicUsize,
+    /// For tests: workers rendering a track this moment (see `ChainCache::note_touch`).
+    #[cfg(test)]
+    rendering: AtomicUsize,
 }
 
 /// A worker counted in `busy` until it leaves its block's claims, however it leaves: a panic
 /// that skipped the decrement left the audio callback waiting for ever (ISSUES #820).
-struct BusyGuard<'a>(&'a std::sync::atomic::AtomicUsize);
+struct BusyGuard<'a>(&'a AtomicUsize);
 
 impl Drop for BusyGuard<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.fetch_sub(1, SeqCst);
     }
 }
 
 /// For tests: each new pool worker waits this long before it makes its buffers (ISSUES #822).
 #[cfg(test)]
-pub static WORKER_START_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static WORKER_START_DELAY_MS: AtomicU64 = AtomicU64::new(0);
 
 // SAFETY: `ctx` is written only by the audio thread before it publishes a generation in `job`,
 // and only once `busy` is 0; a worker reads it only after claiming a track of that generation.
@@ -3370,7 +3441,7 @@ unsafe impl Send for PoolInner {}
 /// the interface thread: a 64-track session with effects took four times its time on one thread
 /// (ISSUES #799). Per block nothing is allocated and no thread started: the audio thread
 /// publishes the block, wakes the workers, claims tracks with them, and waits only for tracks
-/// a worker already claimed.
+/// a worker already claimed, until the block's deadline (ISSUES #821).
 pub(crate) struct LivePool {
     inner: Arc<PoolInner>,
     workers: Vec<std::thread::Thread>,
@@ -3379,7 +3450,7 @@ pub(crate) struct LivePool {
 impl LivePool {
     pub const MAX_WORKERS: usize = 15;
     /// How long the interface waits for late workers before it gives up for now (ISSUES #832).
-    pub const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+    pub const SETTLE_LIMIT: Duration = Duration::from_secs(1);
     /// Tracks whose failure is remembered (see `PoolInner::failed`).
     const FAILED_SLOTS: usize = 1024;
 
@@ -3389,24 +3460,27 @@ impl LivePool {
             return None;
         }
         let inner = Arc::new(PoolInner {
-            job: std::sync::atomic::AtomicU64::new(0),
-            busy: std::sync::atomic::AtomicUsize::new(0),
-            quit: std::sync::atomic::AtomicBool::new(false),
+            job: AtomicU64::new(0),
+            busy: AtomicUsize::new(0),
+            quit: AtomicBool::new(false),
             ctx: std::cell::UnsafeCell::new(BlockCtx::EMPTY),
-            by_workers: std::sync::atomic::AtomicUsize::new(0),
-            late: std::sync::atomic::AtomicUsize::new(0),
-            failed: (0..LivePool::FAILED_SLOTS).map(|_| std::sync::atomic::AtomicBool::new(false)).collect(),
-            new_failures: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
-            hold_ms: std::sync::atomic::AtomicU64::new(0),
+            by_workers: AtomicUsize::new(0),
+            late: AtomicUsize::new(0),
+            failed: (0..LivePool::FAILED_SLOTS).map(|_| AtomicBool::new(false)).collect(),
+            new_failures: AtomicUsize::new(0),
             #[cfg(test)]
-            fail_next: std::sync::atomic::AtomicBool::new(false),
+            hold_ms: AtomicU64::new(0),
             #[cfg(test)]
-            fail_outside: std::sync::atomic::AtomicBool::new(false),
+            fail_next: AtomicBool::new(false),
             #[cfg(test)]
-            fail_track: std::sync::atomic::AtomicUsize::new(0),
+            fail_outside: AtomicBool::new(false),
             #[cfg(test)]
-            tries: std::sync::atomic::AtomicUsize::new(0),
+            fail_track: AtomicUsize::new(0),
+            #[cfg(test)]
+            tries: AtomicUsize::new(0),
+            #[cfg(test)]
+            rendering: AtomicUsize::new(0),
         });
         quiet_worker_panics();
         let mut threads = Vec::new();
@@ -3430,7 +3504,6 @@ impl LivePool {
     /// Claim the next track of generation `g`: its index, or None when none is left (or another
     /// block began).
     fn claim(inner: &PoolInner, g: u64) -> Option<usize> {
-        use std::sync::atomic::Ordering::SeqCst;
         loop {
             let v = inner.job.load(SeqCst);
             let (era, count, next) = LivePool::unpack(v);
@@ -3444,14 +3517,13 @@ impl LivePool {
     }
 
     fn work(inner: &PoolInner) {
-        use std::sync::atomic::Ordering::SeqCst;
         crate::engine::flush_denormals_to_zero();
         let priority = raise_priority();
         #[cfg(test)]
         {
             let ms = WORKER_START_DELAY_MS.load(SeqCst);
             if ms > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(ms));
+                std::thread::sleep(Duration::from_millis(ms));
             }
         }
         // its buffers made before it claims anything, not in the middle of playback; from then
@@ -3460,7 +3532,7 @@ impl LivePool {
         let mut clips = std::collections::HashMap::new();
         let mut seen = 0u64;
         let mut idle = 0u32;
-        let mut rested = std::time::Instant::now();
+        let mut rest = Rest::new(Instant::now());
         // made last, so it goes first as the worker ends, also when it fails: what it frees from
         // then on (its buffers) is no audio work (a dropped pool's frees showed up in another's
         // count; ISSUES #824, #833)
@@ -3477,8 +3549,8 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
-                    std::thread::park_timeout(std::time::Duration::from_millis(50));
-                    rested = std::time::Instant::now();
+                    std::thread::park_timeout(Duration::from_millis(50));
+                    rest.slept(Instant::now());
                 }
                 continue;
             }
@@ -3495,16 +3567,24 @@ impl LivePool {
                     if inner.fail_outside.swap(false, SeqCst) {
                         panic!("a test's failing worker");
                     }
+                    inner.rendering.fetch_add(1, SeqCst);
                     let ms = inner.hold_ms.load(SeqCst);
                     if ms > 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                        std::thread::sleep(Duration::from_millis(ms));
                     }
                 }
                 LivePool::render_guarded(inner, &ctx, k, &mut scratch, &mut clips);
+                #[cfg(test)]
+                inner.rendering.fetch_sub(1, SeqCst);
+                #[cfg(test)]
                 inner.by_workers.fetch_add(1, SeqCst);
+                // under rtkit's limit: a real sleep now and then, also inside a long block
+                if priority.limited && rest.due(Instant::now()) {
+                    std::thread::sleep(Rest::FOR);
+                    rest.slept(Instant::now());
+                }
             }
             drop(busy);
-            priority.rest_if_due(&mut rested);
             seen = g;
         }
     }
@@ -3514,7 +3594,6 @@ impl LivePool {
     /// interface to tell, and the block goes on (a panic on a worker left the callback waiting
     /// for ever; ISSUES #820, #833).
     fn render_guarded(inner: &PoolInner, ctx: &BlockCtx, k: usize, scratch: &mut Scratch, clips: &mut std::collections::HashMap<u64, (Vec<EffectSlot>, Chain)>) {
-        use std::sync::atomic::Ordering::SeqCst;
         // SAFETY: the caller claimed track `k` of the block `ctx` describes (see `PoolInner`)
         let ti = unsafe { ctx.track_of(k) };
         let failed = ti.and_then(|t| inner.failed.get(t));
@@ -3547,8 +3626,7 @@ impl LivePool {
     /// Render the block's pooled tracks (`ctx.tracks`) with the workers. True when every one is
     /// done; false when `deadline` passed with workers still rendering: the caller then leaves
     /// the block's lists alone until they finish (see `ChainCache::pending`; ISSUES #821).
-    fn render(&self, ctx: BlockCtx, scratch: &mut Scratch, deadline: std::time::Instant) -> bool {
-        use std::sync::atomic::Ordering::SeqCst;
+    fn render(&self, ctx: BlockCtx, scratch: &mut Scratch, deadline: Instant) -> bool {
         let count = ctx.tracks.1.min(0xF_FFFF);
         // SAFETY: no worker reads `ctx` now: the last block ended with `busy` at 0 (the caller
         // checks it after a late block), and a worker reads it only after claiming a track of
@@ -3571,7 +3649,7 @@ impl LivePool {
         // longer than the deadline (ISSUES #821)
         let mut spins = 0u32;
         while self.inner.busy.load(SeqCst) != 0 {
-            if std::time::Instant::now() >= deadline {
+            if Instant::now() >= deadline {
                 self.count_late();
                 return false;
             }
@@ -3587,85 +3665,92 @@ impl LivePool {
 
     /// Whether a worker is still rendering.
     pub fn busy(&self) -> bool {
-        self.inner.busy.load(std::sync::atomic::Ordering::SeqCst) != 0
+        self.inner.busy.load(SeqCst) != 0
     }
 
     /// Wait until no worker is rendering (interface thread), for `SETTLE_LIMIT` at most: false
     /// when one still is (a worker that never returns froze the interface; ISSUES #832).
     pub fn settle(&self) -> bool {
-        let until = std::time::Instant::now() + LivePool::SETTLE_LIMIT;
+        let until = Instant::now() + LivePool::SETTLE_LIMIT;
         while self.busy() {
-            if std::time::Instant::now() >= until {
+            if Instant::now() >= until {
                 return false;
             }
-            std::thread::sleep(std::time::Duration::from_micros(200));
+            std::thread::sleep(Duration::from_micros(200));
         }
         true
     }
 
     /// Tracks whose render failed since the last look (taken: the count starts again).
     pub fn take_failed(&self) -> usize {
-        self.inner.new_failures.swap(0, std::sync::atomic::Ordering::SeqCst)
+        self.inner.new_failures.swap(0, SeqCst)
     }
 
     /// Every failed track is tried again (a new mix; no worker is rendering).
     fn clear_failed(&self) {
         for f in self.inner.failed.iter() {
-            f.store(false, std::sync::atomic::Ordering::SeqCst);
+            f.store(false, SeqCst);
         }
     }
 
     /// For tests: track `ti` (its mix index) fails each time it renders; None: none does.
     #[cfg(test)]
     pub fn fail_track(&self, ti: Option<usize>) {
-        self.inner.fail_track.store(ti.map_or(0, |t| t + 1), std::sync::atomic::Ordering::SeqCst);
+        self.inner.fail_track.store(ti.map_or(0, |t| t + 1), SeqCst);
+    }
+
+    /// For tests: whether a worker is rendering a track this moment.
+    #[cfg(test)]
+    pub fn rendering(&self) -> bool {
+        self.inner.rendering.load(SeqCst) != 0
     }
 
     /// For tests: how often the failing track's render was tried.
     #[cfg(test)]
     pub fn failing_tries(&self) -> usize {
-        self.inner.tries.load(std::sync::atomic::Ordering::SeqCst)
+        self.inner.tries.load(SeqCst)
     }
 
-    /// One more block late or silent because of the workers.
-    pub fn count_late(&self) {
-        self.inner.late.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    /// One more block silent because of the workers.
+    fn count_late(&self) {
+        self.inner.late.fetch_add(1, SeqCst);
     }
 
     /// For tests: the next claim a worker makes panics outside the track's guard.
     #[cfg(test)]
     pub fn fail_next_worker(&self) {
-        self.inner.fail_outside.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.fail_outside.store(true, SeqCst);
     }
 
     /// For tests: the next track a worker renders fails (a panic).
     #[cfg(test)]
     pub fn fail_next_track(&self) {
-        self.inner.fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.fail_next.store(true, SeqCst);
     }
 
-    /// Blocks whose wait for the workers outlasted the block (taken: the count starts again).
+    /// Blocks that went out silent because of the workers (see `PoolInner::late`; taken: the
+    /// count starts again).
     pub fn take_late(&self) -> usize {
-        self.inner.late.swap(0, std::sync::atomic::Ordering::SeqCst)
+        self.inner.late.swap(0, SeqCst)
     }
 
     /// For tests: every worker holds each track it claims `ms` milliseconds first.
     #[cfg(test)]
     pub fn hold_workers(&self, ms: u64) {
-        self.inner.hold_ms.store(ms, std::sync::atomic::Ordering::SeqCst);
+        self.inner.hold_ms.store(ms, SeqCst);
     }
 
     /// Tracks the workers rendered so far (the tests look).
     #[cfg(test)]
     pub fn by_workers(&self) -> usize {
-        self.inner.by_workers.load(std::sync::atomic::Ordering::SeqCst)
+        self.inner.by_workers.load(SeqCst)
     }
 }
 
 impl Drop for LivePool {
     fn drop(&mut self) {
         // its owner waited for a late worker first (`ChainCache`'s `Drop`; ISSUES #821, #832)
-        self.inner.quit.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.quit.store(true, SeqCst);
         for w in &self.workers {
             w.unpark();
         }
@@ -3681,23 +3766,30 @@ pub(crate) fn quiet_worker_panics() {
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if !crate::alloc_count::is_audio_worker() {
+                #[cfg(test)]
+                PASSED_ON.fetch_add(1, SeqCst);
                 before(info);
             } else {
                 #[cfg(test)]
-                QUIET_PANICS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                QUIET_PANICS.fetch_add(1, SeqCst);
             }
         }));
     });
 }
 
+/// For tests: panics elsewhere, passed on to the hook that was there before (see
+/// `quiet_worker_panics`).
+#[cfg(test)]
+pub static PASSED_ON: AtomicUsize = AtomicUsize::new(0);
+
 /// For tests: panics on audio workers that printed nothing (see `quiet_worker_panics`).
 #[cfg(test)]
-pub static QUIET_PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static QUIET_PANICS: AtomicUsize = AtomicUsize::new(0);
 
 /// For tests: caches dropped while their workers were still rendering, whose chains and lists
 /// were left (not freed) under them (see `ChainCache`'s `Drop`).
 #[cfg(test)]
-pub static CACHES_LEFT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static CACHES_LEFT: AtomicUsize = AtomicUsize::new(0);
 
 impl Drop for ChainCache {
     fn drop(&mut self) {
@@ -3710,7 +3802,7 @@ impl Drop for ChainCache {
             std::mem::forget(std::mem::take(&mut self.rs));
             std::mem::forget(self.held_mix.take());
             #[cfg(test)]
-            CACHES_LEFT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            CACHES_LEFT.fetch_add(1, SeqCst);
             return;
         }
         self.note_touch();
@@ -3720,35 +3812,47 @@ impl Drop for ChainCache {
 /// What a pool worker keeps of its raised priority for the thread's life (see `raise_priority`).
 #[derive(Default)]
 struct Priority {
-    /// Linux: the real-time class granted through rtkit (ISSUES #831), kept while the worker runs.
+    /// Linux: the real-time class granted through rtkit (ISSUES #831, #837), kept while the
+    /// worker runs.
     #[cfg(all(target_os = "linux", not(test)))]
-    _granted: Option<audio_thread_priority::RtPriorityHandle>,
-    /// rtkit grants it only with a limit on the time a real-time thread runs without sleeping
-    /// (the system ends the program past it): the worker sleeps briefly now and then.
+    _granted: Option<crate::rtkit::Granted>,
+    /// rtkit grants it only with a limit on the time a real-time thread runs without sleeping:
+    /// the worker sleeps briefly now and then (`Rest`).
     limited: bool,
 }
 
-impl Priority {
-    /// The longest a worker under rtkit's limit runs without a sleep (the limit asked for is 100
-    /// ms; between blocks a worker parks, but under a steady load it may go on from block to
-    /// block without).
-    const REST_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+/// When a worker under rtkit's limit sleeps (ISSUES #837): after a track, once `EVERY` has
+/// passed since it last slept (parked between blocks or rested), it sleeps `FOR`, a real sleep,
+/// which starts the system's count again. Checked after every track, so a long block can't run
+/// past the limit either (the limit's soft half is rtkit's maximum, 200 ms by default, halved).
+pub(crate) struct Rest {
+    since: Instant,
+}
 
-    /// After a block: a sleep of a microsecond when the worker has gone `REST_EVERY` without one
-    /// (`rested`: when it last slept), which starts rtkit's count again.
-    fn rest_if_due(&self, rested: &mut std::time::Instant) {
-        if self.limited && rested.elapsed() >= Priority::REST_EVERY {
-            std::thread::sleep(std::time::Duration::from_micros(1));
-            *rested = std::time::Instant::now();
-        }
+impl Rest {
+    pub(crate) const EVERY: Duration = Duration::from_millis(40);
+    const FOR: Duration = Duration::from_micros(100);
+
+    pub(crate) fn new(now: Instant) -> Rest {
+        Rest { since: now }
+    }
+
+    /// After a track, at `now`: whether to sleep now.
+    pub(crate) fn due(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= Rest::EVERY
+    }
+
+    /// The worker slept (rested or parked) until `now`.
+    pub(crate) fn slept(&mut self, now: Instant) {
+        self.since = now;
     }
 }
 
 /// The live pool's workers run at the audio thread's urgency where the system allows: a worker
 /// put aside mid-track holds the block up. Windows: time-critical; Linux: the real-time FIFO
 /// class at a low priority when the system lets this user have it (an audio group), else through
-/// rtkit, the desktop's real-time broker (ISSUES #831), else unchanged; macOS: the
-/// user-interactive class (ISSUES #807: Windows only before).
+/// rtkit, the desktop's real-time broker (`crate::rtkit`; ISSUES #831, #837), else unchanged;
+/// macOS: the user-interactive class (ISSUES #807: Windows only before).
 fn raise_priority() -> Priority {
     #[allow(unused_mut)] // set on Linux only
     let mut priority = Priority::default();
@@ -3771,12 +3875,11 @@ fn raise_priority() -> Priority {
                 libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO, &p) == 0
             }
         };
-        // refused (a desktop user's usual case): ask rtkit over D-Bus. Its limit on running
-        // without a sleep is set from a "buffer" of 4800 frames at 48 kHz: 100 ms. Not in the
-        // tests, which reach no D-Bus
+        // refused (a desktop user's usual case): ask rtkit over D-Bus. Not in the tests, which
+        // reach no D-Bus
         #[cfg(not(test))]
-        if !set && let Ok(h) = audio_thread_priority::promote_current_thread_to_real_time(4800, 48000) {
-            priority._granted = Some(h);
+        if !set && let Some(g) = crate::rtkit::make_realtime() {
+            priority._granted = Some(g);
             priority.limited = true;
         }
         #[cfg(test)]
@@ -3801,6 +3904,12 @@ fn raise_priority() -> Priority {
 const POOL_FRAMES: usize = 8192;
 
 impl Scratch {
+    /// These buffers lent out (an empty set left in their place) for a render with `live` and
+    /// `wrap` (see the fields); put back by assignment after. Nothing allocated.
+    fn lent(&mut self, live: bool, wrap: Option<(f64, f64)>) -> Scratch {
+        Scratch { live, wrap, ..std::mem::take(self) }
+    }
+
     /// Scratch with room for blocks of `frames` (a clip's two channels and a rack's dry two),
     /// made beforehand: a pool worker's grew on its first tracks, in the middle of playback
     /// (ISSUES #806).

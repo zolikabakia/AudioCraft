@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "0.38.4"
+version = "0.38.5"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -76,9 +76,10 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-# real-time priority for the track workers through rtkit (D-Bus), for desktop users without
-# the rights to ask for it themselves (ISSUES #831)
-audio_thread_priority = "0.38"
+# real-time priority for the track workers through rtkit, over D-Bus in pure Rust (the zbus that
+# accesskit already brings, with its blocking calls), for desktop users without the rights to ask
+# for it themselves (ISSUES #831, #837)
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 # the same winit eframe uses: Linux opens through X11 (XWayland) so dropped files arrive
 winit = "0.30"
 

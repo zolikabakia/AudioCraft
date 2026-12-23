@@ -478,7 +478,11 @@ impl eframe::App for App {
         let keys = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
         let pointer = ctx.input(|i| i.pointer.any_down());
         let waiting = self.extra.rack_typed;
-        let left_field = waiting.is_some_and(|f| Some(f) != focused || !typing);
+        // a press outside the field (a graph handle, which takes no focus) ends the wait too: a
+        // key in a field made every later graph drag wait for the field to lose focus (#842)
+        let press = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.press_origin() } else { None });
+        let pressed_elsewhere = press.is_some_and(|p| waiting.and_then(|w| ctx.read_response(w)).is_none_or(|r| !r.rect.contains(p)));
+        let left_field = waiting.is_some_and(|f| Some(f) != focused || !typing || pressed_elsewhere);
         let mut next = None;
         if self.mode == Mode::Waveform
             && let Some(f) = self.cur_mut()

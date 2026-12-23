@@ -7,11 +7,10 @@ Zig (python -m pip install --user ziglang) and cargo-zigbuild (cargo install car
 
 How it works: Zig links against glibc 2.28, so the program runs on Linux distributions from
 2018 on (Ubuntu 20.04+, Debian 10+, Fedora 29+). The window system (X11 / Wayland / OpenGL) is
-loaded when the program starts. Only the ALSA sound library and the D-Bus library (the track
-workers ask rtkit for real-time priority through it) are linked directly. For that link step
-this script builds stand-ins (libasound.so, libdbus-1.so) that have the same function names and
-the same library names (libasound.so.2, libdbus-1.so.3). They are never shipped: on Linux the
-real libraries (installed on every desktop distribution) are loaded instead.
+loaded when the program starts. Only the ALSA sound library is linked directly. For that link
+step this script builds a stand-in libasound.so that has the same function names and the same
+library name (libasound.so.2). It is never shipped: on Linux the real ALSA library (installed on
+every desktop distribution) is loaded instead.
 
 The result goes to target/dist/linux/: the program, its icon and desktop entry, README, licence and a
 .tar.gz with all of them.
@@ -30,7 +29,6 @@ TARGET = "x86_64-unknown-linux-gnu"
 GLIBC = "2.28"
 WORK = os.path.join(APP, "..", "AudioCraft-build", "linux")
 STUB = os.path.join(WORK, "alsa-stub")
-DBUS_STUB = os.path.join(WORK, "dbus-stub")
 DIST = os.path.join(APP, "target", "dist", "linux")
 NAME = "audiocraft-linux-x86_64"
 
@@ -54,28 +52,16 @@ def alsa_functions():
     return sorted(names)
 
 
-def dbus_functions():
-    """Every C function the Rust D-Bus bindings may call (the vendored libdbus-sys)."""
-    found = sorted(glob.glob(os.path.join(APP, "vendor", "crates", "libdbus-sys*", "src", "lib.rs")))
-    if not found:
-        sys.exit("vendor/crates/libdbus-sys is missing: the vendored crates are incomplete")
-    names = set()
-    for path in found:
-        names.update(re.findall(r"pub fn (dbus_\w+)\s*\(", open(path, encoding="utf-8").read()))
-    return sorted(names)
-
-
-def build_stub(folder, lib, soname, functions):
-    """A link-time stand-in `folder/lib.so` named `soname`, with `functions` doing nothing."""
-    os.makedirs(folder, exist_ok=True)
-    c = os.path.join(folder, lib + "_stub.c")
+def build_stub():
+    os.makedirs(STUB, exist_ok=True)
+    c = os.path.join(STUB, "asound_stub.c")
     with open(c, "w", encoding="utf-8") as f:
-        f.write(f"/* link-time stand-in for {soname}; never shipped */\n")
-        for n in functions:
+        f.write("/* link-time stand-in for libasound.so.2; never shipped */\n")
+        for n in alsa_functions():
             f.write(f"void {n}(void) {{}}\n")
     run([sys.executable, "-m", "ziglang", "cc", "-target", f"x86_64-linux-gnu.{GLIBC}",
-         "-shared", "-fPIC", f"-Wl,-soname,{soname}",
-         "-o", os.path.join(folder, lib + ".so"), c])
+         "-shared", "-fPIC", "-Wl,-soname,libasound.so.2",
+         "-o", os.path.join(STUB, "libasound.so"), c])
 
 
 def needed_libraries(path):
@@ -102,21 +88,17 @@ def needed_libraries(path):
 
 
 def main():
-    build_stub(STUB, "libasound", "libasound.so.2", alsa_functions())
-    build_stub(DBUS_STUB, "libdbus-1", "libdbus-1.so.3", dbus_functions())
+    build_stub()
     env = dict(os.environ)
     # cargo-zigbuild looks for `zig` on PATH or `python3 -m ziglang`; point it at the pip copy
     if "CARGO_ZIGBUILD_ZIG_PATH" not in env and not shutil.which("zig"):
         import ziglang
         exe = "zig.exe" if os.name == "nt" else "zig"
         env["CARGO_ZIGBUILD_ZIG_PATH"] = os.path.join(os.path.dirname(ziglang.__file__), exe)
-    # alsa-sys and libdbus-sys declare `links = "alsa"` and `links = "dbus"`: these settings
-    # stand in for their pkg-config searches
+    # alsa-sys declares `links = "alsa"`: these settings stand in for its pkg-config search
     cfg = [
         "--config", f'target.{TARGET}.alsa.rustc-link-lib=["asound"]',
         "--config", f'target.{TARGET}.alsa.rustc-link-search=["{STUB.replace(os.sep, "/")}"]',
-        "--config", f'target.{TARGET}.dbus.rustc-link-lib=["dbus-1"]',
-        "--config", f'target.{TARGET}.dbus.rustc-link-search=["{DBUS_STUB.replace(os.sep, "/")}"]',
     ]
     run(["cargo", "zigbuild", "--release", "--locked", "--offline", "--target", f"{TARGET}.{GLIBC}",
          "--target-dir", WORK] + cfg, cwd=APP, env=env)
@@ -124,7 +106,7 @@ def main():
     exe = os.path.join(out, "audiocraft")
     libs = needed_libraries(exe)
     print("needs:", ", ".join(libs))
-    allowed = {"libasound.so.2", "libdbus-1.so.3", "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0",
+    allowed = {"libasound.so.2", "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0",
                "libgcc_s.so.1", "librt.so.1", "ld-linux-x86-64.so.2"}
     extra = [l for l in libs if l not in allowed]
     if extra:

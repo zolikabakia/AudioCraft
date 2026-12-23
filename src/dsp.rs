@@ -4481,6 +4481,7 @@ enum BuildJob {
 enum Dropped {
     Proc(#[allow(dead_code)] Box<dyn Processor>),
     Effect(#[allow(dead_code)] Effect),
+    Mix(#[allow(dead_code)] std::sync::Arc<crate::session::Mix>),
 }
 
 /// Room in the dropper's queue: frees went into the build queue, which a session of 64 tracks
@@ -4708,6 +4709,17 @@ pub fn drop_later(p: Box<dyn Processor>) {
     }
 }
 
+/// Hand a mix over to be let go off the audio thread, by the dropper (its last owner may be this
+/// one: a whole session's audio freed in a callback; ISSUES #841). Let go here if the builder is
+/// not running or the dropper's queue is full.
+pub fn drop_mix_later(m: std::sync::Arc<crate::session::Mix>) {
+    if let Some(b) = effect_builder()
+        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Mix(m))
+    {
+        drop(j);
+    }
+}
+
 /// For tests: this thread's builder waits (`on`) or goes on, so its queue can be filled.
 #[cfg(test)]
 pub fn hold_builder(on: bool) {
@@ -4896,20 +4908,9 @@ impl Chain {
                 .iter()
                 .map(|s| (s.effect.make(rate), s.mix.clamp(0.0, 1.0)))
                 .collect(),
-            dry: vec![],
-            dry_delay: vec![],
             slots: en,
             rate,
-            auto_last: vec![],
-            auto_key: 0,
-            rack_dry: vec![],
-            rack_dry_lat: 0,
-            rack_dry_stale: false,
-            spares: vec![],
-            asked: vec![],
-            asked_at: vec![],
-            replaced: vec![],
-            reserves: vec![],
+            ..Chain::default()
         }
     }
 
@@ -7190,20 +7191,8 @@ mod denormal_tests {
         let slot = EffectSlot { mix: 0.5, ..EffectSlot::new(Effect::Amplify { gain_db: 0.0 }) };
         let mut c = Chain {
             procs: vec![(Box::new(Latent { lat: 64, line: Default::default() }), 0.5)],
-            dry: vec![],
-            dry_delay: vec![],
             slots: vec![slot.clone()],
-            rate: 48000.0,
-            auto_last: vec![],
-            auto_key: 0,
-            rack_dry: vec![],
-            rack_dry_lat: 0,
-            rack_dry_stale: false,
-            spares: vec![],
-            asked: vec![],
-            asked_at: vec![],
-            replaced: vec![],
-            reserves: vec![],
+            ..Chain::default()
         };
         let mut b = vec![(0..256).map(|i| (i as f32 * 0.1).sin()).collect::<Vec<f32>>()];
         c.process(&mut b);

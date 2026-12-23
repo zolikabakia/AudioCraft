@@ -51,6 +51,8 @@ mod probe;
 mod procs;
 mod rack;
 mod relink;
+#[cfg(all(target_os = "linux", not(test)))]
+mod rtkit;
 mod session;
 mod sessions;
 mod sesx;

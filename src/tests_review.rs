@@ -148,7 +148,7 @@ fn item94_sesx_keeps_master_rack_track_eq_and_metronome() {
     let d = temp("sesxmaster");
     let p = d.join("s.sesx");
     let mut s = crate::session::Session::new("S", 48000, 1);
-    let reverb = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Studio Reverb").expect("a reverb");
+    let reverb = crate::tests_app::effect_named("Studio Reverb");
     s.master.rack = vec![crate::dsp::EffectSlot::new(reverb)];
     s.master.mute = true;
     s.tracks[0].eq_on = true;
@@ -225,7 +225,7 @@ fn item34_effect_settings_from_outside_are_safe() {
     p.process(&mut buf);
     assert!(t.elapsed() < std::time::Duration::from_secs(2), "quick, not 4e9 filters");
     // item 120: automation never widens the range to take a wild value in
-    let mut d = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("a delay");
+    let mut d = crate::tests_app::effect_named("Delay");
     assert!(d.set_auto_param("time_ms", 1e12));
     let v = serde_json::to_value(&d).unwrap();
     let ms = v.as_object().unwrap().values().next().unwrap()["time_ms"].as_f64().unwrap();
@@ -1580,7 +1580,7 @@ fn item59_device_notes_are_kept_per_side() {
 #[test]
 fn item25_preroll_is_spread_over_blocks() {
     use crate::dsp::EffectSlot;
-    use crate::engine::{Shared, Source};
+    use crate::engine::Shared;
     let rate = 48000u32;
     let mut s = crate::session::Session::new("t", rate, 1);
     let latent = pitch_correction();
@@ -1597,11 +1597,7 @@ fn item25_preroll_is_spread_over_blocks() {
     assert!(cache.primed, "an offline render feeds it all at once");
     // the engine: silent blocks at the start, then playback moves on
     let mut sh = Shared::new();
-    sh.out_rate = rate;
-    sh.source = Source::Mix(std::sync::Arc::new(mix));
-    sh.sync_mix_chains();
-    sh.end = 10.0;
-    sh.playing = true;
+    play_mix(&mut sh, mix, rate, 10.0);
     sh.render(256);
     assert_eq!(sh.pos, 0.0, "the position waits for the pre-roll");
     for _ in 0..lead / 256 + 2 {
@@ -1766,17 +1762,13 @@ fn item303_a_short_hold_still_renders_the_block() {
 #[test]
 fn item302_a_take_made_during_the_preroll_lands_in_time() {
     use crate::dsp::EffectSlot;
-    use crate::engine::{Shared, Source};
+    use crate::engine::Shared;
     let mut s = crate::session::Session::new("t", 48000, 1);
     let latent = pitch_correction();
     s.tracks[0].rack.push(EffectSlot::new(latent));
     let mix = s.snapshot(&|_| None);
     let mut sh = Shared::new();
-    sh.out_rate = 48000;
-    sh.source = Source::Mix(std::sync::Arc::new(mix));
-    sh.sync_mix_chains();
-    sh.end = 10.0;
-    sh.playing = true;
+    play_mix(&mut sh, mix, 48000, 10.0);
     sh.recording = true;
     sh.render(256);
     sh.render(256);
@@ -2312,7 +2304,6 @@ fn issue364_only_meter_windows_look_up_the_playing_instance() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let id = b4_file_with_rack(&mut h);
     let t = crate::rack::RackTarget::File(id);
-    let find = |n: &str| Effect::all_defaults().into_iter().find(|e| e.name() == n).expect(n);
     let looks = |h: &mut crate::tests_app::Harness, e: Effect| {
         h.app.file_mut(id).unwrap().rack = vec![crate::dsp::EffectSlot::new(e)];
         h.app.rack_window = Some((t, 0));
@@ -2321,8 +2312,8 @@ fn issue364_only_meter_windows_look_up_the_playing_instance() {
         h.frames(5);
         crate::plugdock::LIVE_LOOKUPS.with(|c| c.get()) - before
     };
-    assert_eq!(looks(&mut h, find("Convolution Reverb")), 0, "a reverb's window looks up nothing");
-    assert!(looks(&mut h, find("Loudness Meter")) >= 5, "a meter's window looks up its instance each frame");
+    assert_eq!(looks(&mut h, crate::tests_app::effect_named("Convolution Reverb")), 0, "a reverb's window looks up nothing");
+    assert!(looks(&mut h, crate::tests_app::effect_named("Loudness Meter")) >= 5, "a meter's window looks up its instance each frame");
 }
 
 /// ISSUES #557: another file whose audio sits at the very same address (here the same buffer, as a
@@ -3580,7 +3571,7 @@ fn item38_effects_allocate_nothing_while_playing() {
 #[test]
 fn item24_the_multitrack_render_allocates_nothing() {
     use crate::dsp::{Effect, EffectSlot};
-    use crate::engine::{Shared, Source};
+    use crate::engine::Shared;
     let rate = 48000u32;
     let tone = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 8.0, 220.0, crate::dsp::Wave::Sine, -18.0));
     let mut s = crate::session::Session::new("t", rate, 3);
@@ -3595,11 +3586,7 @@ fn item24_the_multitrack_render_allocates_nothing() {
     s.tracks[0].send.on = true;
     let mix = s.snapshot(&|_| Some(tone.clone()));
     let mut sh = Shared::new();
-    sh.out_rate = rate;
-    sh.source = Source::Mix(std::sync::Arc::new(mix));
-    sh.sync_mix_chains();
-    sh.end = 8.0;
-    sh.playing = true;
+    play_mix(&mut sh, mix, rate, 8.0);
     // warm up: a second
     for _ in 0..94 {
         sh.render(512);
@@ -3716,9 +3703,7 @@ fn item2_a_long_hold_is_given_up_on_in_time() {
         drop(g);
     });
     rx.recv().unwrap();
-    let start = std::time::Instant::now();
-    let got = crate::engine::lock_within(&shared, limit).is_some();
-    let took = start.elapsed();
+    let (got, took) = timed(|| crate::engine::lock_within(&shared, limit).is_some());
     let _ = done_tx.send(());
     t.join().unwrap();
     assert!(!got, "the lock was not free");
@@ -4268,7 +4253,7 @@ fn effect_windows_have_no_overlapping_text() {
     }
     // the Parametric EQ with its high-pass and low-pass on: at their default places they sit
     // on the L and H handles, whose names theirs ran into
-    let mut eq = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Parametric Equalizer").expect("the EQ");
+    let mut eq = crate::tests_app::effect_named("Parametric Equalizer");
     if let crate::dsp::Effect::ParametricEq { bands, .. } = &mut eq {
         if bands.is_empty() {
             *bands = crate::equi::standard_bands();
@@ -4634,7 +4619,7 @@ fn issue738_trim_drags_keep_edits_made_during_them() {
 /// > Video opens) leaves Preferences open with its changes.
 #[test]
 fn issue731_an_escape_for_another_window_keeps_preferences() {
-    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.open_prefs("General");
     h.frames(3);
@@ -4715,7 +4700,7 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
     h.frames(2);
     // Cancel (Escape, Preferences on top): Preferences' own edit goes, the width stays
     h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
-    let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![esc]);
     h.frames(2);
     assert!(h.app.prefs_edit.is_none(), "Escape cancelled Preferences");
@@ -4729,7 +4714,7 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
 /// Preferences stays open with its edit.
 #[test]
 fn issue742_an_escape_with_focus_left_in_preferences_keeps_it() {
-    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.open_prefs("General");
     h.frames(3);
@@ -5007,7 +4992,7 @@ fn issue734_preferences_keep_the_mcp_token() {
 #[test]
 fn issue729_the_preset_list_holds_only_the_effects_own() {
     use crate::dsp::Effect;
-    let native = Effect::all_defaults().into_iter().find(|e| e.name() == "Phaser").expect("the built-in Phaser");
+    let native = crate::tests_app::effect_named("Phaser");
     let craft = Effect::Plugin { id: "craft:phaser".into(), name: "Phaser".into(), params: vec![], state: None };
     let saved = vec![
         ("Phaser".to_string(), "Built-in 1".to_string(), native.clone()),
@@ -5116,7 +5101,7 @@ fn issue730_the_drag_moves_the_open_window() {
 fn issue703_a_craft_effect_has_its_own_default_and_presets() {
     use crate::dsp::Effect;
     use crate::rack::{default_of, lane_kind};
-    let native = Effect::all_defaults().into_iter().find(|e| e.name() == "Phaser").expect("the built-in Phaser");
+    let native = crate::tests_app::effect_named("Phaser");
     let craft = Effect::Plugin { id: "craft:phaser".into(), name: "Phaser".into(), params: vec![], state: None };
     assert_eq!(craft.name(), native.name(), "the same name");
     match default_of(&craft) {
@@ -5520,7 +5505,7 @@ fn issue419_a_replaced_effect_leaves_its_lanes_behind() {
     h.app.rack_set(RackTarget::Track(0), vec![EffectSlot::new(Effect::Delay { time_ms: 200.0, feedback: 0.3, mix: 0.5 })], None);
     assert_eq!(lanes(&h), 1, "the same effect keeps its lane");
     // another effect in that slot: the lane goes
-    let reverb = Effect::all_defaults().into_iter().find(|e| e.name() == "Studio Reverb").expect("a reverb");
+    let reverb = crate::tests_app::effect_named("Studio Reverb");
     h.app.rack_set(RackTarget::Track(0), vec![EffectSlot::new(reverb)], None);
     assert_eq!(lanes(&h), 0, "the Reverb takes no Delay lane");
 }
@@ -6483,7 +6468,7 @@ fn issue451_esc_in_the_search_clears_it_first() {
         *q = "dither".into();
     }
     h.frames(2);
-    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![esc()]);
     let q = h.app.prefs_edit.as_ref().map(|e| e.2.clone());
     assert_eq!(q.as_deref(), Some(""), "the window stays and the search is cleared");
@@ -6541,20 +6526,19 @@ fn issue489_flush_to_zero_is_turned_on() {
 #[test]
 fn issue528_filter_counts_never_restart_an_automated_effect() {
     use crate::dsp::Effect;
-    let find = |n: &str| Effect::all_defaults().into_iter().find(|e| e.name() == n).expect(n);
     for n in ["Notch Filter", "DeHummer", "Guitar Suite"] {
-        assert!(find(n).glides_when_automated(), "{n} glides when automated");
+        assert!(crate::tests_app::effect_named(n).glides_when_automated(), "{n} glides when automated");
     }
     let rate = 8000.0;
-    let Effect::NotchFilter { depth_db, q, .. } = find("Notch Filter") else { panic!("a Notch Filter") };
+    let Effect::NotchFilter { depth_db, q, .. } = crate::tests_app::effect_named("Notch Filter") else { panic!("a Notch Filter") };
     let notch = |f: f32| Effect::NotchFilter { freqs: vec![1000.0, f], depth_db, q };
     let mut a = notch(2000.0).make(rate);
     assert!(a.retune(notch(5000.0).make(rate).as_ref()), "a notch past the top retunes");
-    let Effect::DeHum { q, .. } = find("DeHummer") else { panic!("a DeHummer") };
+    let Effect::DeHum { q, .. } = crate::tests_app::effect_named("DeHummer") else { panic!("a DeHummer") };
     let hum = |f: f32| Effect::DeHum { freq: f, harmonics: 10, q };
     let mut a = hum(50.0).make(rate);
     assert!(a.retune(hum(400.0).make(rate).as_ref()), "harmonics past the top retune");
-    let Effect::GuitarSuite { drive, tone_hz, cab_hz, mix, .. } = find("Guitar Suite") else { panic!("a Guitar Suite") };
+    let Effect::GuitarSuite { drive, tone_hz, cab_hz, mix, .. } = crate::tests_app::effect_named("Guitar Suite") else { panic!("a Guitar Suite") };
     let guitar = |comp: f32| Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix };
     let mut a = guitar(0.5).make(48000.0);
     assert!(a.retune(guitar(0.0).make(48000.0).as_ref()), "Compression down to 0 retunes");
@@ -7344,16 +7328,13 @@ fn issue641_no_effect_allocates_on_its_first_block() {
 /// nothing on the audio thread.
 #[test]
 fn issue641_a_file_rack_is_ready_for_the_files_channels() {
-    use crate::dsp::{Effect, EffectSlot};
+    use crate::dsp::EffectSlot;
     use crate::engine::{Shared, Source};
     let mut s = Shared::new();
     s.out_rate = 48000;
     let data = std::sync::Arc::new(crate::audio::AudioData::new(48000, 6, 48000));
     s.source = Source::File(data);
-    let slots: Vec<EffectSlot> = ["Studio Reverb", "Echo", "Automatic Click Remover", "Convolution Reverb"]
-        .iter()
-        .map(|n| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *n).expect("effect")))
-        .collect();
+    let slots: Vec<EffectSlot> = crate::tests_app::named_slots(&["Studio Reverb", "Echo", "Automatic Click Remover", "Convolution Reverb"]);
     s.set_rack(&slots, 0.0, 0.0, 1.0, true);
     let mut buf = vec![vec![0.1f32; 512]; 6];
     let chain = s.rack_chain();
@@ -7855,7 +7836,7 @@ fn issue616_esc_in_another_field_keeps_preferences_open() {
     h.click(r.center());
     h.frames(2);
     assert!(h.ctx.memory(|m| m.focused()).is_some(), "a field has the keys");
-    let esc = || egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![esc()]);
     h.frames(1);
     let rate = h.app.prefs_edit.as_ref().map(|e| e.0.mcp_rate_per_min);
@@ -9544,7 +9525,7 @@ fn issue356_rack_and_diagnostics_commands_are_on_a_menu() {
         assert!(crate::tests_app::find_named(&mut h, item).is_some(), "{item} on the rack's menu");
     }
     // and the Diagnostics panel's menu, from its tab (ISSUES #737)
-    let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let esc = crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(2, vec![esc]);
     h.app.show_panel(crate::workspace::PanelId::Diagnostics);
     h.frames(3);
@@ -10263,7 +10244,7 @@ fn issue799_frees_never_wait_behind_a_full_build_queue() {
     crate::dsp::use_own_builder();
     crate::dsp::hold_builder(true);
     assert!(crate::dsp::fill_build_queue(), "the build queue fills while the builder waits");
-    let e = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("Delay");
+    let e = crate::tests_app::effect_named("Delay");
     let p = e.make(48000.0);
     let settings = Effect::all_defaults().into_iter().find(|e| e.holds_lists()).expect("an effect with lists");
     let ((), a) = crate::alloc_count::count(|| {
@@ -10426,7 +10407,7 @@ fn issue793_a_click_in_the_editor_makes_it_current_again() {
     h.click(ed.center());
     h.frames(1);
     assert_eq!(h.app.extra.current_panel, None, "the editor is current again");
-    let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let key = |k| crate::tests_app::logical_key(k, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![key(egui::Key::Backtick)]);
     h.frames(1);
     assert!(h.app.ws.maximized.is_some(), "(` maximizes)");
@@ -10470,16 +10451,12 @@ fn tone_session(n: usize, wave: crate::dsp::Wave, setup: impl Fn(usize, &mut cra
 /// A live session of `n` tracks, each with a tone clip and two effects that build nothing while
 /// they play (#806 and #807's tests).
 fn pool_session(n: usize) -> (crate::session::Mix, u32) {
-    use crate::dsp::{Effect, EffectSlot};
     tone_session(n, crate::dsp::Wave::Sawtooth, |_, tr| {
         // a pan envelope renders the clip on its own (a worker's clip buffers)
         tr.clips[0].pan_env = vec![(0.0, -0.5), (2.0, 0.5)];
         // a part-wet rack keeps its dry sound (a worker's dry buffers)
         tr.fx.mix = 0.7;
-        tr.rack = ["Studio Reverb", "Delay"]
-            .iter()
-            .map(|name| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *name).expect("effect")))
-            .collect();
+        tr.rack = crate::tests_app::named_slots(&["Studio Reverb", "Delay"]);
     })
 }
 
@@ -10492,21 +10469,16 @@ fn issue806_the_pools_workers_allocate_nothing_while_playing() {
     let (mix, rate) = pool_session(16);
     let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
     assert!(cache.pool.is_some(), "(a pool)");
-    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
-    let block = |cache: &mut crate::session::ChainCache, out: &mut Vec<Vec<f32>>, tmp: &mut Vec<Vec<f32>>, peaks: &mut Vec<[f32; 2]>, k: usize| {
-        crate::session::render_mix(&mix, cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, out, tmp, peaks)
-    };
+    let mut bufs = Bufs::default();
     // the first block, without the pool, makes the tracks' own buffers on this thread; from
     // the next on, the workers render tracks with the buffers made for them with the pool
-    let pool = cache.pool.take();
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 0);
-    cache.pool = pool;
+    bufs.first_without_pool(&mix, rate, &mut cache, 512);
     let workers_before = crate::alloc_count::audio_workers();
     // (this thread's list of the pooled tracks is made on its first pooled block)
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 1);
+    bufs.block(&mix, rate, &mut cache, 1, 512);
     let mut here = 0;
     for k in 2..60 {
-        let ((), a) = crate::alloc_count::count(|| block(&mut cache, &mut out, &mut tmp, &mut peaks, k));
+        let ((), a) = crate::alloc_count::count(|| bufs.block(&mix, rate, &mut cache, k, 512));
         here += a;
     }
     let by_workers = cache.pool.as_ref().map_or(0, |p| p.by_workers());
@@ -10522,20 +10494,16 @@ fn issue806_the_pools_workers_allocate_nothing_while_playing() {
 fn issue807_a_worker_held_past_the_block_is_counted_as_late() {
     let (mix, rate) = pool_session(16);
     let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
-    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
-    let mut render = |cache: &mut crate::session::ChainCache, k: usize| {
-        crate::session::render_mix(&mix, cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks)
-    };
     for k in 0..5 {
-        render(&mut cache, k);
+        pool_block(&mix, rate, &mut cache, k);
     }
     let _ = cache.take_late();
-    cache.pool.as_ref().expect("(a pool)").hold_workers(30);
+    hold(&cache, 30);
     let before = cache.pool.as_ref().unwrap().by_workers();
     for k in 5..15 {
-        render(&mut cache, k);
+        pool_block(&mix, rate, &mut cache, k);
     }
-    cache.pool.as_ref().unwrap().hold_workers(0);
+    hold(&cache, 0);
     // (the workers finish what they hold; the blocks meanwhile went out silent, ISSUES #821)
     assert!(cache.settle(), "(the workers finished)");
     assert!(cache.pool.as_ref().unwrap().by_workers() > before, "(a held worker took tracks)");
@@ -10759,9 +10727,9 @@ fn issue809_phase_correction_keeps_what_it_learned_through_a_rebuild() {
 /// again.
 #[test]
 fn issue813_the_lane_picker_keeps_its_lane_checks() {
-    use crate::dsp::{Effect, EffectSlot};
+    use crate::dsp::EffectSlot;
     let mut s = crate::session::Session::new("lanes", 48_000, 1);
-    let e = Effect::all_defaults().into_iter().find(|e| e.name() == "Delay").expect("Delay");
+    let e = crate::tests_app::effect_named("Delay");
     let tr = &mut s.tracks[0];
     tr.rack = vec![EffectSlot::new(e.clone())];
     for (path, label, _, lo, hi) in e.auto_params().into_iter().take(2) {
@@ -10910,24 +10878,76 @@ fn issue819_converting_the_preview_asks_the_paused_frame_again() {
     assert!(s.frame_for(&path, 0.4, info.fps).is_none(), "and the unconverted one is dropped");
 }
 
+/// `f`'s result and how long it took.
+fn timed<R>(f: impl FnOnce() -> R) -> (R, std::time::Duration) {
+    let start = std::time::Instant::now();
+    let r = f();
+    (r, start.elapsed())
+}
+
+/// Each worker of `cache`'s pool held `ms` on each track it claims (0: none).
+fn hold(cache: &crate::session::ChainCache, ms: u64) {
+    cache.pool.as_ref().expect("(a pool)").hold_workers(ms);
+}
+
+/// The workers held no longer, and their late block over (waited for).
+fn release(cache: &mut crate::session::ChainCache) {
+    hold(cache, 0);
+    assert!(cache.settle(), "(the workers finished)");
+}
+
+/// A live cache playing `mix`, its first three blocks rendered (buffers made, the builder's
+/// first answers taken).
+fn warm_cache(mix: &crate::session::Mix, rate: u32) -> crate::session::ChainCache {
+    let mut cache = crate::session::ChainCache::live_synced(mix, rate as f32);
+    for k in 0..3 {
+        pool_block(mix, rate, &mut cache, k);
+    }
+    cache
+}
+
 /// Renders block `k` (256 frames) of `mix` through `cache`; the sum of its sound's magnitude.
 fn pool_block(mix: &crate::session::Mix, rate: u32, cache: &mut crate::session::ChainCache, k: usize) -> f32 {
-    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
-    crate::session::render_mix(mix, cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks);
-    out.iter().flatten().map(|v| v.abs()).sum()
+    // as a callback whose device gives the block its own time (late workers are cut off 5.3 ms in)
+    cache.block_start = Some(std::time::Instant::now());
+    cache.block_time = 256.0 / rate as f64;
+    let mut b = Bufs::default();
+    b.block(mix, rate, cache, k, 256);
+    b.out.iter().flatten().map(|v| v.abs()).sum()
+}
+
+/// The audio thread's buffers a test renders blocks into, kept between blocks as playback keeps
+/// them (so nothing is allocated for them after the first).
+#[derive(Default)]
+struct Bufs {
+    out: Vec<Vec<f32>>,
+    tmp: Vec<Vec<f32>>,
+    peaks: Vec<[f32; 2]>,
+}
+
+impl Bufs {
+    /// Block `k` of `frames` frames of `mix` at `rate` Hz through `cache`.
+    fn block(&mut self, mix: &crate::session::Mix, rate: u32, cache: &mut crate::session::ChainCache, k: usize, frames: usize) {
+        crate::session::render_mix(mix, cache, rate as f32, k as f64 * frames as f64 / rate as f64, frames, &mut self.out, &mut self.tmp, &mut self.peaks);
+    }
+
+    /// The first block rendered without the pool, so the tracks' own buffers are made on this
+    /// thread; from the next on the workers render with the buffers made for them.
+    fn first_without_pool(&mut self, mix: &crate::session::Mix, rate: u32, cache: &mut crate::session::ChainCache, frames: usize) {
+        let pool = cache.pool.take();
+        self.block(mix, rate, cache, 0, frames);
+        cache.pool = pool;
+    }
 }
 
 /// ISSUES #820: a track whose render fails (a panic) on the pool plays silent: the block is
 /// rendered (the callback no longer waits for ever), the other tracks sound, and each failure is
-/// counted for the interface to tell (ISSUES #833); a worker that fails outside a track's render still leaves the pool, so later
-/// blocks play.
+/// counted for the interface to tell (ISSUES #833); a worker that fails outside a track's render
+/// still leaves the pool, so later blocks play.
 #[test]
 fn issue820_a_failing_track_on_the_pool_never_freezes_playback() {
     let (mix, rate) = pool_session(16);
-    let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
-    for k in 0..3 {
-        pool_block(&mix, rate, &mut cache, k);
-    }
+    let mut cache = warm_cache(&mix, rate);
     let _ = cache.take_failed();
     for k in 3..8 {
         cache.pool.as_ref().expect("(a pool)").fail_next_track();
@@ -10950,22 +10970,18 @@ fn issue820_a_failing_track_on_the_pool_never_freezes_playback() {
 
 /// ISSUES #821: workers held up past the block's deadline: the block comes back on time and
 /// silent, counted late, and the next blocks too while they render (touching nothing of
-/// theirs); a change from the interface waits for them; once they are done the blocks play.
+/// theirs); a change from the interface waits for a later frame (never for them, #838); once
+/// they are done it is made and the blocks play.
 #[test]
 fn issue821_a_late_worker_costs_silent_blocks_not_a_stalled_callback() {
     let (mix, rate) = pool_session(16);
-    let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
-    for k in 0..3 {
-        pool_block(&mix, rate, &mut cache, k);
-    }
+    let mut cache = warm_cache(&mix, rate);
     let _ = cache.take_late();
-    cache.pool.as_ref().expect("(a pool)").hold_workers(40);
+    hold(&cache, HOLD_MS);
     let mut late_blocks = 0;
     for k in 3..6 {
-        let start = std::time::Instant::now();
-        let sound = pool_block(&mix, rate, &mut cache, k);
-        let took = start.elapsed();
-        assert!(took < std::time::Duration::from_millis(20), "block {k} came back in {took:?} (its time is 5.3 ms)");
+        let (sound, took) = timed(|| pool_block(&mix, rate, &mut cache, k));
+        assert!(took < hold_share(), "block {k} came back in {took:?} (the workers are held {HOLD_MS} ms)");
         if cache.workers_late() {
             late_blocks += 1;
             assert_eq!(sound, 0.0, "block {k}: silent while the workers are late");
@@ -10973,11 +10989,11 @@ fn issue821_a_late_worker_costs_silent_blocks_not_a_stalled_callback() {
     }
     assert!(late_blocks > 0, "(the workers were late)");
     assert!(cache.take_late() >= late_blocks, "each such block is counted late");
-    cache.pool.as_ref().unwrap().hold_workers(0);
-    // the interface's next change waits for the workers
-    cache.sync(&mix, rate as f32);
-    assert!(!cache.pool.as_ref().unwrap().busy() && !cache.workers_late(), "sync waited for them");
-    assert!(pool_block(&mix, rate, &mut cache, 6) > 0.0, "then the blocks play again");
+    hold(&cache, 0);
+    assert!(!cache.sync(&mix, rate as f32), "the interface's change waits for a later frame");
+    workers_finish(&cache);
+    assert!(cache.sync(&mix, rate as f32), "then it is made");
+    assert!(pool_block(&mix, rate, &mut cache, 6) > 0.0, "and the blocks play again");
 }
 
 /// ISSUES #822: making the pool waits for no worker (it is made under the engine's lock): with
@@ -10995,9 +11011,7 @@ fn issue822_making_the_pool_waits_for_no_worker() {
     crate::session::WORKER_START_DELAY_MS.store(300, std::sync::atomic::Ordering::SeqCst);
     let (mix, rate) = pool_session(2);
     let mut cache = crate::session::ChainCache::live();
-    let start = std::time::Instant::now();
-    cache.sync(&mix, rate as f32);
-    let took = start.elapsed();
+    let (_, took) = timed(|| cache.sync(&mix, rate as f32));
     assert!(cache.pool.is_some(), "(a pool)");
     assert!(took < std::time::Duration::from_millis(150), "sync took {took:?}");
     let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
@@ -11009,25 +11023,19 @@ fn issue822_making_the_pool_waits_for_no_worker() {
 /// `late_blocks` (nothing tested that link).
 #[test]
 fn issue823_the_engine_counts_late_blocks() {
-    use crate::engine::{Shared, Source};
+    use crate::engine::Shared;
     let (mix, rate) = pool_session(16);
     let mut s = Shared::new();
-    s.out_rate = rate;
-    s.source = Source::Mix(std::sync::Arc::new(mix));
-    s.pos = 0.0;
-    s.end = 2.0;
-    s.playing = true;
-    s.sync_mix_chains();
+    play_mix(&mut s, mix, rate, 2.0);
     for _ in 0..4 {
         s.render(256);
     }
     s.late_blocks = 0;
-    s.cache_mut().pool.as_ref().expect("(a pool)").hold_workers(40);
+    hold(s.cache_mut(), 40);
     for _ in 0..4 {
         s.render(256);
     }
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
+    release(s.cache_mut());
     assert!(s.late_blocks > 0, "the late blocks reach the engine's count");
 }
 
@@ -11161,13 +11169,10 @@ fn graphic_eq() -> crate::dsp::Effect {
 /// A live session of `n` pool tracks whose racks also delay their sound (Automatic Pitch
 /// Correction), so playback starts with a pre-roll of several blocks (ISSUES #830).
 fn latent_pool_session(n: usize) -> (crate::session::Mix, u32) {
-    use crate::dsp::{Effect, EffectSlot};
+    use crate::dsp::EffectSlot;
     tone_session(n, crate::dsp::Wave::Sawtooth, |_, tr| {
         tr.clips[0].pan_env = vec![(0.0, -0.5), (2.0, 0.5)];
-        tr.rack = ["Studio Reverb", "Delay"]
-            .iter()
-            .map(|name| EffectSlot::new(Effect::all_defaults().into_iter().find(|e| e.name() == *name).expect("effect")))
-            .collect();
+        tr.rack = crate::tests_app::named_slots(&["Studio Reverb", "Delay"]);
         tr.rack.push(EffectSlot::new(pitch_correction()));
     })
 }
@@ -11175,23 +11180,30 @@ fn latent_pool_session(n: usize) -> (crate::session::Mix, u32) {
 /// The engine playing `mix` from its start with its live chains made and its pool's workers
 /// started (a pool doesn't wait for them, ISSUES #822); a weak link to the playing mix.
 fn playing_shared(mix: crate::session::Mix, rate: u32) -> (crate::engine::Shared, std::sync::Weak<crate::session::Mix>) {
-    use crate::engine::{Shared, Source};
+    use crate::engine::Shared;
     let mut s = Shared::new();
-    s.out_rate = rate;
+    let weak = play_mix(&mut s, mix, rate, 10.0);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    (s, weak)
+}
+
+/// `s` playing `mix` from its start to `end` at `rate` Hz, its live chains made; a weak link to
+/// the playing mix.
+fn play_mix(s: &mut crate::engine::Shared, mix: crate::session::Mix, rate: u32, end: f64) -> std::sync::Weak<crate::session::Mix> {
     let m = std::sync::Arc::new(mix);
     let weak = std::sync::Arc::downgrade(&m);
-    s.source = Source::Mix(m);
-    s.end = 10.0;
+    s.out_rate = rate;
+    s.source = crate::engine::Source::Mix(m);
+    s.end = end;
     s.playing = true;
     s.sync_mix_chains();
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    (s, weak)
+    weak
 }
 
 /// Engine blocks of 256 frames with every pool worker held `ms` on each track it claims, until
 /// one goes late.
 fn late_engine_block(s: &mut crate::engine::Shared, ms: u64) {
-    s.cache_mut().pool.as_ref().expect("(a pool)").hold_workers(ms);
+    hold(s.cache_mut(), ms);
     for _ in 0..20 {
         s.render(256);
         if s.cache_mut().workers_late() {
@@ -11205,12 +11217,9 @@ fn late_engine_block(s: &mut crate::engine::Shared, ms: u64) {
 /// track. The late workers read `mix` where it is: it must stay there (not moved or dropped)
 /// until they finish (playback holds it in an `Arc`).
 fn late_cache(mix: &crate::session::Mix, rate: u32, ms: u64) -> crate::session::ChainCache {
-    let mut cache = crate::session::ChainCache::live_synced(mix, rate as f32);
-    for k in 0..3 {
-        pool_block(mix, rate, &mut cache, k);
-    }
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    cache.pool.as_ref().expect("(a pool)").hold_workers(ms);
+    let mut cache = warm_cache(mix, rate);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    hold(&cache, ms);
     for k in 3..40 {
         pool_block(mix, rate, &mut cache, k);
         if cache.workers_late() {
@@ -11220,57 +11229,93 @@ fn late_cache(mix: &crate::session::Mix, rate: u32, ms: u64) -> crate::session::
     panic!("(no block went late)");
 }
 
+/// How long the cycle-5 pool tests hold each worker on a track: timings are checked as shares of
+/// it, never as fixed milliseconds, so a busy CI machine can't fail them (ISSUES #843).
+const HOLD_MS: u64 = 100;
+
+/// A share of `HOLD_MS`: a call that waits for no held worker comes back well within it.
+fn hold_share() -> std::time::Duration {
+    std::time::Duration::from_millis(HOLD_MS / 4)
+}
+
+/// Waits (polling, 10 s at most) until no worker of `cache`'s pool is rendering, without
+/// touching the cache (`settle` would clear its late block).
+fn workers_finish(cache: &crate::session::ChainCache) {
+    let start = std::time::Instant::now();
+    while cache.pool.as_ref().is_some_and(|p| p.busy()) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "(the workers finish)");
+    }
+}
+
+/// Whether `weak`'s mix is let go within 2 s (the dropper frees a held mix off the audio thread).
+fn let_go(weak: &std::sync::Weak<crate::session::Mix>) -> bool {
+    let start = std::time::Instant::now();
+    while weak.upgrade().is_some() {
+        if start.elapsed() > std::time::Duration::from_secs(2) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    true
+}
+
 fn touched_while_busy() -> usize {
     crate::session::TOUCHED_WHILE_BUSY.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// ISSUES #830: a pre-roll block the pool's workers make late holds the playing mix for them
-/// (only `source` held it, so an edit freed it under a worker), feeds nothing (the chunk is fed
-/// again), and the blocks after it read nothing of theirs (the chains' latencies included)
-/// until they finish; then the mix is let go.
+/// (only `source` held it, so an edit freed it under a worker) and is counted late; the chunk is
+/// fed once (ISSUES #840: re-fed, the pooled chains took it twice); the blocks after it read
+/// nothing of theirs (the chains' latencies included) and feed nothing until they finish; then
+/// the mix is let go.
 #[test]
 fn issue830_a_late_preroll_block_holds_the_mix_and_feeds_nothing() {
     use crate::engine::Source;
     let (mix, rate) = latent_pool_session(16);
     let (mut s, weak) = playing_shared(mix, rate);
     assert!(!s.cache_mut().primed, "(playback starts with a pre-roll)");
-    s.cache_mut().pool.as_ref().expect("(a pool)").hold_workers(60);
+    s.late_blocks = 0;
+    hold(s.cache_mut(), HOLD_MS);
     let mut late = false;
     for _ in 0..20 {
         let before = s.cache_mut().pre_done;
         s.render(256);
         if s.cache_mut().workers_late() {
-            assert_eq!(s.cache_mut().pre_done, before, "a late pre-roll chunk is not counted as fed");
+            assert!(s.cache_mut().pre_done > before, "a late pre-roll chunk is fed once, counted now");
             late = true;
             break;
         }
     }
     assert!(late && !s.cache_mut().primed, "(a pre-roll block went late)");
+    assert!(s.late_blocks > 0, "the late pre-roll block is counted");
     assert!(s.cache_mut().held_mix.is_some(), "the late pre-roll block holds the mix");
     let (at, touched) = (s.cache_mut().pre_done, touched_while_busy());
     s.render(256);
     assert_eq!(s.cache_mut().pre_done, at, "nothing is fed while the workers are late");
     assert_eq!(touched_while_busy() - touched, 0, "and nothing of theirs is read meanwhile");
-    // replaced without waiting (as an edit did): the late workers still have the mix
+    // replaced without a word to the cache (as an edit did): the late workers still have the mix
     s.source = Source::None;
     assert!(weak.upgrade().is_some(), "the mix the workers read lives on");
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
-    assert!(weak.upgrade().is_none(), "and goes once they are done");
+    release(s.cache_mut());
+    assert!(let_go(&weak), "and goes once they are done");
 }
 
-/// ISSUES #830: replacing what plays (`Shared::set_source`, used for every new mix and file)
-/// waits for late workers first, then lets the old mix go.
+/// ISSUES #830, #843: replacing what plays (`Shared::set_source`, used for every new mix and file)
+/// while workers are late with it returns at once and keeps the old mix alive for them; once they
+/// finish it goes.
 #[test]
-fn issue830_replacing_the_source_waits_for_late_workers() {
+fn issue830_replacing_the_source_keeps_the_old_mix_for_late_workers() {
     use crate::engine::Source;
     let (mix, rate) = pool_session(16);
     let (mut s, weak) = playing_shared(mix, rate);
-    late_engine_block(&mut s, 40);
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    s.set_source(Source::None);
-    assert!(!s.cache_mut().pool.as_ref().unwrap().busy(), "set_source waited for the workers");
-    assert!(weak.upgrade().is_none(), "then the old mix went");
+    late_engine_block(&mut s, HOLD_MS);
+    let (_, took) = timed(|| s.set_source(Source::None));
+    let kept = weak.upgrade().is_some();
+    release(s.cache_mut());
+    assert!(took < hold_share(), "set_source waited for no worker ({took:?})");
+    assert!(kept, "the old mix lives on while they read it");
+    assert!(let_go(&weak), "then it went");
 }
 
 /// ISSUES #831: a late block in playback holds the mix the workers read (`held_mix`).
@@ -11280,8 +11325,7 @@ fn issue831_a_late_playback_block_holds_the_mix() {
     let (mut s, _weak) = playing_shared(mix, rate);
     late_engine_block(&mut s, 40);
     let held = s.cache_mut().held_mix.is_some();
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
+    release(s.cache_mut());
     assert!(held, "the late block holds the mix");
 }
 
@@ -11290,72 +11334,73 @@ fn issue831_a_late_playback_block_holds_the_mix() {
 #[test]
 fn issue831_a_block_under_late_workers_is_silent_at_once_and_touches_nothing() {
     let (mix, rate) = pool_session(16);
-    let mut cache = late_cache(&mix, rate, 40);
+    let mut cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
-    let start = std::time::Instant::now();
-    let sound = pool_block(&mix, rate, &mut cache, 50);
-    let took = start.elapsed();
+    let (sound, took) = timed(|| pool_block(&mix, rate, &mut cache, 50));
     let busy = cache.pool.as_ref().unwrap().busy();
-    cache.pool.as_ref().unwrap().hold_workers(0);
-    assert!(cache.settle(), "(the workers finished)");
+    release(&mut cache);
     assert!(busy, "(the workers were still late)");
-    assert!(took < std::time::Duration::from_millis(2), "the block came back in {took:?}");
+    assert!(took < hold_share(), "the block came back in {took:?}");
     assert_eq!(sound, 0.0, "silent");
     assert_eq!(touched_while_busy() - touched, 0, "nothing of theirs touched");
 }
 
-/// ISSUES #831: every interface path that changes the cache waits for late workers (flush, sync,
-/// a dropped cache) or leaves it alone (the frame's top-up): nothing is touched while they
-/// render.
+/// ISSUES #831, #838: every interface path that changes the cache leaves it alone while late
+/// workers render, at once (flush, sync, the frame's top-up), and a dropped cache waits for
+/// them: nothing is touched while they render.
 #[test]
 fn issue831_every_interface_path_waits_for_late_workers() {
     let (mix, rate) = pool_session(16);
-    let mut cache = late_cache(&mix, rate, 40);
+    let mut cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
     cache.flush();
-    assert_eq!(touched_while_busy() - touched, 0, "flush waits for them");
-    let mut cache = late_cache(&mix, rate, 40);
+    assert_eq!(touched_while_busy() - touched, 0, "flush leaves them alone");
+    let mut cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
-    assert!(cache.sync(&mix, rate as f32), "(synced)");
-    assert_eq!(touched_while_busy() - touched, 0, "sync waits for them");
-    let mut cache = late_cache(&mix, rate, 40);
+    assert!(!cache.sync(&mix, rate as f32), "(not now)");
+    assert_eq!(touched_while_busy() - touched, 0, "sync leaves them alone");
+    let mut cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
-    let start = std::time::Instant::now();
-    cache.top_up_reserves();
-    let took = start.elapsed();
+    let (_, took) = timed(|| cache.top_up_reserves());
     assert_eq!(touched_while_busy() - touched, 0, "the frame's top-up leaves them alone");
-    assert!(took < std::time::Duration::from_millis(10), "without waiting for them ({took:?})");
+    assert!(took < hold_share(), "without waiting for them ({took:?})");
     assert!(cache.settle(), "(the workers finished)");
-    let cache = late_cache(&mix, rate, 40);
+    let cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
     drop(cache);
     assert_eq!(touched_while_busy() - touched, 0, "a dropped cache waits for them");
 }
 
-/// ISSUES #831: the engine hands out a chain (to a panel) and flushes outside its lock only once
-/// late workers are done with the chains.
+/// ISSUES #831, #838: while late workers render, the engine hands out no chain (to a panel) and
+/// flushes nothing, waiting for none of them; what follows the flush (a new position, Play)
+/// happens at once, and the flush is made once they finish.
 #[test]
 fn issue831_the_engine_waits_for_late_workers_before_handing_out_chains() {
     let (mix, rate) = pool_session(16);
     let (mut s, _weak) = playing_shared(mix, rate);
-    late_engine_block(&mut s, 40);
+    late_engine_block(&mut s, HOLD_MS);
     let touched = touched_while_busy();
-    assert!(s.live_chain(Some(Ok(0))).is_some(), "(the track's chain)");
-    assert_eq!(touched_while_busy() - touched, 0, "handed out once they are done");
+    let start = std::time::Instant::now();
+    let none = s.live_chain(Some(Ok(0))).is_none();
+    assert!(start.elapsed() < hold_share(), "(at once)");
+    assert!(none, "no chain while they render");
+    assert_eq!(touched_while_busy() - touched, 0, "nothing of theirs touched");
+    release(s.cache_mut());
+    assert!(s.live_chain(Some(Ok(0))).is_some(), "the chain once they are done");
     let e = crate::engine::Engine::new();
-    {
-        let mut s = e.lock();
-        s.out_rate = rate;
-        s.source = crate::engine::Source::Mix(std::sync::Arc::new(pool_session(16).0));
-        s.end = 10.0;
-        s.playing = true;
-        s.sync_mix_chains();
-    }
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    late_engine_block(&mut e.lock(), 40);
+    play_mix(&mut e.lock(), pool_session(16).0, rate, 10.0);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    late_engine_block(&mut e.lock(), HOLD_MS);
     let touched = touched_while_busy();
-    e.flush_outside(|_, c| c.note_touch(), |_| {});
-    assert_eq!(touched_while_busy() - touched, 0, "the flush outside the lock waits for them");
+    let (_, took) = timed(|| e.flush_outside(|_, c| c.note_touch(), |s| s.pos = 1.5));
+    assert_eq!(touched_while_busy() - touched, 0, "the flush outside the lock leaves them alone");
+    assert!(took < hold_share(), "and waits for none of them ({took:?})");
+    assert_eq!(e.lock().pos, 1.5, "what follows the flush happens now");
+    assert!(e.lock().flush_owed(), "(the flush is owed)");
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    e.catch_up_owed();
+    assert!(!e.lock().flush_owed(), "and made once they finish");
 }
 
 /// ISSUES #832: the frame's reserve top-up never waits for late workers under the engine's
@@ -11369,74 +11414,58 @@ fn issue832_the_frames_top_up_never_waits_for_late_workers() {
         tr.rack = vec![EffectSlot::new(ge.clone())];
     });
     let uid = mix.tracks[0].rack[0].uid;
-    let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
-    for k in 0..3 {
-        pool_block(&mix, rate, &mut cache, k);
-    }
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    cache.pool.as_ref().expect("(a pool)").hold_workers(60);
+    let mut cache = warm_cache(&mix, rate);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    hold(&cache, HOLD_MS);
     let mut k = 3;
     while !cache.workers_late() {
         pool_block(&mix, rate, &mut cache, k);
         k += 1;
         assert!(k < 40, "(no block went late)");
     }
-    cache.pool.as_ref().unwrap().hold_workers(0);
-    let start = std::time::Instant::now();
-    while cache.pool.as_ref().unwrap().busy() {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(start.elapsed() < std::time::Duration::from_secs(5), "(the workers finish)");
-    }
+    hold(&cache, 0);
+    workers_finish(&cache);
     // late again, with the track's reserve lost: the frame does nothing and returns at once
     cache.chains[0].1.lose_reserve(uid);
-    cache.pool.as_ref().unwrap().hold_workers(60);
+    hold(&cache, HOLD_MS);
     pool_block(&mix, rate, &mut cache, k);
     while !cache.workers_late() {
         k += 1;
         pool_block(&mix, rate, &mut cache, k);
         assert!(k < 80, "(no block went late)");
     }
-    let start = std::time::Instant::now();
-    cache.top_up_reserves();
-    let took = start.elapsed();
+    let (_, took) = timed(|| cache.top_up_reserves());
     let filled = cache.chains[0].1.has_reserve(uid);
-    assert!(took < std::time::Duration::from_millis(10), "the frame returned in {took:?}");
+    assert!(took < hold_share(), "the frame returned in {took:?}");
     assert!(!filled, "(nothing done while they render)");
-    cache.pool.as_ref().unwrap().hold_workers(0);
-    let start = std::time::Instant::now();
-    while cache.pool.as_ref().unwrap().busy() {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(start.elapsed() < std::time::Duration::from_secs(5), "(the workers finish)");
-    }
+    hold(&cache, 0);
+    workers_finish(&cache);
     cache.top_up_reserves();
     assert!(cache.chains[0].1.has_reserve(uid), "the first frame after fills it");
 }
 
-/// ISSUES #832: a worker that doesn't come back freezes nothing: the interface gives up waiting
-/// after about a second (a sync is then owed and made on the first frame after the workers
-/// finish).
+/// ISSUES #832, #838: a worker that doesn't come back freezes nothing: a change of the mix is
+/// owed at once (no wait), the frame's top-up comes back at once while it is owed, and the sync
+/// is made on the first frame after the workers finish; only `settle` (a cache going away)
+/// waits, and gives up after about a second.
 #[test]
 fn issue832_a_worker_that_does_not_return_freezes_nothing() {
     let (mix, rate) = pool_session(16);
     let (mut s, _weak) = playing_shared(mix, rate);
-    late_engine_block(&mut s, 2500);
-    let start = std::time::Instant::now();
-    s.sync_mix_chains();
-    let took = start.elapsed();
+    let held_ms = 1300;
+    late_engine_block(&mut s, held_ms);
+    let (_, took) = timed(|| s.sync_mix_chains());
     let owed = s.mix_sync_owed();
-    let start = std::time::Instant::now();
-    let settled = s.cache_mut().settle();
-    let settle_took = start.elapsed();
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    let start = std::time::Instant::now();
-    while s.cache_mut().pool.as_ref().unwrap().busy() {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        assert!(start.elapsed() < std::time::Duration::from_secs(6), "(the workers finish)");
-    }
+    let (_, top_up_took) = timed(|| s.top_up());
+    let still_owed = s.mix_sync_owed();
+    let (settled, settle_took) = timed(|| s.cache_mut().settle());
+    hold(s.cache_mut(), 0);
+    workers_finish(s.cache_mut());
+    let share = std::time::Duration::from_millis(held_ms / 4);
+    assert!(took < share && owed, "the sync is owed at once ({took:?})");
+    assert!(top_up_took < share && still_owed, "the frame's top-up waits for no worker ({top_up_took:?})");
     let second = std::time::Duration::from_secs(1);
-    assert!(took >= second.mul_f64(0.9) && took < second * 2, "sync gave up after about a second: {took:?}");
-    assert!(owed, "and is owed");
-    assert!(!settled && settle_took >= second.mul_f64(0.9) && settle_took < second * 2, "settle too: {settle_took:?}");
+    assert!(!settled && settle_took >= second.mul_f64(0.9) && settle_took < second * 2, "settle gives up after about a second: {settle_took:?}");
     s.top_up();
     assert!(!s.mix_sync_owed(), "the first frame after they finish syncs");
 }
@@ -11447,15 +11476,13 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
 fn issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists() {
     use std::sync::atomic::Ordering::SeqCst;
     let (mix, rate) = pool_session(16);
-    let cache = late_cache(&mix, rate, 2500);
+    let cache = late_cache(&mix, rate, 1300);
     let left = crate::session::CACHES_LEFT.load(SeqCst);
-    cache.pool.as_ref().unwrap().hold_workers(0);
-    let start = std::time::Instant::now();
-    drop(cache);
-    let took = start.elapsed();
+    hold(&cache, 0);
+    let (_, took) = timed(|| drop(cache));
     let left = crate::session::CACHES_LEFT.load(SeqCst) - left;
     // the held worker finishes into the lists left for it, and ends (it reads `mix` till then)
-    std::thread::sleep(std::time::Duration::from_millis(2500));
+    std::thread::sleep(std::time::Duration::from_millis(700));
     drop(mix);
     assert_eq!(left, 1, "its chains and lists were left");
     assert!(took < std::time::Duration::from_secs(2), "after about a second: {took:?}");
@@ -11468,24 +11495,19 @@ fn issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists() {
 fn issue833_a_track_failing_every_block_is_tried_once() {
     let (mix, rate) = pool_session(16);
     let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
-    let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
-    let block = |cache: &mut crate::session::ChainCache, out: &mut Vec<Vec<f32>>, tmp: &mut Vec<Vec<f32>>, peaks: &mut Vec<[f32; 2]>, k: usize| {
-        crate::session::render_mix(&mix, cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, out, tmp, peaks)
-    };
+    let mut bufs = Bufs::default();
     // the first block without the pool makes the tracks' buffers here (as in #806's test)
-    let pool = cache.pool.take();
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 0);
-    cache.pool = pool;
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 1);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 2);
+    bufs.first_without_pool(&mix, rate, &mut cache, 512);
+    bufs.block(&mix, rate, &mut cache, 1, 512);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    bufs.block(&mix, rate, &mut cache, 2, 512);
     let _ = cache.take_failed();
     cache.pool.as_ref().expect("(a pool)").fail_track(Some(5));
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 3);
+    bufs.block(&mix, rate, &mut cache, 3, 512);
     let workers_before = crate::alloc_count::audio_workers();
     let mut here = 0;
     for k in 4..54 {
-        let ((), a) = crate::alloc_count::count(|| block(&mut cache, &mut out, &mut tmp, &mut peaks, k));
+        let ((), a) = crate::alloc_count::count(|| bufs.block(&mix, rate, &mut cache, k, 512));
         here += a;
     }
     let workers = crate::alloc_count::audio_workers() - workers_before;
@@ -11493,12 +11515,12 @@ fn issue833_a_track_failing_every_block_is_tried_once() {
     assert_eq!(pool.failing_tries(), 1, "the failing track was tried once");
     assert_eq!((here, workers), (0, 0), "nothing allocated after the first failure");
     assert_eq!(cache.take_failed(), 1, "one failure for the interface to tell");
-    assert_eq!(peaks[5], [0.0, 0.0], "the track is silent");
+    assert_eq!(bufs.peaks[5], [0.0, 0.0], "the track is silent");
     // a new mix: the track is tried again
     cache.pool.as_ref().unwrap().fail_track(None);
     cache.sync(&mix, rate as f32);
-    block(&mut cache, &mut out, &mut tmp, &mut peaks, 54);
-    assert!(peaks[5][0] > 0.0 || peaks[5][1] > 0.0, "it plays again after a sync: {:?}", peaks[5]);
+    bufs.block(&mix, rate, &mut cache, 54, 512);
+    assert!(bufs.peaks[5][0] > 0.0 || bufs.peaks[5][1] > 0.0, "it plays again after a sync: {:?}", bufs.peaks[5]);
 }
 
 /// ISSUES #833: the engine counts a failed track (once) for the interface.
@@ -11568,15 +11590,12 @@ fn issue834_the_deadline_counts_from_the_callbacks_start() {
     for _ in 0..3 {
         s.render(4096);
     }
-    s.cache_mut().pool.as_ref().expect("(a pool)").hold_workers(300);
+    hold(s.cache_mut(), 300);
     let block = std::time::Duration::from_secs_f64(4096.0 / rate as f64);
     let began = std::time::Instant::now().checked_sub(block.mul_f64(0.6)).expect("(a clock)");
-    let start = std::time::Instant::now();
-    s.render_from(4096, began);
-    let took = start.elapsed();
+    let (_, took) = timed(|| s.render_from(4096, began, Some(block)));
     let late = s.cache_mut().workers_late();
-    s.cache_mut().pool.as_ref().unwrap().hold_workers(0);
-    assert!(s.cache_mut().settle(), "(the workers finished)");
+    release(s.cache_mut());
     assert!(late, "(the workers were late)");
     assert!(took < block.mul_f64(0.8), "cut off one block after the callback began: {took:?} of a {block:?} block begun 60% of it ago");
 }
@@ -11653,10 +11672,6 @@ fn amplify_values(h: &crate::tests_app::Harness, id: u64) -> (f32, f32) {
     }
 }
 
-fn key_event(k: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }
-}
-
 /// ISSUES #836 (1): a click inside the field being typed in doesn't end the typing: "1", a click
 /// in the same field, "2" and Enter are one Undo step.
 #[test]
@@ -11666,14 +11681,14 @@ fn issue836_a_click_in_the_typed_field_keeps_one_step() {
     h.frames(1);
     assert!(h.ctx.text_edit_focused(), "(the field has the focus)");
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
     h.frames_with(1, vec![egui::Event::Text("1".into())]);
     h.frames(1);
     h.click(gain);
     h.frames(1);
     h.frames_with(1, vec![egui::Event::Text("2".into())]);
     h.frames(1);
-    h.frames_with(1, vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
     h.frames(2);
     assert_eq!(h.app.file(id).unwrap().history.len(), steps + 1, "one step for the number");
     let ctx = h.ctx.clone();
@@ -11694,16 +11709,16 @@ fn issue836_tab_and_a_key_in_one_frame_make_one_step_a_field() {
     h.click(mix);
     h.frames(1);
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
     h.frames_with(1, vec![egui::Event::Text("0".into())]);
     h.frames(1);
-    h.frames_with(1, vec![key_event(egui::Key::Tab, egui::Modifiers::SHIFT)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::SHIFT, true)]);
     h.frames(1);
-    h.frames_with(1, vec![key_event(egui::Key::Tab, egui::Modifiers::SHIFT), egui::Event::Text("1".into())]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::SHIFT, true), egui::Event::Text("1".into())]);
     h.frames(1);
     h.frames_with(1, vec![egui::Event::Text("2".into())]);
     h.frames(1);
-    h.frames_with(1, vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
     h.frames(2);
     assert_eq!(read(&h), (12.0, 0.0), "(both numbers typed)");
     assert_eq!(h.app.file(id).unwrap().history.len(), steps + 2, "one step for each field's number");
@@ -11724,7 +11739,7 @@ fn issue836_a_drag_right_after_typing_is_its_own_step() {
     h.click(gain);
     h.frames(1);
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
     h.frames_with(1, vec![egui::Event::Text("5".into())]);
     h.frames(1);
     h.drag_mods(slider, slider - egui::vec2(40.0, 0.0), egui::Modifiers::NONE);
@@ -11736,4 +11751,340 @@ fn issue836_a_drag_right_after_typing_is_its_own_step() {
     h.app.exec("edit.undo", &ctx).expect("undo");
     h.frames(1);
     assert_eq!(amplify_values(&h, id), (5.0, 1.0), "one Undo takes back the whole drag, the typed gain stays");
+}
+
+/// ISSUES #837: a worker under rtkit's limit rests after a track once `Rest::EVERY` has passed
+/// since it last slept, also within one long block: claiming 5 ms tracks for 120 ms without a
+/// park, it rests at least twice, and never goes longer than `EVERY` plus a track between rests.
+#[test]
+fn issue837_a_busy_worker_rests_within_a_long_block() {
+    use crate::session::Rest;
+    let start = std::time::Instant::now();
+    let mut rest = Rest::new(start);
+    let (mut rests, mut last, mut longest) = (0, start, std::time::Duration::ZERO);
+    for k in 1..=24 {
+        let now = start + std::time::Duration::from_millis(5 * k);
+        if rest.due(now) {
+            rests += 1;
+            longest = longest.max(now - last);
+            rest.slept(now);
+            last = now;
+        }
+    }
+    assert!(rests >= 2, "rested {rests} times in 120 ms");
+    assert!(longest <= Rest::EVERY + std::time::Duration::from_millis(5), "ran {longest:?} without a rest");
+}
+
+/// ISSUES #839: the pool's deadline is the time the device has before it plays the block: 90% of
+/// its lead, never less than the block; without a lead two blocks, at least the floor. With a
+/// three-block lead, workers held 1.5 blocks make no block silent; held 4 blocks they do, counted.
+#[test]
+fn issue839_the_deadline_is_the_time_the_device_has() {
+    use crate::session::pool_budget;
+    let block = 1024.0 / 48000.0;
+    let lead = std::time::Duration::from_secs_f64(3.0 * block);
+    assert!((pool_budget(1024, 48000.0, Some(lead)) - 2.7 * block).abs() < 1e-9, "90% of the lead");
+    assert!((pool_budget(1024, 48000.0, Some(std::time::Duration::ZERO)) - block).abs() < 1e-9, "never less than the block");
+    assert!((pool_budget(1024, 48000.0, None) - (2.0 * block).max(0.020)).abs() < 1e-9, "two blocks without a lead");
+    let (mix, rate) = pool_session(16);
+    let (mut s, _weak) = playing_shared(mix, rate);
+    for _ in 0..3 {
+        s.render(1024);
+    }
+    let block_ms = (block * 1000.0) as u64;
+    s.late_blocks = 0;
+    hold(s.cache_mut(), block_ms * 3 / 2);
+    for k in 0..3 {
+        s.render_from(1024, std::time::Instant::now(), Some(lead));
+        assert!(!s.cache_mut().workers_late(), "block {k}: workers within the device's lead made it");
+    }
+    assert_eq!(s.late_blocks, 0, "no silent block");
+    hold(s.cache_mut(), block_ms * 4);
+    s.render_from(1024, std::time::Instant::now(), Some(lead));
+    let late = s.cache_mut().workers_late();
+    hold(s.cache_mut(), 0);
+    assert!(s.cache_mut().settle(), "(the workers finished)");
+    assert!(late && s.late_blocks > 0, "past the lead the block is silent and counted");
+}
+
+/// ISSUES #839, #843: the output callback starts the block's clock itself, before it waits for
+/// the engine's lock, and gives the pool the device's lead from the callback's info.
+#[test]
+fn issue839_the_callback_counts_from_its_start_with_the_device_lead() {
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    let (mix, rate) = pool_session(4);
+    let (s, _weak) = playing_shared(mix, rate);
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(s));
+    let mut callback = crate::engine::output_callback::<f32>(shared.clone(), 2, rate as f64, std::sync::Arc::new(AtomicU64::new(0)), std::sync::Arc::new(AtomicBool::new(false)));
+    // the interface holds the engine's lock for 20 ms of the callback's wait
+    let (locked, wait) = std::sync::mpsc::channel();
+    let holder = {
+        let shared = shared.clone();
+        std::thread::spawn(move || {
+            let _held = shared.lock().unwrap();
+            let _ = locked.send(());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        })
+    };
+    let _ = wait.recv();
+    let lead = std::time::Duration::from_millis(200);
+    let at = cpal::StreamInstant::from_nanos(1_000_000_000);
+    let info = cpal::OutputCallbackInfo::new(cpal::OutputStreamTimestamp { callback: at, playback: at.checked_add(lead).expect("(an instant)") });
+    let mut data = vec![0.0f32; 4096 * 2];
+    let called = std::time::Instant::now();
+    callback(&mut data, &info);
+    holder.join().expect("(the holder)");
+    let mut s = shared.lock().unwrap();
+    let (start, budget) = (s.cache_mut().block_start.expect("(a block's start)"), s.cache_mut().block_time);
+    assert!(start.saturating_duration_since(called) < std::time::Duration::from_millis(10), "the clock started at the callback, {:?} after it", start.saturating_duration_since(called));
+    assert!((budget - 0.18).abs() < 1e-9, "the pool has 90% of the device's lead: {budget}");
+}
+
+/// ISSUES #840: 64-frame callbacks, a latent chain and workers held 2 ms on each track: the
+/// pre-roll's chunks have their own time, so none goes late, each is fed once, and playback
+/// starts within 50 callbacks (the callback's cut silenced every chunk: Play never started).
+#[test]
+fn issue840_tiny_callbacks_still_preroll() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (mix, rate) = latent_pool_session(16);
+    let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
+    let (mut s, _weak) = playing_shared(mix, rate);
+    let tiny = std::time::Duration::from_secs_f64(64.0 / rate as f64);
+    hold(s.cache_mut(), 2);
+    let chunks = crate::session::PREROLL_CHUNKS.load(SeqCst);
+    let mut callbacks = 0;
+    while callbacks < 50 && !(s.cache_mut().primed && s.pos > 0.0) {
+        s.render_from(64, std::time::Instant::now(), Some(tiny));
+        callbacks += 1;
+    }
+    let fed = crate::session::PREROLL_CHUNKS.load(SeqCst) - chunks;
+    hold(s.cache_mut(), 0);
+    assert!(s.cache_mut().primed && s.pos > 0.0, "playing after {callbacks} callbacks");
+    // (chunks gone late would have ended the pre-roll after two: fewer fed)
+    assert_eq!(fed, lead.div_ceil(256), "each chunk fed once, none late ({lead} frames of pre-roll)");
+}
+
+/// ISSUES #840: when every pre-roll chunk goes late, two in a row end the pre-roll and playback
+/// starts (each fed once meanwhile; re-fed, a slow machine never started).
+#[test]
+fn issue840_two_late_chunks_end_the_preroll() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (mix, rate) = latent_pool_session(16);
+    let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
+    assert!(lead > 512, "(a pre-roll of more than two chunks: {lead})");
+    let (mut s, _weak) = playing_shared(mix, rate);
+    let tiny = std::time::Duration::from_secs_f64(64.0 / rate as f64);
+    hold(s.cache_mut(), HOLD_MS);
+    let chunks = crate::session::PREROLL_CHUNKS.load(SeqCst);
+    let start = std::time::Instant::now();
+    while !s.cache_mut().primed && start.elapsed() < std::time::Duration::from_millis(HOLD_MS * 10) {
+        s.render_from(64, std::time::Instant::now(), Some(tiny));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let fed = crate::session::PREROLL_CHUNKS.load(SeqCst) - chunks;
+    hold(s.cache_mut(), 0);
+    assert!(s.cache_mut().settle(), "(the workers finished)");
+    assert!(s.cache_mut().primed, "the pre-roll ended");
+    assert_eq!(fed, 2, "after two late chunks");
+}
+
+/// ISSUES #841: a mix held for an earlier late block is replaced when a later mix's block goes
+/// late (a stale hold left the newer mix held only by `source`), and let go once the workers
+/// finish.
+#[test]
+fn issue841_the_held_mix_is_the_one_the_late_workers_read() {
+    use crate::engine::Source;
+    let (a, rate) = pool_session(16);
+    let (mut s, weak_a) = playing_shared(a, rate);
+    late_engine_block(&mut s, HOLD_MS);
+    hold(s.cache_mut(), 0);
+    let b = std::sync::Arc::new(pool_session(16).0);
+    s.set_source(Source::Mix(b.clone()));
+    workers_finish(s.cache_mut());
+    // B's first block goes late
+    late_engine_block(&mut s, HOLD_MS);
+    let held_b = s.cache_mut().held_mix.as_ref().is_some_and(|h| std::sync::Arc::ptr_eq(h, &b));
+    hold(s.cache_mut(), 0);
+    workers_finish(s.cache_mut());
+    s.render(256);
+    let cleared = s.cache_mut().held_mix.is_none();
+    assert!(held_b, "B's late block holds B");
+    assert!(let_go(&weak_a), "A, its block long over, is let go");
+    assert!(cleared, "the hold ends with the block after the workers finish");
+}
+
+/// ISSUES #843: a panic on a thread that does no audio work still reaches the hook that was
+/// there before (only the workers' are kept quiet).
+#[test]
+fn issue843_other_threads_panics_reach_the_hook_before() {
+    use std::sync::atomic::Ordering::SeqCst;
+    crate::session::quiet_worker_panics();
+    let before = crate::session::PASSED_ON.load(SeqCst);
+    std::thread::spawn(|| {
+        let _ = std::panic::catch_unwind(|| panic!("a test's failing thread"));
+    })
+    .join()
+    .expect("(the thread)");
+    assert_eq!(crate::session::PASSED_ON.load(SeqCst) - before, 1, "passed on");
+}
+
+/// ISSUES #843: Apply Effects Rack refused by the file for any reason says so (it left the
+/// status at "Ready") and keeps the rack.
+#[test]
+fn issue843_a_refused_apply_says_why() {
+    use crate::dsp::{Effect, EffectSlot};
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::app::REFUSE_PUSH.with(|c| c.set(false));
+        }
+    }
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.mode = crate::app::Mode::Waveform;
+    let ctx = h.ctx.clone();
+    let id = h.app.cur().map(|f| f.id).expect("a file");
+    h.app.file_mut(id).unwrap().rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -6.0 })];
+    h.frames(2);
+    h.app.rack_entire = true;
+    h.app.status.clear();
+    let _restore = Restore;
+    crate::app::REFUSE_PUSH.with(|c| c.set(true));
+    let _ = h.app.exec("rack.apply", &ctx);
+    assert_eq!(h.app.file(id).unwrap().rack.len(), 1, "(the rack keeps its effect)");
+    assert!(h.app.status.contains("nothing was applied"), "the person is told: {:?}", h.app.status);
+}
+
+/// ISSUES #843: at exit the late workers are waited for however long they take (the plug-in
+/// chains end before their modules' exits; a cache left for a worker kept them), and the
+/// console says so.
+#[test]
+fn issue843_the_exit_waits_for_late_workers() {
+    let (mix, rate) = pool_session(16);
+    let mut cache = late_cache(&mix, rate, 1100);
+    let lines = || crate::console::lines().iter().filter(|l| l.text.contains("Waiting for the track workers")).count();
+    let before = lines();
+    hold(&cache, 0);
+    cache.settle_at_exit();
+    assert!(!cache.pool.as_ref().unwrap().busy(), "the workers finished first");
+    assert_eq!(lines() - before, 1, "and the console said why it waited");
+}
+
+/// A file with a Parametric Equalizer in its rack and its Rack Effect window open; a finder of the
+/// window's widgets by role and label (their centres, ISSUES #842).
+fn peq_window() -> (crate::tests_app::Harness, u64) {
+    use crate::dsp::{Effect, EffectSlot};
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.mode = crate::app::Mode::Waveform;
+    let id = h.app.cur().map(|f| f.id).expect("a file");
+    let t = crate::rack::RackTarget::File(id);
+    let peq = default_effect(|e| matches!(e, Effect::ParametricEq { .. }), "parametric eq");
+    h.app.rack_set(t, vec![EffectSlot::new(peq)], None);
+    h.frames(2);
+    h.app.rack_window = Some((t, 0));
+    h.frames(2);
+    h.ctx.enable_accesskit();
+    (h, id)
+}
+
+/// The centre of the open window's widget with `role` and `label` (accesskit).
+fn widget_at(h: &mut crate::tests_app::Harness, role: egui::accesskit::Role, label: &str) -> egui::Pos2 {
+    let raw = h.raw();
+    let out = h.pass(raw);
+    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+    nodes
+        .iter()
+        .find_map(|(_, n)| {
+            let b = n.bounds()?;
+            (n.role() == role && n.label() == Some(label)).then(|| egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+        })
+        .unwrap_or_else(|| panic!("{label}"))
+}
+
+/// The Parametric EQ's settings in file `id`'s rack, and the slot's Mix.
+fn peq_state(h: &crate::tests_app::Harness, id: u64) -> (Vec<crate::dsp::EqBand>, f32) {
+    let slot = h.app.rack_get(crate::rack::RackTarget::File(id)).map(|r| r.1[0].clone()).expect("(the slot)");
+    match slot.effect {
+        crate::dsp::Effect::ParametricEq { bands, .. } => (bands, slot.mix),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// ISSUES #842: a number typed into the Mix field, then two drags of a graph handle (which takes
+/// no focus): three Undo steps, and Undo takes the drags back one at a time (both drags waited
+/// with the typing: no step, and one Undo took back all three).
+#[test]
+fn issue842_graph_drags_after_typing_are_steps_of_their_own() {
+    let (mut h, id) = peq_window();
+    let mix = widget_at(&mut h, egui::accesskit::Role::SpinButton, "Mix (Dry/Wet)");
+    h.click(mix);
+    h.frames(1);
+    let steps = h.app.file(id).unwrap().history.len();
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
+    h.frames_with(1, vec![egui::Event::Text("0".into())]);
+    h.frames(1);
+    let typed = peq_state(&h, id);
+    assert_eq!(typed.1, 0.0, "(the Mix typed)");
+    // band 4's handle: its number is drawn 12 points above it, in the graph
+    let handle = |h: &mut crate::tests_app::Harness| {
+        h.painted_texts()
+            .into_iter()
+            .find(|(t, r)| t == "4" && r.center().y < 540.0 && r.center().x > 520.0 && r.center().x < 1080.0)
+            .map(|(_, r)| r.center() + egui::vec2(0.0, 12.0))
+            .expect("band 4's handle")
+    };
+    let at = handle(&mut h);
+    h.drag_mods(at, at - egui::vec2(0.0, 30.0), egui::Modifiers::NONE);
+    h.frames(2);
+    let first = peq_state(&h, id);
+    let at = handle(&mut h);
+    h.drag_mods(at, at - egui::vec2(0.0, 30.0), egui::Modifiers::NONE);
+    h.frames(2);
+    let second = peq_state(&h, id);
+    assert!(first.0 != typed.0 && second.0 != first.0, "(both drags moved the band)");
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps + 3, "the typed Mix and each drag a step");
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    assert_eq!(peq_state(&h, id).0, first.0, "one Undo takes back the second drag only");
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    assert_eq!(peq_state(&h, id), typed, "the second the first drag, the typed Mix stays");
+}
+
+/// ISSUES #842 (#836's case 2): "100" typed into band 1's frequency, then Tab and "2" in one frame
+/// (the focus moves to band 2's frequency, which takes the key), "00" and Enter: two steps, and
+/// Undo brings band 2 back, then band 1.
+#[test]
+fn issue842_tab_with_a_key_in_the_band_table_makes_a_step_a_field() {
+    let (mut h, id) = peq_window();
+    let first = widget_at(&mut h, egui::accesskit::Role::SpinButton, "Band 1 frequency");
+    let before = peq_state(&h, id);
+    h.click(first);
+    h.frames(1);
+    let steps = h.app.file(id).unwrap().history.len();
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
+    for c in ["1", "0", "0"] {
+        h.frames_with(1, vec![egui::Event::Text(c.into())]);
+        h.frames(1);
+    }
+    let one = peq_state(&h, id);
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::NONE, true), egui::Event::Text("2".into())]);
+    h.frames(1);
+    for c in ["0", "0"] {
+        h.frames_with(1, vec![egui::Event::Text(c.into())]);
+        h.frames(1);
+    }
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
+    h.frames(2);
+    let both = peq_state(&h, id);
+    let freqs = |s: &(Vec<crate::dsp::EqBand>, f32)| s.0.iter().map(|b| b.freq).collect::<Vec<_>>();
+    assert!(freqs(&one) != freqs(&before) && freqs(&both) != freqs(&one), "(both numbers typed: {:?} {:?} {:?})", freqs(&before), freqs(&one), freqs(&both));
+    assert_eq!(h.app.file(id).unwrap().history.len(), steps + 2, "one step for each field's number");
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    assert_eq!(freqs(&peq_state(&h, id)), freqs(&one), "one Undo brings band 2 back");
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    h.frames(1);
+    assert_eq!(freqs(&peq_state(&h, id)), freqs(&before), "the second band 1");
 }

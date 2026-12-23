@@ -905,6 +905,7 @@ impl App {
             // the rack changes only with the step that applied it: an edit refused for any
             // reason leaves the rack and its history as they were (ISSUES #835)
             if !f.push("Effects Rack", d) {
+                self.status = "The file can't take an edit now: nothing was applied".into();
                 return false;
             }
             // only what was applied leaves the rack: a bypassed slot was never applied (REVIEW 239)

@@ -386,6 +386,12 @@ pub struct AudioFile {
     pub partial_read: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For tests: every `AudioFile::push` on this thread is refused (as for a file still loading).
+    pub(crate) static REFUSE_PUSH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl AudioFile {
     /// Keep the markers in the undo history: a change since the current step (a marker added,
     /// moved, renamed or removed) becomes a step of its own once no mouse button is held, or
@@ -701,6 +707,10 @@ impl AudioFile {
     /// A new history step `label` holding `data`; false when it was refused (the file is still
     /// loading), with nothing changed.
     pub fn push(&mut self, label: &str, data: AudioData) -> bool {
+        #[cfg(test)]
+        if REFUSE_PUSH.with(std::cell::Cell::get) {
+            return false;
+        }
         if self.importing {
             self.refused_edit = true;
             return false;
@@ -3887,19 +3897,18 @@ impl App {
         }
     }
 
-    /// Blocks the track workers made late or silent this playback: said in the console once a
+    /// Blocks the track workers made silent this playback: said in the console once a
     /// playback (under steady overload it was a line every frame); the CPU readout's tip keeps
     /// the count (ISSUES #807, #823).
     fn watch_late_blocks(&mut self) {
         let late = self.engine.lock().late_blocks;
-        if late > self.extra.late_seen && self.extra.late_seen == 0 {
+        if first_this_playback(late, &mut self.extra.late_seen) {
             crate::console::log(
                 crate::console::Level::Warn,
                 "playback",
                 &format!("{late} late block(s): the tracks' work took longer than the audio buffer (a dropout; the CPU readout's tip keeps the count)"),
             );
         }
-        self.extra.late_seen = late;
     }
 
     /// Tracks whose render failed on the track workers this playback (each plays silent until
@@ -3907,14 +3916,13 @@ impl App {
     /// audio thread logged it itself; ISSUES #820, #833).
     fn watch_failed_tracks(&mut self) {
         let failed = self.engine.lock().failed_tracks;
-        if failed > self.extra.failed_seen && self.extra.failed_seen == 0 {
+        if first_this_playback(failed, &mut self.extra.failed_seen) {
             crate::console::log(
                 crate::console::Level::Error,
                 "playback",
                 "A track failed to render (an error in its effects or clips): it plays silent until the session changes.",
             );
         }
-        self.extra.failed_seen = failed;
     }
 
     /// While playing: a lane's effect whose rebuilds the effect builder has refused for a
@@ -4862,6 +4870,10 @@ The take is still open; save it with File > Save As."
             // a lost rebuild answer whose refill copy was lost with it leaves no reserve: the
             // copy is made here, never on the audio thread (ISSUES #781)
             self.engine.top_up_reserves();
+        } else {
+            // a sync or flush late track workers kept off, done once they finish, also after
+            // Stop (ISSUES #838)
+            self.engine.catch_up_owed();
         }
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position
@@ -6756,4 +6768,12 @@ impl App {
         }
         Ok(path)
     }
+}
+
+/// Whether a count kept this playback (`count`; `seen`: as last looked at, 0 at Play) has just
+/// risen for the first time: then the console says so, once a playback (ISSUES #823, #833).
+fn first_this_playback(count: u64, seen: &mut u64) -> bool {
+    let first = *seen == 0 && count > 0;
+    *seen = count;
+    first
 }

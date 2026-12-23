@@ -400,8 +400,7 @@ bash scripts/build-linux.sh
 What the build needs:
 
 - Rust 1.95 or newer. Fedora's own `rust` package (1.100 on Fedora 44) is new enough; elsewhere use rustup.
-- A C compiler, pkg-config and the ALSA and D-Bus development packages (`alsa-lib-devel` and
-  `dbus-devel` on Fedora).
+- A C compiler, pkg-config and the ALSA development package (`alsa-lib-devel` on Fedora).
 - Everything else comes from this folder (`vendor/`), so the build needs no network. Copy the whole folder, `vendor/` and `.cargo/` included.
 
 The script checks these first and says what is missing. It installs the packages (the window
@@ -426,10 +425,8 @@ python scripts/build-linux-cross.py
 This cross-builds the same Linux program into `target/dist/linux/` (program, icon, desktop entry, README,
 licence and `audiocraft-linux-x86_64.tar.gz`). Zig links it against glibc 2.28, so it runs on
 Linux desktops from 2018 on (Ubuntu 20.04+, Debian 10+, Fedora 29+). It needs only the ALSA
-sound library (`libasound.so.2`) and the D-Bus library (`libdbus-1.so.3`, through which the
-track workers ask the desktop's rtkit for real-time priority), both on every desktop install,
-and loads X11/Wayland/OpenGL when it starts. For the link step the script builds stand-ins for
-ALSA and D-Bus that are never shipped. Unpack
+sound library (`libasound.so.2`, on every desktop install) and loads X11/Wayland/OpenGL when it
+starts. For the link step the script builds a stand-in for ALSA that is never shipped. Unpack
 with `tar xzf audiocraft-linux-x86_64.tar.gz` and run `./audiocraft-linux-x86_64/audiocraft-linux-x86_64`.
 Generate Speech uses `espeak` or `flite` from the distribution's packages.
 
@@ -537,10 +534,9 @@ the AppImage holds that list as `APPIMAGE-RUNTIME.md`. All icons are drawn in co
 MIDI devices (Edit > Preferences > Audio Hardware, the MIDI In / Out lights) are opened with the
 **midir** crate (MIT); the way AudioCraft opens and reads them is adapted from **AbleCraft**'s
 `midi_in.rs` and `midi_out.rs` (MIT, © 2026 AbleCraft contributors).
-On Linux the track workers ask rtkit for real-time priority through the **audio_thread_priority**
-crate (MPL-2.0, Mozilla; used unchanged, its source in `vendor/crates/audio_thread_priority`)
-and the **dbus** and **libdbus-sys** crates (MIT OR Apache-2.0), which link the system's
-libdbus.
+On Linux the track workers ask rtkit, the desktop's real-time broker, for real-time priority
+over D-Bus with the **zbus** crate (MIT, pure Rust; the accessibility support already uses it),
+so no D-Bus library is linked.
 The extra colour themes take their colour values from **PhotoCraft** (© 2026 ArtCraft Team and the
 PhotoCraft contributors) and **VectorCraft** 0.24.1 (© 2026 ArtCraft Team and the VectorCraft
 contributors), both licensed MIT OR Apache-2.0; PhotoCraft's Solarized Dark uses Ethan Schoonover's

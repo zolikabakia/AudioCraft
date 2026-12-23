@@ -34,6 +34,22 @@ pub(crate) fn edited_take(tag: &str, name: &str) -> (PathBuf, PathBuf, Harness, 
     (dir, own, h, id)
 }
 
+/// A key event (`pressed`: down, else up) with `mods` held, by the key's meaning only (no
+/// physical key).
+pub(crate) fn logical_key(k: egui::Key, mods: egui::Modifiers, pressed: bool) -> egui::Event {
+    egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: mods }
+}
+
+/// The built-in effect called `name`, at its default settings.
+pub(crate) fn effect_named(name: &str) -> crate::dsp::Effect {
+    crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == name).expect(name)
+}
+
+/// A rack of the built-in effects called `names`, in order, at their default settings.
+pub(crate) fn named_slots(names: &[&str]) -> Vec<crate::dsp::EffectSlot> {
+    names.iter().map(|n| crate::dsp::EffectSlot::new(effect_named(n))).collect()
+}
+
 /// A temporary folder `<tag>-<this process>`, made if missing (the tests' files go there).
 pub(crate) fn test_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
@@ -1143,13 +1159,7 @@ fn clicking_everywhere_never_panics() {
                 // a click may open a dialog or menu; close it so the grid keeps testing the window
                 h.frames_with(
                     1,
-                    vec![egui::Event::Key {
-                        key: egui::Key::Escape,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: Default::default(),
-                    }],
+                    vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
                 );
                 h.settle();
                 x += 97.0;
@@ -1693,13 +1703,7 @@ fn preferences_apply_live_and_cancel_restores() {
     // Escape cancels
     h.frames_with(
         1,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Default::default(),
-        }],
+        vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
     );
     assert!(h.app.prefs_edit.is_none());
     assert_eq!(h.app.prefs, before, "Cancel restored the preferences");
@@ -1855,13 +1859,7 @@ fn essential_sound_backs_out_to_the_session() {
     assert!(h.app.essential.from_session);
     h.frames_with(
         2,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Default::default(),
-        }],
+        vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
     );
     assert_eq!(h.app.mode, Mode::Multitrack, "Esc went back to the session");
     assert!(!h.app.essential.from_session);
@@ -1871,13 +1869,7 @@ fn essential_sound_backs_out_to_the_session() {
 /// dialog as Cancel; with nothing open it clears the selection as before.
 #[test]
 fn escape_closes_popups_first() {
-    let esc = || egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    };
+    let esc = || logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     let mut h = Harness::new(true, false);
     h.app.panels.stats = true;
     h.app.extra.help_topic = Some("");
@@ -2077,13 +2069,7 @@ fn clicking_a_clip_after_a_keyframe_makes_delete_remove_the_clip() {
             assert_eq!(h.app.session.as_ref().unwrap().selected_clip, Some(target));
             h.frames_with(
                 2,
-                vec![egui::Event::Key {
-                    key: egui::Key::Delete,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: Default::default(),
-                }],
+                vec![logical_key(egui::Key::Delete, egui::Modifiers::NONE, true)],
             );
             let s = h.app.session.as_ref().unwrap();
             assert!(
@@ -2652,13 +2638,7 @@ fn delete_on_picked_empty_space_closes_the_gap() {
     // Delete closes the picked space: the melody pulls to the start of the timeline
     h.frames_with(
         2,
-        vec![egui::Event::Key {
-            key: egui::Key::Delete,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Default::default(),
-        }],
+        vec![logical_key(egui::Key::Delete, egui::Modifiers::NONE, true)],
     );
     {
         let s = h.app.session.as_ref().unwrap();
@@ -3304,10 +3284,10 @@ fn a_mixdown_on_several_cores_matches_one_on_one_core() {
         bus.name = "Bus A".into();
         bus.clips.clear();
         bus.bus = true;
-        bus.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Studio Reverb").expect("a reverb"))];
+        bus.rack = vec![crate::dsp::EffectSlot::new(effect_named("Studio Reverb"))];
         s.tracks.push(bus);
-        let echo = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Analog Delay").expect("a delay");
-        let comp = crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Single-band Compressor").expect("a compressor");
+        let echo = effect_named("Analog Delay");
+        let comp = effect_named("Single-band Compressor");
         s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(echo.clone())];
         s.tracks[1].rack = vec![crate::dsp::EffectSlot::new(comp.clone())];
         if let Some(c) = s.tracks[1].clips.first_mut() {
@@ -3573,13 +3553,7 @@ fn ctrl_z(h: &mut Harness) {
         2,
         vec![
             egui::Event::ModifiersChanged(m),
-            egui::Event::Key {
-                key: egui::Key::Z,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: m,
-            },
+            logical_key(egui::Key::Z, m, true),
         ],
     );
     h.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
@@ -6536,10 +6510,6 @@ fn delay_lines_are_sample_exact() {
     let mut t0 = 0.0f64;
     cache.preroll(&mix, rate, 0.0, &mut tmp, &mut pk);
     for _ in 0..blocks {
-        // a check of the sound, not of time: no block may go out late (silent) because a slow
-        // machine kept the track pool past a 97-frame block's 2 ms (it did on CI)
-        cache.block_start = Some(std::time::Instant::now());
-        cache.block_time = 1.0;
         crate::session::render_mix(&mix, &mut cache, rate, t0, 97, &mut out, &mut tmp, &mut pk);
         got.extend_from_slice(&out[0]);
         t0 += 97.0 / rate as f64;
@@ -6854,7 +6824,7 @@ fn project_folders_mismatches_and_answered_closes() {
         h.click(r.center());
         h.frames(2);
         assert!(h.app.file(ids[0]).is_none(), "answered: closed at once");
-        h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
         assert!(h.app.file(ids[0]).is_none(), "a later Cancel does not bring it back");
         assert!(h.app.file(ids[1]).is_some(), "the cancelled one stays");
     }
@@ -6959,7 +6929,7 @@ fn queued_work_follows_its_session() {
     let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
     h.click(r.center());
     h.frames(2);
-    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
     assert!(h.app.session.is_some(), "Cancel keeps the session");
     assert!(h.app.file(used).is_some(), "its file stays open: the session still uses it");
     assert!(!matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "File in use"));
@@ -6990,7 +6960,7 @@ fn one_check_for_what_is_on_screen() {
     h.app.close_queue = Some((vec![CloseItem::Session], false));
     h.app.message("Could not save", "disk full");
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Could not save"));
-    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
     h.frames_with(2, vec![enter.clone()]);
     assert!(h.app.close_queue.is_some(), "Enter never answered the question behind the message");
     assert!(h.app.item_unsaved(CloseItem::Session), "nothing was saved by that Enter");
@@ -7086,7 +7056,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
     h.app.close_queue = Some((vec![CloseItem::Session], false));
     h.frames(2);
-    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![enter]);
     h.frames(1);
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure is shown: {:?}", h.app.dialog.is_some());
@@ -7173,14 +7143,8 @@ fn one_thing_on_top_and_one_action_waiting() {
     let blocker = dir.join("a-file");
     std::fs::write(&blocker, b"x").unwrap();
     h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
-    let ctrl_enter = egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::CTRL,
-    };
-    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let ctrl_enter = logical_key(egui::Key::Enter, egui::Modifiers::CTRL, true);
+    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
     h.frames_with(1, vec![enter, ctrl_enter]);
     h.frames(1);
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure stays on screen");
@@ -7246,7 +7210,7 @@ fn nothing_gets_past_the_question() {
     let (err, _) = mcp_call(&mut h, 1, "set_track", serde_json::json!({"track": 0, "mute": true}));
     assert!(err, "an assistant's edit waits");
     // Cancel: everything is open again
-    h.frames_with(2, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
     h.frames(1);
     assert!(!h.app.question_up());
     assert!(h.app.exec("window.command_palette", &ctx).is_ok());
@@ -7501,13 +7465,7 @@ fn new_session_dialog_lines_up_and_escape_cancels() {
     assert!((name.min.x - tpl.min.x).abs() < 6.0, "{name:?} {tpl:?}");
     assert!((name.min.x - mix.min.x).abs() < 6.0, "{name:?} {mix:?}");
     assert!(nl.max.x + 4.0 <= name.min.x, "label {nl:?} ends before {name:?}");
-    let esc = egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    };
+    let esc = logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(2, vec![esc]);
     assert!(h.app.dialog.is_none(), "Esc cancels the New Multitrack Session dialog");
     assert!(h.app.session.is_none() || h.app.session.as_ref().is_some_and(|s| s.path.is_none()), "cancel creates nothing on disk");
@@ -7530,18 +7488,12 @@ fn new_file_dialog_escape_cancels_and_enter_accepts() {
     h.frames(20);
     assert!(h.ctx.memory(|m| m.focused().is_some()), "the name field has the focus");
     let n = h.app.files.len();
-    let esc = egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    };
+    let esc = logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
     h.frames_with(2, vec![esc]);
     assert!(h.app.dialog.is_none(), "Esc cancels the New Audio File dialog");
     assert_eq!(h.app.files.len(), n, "cancel makes no file");
     // and Enter in the name field still accepts it
-    h.frames_with(1, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() }]);
+    h.frames_with(1, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, false)]);
     h.app.dialog = Some(crate::app::Dialog::NewFile {
         name: "Untitled 2".into(),
         rate: 48000,
@@ -7550,13 +7502,7 @@ fn new_file_dialog_escape_cancels_and_enter_accepts() {
         make_default: false,
     });
     h.frames(20);
-    let enter = egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    };
+    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
     h.frames_with(2, vec![enter]);
     assert!(h.app.dialog.is_none(), "Enter accepts the dialog");
     assert!(h.app.files.len() > n, "Enter made the new file");
@@ -7874,13 +7820,7 @@ fn craft_search_help_and_workspace_tabs_act() {
     h.click(f.center());
     h.frames_with(2, vec![egui::Event::Text("fade".into())]);
     assert_eq!(h.app.extra.help_query, "fade", "typing goes into the help search");
-    h.frames_with(2, vec![egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    }]);
+    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
     assert!(h.app.extra.help_query.is_empty(), "Escape clears the help search");
 
     let current = h.app.ws.current.clone();
@@ -8175,13 +8115,7 @@ fn craft_command_palette_runs_the_typed_command() {
     h.frames(3);
     h.frames_with(2, vec![egui::Event::Text("view.spectral_pitch".into())]);
     assert_eq!(h.app.palette.as_deref(), Some("view.spectral_pitch"), "typing goes into the palette's field");
-    h.frames_with(3, vec![egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    }]);
+    h.frames_with(3, vec![logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
     assert!(h.app.palette.is_none(), "running a command closes the palette");
     assert_ne!(h.app.pitch_display, before, "Enter ran the first match");
 }
@@ -9851,7 +9785,7 @@ fn mcp_tools_leave_no_half_changes_and_answer_what_they_stored() {
     assert_eq!(s.tracks[s.selected_track].id, picked);
     // the answer is the stored value, after the effect's own limits
     h.app.session.as_mut().unwrap().tracks[0].rack =
-        vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Chorus").expect("a chorus"))];
+        vec![crate::dsp::EffectSlot::new(effect_named("Chorus"))];
     let (err, text) = mcp_call(&mut h, 4, "set_effect", json!({"track": 0, "slot": 0, "param": "depth_ms", "value": 50}));
     assert!(!err, "{text}");
     assert!(!text.contains("50"), "{text}");

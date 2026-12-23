@@ -9,6 +9,36 @@ AudioCraft's version is `0.MINOR.PATCH`. The only place it is set is `version` i
 
 Each version gets an entry here, newest first.
 
+## 0.38.5 (2026-12-23)
+
+### Fixed
+Fix run, cycle 5 (ISSUES #837-#843, and the parts of #799, #807, #831 and #836 they finish), each
+with a test that fails without it.
+- **Linux: the app is never ended for running late (#837).** Real-time priority for the track
+  workers now comes from a small rtkit helper on zbus (no D-Bus library linked, nothing new to
+  install to build or run): a worker that runs past the system's limit is put back in the normal
+  class instead of the app being killed, and busy workers rest briefly now and then.
+- **A stalled track worker freezes nothing (#838):** the interface never waits for late workers;
+  Play and a new position during a stall happen at once, and the flush or sync they kept off is
+  made once they finish.
+- **Small device buffers (#839):** the track workers get the time the device really has before
+  it plays a block, so a worker's short delay no longer silences blocks the device would have
+  absorbed.
+- **Play with a latent effect at small buffers always starts (#840).**
+- **The mix late workers read is always the one kept alive (#841).**
+- **Rack Effect windows (#842):** a graph drag after typing in a field is a step of its own.
+- **Tests (#843)** no longer depend on fixed milliseconds; Apply Effects Rack refused for any
+  reason says so; at exit late workers are waited for so plug-ins close properly.
+
+### Changed
+- Cleanup with no change in behaviour or sound: misplaced docs and "late" wording, one
+  test-only counter kept out of release builds, an unused argument, shorter atomic and time
+  names in the pool code, `Chain::build` from `Chain::default`, one place for a pool block's
+  bookkeeping, `live_chain` and the cache's free check, picked-clip edits
+  (`App::each_picked_clip`), the name dialogs, the bit-depth list, the "first time this playback"
+  rule, the scratch buffers lent in `render_mix`, and the tests' hold, warm-up, timing, playback,
+  effect, key and buffer helpers.
+
 ## 0.38.4 (2026-12-23)
 
 ### Fixed
