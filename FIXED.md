@@ -2,27 +2,27 @@
 
 Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUES(29).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-23: 824 fixed**: 796 numbered issues (28 High, 304 Medium, 464 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-23: 831 fixed**: 803 numbered issues (28 High, 307 Medium, 468 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 8 | 44 | 41 | 93 |
+| Audio engine | 8 | 46 | 45 | 99 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
 | Effects and plug-ins | 6 | 38 | 52 | 96 |
-| Interface | 1 | 59 | 84 | 144 |
+| Interface | 1 | 60 | 84 | 145 |
 | Tests and startup | 0 | 10 | 75 | 85 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **28** | **304** | **464** | **796** |
+| **All numbered** | **28** | **307** | **468** | **803** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (93: 8 High, 44 Medium, 41 Low)
+## Audio engine (99: 8 High, 46 Medium, 45 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -594,6 +594,42 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Found:** 2026-12-21, commit `71e10881` (medium `/code-review` of d888bf81..dd9f8b5c, cycle 2, part 1); brought in by #749's fix (0.36.29), the #593 freeze back
 - **Fixed:** 0.38.3: the rest is #825 (with #781 and #814) (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #781, #814 and #825; its test passes
+
+### 830. A late pool block during the pre-roll leaves the playing `Mix` unheld: an edit then frees it while a worker still reads it (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.4: every part of the plan. A pre-roll block the workers make late holds the playing mix (`held_mix`) as the main loop does, and its late and failed counts are taken (src/engine.rs); `preroll_step` returns at once, reading nothing (the chains' latencies included), while late workers are busy, and counts a chunk as fed only when it was rendered (a late chunk is fed again; src/session.rs); every replacement of what plays goes through `Shared::set_source`, which waits for late workers first and, past the wait's limit (#832), keeps the old mix alive for them (app.rs: the new mix and both file swaps; dialogs.rs: the four previews; engine.rs: the reset). Tests: `issue830_a_late_preroll_block_holds_the_mix_and_feeds_nothing` (with `hold_workers(60)` on a 16-track session with Automatic Pitch Correction: the late pre-roll block holds the mix and leaves `pre_done`; the next block feeds and reads nothing; with `source` replaced directly a `Weak` to the old mix stays alive until the workers finish, then it goes) and `issue830_replacing_the_source_waits_for_late_workers` (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: the pre-roll hold removed (engine.rs:632) crashes the test with an access violation (the use-after-free itself); the late chunk counted as fed fails at "not counted as fed"; `preroll_step`'s top guard removed (session.rs:2466) fails at "nothing of theirs is read"; `set_source` without its settle fails at "set_source waited". Every non-test replacement of `source` goes through `set_source` (grep). A stale `held_mix` after a given-up settle: #841
+
+### 832. The interface's every-frame reserve top-up waits for late workers with the engine lock held, with no time limit (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.4: the frame's reserve top-up does nothing while late workers are busy (no wait under the engine's lock) and fills the reserves on the first frame after; `LivePool::settle` waits at most `SETTLE_LIMIT` (1 s) and says whether the workers finished; `ChainCache::settle`, `sync` and `flush` give up past it (the block stays pending, the mix held), `Shared::sync_mix_chains` then owes the sync and `Shared::top_up` (each playing frame) makes it once the workers are done; `live_chain` hands out no chain and `flush_outside` skips the flush; a cache dropped with workers still running leaves (never frees) its chains, block buffers, lists and held mix (`ChainCache`'s `Drop`; src/session.rs, src/engine.rs). Tests: `issue832_the_frames_top_up_never_waits_for_late_workers`, `issue832_a_worker_that_does_not_return_freezes_nothing` (a worker held 2.5 s: `sync` and `settle` give up after about a second, the sync is owed and made after) and `issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists` (src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: the top-up waiting again, no `SETTLE_LIMIT` (sync took 2.5 s), no retry in `top_up`, and `Drop` freeing its lists (segfault) each fail. The forget-leak is bounded (only a rate change or shutdown during a stall over 1 s). The owed-sync retry still waits 1 s a frame: #838
+
+### 833. A track that fails on every block runs the panic message and the console lock on the audio thread each block (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.4: a track whose render fails is flagged (`PoolInner::failed`, per track) and not tried again until the next `sync` (silence meanwhile); the failure is counted (`take_failed`, `Shared::failed_tracks`) and the interface says it in the console once a playback (`App::watch_failed_tracks`; the count starts again at Play), never the audio thread; one panic hook, set by the first pool, prints nothing on threads marked as audio workers and passes the rest on (`quiet_worker_panics`); the mark is a guard (`alloc_count::AudioWorkerMark`) whose `Drop` unmarks, also when a worker fails (src/session.rs, src/alloc_count.rs, src/engine.rs, src/app.rs). Tests: `issue833_a_track_failing_every_block_is_tried_once` (50 blocks: tried once, 0 allocations on the audio thread or a worker after the first, one failure counted, silent, tried again after a sync), `issue833_the_engine_counts_a_failed_track_once`, `issue833_a_worker_that_fails_prints_nothing_and_is_unmarked` and `issue833_a_failed_track_is_told_once_a_playback` (src/tests_review.rs); #820's test now checks the count instead of the console.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: the failed flag, the engine count, the hook, the mark's `Drop`, `clear_failed`, `watch_failed_tracks` and the reset at Play each fail their test when undone; the hook is installed once and passes non-worker panics on (by read)
+
+### 834. #823's first part: the late-block deadline is measured from after the engine lock, not from the callback's start (Low)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.4: the output callback takes the clock as its first line and passes it in (`Shared::render_from`; `render` keeps taking the clock for the other callers), so the pool's deadline counts from the callback's start, before the wait for the engine's lock (src/engine.rs). Test: `issue834_the_deadline_counts_from_the_callbacks_start` (a 4096-frame block begun 60% of its time ago, workers held 300 ms: cut off within 80% of a block, src/tests_review.rs).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: `render_from`'s start (engine.rs:443) undone fails the test; the closure call site (engine.rs:2297/2322) by read
+
+### 823. Late blocks are measured from the wrong start, never reset, logged every frame under overload, and the engine link has no test (Low)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #807
+- **Fixed:** 0.38.4: the rest is #834 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: its last part, #834, proven
+
+### 821. #807: the audio callback still waits without bound on a late pool worker, so one late worker drops the whole output (Medium)
+
+- **Found:** 2026-12-22, validation and review of cycle 2 (fix run 0.38.2) (the review session) at `83633c40`; the rest of #807
+- **Fixed:** 0.38.4: the rest is #831 (fixed in the same version).
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: its tests (#831 part 2) proven: each guard (the `render_mix` pending guard, `top_up_reserves`, `flush`, `ChainCache::drop`, `live_chain`, `flush_outside`, the main-loop `held_mix`) removed fails its test; the deadline's worst case measured at 1.06-1.21 of a block. Linux priority: #831, #837; small buffers: #839
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -3099,7 +3135,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Fixed:** 0.38.3: the rest is #827 (with #817) (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #817 and #827
 
-## Interface (144: 1 High, 59 Medium, 84 Low)
+## Interface (145: 1 High, 60 Medium, 84 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -3982,6 +4018,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUE
 - **Found:** 2026-12-22, validation of #796-#804 (the review session) at `6be3a6ef`; the rest of #803
 - **Fixed:** 0.38.3: the rest is #828 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #828 and #829
+
+### 835. #829: Apply Effects Rack while a file is still importing deletes the rack's effects, with no Undo (Medium)
+
+- **Found:** 2026-12-23, validation and review of cycle 3 (fix run 0.38.3) (the review session) at `37b959c8`
+- **Fixed:** 0.38.4: Apply Effects Rack refuses while the file is loading ("Wait until the file has loaded") before changing anything, and changes the rack and its history only when the step was made (`AudioFile::push` now says whether it made one; src/rack.rs, src/app.rs); the Apply button is greyed out while the file loads, with a tooltip saying why. Test: `issue835_apply_effects_rack_waits_for_the_file_to_load` (src/tests_review.rs): Apply on a loading file leaves the audio, the rack and the rack's history and says why; once loaded it is one step.
+- **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `d0637bef`: the `importing` early return removed (rack.rs:869-872) fails at the status ("Ready"); with the `push` check (rack.rs:907-909) removed too it fails at "the rack keeps its effect"; the greyed Apply button by read
 
 ## Tests and startup (85: 10 Medium, 75 Low)
 
