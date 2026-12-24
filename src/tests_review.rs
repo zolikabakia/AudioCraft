@@ -12646,6 +12646,21 @@ fn issue865_the_linux_start_step_installs_what_the_app_checks() {
     }
 }
 
+/// ISSUES #882: CI's macOS open-files step fails unless the path that arrived is the file it
+/// opened (not merely any text), so a wrong or garbled path is caught.
+#[test]
+fn issue882_the_open_files_step_checks_the_path_that_arrived() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ci = std::fs::read_to_string(root.join(".github/workflows/build.yml")).unwrap();
+    let step = &ci[ci.find("Finder's open-files event reaches AudioCraft").expect("(the open-files step)")..];
+    let step = &step[..step.find("\n  linux:").expect("(the end of the macOS job)")];
+    let opened = step.lines().find(|l| l.trim_start().starts_with("open --env")).expect("(the open line)");
+    let file = opened.split('"').rev().nth(1).and_then(|f| f.strip_prefix("$PWD/")).expect("(the file it opens)");
+    let check = step.lines().find(|l| l.contains("grep -qF")).expect("the step checks the path that arrived");
+    assert!(check.contains(&format!("\"{file}\"")) && check.contains("$out"), "it looks for {file} in what arrived: {check}");
+    assert!(check.contains("exit 1"), "and fails when it is missing: {check}");
+}
+
 /// ISSUES #363, #870: a plug-in window with this thread's blinking text caret in it takes Space
 /// (a framework's own text box); once the caret is gone it doesn't. A real window and caret.
 #[cfg(windows)]

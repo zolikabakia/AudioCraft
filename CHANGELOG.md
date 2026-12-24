@@ -10,6 +10,14 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.6 (2026-12-24)
+
+### Fixed
+- **CI (#882):** the macOS open-files check also fails when the path that arrived is not the
+  file it opened (before, any text passed). Test: `issue882_the_open_files_step_checks_the_path_that_arrived`.
+
+Full test suite (`cargo test`, one thread): 1154 tests in 98.3 s.
+
 ## 1.0.5 (2026-12-24)
 
 ### Fixed
