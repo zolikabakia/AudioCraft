@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUES(23).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(29).md](ISSUES(29).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-24: 855 fixed**: 827 numbered issues (32 High, 317 Medium, 478 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-24: 861 fixed**: 833 numbered issues (32 High, 317 Medium, 484 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 12 | 54 | 51 | 117 |
+| Audio engine | 12 | 54 | 53 | 119 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
 | Effects and plug-ins | 6 | 38 | 52 | 96 |
-| Interface | 1 | 61 | 85 | 147 |
-| Tests and startup | 0 | 11 | 78 | 89 |
+| Interface | 1 | 61 | 86 | 148 |
+| Tests and startup | 0 | 11 | 81 | 92 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 6 | 10 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **32** | **317** | **478** | **827** |
+| **All numbered** | **32** | **317** | **484** | **833** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (117: 12 High, 54 Medium, 51 Low)
+## Audio engine (119: 12 High, 54 Medium, 53 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -738,6 +738,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
 - **Fixed:** 1.0.1: `waker_step` makes the owed flush only when no sync of the chains is owed too (`!mix_sync_owed`); the interface's frame makes both, the sync first (src/engine.rs). Test: `issue856_the_waker_leaves_a_flush_with_an_owed_sync_to_the_frame` (a sync owed during a stall, then a seek; the workers finish; the waker's step leaves the flush owed and playback silent at the new place; `catch_up_owed` then makes both).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `27140790`: commenting out `&& !s.mix_sync_owed` in `waker_step` (engine.rs:1261) fails `issue856` (the seek played through the old chains); the fix only reads a bool under the waker's `try_lock`. A window hidden for long stays frozen: #860
+
+### 860. A seek during a stall after a session change stays silent and frozen for as long as the window is minimized or covered (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Fixed:** 1.0.2: `App::logic` (eframe calls it alone while the window is minimized or covered, and before each shown frame) runs the engine's catch-up when the window is hidden (`viewport().visible() == Some(false)`): the frame's own choice, shared as `App::engine_catch_up` (`top_up_reserves` while playing, `catch_up_owed` otherwise) (src/layout.rs, src/app.rs). The take's chunks while hidden were already kept filled by the recording's pool helper. Test: `issue860_a_hidden_window_still_catches_up_the_owed_flush` (a sync and a flush owed during a stall, the workers finish, one hidden `logic` call: both made, the next block plays from the new place).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: making `logic` do nothing (layout.rs:229) fails the test at tests_review.rs:12404 ("both caught up while hidden"); by read the visible check is the same one the pinned eframe uses to skip `ui`, and the engine lock is not nested
+
+### 861. Linux: an rtkit D-Bus timeout counts as a refusal, but the thread may have been made real-time anyway and then never rests (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Fixed:** 1.0.2: a request rtkit refused (a call given up after its 500 ms timeout too) checks `Steps::is_realtime` (`sched_getscheduler(0)` in a real-time class, the reset-on-fork bit ignored); a thread that is real-time all the same takes the put-back path, with `StillRealtime` (tracked, resting) when that is refused. `make_realtime`'s doc says it returns the grant when the put-back is refused (src/rtkit.rs). Test: `issue861_a_timed_out_request_that_was_granted_is_put_back`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: without the `is_realtime` check (rtkit.rs:116) the test fails at :442 (NotGranted vs StillRealtime); without the `granted &&` guard (rtkit.rs:123) it fails at :439. Linux syscall wiring by read. A grant landing after the check is still missed: #871
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -3243,7 +3255,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Fixed:** 0.38.3: the rest is #827 (with #817) (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #817 and #827
 
-## Interface (147: 1 High, 61 Medium, 85 Low)
+## Interface (148: 1 High, 61 Medium, 86 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4145,7 +4157,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Fixed:** 0.38.5: the rest is #842 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `f8b3142e`: its rest, #842, proven (all three cases and the Tab case now have failing mutations)
 
-## Tests and startup (89: 11 Medium, 78 Low)
+### 345. Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" (Low)
+
+- **Found:** 2026-12-08, commit `c0c11aec` (medium `/code-review` of 0.25.9-0.29.0)
+- **Fixed:** 1.0.2: a dropped `MidiOut` closes its port before it returns: its thread sees a closing flag (also while a note's end holds a sender), sends the closing All Notes Off and lets go of the port, and the drop joins it; `open_midi` opens the output again only when its choice changed (a new MIDI In choice or a rescan keeps it) (src/midi.rs, src/extras.rs). The port's connection is now a sink handed to the thread (`MidiOut::with_sink`), which the tests give a stand-in. Tests: `issue345_a_dropped_midi_output_closes_its_port_first` (a note's end pending: the port let go and the closing message sent when the drop returns), `issue345_only_a_changed_midi_out_choice_reopens_the_output`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: dropping the port without the join (midi.rs:236) fails both tests; never setting the closing flag (midi.rs:234) hangs the test (killed at 120 s); `keep_out` forced false (extras.rs:1482) fails "kept open". Side effects filed as #872 and #873
+
+## Tests and startup (92: 11 Medium, 81 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4687,6 +4705,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
 - **Fixed:** 0.38.7: (1) #847's test renders a block after the workers finish and before `catch_up_owed`: silent, at the new place. (2) #840's tiny-callback test runs eight workers that render every track (`audio_claims(false)`), held 1 ms each: about 2 ms a chunk on any machine, past a 64-frame callback's 1.3 ms and within a chunk's own 5.3 ms; its doc says so. (3) #848's exit test checks the held time passed (90% of it) and that the mix the workers read is let go after `shutdown`. (4) the licence generator has a `--check-only LOCKFILE LICENCES` mode (the same check its full run makes after writing); item168 runs it on a small lock file with an unlisted crate and expects a failure naming it, after a list naming every crate passes (src/tests_review.rs, scripts/third-party-licenses.py).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: (1) the gate narrowed to `flush_owed && workers_busy()` (engine.rs:516) fails `issue847`; (2) the pre-roll chunk back on the callback's time (session.rs:2531) fails `issue840` (pool fixed at 8 workers); (3) an exit that gives up at the limit and leaks fails `issue848` ("170 ms of 450 ms"); (4) `sys.exit` turned into `print` in the generator fails item168
+
+### 857. Untested guards from 0.38.7, and item168 needs Python (Low)
+
+- **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
+- **Fixed:** 1.0.2: the rest is #858's four parts (see #858).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: the rest of #857 is proven with #858 (see there)
+
+### 858. #857's test holes: item168 mistakes a broken generator for no Python, and three guards pass when undone (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Fixed:** 1.0.2: (1) item168 decides that Python runs by `--version` (`python_runs`, shared with #857's test) and asserts the list naming every crate passes before the unlisted-crate check: a broken generator fails the test, not "skipped". (2) the room test fills `retired` to 10 short of capacity (`fill_retired(m, left)`), so a reserve of 8 no longer passes. (3) the growth test runs `top_up_reserves` and checks the console says "made room 1 time(s)" and the count starts again. (4) `Rest::park` counts its calls (`PARKS`, tests only); `issue858_an_idle_worker_parks_through_rest_park`: an idle one-worker pool parks through it within about 50 ms (src/tests_review.rs, src/session.rs).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: all five parts fail on their mutation: (1) a generator that lists nothing or crashes fails tests_review.rs:1214; (2) `reserve(8)` (session.rs:2698) fails :12226; (3a) no console line (session.rs:2701) fails :12249; (3b) no `mem::take` (session.rs:2699) fails :12250; (4) a worker loop parking around `Rest::park` (session.rs:3641) fails :12208. Small holes left: #869
+
+### 338. A save test failed once in a parallel run (Low)
+
+- **Found:** 2026-12-08, branch `review/verify-older` (a `rebuild_check` run, which runs `cargo test` with several threads)
+- **Fixed:** 1.0.2: likely cause found by reading: `edited_take` used `test_dir`, which keeps what is in the folder, and the folder's name ends in the process id, which Windows reuses: a folder left by an earlier run (killed, or failed before cleaning up) with the same id could hold `s.acsession` already, and "the session was not written" then fails though the save wrote nothing. `edited_take` and the four sesx tests that check a file is absent now start from an emptied folder (`fresh_test_dir`) (src/tests_app.rs). Test: `issue338_a_save_tests_folder_starts_empty`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: with `edited_take` back on `test_dir` (tests_app.rs:28) the test fails at :9348; with `s.acsession` planted under the reused pid the old test fails at :9372 with the issue's exact message and passes with the fix. Two more save tests have the same weakness: #867
 
 ## Build and release (32: 12 Medium, 20 Low)
 
