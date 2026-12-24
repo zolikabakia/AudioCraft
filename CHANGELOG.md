@@ -10,6 +10,32 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.4 (2026-12-24)
+
+### Fixed
+Fix run 1.0.4: the issues left (ISSUES(23).md) worked through; #380 and #667 left as they are.
+Each fix has a test that fails without it.
+- **MIDI Out (#879):** Rescan while a driver still hangs in a send says MIDI Out is still
+  closing and opens it again once the device lets go (it stayed "could not be opened").
+- **macOS (#878):** Finder's open-files handler is set so AppKit reads it, and a file given both
+  on the command line and by AppKit opens once; CI asks AppKit for the event on both Macs and
+  reports the result (it cannot fail the build until proven).
+- **Start-up files (#877, #875):** the files a start opens, with those Finder handed over before
+  the window existed, are worked out in one place and tested there.
+- **Tests (#876, #869):** the worker park is counted inside `Rest::park` again (per pool), and
+  #748's second check says the state a next failure needs. The rare failures (#747, #748, #763,
+  #868) were run again in full-suite order: none failed.
+
+Full test suite (`cargo test`, one thread): 100.5 s before, 96.8 s after.
+
+### Changed
+- Cleanup with no change in behaviour or sound (cleanup-c9 I2-I7; render hashes the same as
+  1.0.3's). Removed or merged: the test-folder sweep's non-test stubs, three stale docs, the
+  dialog id list written by hand beside `opening_dialog` (one guard arm now), the compressor
+  knob bank written twice (`compressor_knobs`), the "make the session unsaved" block (9 copies,
+  `change_session`) and 23 local imports in the tests. In the files the fixes touched: the two
+  copies of #748's diagnostic text. I1 skipped (the Option is needed by #879's `close`).
+
 ## 1.0.3 (2026-12-24)
 
 ### Fixed

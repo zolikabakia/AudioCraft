@@ -1667,7 +1667,6 @@ impl App {
             }
             "file.export_settings" => self.settings_transfer(true)?,
             "file.import_settings" => self.settings_transfer(false)?,
-            "process.doppler" | "process.sound_remover" => self.dialog = crate::commands::opening_dialog(id),
             _ => return Ok(false),
         }
         Ok(true)

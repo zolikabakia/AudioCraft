@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-24: 23 open issues** (0 High, 1 Medium, 22 Low; 11 open, 12 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-24: 23 open issues** (0 High, 1 Medium, 22 Low; 7 open, 10 fixed in part, 6 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,19 +13,19 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 875 | Files: open, import, export | Low | macOS: a start from Finder also opens the last session first | Fixed in part | 2026-12-24 | 2026-12-24 |
+| 875 | Files: open, import, export | Low | macOS: a start from Finder also opens the last session first | Fixed | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 879 | Interface | Low | MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses | Open | 2026-12-24 |  |
+| 879 | Interface | Low | MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses | Fixed | 2026-12-24 | 2026-12-24 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Fixed in part | 2026-12-21 | 2026-12-24 |
 | 868 | Tests and startup | Low | The rare failures #747, #748 and #763 are still unexplained after 1.0.2 | Fixed in part | 2026-12-24 | 2026-12-24 |
-| 869 | Tests and startup | Low | Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 | Fixed in part | 2026-12-24 | 2026-12-24 |
-| 876 | Tests and startup | Low | Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics | Open | 2026-12-24 |  |
-| 877 | Tests and startup | Low | The #875 and #624 tests pass for the wrong reason | Open | 2026-12-24 |  |
-| 878 | Tests and startup | Low | macOS: Finder's open-files method may never be called; a terminal start may open a file twice | Open | 2026-12-24 |  |
+| 869 | Tests and startup | Low | Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 | Fixed | 2026-12-24 | 2026-12-24 |
+| 876 | Tests and startup | Low | Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics | Fixed | 2026-12-24 | 2026-12-24 |
+| 877 | Tests and startup | Low | The #875 and #624 tests pass for the wrong reason | Fixed | 2026-12-24 | 2026-12-24 |
+| 878 | Tests and startup | Low | macOS: Finder's open-files method may never be called; a terminal start may open a file twice | Fixed | 2026-12-24 | 2026-12-24 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -65,6 +65,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 ### - [x] 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
 
 - **Status:** Fixed in part, see #737
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be checked here (as before): an ARM64 Linux machine is needed.
 - **Note:** 2026-12-24: nothing more can be checked here: the offer by processor is tested through `builds_on`; that `builds()` passes the real processor can only fail on a machine that is not x86_64. Left: an ARM64 Linux machine (or an ARM Linux CI runner) where Get FFmpeg offers no download.
 - **Fixed:** 2026-12-16, 0.36.6: `builds` goes through `builds_on(OS, ARCH)`, which offers the Linux build only on x86_64. Test: `issue680_arm_linux_is_offered_no_amd64_build`
@@ -74,7 +75,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 875. macOS: a start from Finder also opens the last session first (Low)
 
-- **Status:** Fixed in part, see #877
+- **Status:** Fixed
+- **Fixed:** 1.0.4: the rest is #877 (`start_files`, tested directly).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: see #877.
 - **Fixed:** 1.0.3: `App::new` takes the files the system queued before the window existed into the files it was started with, before it decides whether to open the last session (src/app.rs). Test: `issue875_files_handed_over_before_the_window_count_as_given`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: without the change the test fails (the queue left for the first frame).
 - **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
@@ -91,6 +94,7 @@ src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new
 ### - [x] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
 - **Status:** Fixed in part
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Fixed:** 1.0.3: the caret check's own test is #870 (a real window and caret).
 - **Note:** 2026-12-24: left for a real machine: a JUCE plug-in's text box on Windows, to see that it shows the system caret while typing.
 - **Fixed:** 1.0.2: Space also goes to a plug-in window with a blinking text caret in it (`GetGUIThreadInfo`: this thread's caret in the focus window or a child): a framework that draws its text boxes inside one window of its own shows where typing goes with the system caret. Different from the plan: `DLGC_WANTCHARS` alone is no text box (such frameworks answer it for their whole editor, so Space would never play or stop from one; item131's test says so); the caret is what tells typing apart (src/plugdock.rs). Test: `item131_space_goes_to_plugin_text_fields` (a JUCE class with a caret is a text field, without one it is not).
@@ -106,9 +110,11 @@ src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new
 
 ## Interface (1: 1 Low)
 
-### - [ ] 879. MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses (Low)
+### - [x] 879. MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.4: (1) `MidiOut::close` (the drop's steps too) gives back what says when the thread lets go of the port when that takes over half a second; Rescan keeps it (`midi_out_closing`), says "MIDI Out is still closing", and each frame `poll_midi_closing` opens the output once the port is free; `open_midi` keeps its hands off the output meanwhile (src/midi.rs, src/extras.rs, src/layout.rs). (2) #345's test sends its note's end after 2 s, past the drop's half second. (3) the hanging stand-in hangs on its first send only, for a second (`hang_once`). Test: `issue879_rescan_reopens_once_a_hung_output_lets_go`.
+- **Note:** 2026-12-24: the fixer's own check, not a validation: the Rescan test fails with the output dropped plainly; #345's test fails without the drop's wake-up message.
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -121,6 +127,7 @@ src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
 - **Status:** Fixed in part, see #862
+- **Note:** 2026-12-24: see #624 and #878.
 - **Note:** 2026-12-24: see #624 and #862.
 - **Note:** 2026-12-24: the event handler is in (#624): what is left is the check on a Mac and the document types in `scripts/build-macos.sh` (see #624).
 - **Fixed:** 2026-12-05, commit `8617e7b0`: until AudioCraft receives Finder's open-files event, the macOS bundle no longer declares document types (Finder no longer offers an Open With that opens nothing); the event handler itself is not written yet. Test: none (macOS)
@@ -142,6 +149,7 @@ into the open queue, plus a manual check on macOS.
 ### - [x] 624. macOS: no handler for Finder's open-files event (the rest of #164) (Low)
 
 - **Status:** Fixed in part, see #878
+- **Note:** 2026-12-24: #878's CI step now asks AppKit for the event on both Macs and reports the result (it can't fail the build). Left for a Mac: Open With and the Dock icon open files, AudioCraft running and not; then `scripts/build-macos.sh` declares `CFBundleDocumentTypes` again.
 - **Note:** 2026-12-24: the start abort is fixed (#862, winit's delegate kept); files handed over before the window count as given (#875). Left for a Mac: Open With and the Dock icon open files (AudioCraft running and not); then `scripts/build-macos.sh` declares `CFBundleDocumentTypes` again.
 - **Fixed:** 1.0.2: macOS: an application delegate of AudioCraft's own (`src/finder.rs`, objc2, the versions winit uses) takes `application:openURLs:` and hands the paths to `instance::system_opened`; the next frame opens them with the double-clicked ones. So the files a launch from Finder opens arrive too, AudioCraft makes its event loop itself on macOS (`eframe::create_native`) and sets the delegate before it runs; a window that never showed on that path is still reported as one that could not open (src/main.rs). CI's macOS jobs now start the built app once (`--screenshot --demo`) and keep the picture. Test: `issue624_files_the_system_hands_over_are_opened` (the queue, filled before the window exists, opened by the frame).
 - **Note:** 2026-12-24: the fixer's own check, not a validation: with the queue never drained the test fails; the macOS build type-checks here (`cargo clippy --target aarch64-apple-darwin`, clean). Left for a Mac: a file opened with Open With > AudioCraft, and one dropped on the Dock icon, open (AudioCraft running and not running); then `scripts/build-macos.sh` declares `CFBundleDocumentTypes` again.
@@ -159,6 +167,7 @@ into the open queue, plus a manual check on macOS.
 ### - [x] 747. `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (Low, unconfirmed)
 
 - **Status:** Fixed in part, see #868
+- **Note:** 2026-12-24: see #868: three more full-order runs, no failure.
 - **Note:** 2026-12-24: see #868: not reproduced in this run's tries; its failure message now carries the state a next failure needs.
 - **Fixed:** 1.0.2: the test sets what the warning depends on itself: egui's ID-clash warning switched on (`warn_on_id_clash`, on by default only where debug assertions are) and a screen to show it on (the default input had none) (src/tests_app.rs).
 - **Note:** 2026-12-24: the fixer's own check, not a validation: tried to reproduce: 30 runs alone beside a full test run, and a full run of the test program run directly (passed; the direct-run failures noted in earlier cycles were runs of a mutated binary left by the mutation checks). Not reproduced.
@@ -174,6 +183,7 @@ into the open queue, plus a manual check on macOS.
 ### - [x] 748. `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (Low, unconfirmed)
 
 - **Status:** Fixed in part, see #868
+- **Note:** 2026-12-24: see #868: three more full-order runs, no failure.
 - **Note:** 2026-12-24: see #868: not reproduced in this run's tries; its failure message now carries the state a next failure needs.
 - **Fixed:** 1.0.2: a likely cause found: the tests keep their settings (preferences, workspaces, recent files) in `audiocraft-test-config-<process id>` in the temporary folder, and the sweep of old test folders kept this run's own by name. A folder left by an earlier run whose process had the same id (Windows reuses them; "right after an interrupted session") was read as this run's settings, which can move the panels and change which rack a click goes to: in the failures the picks belonged to another rack target when the drag remapped them (the window, remapped in the same call, moved). The sweep now empties this run's own settings folder once, before the run writes there (`prefs::forget_earlier_runs_config`) (src/prefs.rs). Test: `issue748_an_earlier_runs_settings_folder_with_this_id_is_emptied`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: the test fails with the folder kept. Tried to reproduce: 30 runs alone beside a full test run (all passed). Not reproduced; the cause fits the failure (only after an interrupted run).
@@ -189,6 +199,7 @@ into the open queue, plus a manual check on macOS.
 ### - [x] 763. `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (Low, unconfirmed)
 
 - **Status:** Fixed in part, see #868
+- **Note:** 2026-12-24: see #868: three more full-order runs, no failure.
 - **Note:** 2026-12-24: see #868: not reproduced in this run's tries; its failure message now carries the state a next failure needs.
 - **Fixed:** 1.0.2: the same likely cause as #748: the test clicks by the Multitrack layout (header width, track heights), which a settings folder left by an earlier run with the same process id changed; this run's settings folder is now emptied first (see #748).
 - **Note:** 2026-12-24: the fixer's own check, not a validation: tried to reproduce: 30 runs alone beside a full test run (all passed). Not reproduced; covered by #748's test.
@@ -204,6 +215,7 @@ into the open queue, plus a manual check on macOS.
 ### - [x] 868. The rare failures #747, #748 and #763 are still unexplained after 1.0.2 (Low)
 
 - **Status:** Fixed in part
+- **Note:** 2026-12-24: tried again for 1.0.4: `tests_review` (491 tests) and `tests_app` (216) three times each in full-suite order, with clippy building beside them: no failure. Still no cause found; the failure messages carry the state (#748's second assertion too now, #876).
 - **Fixed:** 1.0.3: not reproduced, no cause found; the three tests now say what the next failure needs: #748's the pick, the rack it is for, the mode, the current file and the slots; #763's where the header was pressed, the lanes and rows, the menu item; #747's every text painted in its last frame.
 - **Note:** 2026-12-24: tried: the three tests in full-suite order (`tests_review` 4 times, 489 tests each, and `tests_app` 4 times, 216 each, `--test-threads=1`), all passed; in 1.0.2, 30 runs of each alone under load. Shared state looked at: libtest runs each test on a thread of its own (thread-locals start fresh); every Harness has its own egui context, a fixed screen size and a test clock; the process-wide statics a test can change (theme, brightness and saturation, snap colour, shortcuts, live preferences) are set again by each `App::new`; the "unread" flags only stop saving; craft-ui reads the wall clock only for animations, not gestures.
 - **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
@@ -215,7 +227,9 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 ### - [x] 869. Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 (Low)
 
-- **Status:** Fixed in part, see #876
+- **Status:** Fixed
+- **Fixed:** 1.0.4: the rest is #876 (the park counted inside `Rest::park`, per pool).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: see #876.
 - **Fixed:** 1.0.3: (1) parks are counted by the pool (`LivePool::parks`, in the closure the worker loop hands to `Rest::park`), not by a process-wide counter. (2) the #339 test puts the MIDI lights out first (`midi::reset_lights`) and checks the change its own send made. (3) `python_runs` asks for Python 3.6 or newer (`python_at_least`). Tests: `issue858_an_idle_worker_parks_through_rest_park`, `issue339_send_test_note_plays_middle_c_on_midi_out`, `issue869_only_a_new_enough_python_counts`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: (3) fails with the version check back to `--version`; (1) fails with the pool's count taken out of the park closure; (2) is a robustness change (with the reset undone the test still passes alone).
 - **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
@@ -227,9 +241,11 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** (1) Count parks per pool (a counter in the pool's shared state, read by the test). (2) Reset the lights at the start of the test and check the change caused by this test's own send (or give the stand-in output its own counter). (3) `python_runs` checks for Python 3.6 or newer (`-c "import sys; sys.exit(sys.version_info < (3,6))"`). **Check:** each fails on its mutation.
 
-### - [ ] 876. Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics (Low)
+### - [x] 876. Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.4: (1) parks are counted inside `Rest::park` again, but per pool: in tests the worker's `Rest` carries the pool's counter (`Rest::parks`, an `Arc` cloned from the pool when the worker starts); the closure the loop hands to `park` counts nothing (src/session.rs). (2) the #748 test's second pick assertion carries the same state as the first (one `state` closure for both). Test: `issue858_an_idle_worker_parks_through_rest_park`.
+- **Note:** 2026-12-24: the fixer's own check, not a validation: the test fails with the count taken out of `Rest::park` and with a worker loop that parks with `park_timeout` and calls `slept` itself.
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -237,9 +253,11 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** (1) Count inside `Rest::park` but per pool: give `Rest` a `#[cfg(test)]` `Arc<AtomicUsize>` cloned from the pool when the worker starts, increment it at the top of `Rest::park`. (2) Give :5114 the same message as :5094. **Check:** (1) fails with `fetch_add` removed and with a worker bypassing `Rest::park`.
 
-### - [ ] 877. The #875 and #624 tests pass for the wrong reason (Low)
+### - [x] 877. The #875 and #624 tests pass for the wrong reason (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.4: (1) the start's files are `app::start_files(given)`: the given ones, then those the system queued before the window existed, each once, and whether there are none, worked out after the queue (src/app.rs); `issue875_files_handed_over_before_the_window_count_as_given` tests it directly (empty argv and a queued path: files, so the last session stays closed). Not done from the plan: the Harness check without a screenshot: under `cfg(test)` an `App::new` without one would register file associations on the machine running the tests (`assoc::register_current`). (2) issue624's test builds the window, runs a frame, then hands the file over, so only the frame's drain can open it.
+- **Note:** 2026-12-24: the fixer's own check, not a validation: each fails on its mutation: `none` decided before the queue is added, and the frame's drain taken out.
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -247,9 +265,11 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** (1) Pull out `start_files(files) -> (files, no_files)` and test that a queued path with empty argv gives `no_files == false`, plus a Harness check (no screenshot) that only that file opens with the reopen setting on. (2) Build the Harness, run a frame, then call `system_opened`, then `wait_for` the file. **Check:** each fails on its mutation.
 
-### - [ ] 878. macOS: Finder's open-files method may never be called; a terminal start may open a file twice (Low)
+### - [x] 878. macOS: Finder's open-files method may never be called; a terminal start may open a file twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.4: `finder::install` sets the delegate to none, then winit's again, after adding `application:openURLs:` (AppKit reads what a delegate answers when it is set); `start_files` opens each path once (a path given on the command line that AppKit hands over too); the method writes the paths to the file `AUDIOCRAFT_OPENED_TO` names (`instance::write_opened`). CI's macOS jobs get a step that builds a minimal bundle, sends `open -a` with a WAV and reports whether the paths arrived; it runs with `continue-on-error`, so it can never fail the build until the event is proven (src/finder.rs, src/instance.rs, src/app.rs, .github/workflows/build.yml). Tests: `issue878_the_opened_paths_are_written_where_ci_asks`, `issue875_files_handed_over_before_the_window_count_as_given` (the same path once).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: the writing test fails with `write_opened` doing nothing, the start-files test with the dedupe taken out; `cargo clippy --target aarch64-apple-darwin` clean. The CI step's report on macOS arm64 and Intel is the proof that AppKit calls the method.
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -268,6 +288,7 @@ src/finder.rs: after `class_addMethod` the same delegate is set again; AppKit ma
 ### - [ ] 327. A plug-in window reconnecting during playback, with real VST3s (Low)
 
 - **Status:** Open
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be done here this run (see the earlier note); left for real hardware or software.
 - **Note:** 2026-12-24: nothing more can be done here: tests never load real plug-ins; `plug_reattach` is covered with stand-in windows (tests_review: the plug-in window tests). Left: your own VST3s, a window reconnecting while playing.
 - **Found:** 2026-11-22, `docs/REVIEW.md` ("Still to look at"; moved here 2026-12-07)
@@ -277,6 +298,7 @@ Each plug-in window reconnects to the copy that plays (`plugdock::plug_reattach`
 ### - [ ] 328. A hosted plug-in heard through the real sound device (Low)
 
 - **Status:** Open
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be done here this run (see the earlier note); left for real hardware or software.
 - **Note:** 2026-12-24: nothing more can be done here: the mix and the effect chain are tested to the sample (render hashes, the stress run); left: a hosted plug-in heard through the real sound card.
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
@@ -286,6 +308,7 @@ Checked only in code: a hosted plug-in (Replika) heard through the real sound de
 ### - [ ] 329. Docked VST3 / CLAP editors drawing and taking the mouse (Low)
 
 - **Status:** Open
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be done here this run (see the earlier note); left for real hardware or software.
 - **Note:** 2026-12-24: nothing more can be done here: docking is tested with stand-in windows; left: real VST3/CLAP editors drawing and taking the mouse in the Plug-ins panel.
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
@@ -295,6 +318,7 @@ Checked only in code: docked VST3 / CLAP editors drawing and taking the mouse in
 ### - [ ] 330. A multichannel interface (8 or more channels) on Windows (Low)
 
 - **Status:** Open
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be done here this run (see the earlier note); left for real hardware or software.
 - **Note:** 2026-12-24: nothing more can be done here: picking the widest format and the extra devices' formats is tested (`widest`, `at_rate`, `usable_at`); left: an interface with 8 or more channels on Windows.
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
@@ -304,6 +328,7 @@ Checked only in code. Windows' shared mode offers only the device's mix format (
 ### - [ ] 331. A real AI assistant connecting over MCP (Low)
 
 - **Status:** Open
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: nothing more can be done here this run (see the earlier note); left for real hardware or software.
 - **Note:** 2026-12-24: nothing more can be done here: the handshake an assistant makes (initialize, the protocol version, the tools list, calls, the HTTP origin checks) is tested; left: a real assistant connecting.
 - **Found:** 2026-11-26, `docs/MISSING.md` (moved here 2026-12-07)
@@ -313,6 +338,7 @@ Checked only in code and tests: a real AI assistant connecting over MCP.
 ### - [x] 332. The Linux build on a real Linux desktop (Low)
 
 - **Status:** Fixed in part
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: the start step's missing package is in (#865); left for a real Linux desktop: sound through ALSA/PipeWire, files dropped from a file manager, the rtkit grant and its demotion, MIDI through ALSA.
 - **Fixed:** 1.0.2: CI's Linux job starts the built app once on a virtual display (`xvfb-run`, Mesa's software OpenGL, `--screenshot --demo`) and keeps the picture, so a Linux start that fails is seen on every push. rtkit's decisions are tested on every system (src/rtkit.rs tests).
 - **Note:** 2026-12-24: left for a real Linux desktop: sound through ALSA/PipeWire, files dropped from a file manager (XWayland), the rtkit grant and its demotion, MIDI through ALSA.
@@ -325,6 +351,7 @@ Checked only in code and CI: the Linux build run on a Linux desktop.
 ### - [x] 339. A MIDI keyboard and a MIDI synth with the MIDI In / Out lights (Low)
 
 - **Status:** Fixed in part
+- **Note:** 2026-12-24: nothing more can be done here this run; left for real hardware or software as noted above.
 - **Note:** 2026-12-24: the test's lights are its own now (#869); left for real hardware as before.
 - **Fixed:** 1.0.2: what a test can reach: Send Test Note to MIDI Out sends a middle C and its end to the chosen output, lights MIDI Out and says so (a stand-in output, `MidiOut::with_sink`). Test: `issue339_send_test_note_plays_middle_c_on_midi_out`.
 - **Note:** 2026-12-24: left for real hardware: a keyboard lighting MIDI In and counting messages, a synth playing the test note, Rescan finding a device plugged in later, a port held by another program shown as "could not be opened" (Windows), on macOS and Linux too.

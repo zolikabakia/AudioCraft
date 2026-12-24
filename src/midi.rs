@@ -160,7 +160,8 @@ impl MidiIn {
 }
 
 /// The chosen MIDI output, open on a thread of its own: `send` hands a message over a queue of
-/// fixed size and never waits. Dropped, it closes the port before it returns (see `Drop`).
+/// fixed size and never waits. Dropped, it closes the port before it returns, or gives up after
+/// half a second (see `close`).
 pub struct MidiOut {
     tx: SyncSender<[u8; 3]>,
     /// The port's name.
@@ -236,18 +237,34 @@ impl MidiOut {
     }
 }
 
-impl Drop for MidiOut {
-    /// The port is closed before this returns (its closing messages sent): the same port opened
-    /// again at once was still held, and on Windows a port opens for one program at a time
-    /// (ISSUES #345). Waited for half a second at most: a driver whose send hangs froze the
-    /// interface; its thread is then left to end on its own (ISSUES #873).
-    fn drop(&mut self) {
+impl MidiOut {
+    /// Closes the port: its closing messages sent and the port let go, waited for half a second
+    /// at most (a driver whose send hangs froze the interface; ISSUES #873). None when it is
+    /// closed; else what says when the thread, left to end on its own, has let go of the port
+    /// (opened again before that, the port was still held; ISSUES #879).
+    pub fn close(mut self) -> Option<Receiver<()>> {
+        self.finish()
+    }
+
+    /// `close`'s steps (also the drop's).
+    fn finish(&mut self) -> Option<Receiver<()>> {
         self.closing.store(true, Ordering::SeqCst);
         // wakes the thread (a full queue keeps it busy: it sees the flag at the next message)
         let _ = self.tx.try_send([0, 0, 0]);
-        if let Some(ended) = self.ended.take() {
-            let _ = ended.recv_timeout(std::time::Duration::from_millis(500));
+        let ended = self.ended.take()?;
+        match ended.recv_timeout(std::time::Duration::from_millis(500)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Some(ended),
+            _ => None,
         }
+    }
+}
+
+impl Drop for MidiOut {
+    /// The port is closed before this returns (its closing messages sent): the same port opened
+    /// again at once was still held, and on Windows a port opens for one program at a time
+    /// (ISSUES #345); half a second at most (see `close`).
+    fn drop(&mut self) {
+        let _ = self.finish();
     }
 }
 

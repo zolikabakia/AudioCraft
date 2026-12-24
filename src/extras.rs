@@ -222,6 +222,9 @@ pub struct Extras {
     /// The MIDI devices open now (Preferences > Audio Hardware; ISSUES.md #324).
     pub midi_in: Option<crate::midi::MidiIn>,
     pub midi_out: Option<crate::midi::MidiOut>,
+    /// An output Rescan closed whose driver still hangs in a send: says when it lets go of the
+    /// port, and the output opens again then (`poll_midi_closing`; ISSUES #879).
+    pub midi_out_closing: Option<std::sync::mpsc::Receiver<()>>,
     /// The MIDI ports found (inputs, outputs), listed when Audio Hardware first shows.
     pub midi_lists: Option<(Vec<String>, Vec<String>)>,
     /// AudioCraft copied something this frame: a note goes on the system clipboard, so the next
@@ -386,6 +389,7 @@ impl Default for Extras {
             key_set_name: String::new(),
             midi_in: None,
             midi_out: None,
+            midi_out_closing: None,
             midi_lists: None,
             copied_note: None,
             media_listing: None,
@@ -519,10 +523,14 @@ impl App {
             }
             "midi.rescan" => {
                 // both closed and opened again: a device plugged out and back in is found again
-                // (the output's drop closes its port first; ISSUES #345, #872)
-                self.extra.midi_out = None;
+                // (the output's port closed first; ISSUES #345, #872). A driver still hanging in
+                // a send holds the port: the output opens once it lets go (ISSUES #879)
+                self.extra.midi_out_closing = self.extra.midi_out.take().and_then(crate::midi::MidiOut::close);
                 self.open_midi();
-                self.status = self.midi_status();
+                self.status = match self.extra.midi_out_closing {
+                    Some(_) => "MIDI Out is still closing: it opens again once the device lets go.".into(),
+                    None => self.midi_status(),
+                };
             }
             "edit.export_shortcut_set" => {
                 use crate::sysui::Ask as _;
@@ -1476,13 +1484,14 @@ impl App {
         self.save_prefs();
     }
 
-    /// Open the MIDI devices the preferences choose (closing any open first: on Windows a port
-    /// opens only once). ISSUES.md #324.
+    /// Open the MIDI devices the preferences choose: MIDI In closed and opened again, the output
+    /// only when its choice changed (on Windows a port opens only once). ISSUES.md #324.
     pub fn open_midi(&mut self) {
         // the output is opened again only when its choice changed: a new MIDI In choice leaves it
         // as it was (reopening the same port could find it still held; ISSUES #345); Rescan
         // closes it first (#872), and a dropped output closes its port before the new one opens
-        let keep_out = self.extra.midi_out.as_ref().is_some_and(|o| o.port == self.prefs.midi_output);
+        // (and never while a closed one still holds its port: `poll_midi_closing` opens it then)
+        let keep_out = self.extra.midi_out_closing.is_some() || self.extra.midi_out.as_ref().is_some_and(|o| o.port == self.prefs.midi_output);
         self.extra.midi_in = None;
         if !keep_out {
             self.extra.midi_out = None;
@@ -1496,6 +1505,17 @@ impl App {
         if !keep_out {
             self.extra.midi_out = crate::midi::MidiOut::open(&self.prefs.midi_output);
         }
+    }
+
+    /// Each frame: an output Rescan left closing has let go of its port: opened again now.
+    pub fn poll_midi_closing(&mut self) {
+        let Some(ended) = &self.extra.midi_out_closing else { return };
+        if matches!(ended.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        self.extra.midi_out_closing = None;
+        self.open_midi();
+        self.status = self.midi_status();
     }
 
     /// What is open, for the status line (and what could not be).

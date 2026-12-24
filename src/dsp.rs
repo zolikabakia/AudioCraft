@@ -429,6 +429,20 @@ impl Effect {
     }
 }
 
+/// The Characteristics bank of the Compressor's and the Tube Compressor's editors (threshold,
+/// ratio, attack, release); the two differ only in the ratio's and release's double-click values.
+fn compressor_knobs(ui: &mut egui::Ui, threshold: &mut f32, ratio: &mut f32, attack_ms: &mut f32, release_ms: &mut f32, ratio_default: f32, release_default: f32) -> bool {
+    crate::fx_ui::bank(ui, "Characteristics", |ui| {
+        ui.horizontal(|ui| {
+            let mut b = crate::fx_ui::knob(ui, "Threshold", threshold, -60.0, 0.0, " dB", false, -20.0);
+            b |= crate::fx_ui::knob(ui, "Ratio", ratio, 1.0, 30.0, ":1", true, ratio_default);
+            b |= crate::fx_ui::knob(ui, "Attack", attack_ms, 0.1, 200.0, " ms", true, 10.0);
+            b |= crate::fx_ui::knob(ui, "Release", release_ms, 5.0, 2000.0, " ms", true, release_default);
+            b
+        })
+    })
+}
+
 /// A compressor's transfer curve (-60..0 dB in and out) with its threshold marked: the
 /// Compressor's and the Tube Compressor's editors.
 fn compressor_graph(ui: &mut egui::Ui, threshold: f32, ratio: f32) {
@@ -1488,51 +1502,7 @@ impl Effect {
                 makeup,
             } => {
                 compressor_graph(ui, *threshold, *ratio);
-                ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
-                    ui.horizontal(|ui| {
-                        let mut b = crate::fx_ui::knob(
-                            ui,
-                            "Threshold",
-                            &mut *threshold,
-                            -60.0,
-                            0.0,
-                            " dB",
-                            false,
-                            -20.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Ratio",
-                            &mut *ratio,
-                            1.0,
-                            30.0,
-                            ":1",
-                            true,
-                            4.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Attack",
-                            &mut *attack_ms,
-                            0.1,
-                            200.0,
-                            " ms",
-                            true,
-                            10.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Release",
-                            &mut *release_ms,
-                            5.0,
-                            2000.0,
-                            " ms",
-                            true,
-                            100.0,
-                        );
-                        b
-                    })
-                });
+                ch |= compressor_knobs(ui, threshold, ratio, attack_ms, release_ms, 4.0, 100.0);
                 ch |= crate::fx_ui::bank(ui, "Output Level", |ui| {
                     crate::fx_ui::knob(
                         ui,
@@ -2471,51 +2441,7 @@ impl Effect {
                 makeup,
             } => {
                 compressor_graph(ui, *threshold, *ratio);
-                ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
-                    ui.horizontal(|ui| {
-                        let mut b = crate::fx_ui::knob(
-                            ui,
-                            "Threshold",
-                            &mut *threshold,
-                            -60.0,
-                            0.0,
-                            " dB",
-                            false,
-                            -20.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Ratio",
-                            &mut *ratio,
-                            1.0,
-                            30.0,
-                            ":1",
-                            true,
-                            3.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Attack",
-                            &mut *attack_ms,
-                            0.1,
-                            200.0,
-                            " ms",
-                            true,
-                            10.0,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Release",
-                            &mut *release_ms,
-                            5.0,
-                            2000.0,
-                            " ms",
-                            true,
-                            120.0,
-                        );
-                        b
-                    })
-                });
+                ch |= compressor_knobs(ui, threshold, ratio, attack_ms, release_ms, 3.0, 120.0);
                 ch |= crate::fx_ui::bank(ui, "Tube", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =

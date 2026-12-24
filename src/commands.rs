@@ -1519,9 +1519,8 @@ impl App {
             "file.export_mixdown" => {
                 self.open_export(crate::export::ExportSource::Mixdown { selection: false })?
             }
-            "edit.insert_silence" | "process.normalize" | "process.match_loudness" | "process.stretch_pitch" | "process.noise_reduction" | "generate.tones"
-            | "generate.noise" | "generate.dtmf" | "process.fade_envelope" | "process.gain_envelope" | "process.delete_silence" | "process.mark_audio"
-            | "process.click_pop" | "process.pitch_bender" => self.dialog = opening_dialog(id),
+            // a dialog at its starting values (the one table: `opening_dialog`)
+            _ if let Some(d) = opening_dialog(id) => self.dialog = Some(d),
             "edit.convert" => {
                 let f = self.cur().ok_or("No file open")?;
                 self.dialog = Some(Dialog::Convert {

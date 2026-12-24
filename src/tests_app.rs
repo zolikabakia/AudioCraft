@@ -3,7 +3,8 @@
 //! A command may refuse (an error message is fine); it must never panic, and every frame drawn
 //! after it (with whatever dialog it opened) must not panic either.
 
-use crate::app::{App, CenterTab, Mode};
+use crate::app::{App, CenterTab, Dialog, Mode};
+use crate::dock::CloseItem;
 use crate::video::{VideoFrame, VideoInfo, VideoMedia, VideoState};
 use egui::{Pos2, Rect, vec2};
 use std::path::PathBuf;
@@ -867,7 +868,6 @@ fn video_panel_draws_loading_error_and_ready_states() {
 /// "follows" off the picture has its own range. The sound it takes is that range of the mix.
 #[test]
 fn video_export_sets_the_sound_and_picture_ranges() {
-    use crate::app::Dialog;
     use crate::video::{VideoInfo, VideoMedia, VideoState};
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -936,7 +936,6 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 /// the name of a video that is there, replaces nothing: the export says so instead.
 #[test]
 fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
-    use crate::app::Dialog;
     let (dir, mut h) = video_export_window("audiocraft-video-taken");
     let taken = dir.join("final.mp4");
     std::fs::write(&taken, b"the earlier export").unwrap();
@@ -972,7 +971,6 @@ fn video_export_window(tag: &str) -> (PathBuf, Harness) {
 
 #[test]
 fn a_video_export_from_its_window_writes_the_file_and_says_where() {
-    use crate::app::Dialog;
     let (dir, mut h) = video_export_window("audiocraft-video-window");
     // the person types a name without ".mp4"
     let out = dir.join("my video");
@@ -3463,6 +3461,13 @@ fn alt_wheel(dy: f32) -> egui::Event {
         source: egui::MouseWheelSource::Unknown,
         modifiers: egui::Modifiers::ALT,
     }
+}
+
+/// The open session changed (track 1 one dB quieter), so it has unsaved changes.
+fn change_session(h: &mut Harness) {
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks[0].volume_db -= 1.0;
+    s.touch();
 }
 
 /// Where keyframe `idx` of `target` is drawn in the Multitrack editor (None: not drawn).
@@ -6084,7 +6089,6 @@ fn send_delays_bus_loops_and_prerender_keys() {
 /// automation switch.
 #[test]
 fn handed_sessions_ask_first_and_held_sound_plays_out() {
-    use crate::app::Dialog;
     let dir = test_dir("ac-handover");
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -6209,8 +6213,6 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
 /// keep their sound when the delay changes and hold nothing on a way that is not used.
 #[test]
 fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-fifth");
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -6221,8 +6223,7 @@ fn open_requests_wait_for_questions_and_delays_keep_their_sound() {
         let s = h.app.session.as_mut().unwrap();
         s.path = None;
         s.name = "Work".into();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
+        change_session(h);
     };
     dirty(&mut h);
     h.app.screenshot = None;
@@ -6428,7 +6429,6 @@ fn delay_lines_are_sample_exact() {
 /// as open; .xml sessions in UTF-16 or with a long header are recognised and open.
 #[test]
 fn every_way_to_open_a_session_asks_first() {
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-sixth");
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -6439,9 +6439,8 @@ fn every_way_to_open_a_session_asks_first() {
         let s = h.app.session.as_mut().unwrap();
         s.path = None;
         s.name = "Work".into();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
     }
+    change_session(&mut h);
     h.app.screenshot = None;
     // a drop (or Open Recent): straight into open_path, which opens it beside the work
     h.app.open_path(&a);
@@ -6517,8 +6516,6 @@ fn every_way_to_open_a_session_asks_first() {
 /// window waits for the question too; a folder named like a session is a folder.
 #[test]
 fn every_entry_point_opens_through_one_door() {
-    use crate::app::{Dialog, Mode};
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-seventh");
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -6535,9 +6532,8 @@ fn every_entry_point_opens_through_one_door() {
         let s = h.app.session.as_mut().unwrap();
         s.path = None;
         s.name = "Work".into();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
     }
+    change_session(&mut h);
     h.app.screenshot = None;
     // a drop of the session and an audio file: opened at once, nothing goes into "Work"
     let work_tracks = h.app.session.as_ref().unwrap().tracks.len();
@@ -6593,11 +6589,7 @@ fn every_entry_point_opens_through_one_door() {
         if let Some(f) = h.app.file_mut(used) {
             f.saved_pos = None;
         }
-        {
-            let s = h.app.session.as_mut().unwrap();
-            s.tracks[0].volume_db -= 1.0;
-            s.touch();
-        }
+        change_session(&mut h);
         h.app.close_with_prompt(crate::filecmds::CloseAfter::SessionAndMedia);
         h.app.request_close_file(used);
         h.frames(2);
@@ -6631,8 +6623,6 @@ fn every_entry_point_opens_through_one_door() {
 /// session with a stray Latin-1 byte opens.
 #[test]
 fn project_folders_mismatches_and_answered_closes() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = std::env::temp_dir().join(format!("ac-eighth-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let proj = dir.join("Project");
@@ -6740,8 +6730,6 @@ fn project_folders_mismatches_and_answered_closes() {
 /// session's question is cancelled (it is still in use).
 #[test]
 fn queued_work_follows_its_session() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-ninth");
     let mut h = Harness::new(true, true);
     h.frames(2);
@@ -6808,11 +6796,7 @@ fn queued_work_follows_its_session() {
     if let Some(f) = h.app.file_mut(used) {
         f.saved_pos = None;
     }
-    {
-        let s = h.app.session.as_mut().unwrap();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
-    }
+    change_session(&mut h);
     assert!(h.app.item_unsaved(CloseItem::File(used)));
     assert!(h.app.item_unsaved(CloseItem::Session));
     h.app.close_after = Some(crate::filecmds::CloseAfter::SessionAndMedia);
@@ -6838,16 +6822,10 @@ fn queued_work_follows_its_session() {
 /// US-ASCII and `encoding = "..."` declarations open.
 #[test]
 fn one_check_for_what_is_on_screen() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-tenth");
     let mut h = Harness::new(true, true);
     h.frames(2);
-    {
-        let s = h.app.session.as_mut().unwrap();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
-    }
+    change_session(&mut h);
     assert!(h.app.item_unsaved(CloseItem::Session));
     h.app.screenshot = None;
     // the question up, then a message: the message is what shows, the question waits
@@ -6917,16 +6895,10 @@ fn one_check_for_what_is_on_screen() {
 /// the new session; encoding declarations with any whitespace around the = are read.
 #[test]
 fn waiting_actions_check_their_targets_and_keys_are_used_once() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-eleventh");
     let mut h = Harness::new(true, true);
     h.frames(2);
-    let dirty = |h: &mut Harness| {
-        let s = h.app.session.as_mut().unwrap();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
-    };
+    let dirty = change_session;
     dirty(&mut h);
     h.app.screenshot = None;
     let name = h.app.session.as_ref().unwrap().name.clone();
@@ -6999,16 +6971,10 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
 /// file is gone opens its files on their own and says so.
 #[test]
 fn one_thing_on_top_and_one_action_waiting() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-twelfth");
     let mut h = Harness::new(true, true);
     h.frames(2);
-    {
-        let s = h.app.session.as_mut().unwrap();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
-    }
+    change_session(&mut h);
     h.app.screenshot = None;
     let fid = h.app.files[0].id;
     // a question AudioCraft raised stays on top; the Save Changes question waits, not drawn
@@ -7066,16 +7032,10 @@ fn one_thing_on_top_and_one_action_waiting() {
 /// and assistants' edits are refused. A missing session's message counts what really opened.
 #[test]
 fn nothing_gets_past_the_question() {
-    use crate::app::Dialog;
-    use crate::dock::CloseItem;
     let dir = test_dir("ac-thirteenth");
     let mut h = Harness::new(true, true);
     h.frames(2);
-    {
-        let s = h.app.session.as_mut().unwrap();
-        s.tracks[0].volume_db -= 1.0;
-        s.touch();
-    }
+    change_session(&mut h);
     h.app.screenshot = None;
     // Preferences and the palette open, then the question starts: both close
     h.app.open_prefs("General");
@@ -7217,7 +7177,6 @@ fn groups_stay_whole_save_keeps_its_name_and_crossfade_prefs_restamp() {
 /// state is empty) and into an open file (inserted at the playhead); redo brings it back.
 #[test]
 fn generated_sound_can_be_undone() {
-    use crate::app::{Dialog, Mode};
     let mut h = Harness::new(true, true);
     h.frames(2);
     let files_before = h.app.files.len();
@@ -7394,7 +7353,6 @@ fn new_file_dialog_escape_cancels_and_enter_accepts() {
 /// body twice a pass; a body that ran once left the dialogs blank) and Escape cancels them.
 #[test]
 fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
-    use crate::app::Dialog;
     let cases: Vec<(Dialog, &str)> = vec![
         (Dialog::Gain { db: 3.0 }, "Applies to"),
         (Dialog::Fade { fade_in: false, curve: crate::dsp::FadeCurve::Linear }, "Logarithmic"),

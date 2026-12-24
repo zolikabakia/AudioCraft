@@ -18,7 +18,9 @@ unsafe extern "C" fn open_urls(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyO
     // SAFETY: AppKit passes the array of URLs, or nil
     let Some(urls) = (unsafe { urls.as_ref() }) else { return };
     // SAFETY: `path` reads a file URL's path (None for other kinds of URL)
-    let paths = urls.iter().filter_map(|u| unsafe { u.path() }).map(|p| std::path::PathBuf::from(p.to_string())).collect();
+    let paths: Vec<std::path::PathBuf> = urls.iter().filter_map(|u| unsafe { u.path() }).map(|p| std::path::PathBuf::from(p.to_string())).collect();
+    // CI's proof that the event arrives (ISSUES #878): the paths written down where it asks
+    crate::instance::write_opened(std::env::var_os("AUDIOCRAFT_OPENED_TO").as_deref(), &paths);
     crate::instance::system_opened(paths);
 }
 
@@ -42,8 +44,11 @@ pub fn install() {
             c"v@:@@".as_ptr(),
         )
     };
-    // AppKit looks at what its delegate answers when it is set: the same delegate, set again
+    // AppKit looks at what its delegate answers when it is set, and setting the same one again
+    // may change nothing: none first, then winit's again (its event loop keeps it alive; ISSUES
+    // #878)
     if Bool::from_raw(added).as_bool() {
+        app.setDelegate(None);
         app.setDelegate(Some(&delegate));
     }
 }

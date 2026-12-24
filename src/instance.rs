@@ -554,6 +554,19 @@ pub fn system_opened(paths: Vec<PathBuf>) {
     }
 }
 
+/// The paths the system handed over, one per line, added to the file `to` (none: nothing
+/// written): CI's proof that Finder's open-files event reaches AudioCraft, which it asks for
+/// with `AUDIOCRAFT_OPENED_TO` (ISSUES #878). Errors are ignored.
+#[cfg(any(target_os = "macos", test))]
+pub fn write_opened(to: Option<&std::ffi::OsStr>, paths: &[PathBuf]) {
+    let Some(to) = to else { return };
+    let text: String = paths.iter().map(|p| format!("{}\n", p.display())).collect();
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(to) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
 /// The window to wake when the system hands files over (some may be waiting already).
 pub fn wake_for_system_opened(ctx: egui::Context) {
     ctx.request_repaint();

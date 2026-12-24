@@ -1515,12 +1515,8 @@ impl App {
         }
         crate::video::set_preview_res(app.prefs.video_resolution);
         app.time_format = TimeFormat::from_index(app.prefs.time_format);
-        // the files AudioCraft was started with, all at once (a session first, its audio into it),
-        // with those the system handed over before the window existed (a start from Finder on
-        // macOS: they count as files given, so the last session isn't opened first; ISSUES #875)
-        let mut files = files;
-        files.extend(crate::instance::take_system_opened());
-        let no_files = files.is_empty();
+        // the files AudioCraft was started with, all at once (a session first, its audio into it)
+        let (files, no_files) = start_files(files);
         app.open_paths_asking(files);
         // double-clicking a session opens it in this AudioCraft, wherever it now lives, and
         // files opened from outside while it runs come to this window
@@ -6157,6 +6153,21 @@ fn recent_path() -> Option<PathBuf> {
 /// A session's extension (.sesx, .acsession, .xml, .audiocraft): what the saved list keeps on
 /// loading, without reading any file (a drive unplugged or a slow network share never drops
 /// an entry or slows the start).
+/// The files a start opens: those it was given, then those the system handed over before the
+/// window existed (a start from Finder on macOS: they count as files given, so the last session
+/// isn't opened first; ISSUES #875, #877), each once (AppKit may also hand over a path given on
+/// the command line; ISSUES #878). Whether there are none.
+pub(crate) fn start_files(given: Vec<PathBuf>) -> (Vec<PathBuf>, bool) {
+    let mut files: Vec<PathBuf> = Vec::new();
+    for f in given.into_iter().chain(crate::instance::take_system_opened()) {
+        if !files.contains(&f) {
+            files.push(f);
+        }
+    }
+    let none = files.is_empty();
+    (files, none)
+}
+
 pub fn has_session_ext(p: &std::path::Path) -> bool {
     matches!(crate::library::ext_lower(p).as_str(), "sesx" | "acsession" | "xml" | "audiocraft")
 }

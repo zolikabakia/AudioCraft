@@ -80,7 +80,7 @@ trait Steps {
     fn rttime(&self) -> Option<(u64, u64)>;
     /// This thread back in the normal class (`DEMOTED_POLICY`); false when refused.
     fn demote(&self) -> bool;
-    /// rtkit refused: no worker asks for `PAUSE` (`REFUSED_AT`).
+    /// rtkit refused, or gave no answer in time: no worker asks for `PAUSE` (`REFUSED_AT`).
     fn note_refusal(&self);
     /// This thread is in a real-time class now.
     fn is_realtime(&self) -> bool;

@@ -5091,15 +5091,8 @@ fn issue730_the_drag_moves_the_open_window() {
     assert_eq!(h.app.rack_generic, Some((t, 1)), "and the generic window moved up with its effect (#760)");
     assert_eq!(h.app.rack_selected, Some(3), "the dragged effect is the selected slot (#760)");
     // (what the next rare failure shows: the pick, the rack it is for, and the editor's state; #868)
-    assert_eq!(
-        picked(&h),
-        want,
-        "the picks still name the same effects (#532); pick {:?}, rack {:?}, mode {:?}, current file {:?}, slots {now:?}",
-        h.app.extra.rack_picked,
-        h.app.rack_target(),
-        h.app.mode,
-        h.app.current,
-    );
+    let state = |h: &crate::tests_app::Harness| format!("pick {:?}, rack {:?}, mode {:?}, current file {:?}", h.app.extra.rack_picked, h.app.rack_target(), h.app.mode, h.app.current);
+    assert_eq!(picked(&h), want, "the picks still name the same effects (#532); {}, slots {now:?}", state(&h));
     // Remove Effect from the first slot's arrow menu (that slot holds the second effect now; the
     // effect window, which can lie over the arrow, is closed first)
     h.app.rack_window = None;
@@ -5111,7 +5104,7 @@ fn issue730_the_drag_moves_the_open_window() {
     let now = slot_names(&h);
     assert_eq!(now.len(), 3, "one effect removed: {now:?}");
     assert!(!now.contains(&names[1]));
-    assert_eq!(picked(&h), vec![names[0].clone()], "the pick still names the first effect (#532)");
+    assert_eq!(picked(&h), vec![names[0].clone()], "the pick still names the first effect (#532, #876); {}, slots {now:?}", state(&h));
 }
 
 /// ISSUES #703: a CraftLibs effect's presets are its own: its (Default) is the CraftLibs effect at
@@ -12439,7 +12432,9 @@ fn stand_in_midi_out(name: &str) -> (crate::midi::MidiOut, std::sync::Arc<Atomic
 #[test]
 fn issue345_a_dropped_midi_output_closes_its_port_first() {
     let (out, closed, sent) = stand_in_midi_out("Port A");
-    out.send_later([0x80, 60, 0], Duration::from_millis(400));
+    // (a note's end past the drop's half second: only the drop's own wake-up ends the thread
+    // in time; ISSUES #879)
+    out.send_later([0x80, 60, 0], Duration::from_secs(2));
     drop(out);
     assert!(closed.load(SeqCst), "the port was let go before the drop returned");
     assert!(sent.lock().unwrap().iter().any(|m| m == &[0xB0, 123, 0]), "the closing All Notes Off went out");
@@ -12449,11 +12444,40 @@ fn issue345_a_dropped_midi_output_closes_its_port_first() {
 /// waits half a second at most (it froze the interface for as long as the driver hung).
 #[test]
 fn issue873_a_hung_midi_output_lets_go_in_time() {
-    let out = crate::midi::MidiOut::with_sink("Hung", |_| std::thread::sleep(Duration::from_secs(3))).expect("(a thread)");
+    // (it hangs on its first send only, for a second: no thread left sleeping in the tests; #879)
+    let out = crate::midi::MidiOut::with_sink("Hung", hang_once()).expect("(a thread)");
     assert!(out.send([0x90, 60, 100]), "(queued)");
     std::thread::sleep(Duration::from_millis(50));
     let (_, took) = timed(|| drop(out));
     assert!(took < Duration::from_secs(1), "the drop returned in {took:?}");
+}
+
+/// A stand-in MIDI port whose first send hangs for a second.
+fn hang_once() -> impl FnMut(&[u8]) + Send + 'static {
+    let mut first = true;
+    move |_| {
+        if std::mem::take(&mut first) {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+}
+
+/// ISSUES #879: Rescan while the output's driver hangs in a send says MIDI Out is still closing,
+/// and the output is opened again once the old thread lets go of the port (it was opened at once
+/// and found the port held, for good).
+#[test]
+fn issue879_rescan_reopens_once_a_hung_output_lets_go() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let out = crate::midi::MidiOut::with_sink("Hung", hang_once()).expect("(a thread)");
+    assert!(out.send([0x90, 60, 100]), "(queued)");
+    std::thread::sleep(Duration::from_millis(50));
+    h.app.extra.midi_out = Some(out);
+    h.app.prefs.midi_output = "Hung".into();
+    h.app.exec("midi.rescan", &ctx).expect("rescanned");
+    assert!(h.app.extra.midi_out_closing.is_some() && h.app.status.contains("still closing"), "{}", h.app.status);
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.midi_out_closing.is_none());
+    assert!(h.app.status.contains("MIDI Out"), "the output opened again (tests open no device): {}", h.app.status);
 }
 
 /// ISSUES #872: Rescan MIDI Devices closes and opens the output again even when its choice is
@@ -12490,29 +12514,46 @@ fn issue345_only_a_changed_midi_out_choice_reopens_the_output() {
 /// session), not left for the first frame.
 #[test]
 fn issue875_files_handed_over_before_the_window_count_as_given() {
-    let d = temp("issue875");
-    let wav = d.join("from finder.wav");
-    crate::audio::save_wav(&wav, &crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0), 16, false).unwrap();
-    crate::instance::system_opened(vec![wav.clone()]);
-    let ctx = egui::Context::default();
-    let cc = eframe::CreationContext::_new_kittest(ctx);
-    let shot = std::env::temp_dir().join(format!("audiocraft-875-shot-{}.png", std::process::id()));
-    let _app = crate::app::App::new(&cc, Some(shot), false, false, vec![]);
-    assert!(crate::instance::take_system_opened().is_empty(), "taken by App::new, with the start's own files");
-    let _ = std::fs::remove_dir_all(&d);
+    let finder = PathBuf::from("from finder.wav");
+    // nothing given on the command line, one file from Finder: the start has files (ISSUES #877)
+    crate::instance::system_opened(vec![finder.clone()]);
+    let (files, none) = crate::app::start_files(vec![]);
+    assert_eq!((files, none), (vec![finder.clone()], false), "the start has the Finder file, so the last session stays closed");
+    // the same path both on the command line and from AppKit: opened once (ISSUES #878)
+    let given = PathBuf::from("song.wav");
+    crate::instance::system_opened(vec![given.clone(), finder.clone()]);
+    let (files, _) = crate::app::start_files(vec![given.clone()]);
+    assert_eq!(files, vec![given, finder], "each file once, the given ones first");
+    assert!(crate::instance::take_system_opened().is_empty(), "(all taken)");
 }
 
-/// ISSUES #164, #624: files the system hands over (macOS: Finder's open-files event) are opened
-/// by the next frame, as double-clicked files are, also when they came before the window existed.
+/// ISSUES #164, #624: files the system hands over while AudioCraft runs (macOS: Finder's
+/// open-files event) are opened by the next frame, as double-clicked files are.
 #[test]
 fn issue624_files_the_system_hands_over_are_opened() {
     let d = temp("issue624");
     let wav = d.join("from finder.wav");
     crate::audio::save_wav(&wav, &crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0), 16, false).unwrap();
-    crate::instance::system_opened(vec![wav.clone()]);
+    // (handed over once the window runs: `App::new` takes what came before it; ISSUES #877)
     let mut h = crate::tests_app::Harness::new(false, false);
+    h.frames(1);
+    crate::instance::system_opened(vec![wav.clone()]);
     crate::tests_app::wait_for(&mut h, &|h| h.app.files.iter().any(|f| f.path.as_deref() == Some(wav.as_path())));
     assert!(crate::instance::take_system_opened().is_empty(), "(taken by the frame)");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #878: the paths Finder hands over are written to the file CI names (one per line,
+/// added), and nothing is written when none is named.
+#[test]
+fn issue878_the_opened_paths_are_written_where_ci_asks() {
+    let d = temp("issue878");
+    let to = d.join("opened.txt");
+    crate::instance::write_opened(None, &[PathBuf::from("a.wav")]);
+    assert!(!to.exists(), "(nothing named: nothing written)");
+    crate::instance::write_opened(Some(to.as_os_str()), &[PathBuf::from("a.wav"), PathBuf::from("b c.wav")]);
+    crate::instance::write_opened(Some(to.as_os_str()), &[PathBuf::from("d.wav")]);
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "a.wav\nb c.wav\nd.wav\n", "one path a line, added");
     let _ = std::fs::remove_dir_all(&d);
 }
 

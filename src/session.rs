@@ -3495,7 +3495,7 @@ struct PoolInner {
     audio_claims: AtomicBool,
     /// For tests: parks through `Rest::park` (this pool's own: ISSUES #858, #869).
     #[cfg(test)]
-    parks: AtomicUsize,
+    parks: Arc<AtomicUsize>,
     /// Workers of this pool that asked rtkit for real-time priority (at most
     /// `RTKIT_PER_POOL`; ISSUES #844).
     rt_asked: AtomicUsize,
@@ -3573,7 +3573,7 @@ impl LivePool {
             #[cfg(test)]
             audio_claims: AtomicBool::new(true),
             #[cfg(test)]
-            parks: AtomicUsize::new(0),
+            parks: Arc::new(AtomicUsize::new(0)),
             rt_asked: AtomicUsize::new(0),
         });
         quiet_worker_panics();
@@ -3626,7 +3626,12 @@ impl LivePool {
         let mut clips = std::collections::HashMap::new();
         let mut seen = 0u64;
         let mut idle = 0u32;
+        #[cfg_attr(not(test), allow(unused_mut))]
         let mut rest = Rest::new(Instant::now());
+        #[cfg(test)]
+        {
+            rest.parks = Some(inner.parks.clone());
+        }
         // made last, so it goes first as the worker ends, also when it fails: what it frees from
         // then on (its buffers) is no audio work (a dropped pool's frees showed up in another's
         // count; ISSUES #824, #833)
@@ -3643,11 +3648,7 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
-                    rest.park(|| {
-                        #[cfg(test)]
-                        inner.parks.fetch_add(1, SeqCst);
-                        std::thread::park_timeout(Duration::from_millis(50));
-                    });
+                    rest.park(|| std::thread::park_timeout(Duration::from_millis(50)));
                 }
                 continue;
             }
@@ -3970,6 +3971,10 @@ pub static RESTED_US: AtomicU64 = AtomicU64::new(0);
 /// past the limit either (the limit's soft half is rtkit's maximum, 200 ms by default, halved).
 pub(crate) struct Rest {
     since: Instant,
+    /// For tests: the pool's count of parks, counted by `park` itself (a worker that parked
+    /// around it passed; ISSUES #858, #869, #876).
+    #[cfg(test)]
+    parks: Option<Arc<AtomicUsize>>,
 }
 
 impl Rest {
@@ -3979,7 +3984,11 @@ impl Rest {
     const PARK_RESTS: Duration = Duration::from_micros(50);
 
     pub(crate) fn new(now: Instant) -> Rest {
-        Rest { since: now }
+        Rest {
+            since: now,
+            #[cfg(test)]
+            parks: None,
+        }
     }
 
     /// After a track, at `now`: whether to sleep now.
@@ -3995,6 +4004,10 @@ impl Rest {
     /// The worker parks between blocks (`park`), timed: a rest only when it really slept (a
     /// park may return at once; ISSUES #844, #857).
     pub(crate) fn park(&mut self, park: impl FnOnce()) {
+        #[cfg(test)]
+        if let Some(n) = &self.parks {
+            n.fetch_add(1, SeqCst);
+        }
         let start = Instant::now();
         park();
         if start.elapsed() >= Rest::PARK_RESTS {

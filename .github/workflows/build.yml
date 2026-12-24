@@ -62,6 +62,26 @@ jobs:
           name: audiocraft-macos-${{ matrix.arch }}-start
           path: macos-start.png
           if-no-files-found: warn
+      - name: Does Finder's open-files event reach AudioCraft? (reported, never fails the job; ISSUES #878)
+        continue-on-error: true
+        run: |
+          app="$RUNNER_TEMP/AudioCraftCI.app"
+          mkdir -p "$app/Contents/MacOS"
+          cp target/release/audiocraft "$app/Contents/MacOS/audiocraft"
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' \
+            '<key>CFBundleExecutable</key><string>audiocraft</string>' \
+            '<key>CFBundleIdentifier</key><string>app.audiocraft.ci</string>' \
+            '<key>CFBundlePackageType</key><string>APPL</string>' '</dict></plist>' > "$app/Contents/Info.plist"
+          out="$RUNNER_TEMP/opened.txt"
+          rm -f "$out"
+          open --env AUDIOCRAFT_OPENED_TO="$out" -a "$app" "$PWD/tests/fixtures/s16.wav" || true
+          for _ in $(seq 1 60); do [ -s "$out" ] && break; sleep 1; done
+          pkill -f "AudioCraftCI.app/Contents/MacOS/audiocraft" || true
+          if [ -s "$out" ]; then
+            echo "::notice title=Finder open-files event::received: $(tr '\n' ' ' < "$out")"
+          else
+            echo "::warning title=Finder open-files event::not received within 60 s (see ISSUES #878)"
+          fi
 
   linux:
     concurrency:
