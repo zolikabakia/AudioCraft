@@ -70,9 +70,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# No CFBundleDocumentTypes: Finder hands files over as Apple Events (application:openURLs:),
-# which AudioCraft does not receive yet, so "Open With > AudioCraft" opened an empty editor.
-# Finder offers AudioCraft for audio files again once that event is handled (REVIEW item 164).
+# No CFBundleDocumentTypes yet: Finder hands files over as Apple Events (application:openURLs:),
+# which AudioCraft now takes (src/finder.rs, ISSUES #624) but which has not been tried on a Mac;
+# without it "Open With > AudioCraft" opened an empty editor (REVIEW item 164). The document
+# types come back once a file opened from Finder is seen to open.
 
 codesign --force --deep --sign "${SIGN_IDENTITY:--}" "$APP"
 

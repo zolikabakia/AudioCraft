@@ -1524,6 +1524,7 @@ impl App {
         if app.screenshot.is_none() && !demo {
             crate::assoc::register_current();
             app.extra.open_requests = crate::instance::listen(cc.egui_ctx.clone());
+            crate::instance::wake_for_system_opened(cc.egui_ctx.clone());
         }
         // Preferences > General > Open the last session on start-up (not when files were given)
         if no_files && !demo && app.prefs.open_last_session && app.screenshot.is_none() {
@@ -4848,6 +4849,18 @@ The take is still open; save it with File > Save As."
         }
     }
 
+    /// What late track workers kept off (a sync or flush), done once they finish, also after
+    /// Stop (ISSUES #838); while playing also the empty rebuild reserves refilled: a lost answer's
+    /// refill copy is made here, never on the audio thread (ISSUES #781). Each frame, and while
+    /// the window is hidden, when only `logic` runs (ISSUES #860).
+    pub(crate) fn engine_catch_up(&mut self, playing: bool) {
+        if playing {
+            self.engine.top_up_reserves();
+        } else {
+            self.engine.catch_up_owed();
+        }
+    }
+
     /// Keep the engine's view of the world in sync with the UI.
     pub fn sync_engine(&mut self) {
         let (playing, mut pos, rec) = {
@@ -4868,14 +4881,8 @@ The take is still open; save it with File > Save As."
             self.watch_build_refusals();
             self.watch_late_blocks();
             self.watch_failed_tracks();
-            // a lost rebuild answer whose refill copy was lost with it leaves no reserve: the
-            // copy is made here, never on the audio thread (ISSUES #781)
-            self.engine.top_up_reserves();
-        } else {
-            // a sync or flush late track workers kept off, done once they finish, also after
-            // Stop (ISSUES #838)
-            self.engine.catch_up_owed();
         }
+        self.engine_catch_up(playing);
         // With no audio device (or in a frame-by-frame harness) the engine can be "playing" while
         // its position never leaves the point playback started at. Do not let that stale position
         // pull the visible playhead backwards: if the UI cursor has moved, move the engine to it.

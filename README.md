@@ -150,8 +150,9 @@ they warn you:
   the last scan is shown and each plug-in loads when first used, so opening and closing stay
   fast; the input device's channel count is asked on a background thread. A file opened from
   outside (double-click, "Open with") while AudioCraft runs goes to the open window, which
-  comes to the front, instead of starting a second AudioCraft (Windows and Linux; on macOS,
-  Finder does not offer AudioCraft for files yet).
+  comes to the front, instead of starting a second AudioCraft (Windows and Linux; on macOS
+  AudioCraft takes Finder's open-files event, but Finder does not offer it for files until that
+  has been tried on a Mac).
 - **Inputs and outputs:** each track records from any input of the interface, a stereo pair
   ("Stereo In 3/4") or one input ("Mono In 5"), and each armed track gets a take of its own
   input; monitoring uses the same input. Tracks play through the Master, or straight to an

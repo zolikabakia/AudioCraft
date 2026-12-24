@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.2 (2026-12-24)
+
+### Fixed
+Fix run, cycle 1 of 4 after 1.0: the whole issues list (ISSUES(23).md) worked through; #380 and
+#667 left as they are. Each fix has a test that fails without it.
+- **One slider drag in a Rack Effect window is one Undo step (#859)**, also when the button is
+  let go in the same frame as the last move (it made two; `--stress` C1 listed the Loudness
+  Meter). Track EQ drags were checked: they stay one step. `--stress` C1 shows no problem now (Undo restores every change).
+- **A seek during a stall plays again while the window is minimized or covered (#860).**
+- **Linux (#861):** a real-time request that timed out but was granted all the same is put back
+  (or kept tracked and resting).
+- **MIDI Out (#345):** a new MIDI In choice or a rescan keeps the open output, and an output
+  closes its port before another opens it (Windows: "could not be opened").
+- **Space in a plug-in's own text box (#363):** goes to the plug-in when its window shows a text
+  caret.
+- **macOS (#164, #624):** files Finder hands over (Open With, the Dock icon, a launch from
+  Finder) are taken and opened; Finder offers AudioCraft for files once that has been tried on a
+  Mac.
+- **Tests (#857, #858, #338, #747, #748, #763):** the last holes from 1.0.1 closed (the licence
+  check tells a broken generator from no Python; the reserve, console line and park checks fail
+  when undone); the four rare test failures got their likely causes fixed: test folders and
+  test settings named by a process id Windows reuses now start empty, and the egui warning test
+  sets what it depends on. Each was run 30 times under load first (none failed).
+- **Checks on real machines (#327-#332, #339, #680):** CI now starts the built app once on macOS
+  and on Linux (a virtual display) and keeps the picture; Send Test Note is tested with a
+  stand-in MIDI output; each issue says what only a real machine can still check.
+
+Full test suite (`cargo test`, one thread): 96.4 s before, 94.2 s (1141 tests; well under the 120 s limit) after.
+
+### Changed
+- Cleanup with no change in behaviour or sound (render hashes the same as 1.0.1's). In the
+  files the fixes touched: the frame's engine catch-up shared with the hidden-window one
+  (`App::engine_catch_up`), the MIDI output's port behind a sink (`MidiOut::with_sink`), the
+  drop-queue test guard written four times (`DropsFull`), the Python check written twice
+  (`python_runs`), and a long test type named (`Sent`).
+
 ## 1.0.1 (2026-12-24)
 
 ### Fixed

@@ -222,6 +222,17 @@ pub fn sub_panel<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> 
 }
 
 impl eframe::App for App {
+    /// Before each frame, and alone while the window is hidden (minimized or covered: no frame
+    /// runs then, for hours maybe): what late track workers kept off is still caught up once they
+    /// finish, so a seek made during a stall doesn't leave playback silent and frozen until the
+    /// window shows again (ISSUES #860). A shown window's frame does it in `sync_engine`.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().visible() == Some(false)) {
+            let playing = self.engine.lock().playing;
+            self.engine_catch_up(playing);
+        }
+    }
+
     /// Orderly plug-in teardown while the process is fully alive: streams stop, instances are
     /// dropped (each terminates its component/controller), then the VST3 factories are released
     /// and each module's ExitDll runs on this, the main, thread. Libraries are never unloaded.
@@ -476,7 +487,9 @@ impl eframe::App for App {
         // holds the keyboard focus while open, and its slider edits waited for Undo; #811)
         let focused = ctx.memory(|m| m.focused());
         let keys = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
-        let pointer = ctx.input(|i| i.pointer.any_down());
+        // (the release frame counts as down: the window may write the value it was let go at
+        // after this, and a step cut here split the drag in two; ISSUES #859)
+        let pointer = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
         let waiting = self.extra.rack_typed;
         // a press outside the field (a graph handle, which takes no focus) ends the wait too: a
         // key in a field made every later graph drag wait for the field to lose focus (#842)
@@ -555,11 +568,13 @@ impl eframe::App for App {
                     self.place_file(id, track, at);
                 }
         }
-        // files double-clicked while AudioCraft runs: opened here, and the window comes forward
-        let handed: Vec<std::path::PathBuf> = match &self.extra.open_requests {
+        // files double-clicked while AudioCraft runs, and those the system hands over (Finder on
+        // macOS): opened here, and the window comes forward
+        let mut handed: Vec<std::path::PathBuf> = match &self.extra.open_requests {
             Some(rx) => rx.try_iter().flatten().collect(),
             None => vec![],
         };
+        handed.extend(crate::instance::take_system_opened());
         if !handed.is_empty() {
             // as File > Open: never while recording or exporting, and unsaved work is asked
             // about before a session replaces it

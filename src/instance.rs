@@ -537,6 +537,34 @@ pub fn undelivered() -> Vec<PathBuf> {
     }
 }
 
+/// Files the system asked AudioCraft to open, until a frame takes them, and the window to wake for
+/// them (see `system_opened`).
+static SYSTEM_OPENED: std::sync::Mutex<(Vec<PathBuf>, Option<egui::Context>)> = std::sync::Mutex::new((Vec::new(), None));
+
+/// Files the system hands over (macOS: Finder's Open With, a file dropped on the Dock icon, the
+/// files a launch from Finder opens, which come as an event, not as arguments): the next frame
+/// opens them as it opens double-clicked ones; queued until the window exists (ISSUES #164,
+/// #624).
+#[cfg(any(target_os = "macos", test))]
+pub fn system_opened(paths: Vec<PathBuf>) {
+    let mut s = crate::console::lock(&SYSTEM_OPENED);
+    s.0.extend(paths);
+    if let Some(ctx) = &s.1 {
+        ctx.request_repaint();
+    }
+}
+
+/// The window to wake when the system hands files over (some may be waiting already).
+pub fn wake_for_system_opened(ctx: egui::Context) {
+    ctx.request_repaint();
+    crate::console::lock(&SYSTEM_OPENED).1 = Some(ctx);
+}
+
+/// The files the system handed over since the last look.
+pub fn take_system_opened() -> Vec<PathBuf> {
+    std::mem::take(&mut crate::console::lock(&SYSTEM_OPENED).0)
+}
+
 /// Forget `instance.json` when this AudioCraft closes (only if it is still ours).
 pub fn forget() {
     // the listener answers "no" from now on: this AudioCraft takes no more files (ISSUES #506)

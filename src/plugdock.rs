@@ -1149,7 +1149,20 @@ pub mod native {
         // SAFETY: the focus window belongs to this thread, so the message is a direct call;
         // WM_GETDLGCODE with no message is a plain question every window answers.
         let code = unsafe { SendMessageW(f, WM_GETDLGCODE, 0, 0) };
-        super::is_text_field(&class_of(f), code as u32)
+        super::is_text_field(&class_of(f), code as u32, caret_blinks_in(f))
+    }
+
+    /// A text caret blinks in window `f` or one of its children (this thread's caret).
+    fn caret_blinks_in(f: HWND) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GUI_CARETBLINKING, GUITHREADINFO, GetGUIThreadInfo, IsChild};
+        // SAFETY: a zeroed structure with its size set, as the call asks; 0 is this thread
+        let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if unsafe { GetGUIThreadInfo(0, &mut info) } == 0 || info.hwndCaret.is_null() || info.flags & GUI_CARETBLINKING == 0 {
+            return false;
+        }
+        // SAFETY: two window handles; any values are accepted
+        info.hwndCaret == f || unsafe { IsChild(f, info.hwndCaret) } != 0
     }
 
     static SPACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1605,15 +1618,15 @@ pub const DLGC_HASSETSEL: u32 = 0x0008;
 
 /// Whether a window with this class and `WM_GETDLGCODE` answer is a text field, so Space typed
 /// into it is a space for the plug-in, not AudioCraft's play/stop (REVIEW item 131): the
-/// standard edit controls (also inside combo boxes), rich edits, Windows Forms edits, and any
-/// control that says it keeps a text selection.
+/// standard edit controls (also inside combo boxes), rich edits, Windows Forms edits, any
+/// control that says it keeps a text selection, and a window with a blinking text caret in it
+/// (`caret`): frameworks that draw their text boxes inside one window of their own show where
+/// typing goes with the system caret (ISSUES #363). Wanting characters alone is no text field:
+/// such frameworks answer that for their whole editor, knobs included.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn is_text_field(class: &str, dlg_code: u32) -> bool {
+pub fn is_text_field(class: &str, dlg_code: u32, caret: bool) -> bool {
     let c = class.to_ascii_lowercase();
-    dlg_code & DLGC_HASSETSEL != 0
-        || c == "edit"
-        || c.starts_with("richedit")
-        || c.contains(".edit.")
+    caret || dlg_code & DLGC_HASSETSEL != 0 || c == "edit" || c.starts_with("richedit") || c.contains(".edit.")
 }
 
 /// Put the editors' `states` (by instance) into the plug-in slots of `slots` that hold them.

@@ -2628,10 +2628,11 @@ impl ChainCache {
         self.retired.capacity() - self.retired.len()
     }
 
-    /// For tests: `retired` filled with `m` to its capacity (as a full dropper's queue leaves it).
+    /// For tests: `retired` filled with `m` (as a full dropper's queue leaves it) to `left` short
+    /// of its capacity.
     #[cfg(test)]
-    pub fn fill_retired(&mut self, m: &Arc<Mix>) {
-        while self.retired.len() < self.retired.capacity() {
+    pub fn fill_retired(&mut self, m: &Arc<Mix>, left: usize) {
+        while self.retired.len() + left < self.retired.capacity() {
             self.retired.push(m.clone());
         }
     }
@@ -3947,6 +3948,9 @@ pub static FORCE_LIMITED: AtomicBool = AtomicBool::new(false);
 pub static RESTS: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 pub static RESTED_US: AtomicU64 = AtomicU64::new(0);
+/// For tests: parks through `Rest::park` (ISSUES #858).
+#[cfg(test)]
+pub static PARKS: AtomicUsize = AtomicUsize::new(0);
 
 /// When a worker under rtkit's limit sleeps (ISSUES #837): after a track, once `EVERY` has
 /// passed since it last slept (parked between blocks or rested), it sleeps `FOR`, a real sleep,
@@ -3979,6 +3983,8 @@ impl Rest {
     /// The worker parks between blocks (`park`), timed: a rest only when it really slept (a
     /// park may return at once; ISSUES #844, #857).
     pub(crate) fn park(&mut self, park: impl FnOnce()) {
+        #[cfg(test)]
+        PARKS.fetch_add(1, SeqCst);
         let start = Instant::now();
         park();
         if start.elapsed() >= Rest::PARK_RESTS {

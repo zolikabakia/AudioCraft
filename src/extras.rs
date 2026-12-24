@@ -1476,15 +1476,23 @@ impl App {
     /// Open the MIDI devices the preferences choose (closing any open first: on Windows a port
     /// opens only once). ISSUES.md #324.
     pub fn open_midi(&mut self) {
+        // the output is opened again only when its choice changed: a new MIDI In choice or a
+        // rescan left it as it was, and reopening the same port could find it still held (ISSUES
+        // #345); a dropped output closes its port before the new one opens
+        let keep_out = self.extra.midi_out.as_ref().is_some_and(|o| o.port == self.prefs.midi_output);
         self.extra.midi_in = None;
-        self.extra.midi_out = None;
+        if !keep_out {
+            self.extra.midi_out = None;
+        }
         if crate::midi::disabled() || self.screenshot.is_some() {
             return;
         }
         if !self.prefs.midi_input.is_empty() {
             self.extra.midi_in = Some(crate::midi::MidiIn::open(&self.prefs.midi_input, self.engine.ctx.clone()));
         }
-        self.extra.midi_out = crate::midi::MidiOut::open(&self.prefs.midi_output);
+        if !keep_out {
+            self.extra.midi_out = crate::midi::MidiOut::open(&self.prefs.midi_output);
+        }
     }
 
     /// What is open, for the status line (and what could not be).

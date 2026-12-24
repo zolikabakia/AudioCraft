@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "audiocraft"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "cpal",
  "craft-atomic",
@@ -557,6 +557,9 @@ dependencies = [
  "libc",
  "midir",
  "num-complex",
+ "objc2 0.5.3",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "raw-window-handle",
  "rfd 0.18.0",
  "rustfft",

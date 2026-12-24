@@ -51,6 +51,17 @@ jobs:
           name: audiocraft-macos-${{ matrix.arch }}
           path: target/dist/macos/*.dmg
           if-no-files-found: error
+      - name: Start the app once (its window and first frame, through the startup path that sets
+          Finder's open-files handler; ISSUES #624)
+        run: |
+          perl -e 'alarm 300; exec @ARGV' target/release/audiocraft --screenshot macos-start.png --demo
+          test -s macos-start.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: audiocraft-macos-${{ matrix.arch }}-start
+          path: macos-start.png
+          if-no-files-found: warn
 
   linux:
     concurrency:
@@ -85,6 +96,18 @@ jobs:
           name: audiocraft-linux-x86_64
           path: target/dist/*.AppImage
           if-no-files-found: error
+      - name: Start the app once on a virtual display (its window and first frame on X11 with
+          Mesa's software OpenGL; ISSUES #332)
+        run: |
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/audiocraft --screenshot linux-start.png --demo
+          test -s linux-start.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: audiocraft-linux-x86_64-start
+          path: linux-start.png
+          if-no-files-found: warn
 
   windows:
     concurrency:

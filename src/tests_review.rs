@@ -1205,20 +1205,28 @@ fn item168_packages_carry_every_crates_licence() {
             .output()
             .ok()
     };
-    // the Python that passes a list naming every crate
-    let Some(py) = python_or_skip(&["python3", "python"], |py| check(py, "listed.lock").is_some_and(|o| o.status.success()), "item168") else {
+    let Some(py) = python_or_skip(&["python3", "python"], python_runs, "item168") else {
         let _ = std::fs::remove_dir_all(&d);
         return;
     };
+    // a list naming every crate passes (a broken generator was taken for "no Python"; ISSUES #858)
+    let listed = check(py, "listed.lock").expect("(runs)");
+    assert!(listed.status.success(), "a list naming every crate passes: {}", String::from_utf8_lossy(&listed.stderr));
     let out = check(py, "more.lock").expect("(runs)");
     let _ = std::fs::remove_dir_all(&d);
     assert!(!out.status.success(), "a crate not listed fails the generator");
     assert!(String::from_utf8_lossy(&out.stderr).contains("not listed: gamma"), "and says which");
 }
 
-/// The first of `pythons` that passes `works` (a stand-in that only prints a hint, as Windows'
-/// Store alias does, fails it), or None after a line saying test `what` was skipped: the full
-/// check needs Python, and a machine without one still passes (AGENTS.md; ISSUES #857).
+/// Whether `py` runs: its `--version` answers (Windows' Store alias, which only prints a hint,
+/// doesn't).
+fn python_runs(py: &str) -> bool {
+    std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success())
+}
+
+/// The first of `pythons` that passes `works`, or None after a line saying test `what` was
+/// skipped: the full check needs Python, and a machine without one still passes (AGENTS.md;
+/// ISSUES #857).
 fn python_or_skip<'a>(pythons: &[&'a str], works: impl Fn(&str) -> bool, what: &str) -> Option<&'a str> {
     let py = pythons.iter().copied().find(|py| works(py));
     if py.is_none() {
@@ -1231,8 +1239,7 @@ fn python_or_skip<'a>(pythons: &[&'a str], works: impl Fn(&str) -> bool, what: &
 /// is started: the program named doesn't exist).
 #[test]
 fn issue857_the_licence_check_is_skipped_without_python() {
-    let runs = |py: &str| std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success());
-    assert_eq!(python_or_skip(&["audiocraft-no-such-python"], runs, "issue857"), None);
+    assert_eq!(python_or_skip(&["audiocraft-no-such-python"], python_runs, "issue857"), None);
 }
 
 /// Item 179: the AppImage tools are the files tools/appimage/SOURCE.md and SHA256SUMS name,
@@ -2222,6 +2229,22 @@ fn issue466_left_test_folders_are_swept() {
     for d in kept {
         assert!(base.join(d).exists(), "{d} was left (run 40000's own)");
     }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ISSUES #748, #763: a run's own settings folder is emptied before it is used: one an earlier
+/// run with the same process id left (Windows reuses them) was read as this run's settings and
+/// workspace; other runs' folders stay.
+#[test]
+fn issue748_an_earlier_runs_settings_folder_with_this_id_is_emptied() {
+    let base = temp("config-reuse");
+    for d in ["audiocraft-test-config-77", "audiocraft-test-config-78"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+        std::fs::write(base.join(d).join("preferences.json"), b"{}").unwrap();
+    }
+    crate::prefs::forget_earlier_runs_config(&base, "77");
+    assert!(!base.join("audiocraft-test-config-77").exists(), "the earlier run's folder with this id is gone");
+    assert!(base.join("audiocraft-test-config-78").join("preferences.json").exists(), "another run's is left");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -3604,16 +3627,18 @@ fn item24_the_multitrack_render_allocates_nothing() {
 fn item131_space_goes_to_plugin_text_fields() {
     use crate::plugdock::{DLGC_HASSETSEL, is_text_field};
     for c in ["Edit", "EDIT", "RichEdit20W", "RICHEDIT50W", "WindowsForms10.EDIT.app.0.141b42a_r6_ad1"] {
-        assert!(is_text_field(c, 0), "{c} is a text field");
+        assert!(is_text_field(c, 0, false), "{c} is a text field");
     }
     // a framework's own text box that answers like an edit control
-    assert!(is_text_field("VSTGUI_Frame", DLGC_HASSETSEL | 0x0080));
+    assert!(is_text_field("VSTGUI_Frame", DLGC_HASSETSEL | 0x0080, false));
     // the editor's own window, buttons, knobs: Space plays and stops
     for c in ["SoundCraftVst3Editor", "SoundCraftClapEditor", "AudioCraftPlugDock", "Button", "JUCE_1a2b", "Editor", "EditorView"] {
-        assert!(!is_text_field(c, 0), "{c} is not a text field");
+        assert!(!is_text_field(c, 0, false), "{c} is not a text field");
     }
     // wanting all keys or characters is not taking text
-    assert!(!is_text_field("JUCE_1a2b", 0x0004 | 0x0080));
+    assert!(!is_text_field("JUCE_1a2b", 0x0004 | 0x0080, false));
+    // ISSUES #363: a framework's text box drawn inside its one window shows the text caret
+    assert!(is_text_field("JUCE_1a2b", 0x0004 | 0x0080, true), "a blinking caret means typing goes there");
 }
 
 /// REVIEW item 129: the user's VST3 folders are registered without a scan, the saved plug-in list
@@ -11550,6 +11575,72 @@ fn amplify_values(h: &crate::tests_app::Harness, id: u64) -> (f32, f32) {
     }
 }
 
+/// A drag from `from` to `to` in four steps whose button is let go in the same frame as the last
+/// move (a quick flick: the release frame moves too).
+fn flick(h: &mut crate::tests_app::Harness, from: egui::Pos2, to: egui::Pos2) {
+    h.frames_with(1, vec![egui::Event::PointerMoved(from), crate::tests_app::primary(from, true)]);
+    for k in 1..4 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 4.0))]);
+    }
+    h.frames_with(1, vec![egui::Event::PointerMoved(to), crate::tests_app::primary(to, false)]);
+    h.frames(2);
+}
+
+/// ISSUES #859: a Rack Effect window slider dragged and let go in the same frame as its last move
+/// is one Undo step: one Undo gives the value from before the drag, Redo the one it ended on (the
+/// release frame cut a step from the last move's value, then the release's own write made a
+/// second one).
+#[test]
+fn issue859_a_rack_slider_flick_is_one_undo_step() {
+    let (mut h, id, [_, _, slider]) = amplify_window();
+    let (_, before) = amplify_values(&h, id);
+    let steps = h.app.file(id).unwrap().hist_pos;
+    flick(&mut h, slider, slider - egui::vec2(60.0, 0.0));
+    let (_, after) = amplify_values(&h, id);
+    assert!(after != before, "(the drag moved the Mix: {before} -> {after})");
+    assert_eq!(h.app.file(id).unwrap().hist_pos, steps + 1, "one step for the drag");
+    h.app.undo();
+    assert_eq!(amplify_values(&h, id).1, before, "one Undo gives the value from before the drag");
+    h.app.redo();
+    assert_eq!(amplify_values(&h, id).1, after, "Redo gives the one it ended on");
+}
+
+/// ISSUES #859: the Track EQ window's gain dragged the same way is one Undo step too (its edits
+/// are the session's, caught up before the window draws).
+#[test]
+fn issue859_a_track_eq_flick_is_one_undo_step() {
+    let mut h = crate::tests_app::Harness::new(true, true);
+    h.app.switch_mode(crate::app::Mode::Multitrack);
+    h.frames(2);
+    let tid = h.app.session.as_ref().unwrap().tracks[0].id;
+    let master = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].eq_master;
+    h.app.track_eq_window = Some(tid);
+    h.frames(3);
+    // the gain bar: the window's one tall, narrow control
+    h.ctx.enable_accesskit();
+    let raw = h.raw();
+    let out = h.pass(raw);
+    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+    let bar = nodes
+        .iter()
+        .find_map(|(_, n)| {
+            let b = n.bounds()?;
+            let (w, hgt) = (b.x1 - b.x0, b.y1 - b.y0);
+            ((16.0..40.0).contains(&w) && hgt > 150.0).then(|| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
+        })
+        .expect("(the Track EQ gain bar)");
+    let before = master(&h);
+    let steps = h.app.session_hist_pos;
+    flick(&mut h, bar.center(), bar.center() - egui::vec2(0.0, 60.0));
+    let after = master(&h);
+    assert!(after != before, "(the drag moved the gain: {before} -> {after})");
+    assert_eq!(h.app.session_hist_pos, steps + 1, "one step for the drag");
+    h.app.undo();
+    assert_eq!(master(&h), before, "one Undo gives the gain from before the drag");
+    h.app.redo();
+    assert_eq!(master(&h), after, "Redo gives the one it ended on");
+}
+
 /// ISSUES #836 (1): a click inside the field being typed in doesn't end the typing: "1", a click
 /// in the same field, "2" and Enter are one Undo step.
 #[test]
@@ -11973,25 +12064,35 @@ fn issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read() {
     assert!(let_go(&weak_a), "A goes once they finish");
 }
 
+/// For a test: the dropper's queue counts as full (`dsp::DROPS_FULL`) until this is dropped (also
+/// when the test fails).
+struct DropsFull;
+
+impl DropsFull {
+    fn on() -> DropsFull {
+        crate::dsp::DROPS_FULL.store(true, SeqCst);
+        DropsFull
+    }
+}
+
+impl Drop for DropsFull {
+    fn drop(&mut self) {
+        crate::dsp::DROPS_FULL.store(false, SeqCst);
+    }
+}
+
 /// ISSUES #848: a held mix let go while the dropper's queue is full is kept (never freed in the
 /// callback) and sent once there is room.
 #[test]
 fn issue848_a_full_drop_queue_keeps_the_mix_for_later() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::dsp::DROPS_FULL.store(false, SeqCst);
-        }
-    }
     let (a, rate) = pool_session(16);
     let (mut s, weak_a) = playing_shared(a, rate);
     late_engine_block(&mut s, HOLD_MS);
     s.source = crate::engine::Source::None;
-    let _restore = Restore;
-    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    let full = DropsFull::on();
     release(s.cache_mut());
     let kept = weak_a.upgrade().is_some();
-    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    drop(full);
     assert!(s.cache_mut().free(), "(free)");
     assert!(kept, "with the queue full the mix is kept, not freed here");
     assert!(let_go(&weak_a), "and sent once there is room");
@@ -12018,19 +12119,12 @@ fn issue851_a_mix_held_after_playback_ends_goes_once_the_workers_finish() {
 /// next late block's mix, which stays alive while its workers read it.
 #[test]
 fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::dsp::DROPS_FULL.store(false, SeqCst);
-        }
-    }
     let (a, rate) = pool_session(16);
     let (mut s, weak_a) = playing_shared(a, rate);
     // (a first late block warms what a late block makes)
     late_engine_block(&mut s, 40);
     release(s.cache_mut());
-    let _restore = Restore;
-    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    let full = DropsFull::on();
     let mut allocs = 0;
     for _ in 0..12 {
         let ((), late) = crate::alloc_count::count(|| late_engine_block(&mut s, 40));
@@ -12046,7 +12140,7 @@ fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
     late_engine_block(&mut s, HOLD_MS);
     s.source = crate::engine::Source::None;
     let held_b = (weak_b.upgrade().is_some(), s.cache_mut().workers_busy());
-    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    drop(full);
     release(s.cache_mut());
     assert_eq!(allocs, 0, "12 late blocks with the queue full allocate nothing on the audio thread");
     assert_eq!(held_b, (true, true), "a new mix's late block is held while its workers are busy");
@@ -12099,27 +12193,36 @@ fn issue850_only_a_park_that_slept_counts_as_a_rest() {
     assert!(!r.due(Instant::now()), "a park that slept is");
 }
 
+/// ISSUES #858: an idle pool worker parks through `Rest::park` (what times a park as a rest), not
+/// around it: a one-worker pool with nothing to do parks within about 50 ms.
+#[test]
+fn issue858_an_idle_worker_parks_through_rest_park() {
+    let pool = crate::session::LivePool::new(1).expect("(a pool of one)");
+    let parks = crate::session::PARKS.load(SeqCst);
+    let start = Instant::now();
+    while crate::session::PARKS.load(SeqCst) == parks && start.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let parked = crate::session::PARKS.load(SeqCst) > parks;
+    drop(pool);
+    assert!(parked, "the idle worker parked through Rest::park");
+}
+
 /// ISSUES #853, #857: the interface keeps room for 32 mixes in `retired` while the drop queue
 /// stays full (which filled it): `top_up_reserves` makes it again, and the live cache starts
 /// with it.
 #[test]
 fn issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::dsp::DROPS_FULL.store(false, SeqCst);
-        }
-    }
     assert!(crate::session::ChainCache::live().retired_room() >= 32, "the live cache starts with room for 32");
     let (mix, _) = pool_session(2);
     let mix = std::sync::Arc::new(mix);
     let mut cache = crate::session::ChainCache::live();
-    cache.fill_retired(&mix);
-    let _restore = Restore;
-    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    // 10 left free: room for 32 needs a real reserve (a full Vec doubled to 32 anyway; #858)
+    cache.fill_retired(&mix, 10);
+    let full = DropsFull::on();
     cache.top_up_reserves();
     let room = cache.retired_room();
-    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    drop(full);
     assert!(room >= 32, "room for 32 again with the queue still full: {room}");
 }
 
@@ -12127,24 +12230,24 @@ fn issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take() {
 /// one place left that can: each growth is counted for the interface to say.
 #[test]
 fn issue857_a_growth_of_retired_is_counted() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::dsp::DROPS_FULL.store(false, SeqCst);
-        }
-    }
     let (a, _) = pool_session(2);
     let (b, _) = pool_session(2);
     let (a, b) = (std::sync::Arc::new(a), std::sync::Arc::new(b));
     let mut cache = crate::session::ChainCache::live();
-    cache.fill_retired(&a);
+    cache.fill_retired(&a, 0);
     cache.held_mix = Some(a.clone());
-    let _restore = Restore;
-    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    let full = DropsFull::on();
     assert!(cache.free(), "(free: the hold left spent, nowhere to go)");
     cache.hold_mix(&b);
-    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    drop(full);
     assert_eq!(cache.retired_grew(), 1, "the growth is counted");
+    // the interface's next look says so once, and counts again from 0 (ISSUES #858)
+    let before = crate::console::added();
+    cache.top_up_reserves();
+    let new = (crate::console::added() - before) as usize;
+    let said = crate::console::lines().iter().rev().take(new).any(|l| l.text.contains("made room 1 time(s)"));
+    assert!(said, "the console says it");
+    assert_eq!(cache.retired_grew(), 0, "and the count starts again");
 }
 
 /// ISSUES #846: the device's lead is trusted up to a bound: whatever a driver says (a second of
@@ -12280,6 +12383,30 @@ fn issue857_the_wakers_flush_waits_for_the_workers() {
     assert!(!e.lock().flush_owed(), "made once they finish");
 }
 
+/// ISSUES #860: a seek during a stall after a session change is caught up while the window is
+/// hidden (eframe runs only `App::logic` then): once the workers finish, one hidden `logic` call
+/// makes the owed sync and flush, and playback goes on from the new place (it stayed silent and
+/// frozen until the window showed again).
+#[test]
+fn issue860_a_hidden_window_still_catches_up_the_owed_flush() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.app.engine = stalled_engine();
+    h.app.engine.lock().sync_mix_chains();
+    h.app.engine.flush_effects_then(|s| s.pos = 1.0);
+    hold(h.app.engine.lock().cache_mut(), 0);
+    workers_finish(h.app.engine.lock().cache_mut());
+    let mut raw = h.raw();
+    raw.viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(true);
+    let mut frame = eframe::Frame::_new_kittest();
+    let ctx = h.ctx.clone();
+    let _ = ctx.run_logic(&raw, |ctx| eframe::App::logic(&mut h.app, ctx, &mut frame));
+    let mut s = h.app.engine.lock();
+    assert!(!s.mix_sync_owed() && !s.flush_owed(), "both caught up while hidden: sync owed {}, flush owed {}", s.mix_sync_owed(), s.flush_owed());
+    s.render(256);
+    let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: peak {loud}, at {}", s.pos);
+}
+
 /// ISSUES #848, #854: the exit waits for late workers at its real call site: the engine's exit
 /// with a block made late past the give-up limit returns only once they finish (the time they
 /// are held), leaves no cache's lists behind, and lets the mix they read go (an exit that gave up
@@ -12312,4 +12439,92 @@ fn issue848_a_track_failing_in_the_preroll_is_counted() {
     release(s.cache_mut());
     assert!(!primed, "(still in the pre-roll)");
     assert_eq!(failed, 1, "the failure is counted");
+}
+
+/// The messages a stand-in MIDI output sent.
+type Sent = std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>;
+
+/// A stand-in MIDI output `name`: whether its "port" was let go (the sink dropped, as a
+/// connection closes), and what it sent.
+fn stand_in_midi_out(name: &str) -> (crate::midi::MidiOut, std::sync::Arc<AtomicBool>, Sent) {
+    struct Closed(std::sync::Arc<AtomicBool>);
+    impl Drop for Closed {
+        fn drop(&mut self) {
+            self.0.store(true, SeqCst);
+        }
+    }
+    let closed = std::sync::Arc::new(AtomicBool::new(false));
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (c, s) = (Closed(closed.clone()), sent.clone());
+    let out = crate::midi::MidiOut::with_sink(name, move |m| {
+        let _ = &c;
+        s.lock().unwrap().push(m.to_vec());
+    })
+    .expect("(a thread)");
+    (out, closed, sent)
+}
+
+/// ISSUES #345: a MIDI output dropped has closed its port when the drop returns (its closing
+/// messages sent), also while a note's end still waits to be sent: the same port opened again at
+/// once found it still held ("could not be opened").
+#[test]
+fn issue345_a_dropped_midi_output_closes_its_port_first() {
+    let (out, closed, sent) = stand_in_midi_out("Port A");
+    out.send_later([0x80, 60, 0], Duration::from_millis(400));
+    drop(out);
+    assert!(closed.load(SeqCst), "the port was let go before the drop returned");
+    assert!(sent.lock().unwrap().iter().any(|m| m == &[0xB0, 123, 0]), "the closing All Notes Off went out");
+}
+
+/// ISSUES #345: a new MIDI In choice (or a rescan) leaves the open MIDI Out as it is; a new MIDI
+/// Out choice closes it (tests open no device, so none comes in its place).
+#[test]
+fn issue345_only_a_changed_midi_out_choice_reopens_the_output() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let (out, closed, _) = stand_in_midi_out("Port A");
+    h.app.extra.midi_out = Some(out);
+    h.app.prefs.midi_output = "Port A".into();
+    h.app.prefs.midi_input = crate::midi::ALL_INPUTS.into();
+    h.app.open_midi();
+    assert!(h.app.extra.midi_out.is_some() && !closed.load(SeqCst), "kept open");
+    h.app.prefs.midi_output = "Port B".into();
+    h.app.open_midi();
+    assert!(h.app.extra.midi_out.is_none() && closed.load(SeqCst), "the old one closed");
+}
+
+/// ISSUES #164, #624: files the system hands over (macOS: Finder's open-files event) are opened
+/// by the next frame, as double-clicked files are, also when they came before the window existed.
+#[test]
+fn issue624_files_the_system_hands_over_are_opened() {
+    let d = temp("issue624");
+    let wav = d.join("from finder.wav");
+    crate::audio::save_wav(&wav, &crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0), 16, false).unwrap();
+    crate::instance::system_opened(vec![wav.clone()]);
+    let mut h = crate::tests_app::Harness::new(false, false);
+    crate::tests_app::wait_for(&mut h, &|h| h.app.files.iter().any(|f| f.path.as_deref() == Some(wav.as_path())));
+    assert!(crate::instance::take_system_opened().is_empty(), "(taken by the frame)");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #339 (the part a test can reach): Edit > MIDI > Send Test Note to MIDI Out sends a middle
+/// C to the chosen output, lights MIDI Out, says so, and sends the note's end after it; without an
+/// output it says to choose one. A real keyboard and synth remain a check on real hardware.
+#[test]
+fn issue339_send_test_note_plays_middle_c_on_midi_out() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let err = h.app.exec("midi.test_note", &ctx).expect_err("no output chosen");
+    assert!(err.contains("Choose a MIDI output"), "{err}");
+    let (out, _, sent) = stand_in_midi_out("Synth");
+    h.app.extra.midi_out = Some(out);
+    h.app.exec("midi.test_note", &ctx).expect("sent");
+    assert!(h.app.status.contains("Middle C sent to Synth"), "{}", h.app.status);
+    assert!(crate::midi::lights().1, "MIDI Out lights");
+    let start = Instant::now();
+    while sent.lock().unwrap().len() < 2 && start.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!(sent.first().map(Vec::as_slice), Some(&[0x90, 60, 100][..]), "note on: middle C");
+    assert_eq!(sent.get(1).map(Vec::as_slice), Some(&[0x80, 60, 0][..]), "and its end after it");
 }

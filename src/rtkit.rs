@@ -82,6 +82,8 @@ trait Steps {
     fn demote(&self) -> bool;
     /// rtkit refused: no worker asks for `PAUSE` (`REFUSED_AT`).
     fn note_refusal(&self);
+    /// This thread is in a real-time class now.
+    fn is_realtime(&self) -> bool;
     /// A demotion was refused: no worker asks again (`DEMOTION_REFUSED`).
     fn note_demotion_refused(&self);
 }
@@ -104,15 +106,21 @@ fn request(s: &impl Steps) -> Outcome {
     if !s.may_ask() || !s.limit() {
         return Outcome::NotGranted;
     }
-    match s.ask() {
-        Some(true) => {}
+    let granted = match s.ask() {
+        Some(true) => true,
         Some(false) => {
             s.note_refusal();
-            return Outcome::NotGranted;
+            // a call given up after its timeout may have been granted all the same: such a thread
+            // is put back too (left real-time, untracked and never resting, it met SIGKILL;
+            // ISSUES #861)
+            if !s.is_realtime() {
+                return Outcome::NotGranted;
+            }
+            false
         }
         None => return Outcome::NotGranted,
-    }
-    if s.rttime().is_some_and(|(soft, hard)| grant_stands(demoted, s.demoted_at(), soft, hard)) {
+    };
+    if granted && s.rttime().is_some_and(|(soft, hard)| grant_stands(demoted, s.demoted_at(), soft, hard)) {
         return Outcome::Granted;
     }
     if s.demote() {
@@ -176,7 +184,9 @@ mod desktop {
 
     /// This thread in the real-time class through rtkit (`request`); None when rtkit is missing
     /// or refused it, when `may_ask` says no, or when a SIGXCPU came while it was asked (the
-    /// thread is put back). Every error is ignored: the worker then runs as it was.
+    /// thread is put back). Also Some when putting it back was refused: it is real-time all the
+    /// same, so it stays tracked and rests (`Outcome::StillRealtime`). Every other error is
+    /// ignored: the worker then runs as it was.
     pub(crate) fn make_realtime() -> Option<Granted> {
         let steps = Desktop { granted: std::cell::Cell::new(None) };
         match request(&steps) {
@@ -223,6 +233,11 @@ mod desktop {
         }
         fn note_refusal(&self) {
             REFUSED_AT.store(clock(), SeqCst);
+        }
+        fn is_realtime(&self) -> bool {
+            // SAFETY: a plain system call on this thread
+            let policy = unsafe { libc::sched_getscheduler(0) } & !libc::SCHED_RESET_ON_FORK;
+            policy == libc::SCHED_FIFO || policy == libc::SCHED_RR
         }
         fn note_demotion_refused(&self) {
             DEMOTION_REFUSED.store(true, SeqCst);
@@ -352,8 +367,10 @@ mod tests {
         /// `DEMOTED_AT`, raised by a SIGXCPU during `may_ask` when `sigxcpu_while_checking` is set.
         demoted: std::cell::Cell<u64>,
         sigxcpu_while_checking: bool,
-        /// rtkit grants; the soft limit after the grant; the put-back works.
+        /// rtkit grants; the thread is real-time though rtkit said no (a timed-out call); the soft
+        /// limit after the grant; the put-back works.
         grants: bool,
+        realtime_anyway: bool,
         soft: u64,
         demotes: bool,
         limits: std::cell::Cell<u32>,
@@ -387,6 +404,9 @@ mod tests {
         fn note_refusal(&self) {
             self.refusal.set(true);
         }
+        fn is_realtime(&self) -> bool {
+            self.realtime_anyway
+        }
         fn note_demotion_refused(&self) {
             self.demotion_refused.set(true);
         }
@@ -408,6 +428,21 @@ mod tests {
         assert_eq!(request(&stuck), Outcome::StillRealtime, "put back refused: still real-time");
         assert!(stuck.demotion_refused.get(), "no worker asks again");
         assert_eq!(stuck.limits.get(), 2, "and the limit is set again");
+    }
+
+    /// ISSUES #861: a request rtkit refused (a call given up after its timeout) whose thread is
+    /// real-time all the same is put back, or kept tracked and resting when that is refused: never
+    /// left real-time as not granted.
+    #[test]
+    fn issue861_a_timed_out_request_that_was_granted_is_put_back() {
+        let back = Fake { realtime_anyway: true, demotes: true, ..Fake::default() };
+        assert_eq!(request(&back), Outcome::NotGranted);
+        assert!(back.refusal.get(), "(counted as a refusal: the pause starts)");
+        let stuck = Fake { realtime_anyway: true, demotes: false, ..Fake::default() };
+        assert_eq!(request(&stuck), Outcome::StillRealtime, "put back refused: tracked and resting");
+        assert!(stuck.demotion_refused.get(), "no worker asks again");
+        let plain = Fake::default();
+        assert_eq!(request(&plain), Outcome::NotGranted, "a plain refusal");
     }
 
     /// ISSUES #855: a SIGXCPU while the checks before asking run voids the grant (`DEMOTED_AT`

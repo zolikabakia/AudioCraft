@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -85,6 +85,11 @@ winit = "0.30"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
+# Finder's open-files event: an application delegate of AudioCraft's own, with the objc2 crates
+# winit uses (ISSUES #624)
+objc2 = "0.5.2"
+objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSEnumerator", "NSString", "NSThread", "NSURL"] }
 
 # The Plug-ins panel docks VST3/CLAP editor windows inside the main window (Win32 child windows).
 [target.'cfg(windows)'.dependencies]

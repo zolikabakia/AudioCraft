@@ -23,7 +23,9 @@ pub(crate) fn primary(pos: Pos2, pressed: bool) -> egui::Event {
 /// -3 dB) not saved yet, and placed in a new Multitrack session: the folder, the take's own file,
 /// the harness and the file's id (the session save tests).
 pub(crate) fn edited_take(tag: &str, name: &str) -> (PathBuf, PathBuf, Harness, u64) {
-    let dir = test_dir(tag);
+    // emptied first: a folder left by an earlier run whose process had the same id (Windows
+    // reuses them) held a session file, and "the session was not written" failed (ISSUES #338)
+    let dir = fresh_test_dir(tag);
     let own = dir.join(name);
     let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_any(&own, &d, 16, false, false).unwrap();
@@ -4526,13 +4528,18 @@ fn mcp_answers_and_keeps_its_guardrails() {
     assert!(err && text.contains("too many"), "{text}");
 }
 
-/// The warning finder sees egui's ID-clash warning (so the tests that expect none mean it).
+/// The warning finder sees egui's ID-clash warning (so the tests that expect none mean it). The
+/// test sets what the warning depends on itself: the warning switched on (by default only where
+/// debug assertions are) and a screen to show it on (ISSUES #747).
 #[test]
 fn the_egui_warning_finder_sees_an_id_clash() {
     let ctx = egui::Context::default();
+    ctx.options_mut(|o| o.warn_on_id_clash = true);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0));
     let mut found = false;
     for _ in 0..3 {
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| {
             let id = egui::Id::unique("the same id");
             ui.interact(Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(50.0, 20.0)), id, egui::Sense::click());
             ui.interact(Rect::from_min_size(egui::pos2(10.0, 200.0), vec2(50.0, 20.0)), id, egui::Sense::click());
@@ -7268,7 +7275,7 @@ fn groups_stay_whole_save_keeps_its_name_and_crossfade_prefs_restamp() {
         }
     }
     // a plain Save keeps an unusual name exactly
-    let dir = test_dir("ac-save-name");
+    let dir = fresh_test_dir("ac-save-name");
     // (an upper-case extension: the old Save wrote "take.sesx", another file on Linux)
     let odd = dir.join("Take.SESX");
     let _ = std::fs::remove_file(&odd);
@@ -9114,7 +9121,7 @@ fn an_assistant_fade_and_stretch_keep_the_fade() {
 /// written) instead of pointing the session at a WAV that was never written.
 #[test]
 fn a_waiting_sesx_save_writes_what_was_planned() {
-    let dir = test_dir("ac-sesx-wait");
+    let dir = fresh_test_dir("ac-sesx-wait");
     // an edit while it waits
     let mut h = Harness::new(false, true);
     let id = sesx_question_waiting(&mut h, &dir, "take.wav");
@@ -9280,7 +9287,7 @@ fn answer_sesx(h: &mut Harness) {
 /// not take the first session's file. The question goes, and nothing is written.
 #[test]
 fn a_waiting_sesx_save_never_applies_to_another_session() {
-    let dir = test_dir("ac-sesx-other");
+    let dir = fresh_test_dir("ac-sesx-other");
     let mut h = Harness::new(false, true);
     sesx_question_waiting(&mut h, &dir, "take.wav");
     // session B replaces A while the question is up
@@ -9319,7 +9326,7 @@ fn an_edit_while_the_sesx_question_waits_stays_unsaved() {
 /// the save stops with a message, and nothing is written.
 #[test]
 fn a_file_that_appears_while_the_question_waits_is_kept() {
-    let dir = test_dir("ac-sesx-appear");
+    let dir = fresh_test_dir("ac-sesx-appear");
     let mut h = Harness::new(false, true);
     sesx_question_waiting(&mut h, &dir, "take.wav");
     std::fs::write(dir.join("take.wav"), b"someone else's").unwrap();
@@ -9328,6 +9335,17 @@ fn a_file_that_appears_while_the_question_waits_is_kept() {
     assert!(!dir.join("A.sesx").exists(), "the session was not written");
     assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(..))), "a message says why");
     assert!(h.app.session.as_ref().unwrap().unsaved(), "nothing counts as saved");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #338: a save test's folder starts empty: a session file left there by an earlier run
+/// with the same process id doesn't pass for the save's own.
+#[test]
+fn issue338_a_save_tests_folder_starts_empty() {
+    let left = test_dir("ac-338-stale").join("s.acsession");
+    std::fs::write(&left, b"an earlier run's").unwrap();
+    let (dir, own, _h, _) = edited_take("ac-338-stale", "take.wav");
+    assert!(!left.exists() && own.exists(), "only the take is there");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

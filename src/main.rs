@@ -51,6 +51,8 @@ mod probe;
 mod procs;
 mod rack;
 mod relink;
+#[cfg(target_os = "macos")]
+mod finder;
 #[cfg(any(target_os = "linux", test))]
 mod rtkit;
 mod session;
@@ -618,19 +620,12 @@ fn main() -> eframe::Result<()> {
             b.with_x11();
         }));
     }
-    #[cfg(target_os = "macos")]
-    if screenshot.is_some() {
-        use winit::platform::macos::EventLoopBuilderExtMacOS;
-        options.event_loop_builder = Some(Box::new(|b| {
-            b.with_activate_ignoring_other_apps(false);
-        }));
-    }
     let (own, headless) = (files.clone(), screenshot.is_some());
-    let result = eframe::run_native(
-        "AudioCraft",
-        options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files)))),
-    );
+    let creator: eframe::AppCreator<'_> = Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, demo, multi, files))));
+    #[cfg(target_os = "macos")]
+    let result = run_on_macos(options, creator, headless);
+    #[cfg(not(target_os = "macos"))]
+    let result = eframe::run_native("AudioCraft", options, creator);
     // the window could not open: the record that named this AudioCraft goes (the window's exit
     // never ran to remove it), and the person is told, with this start's files and those another
     // start handed over meanwhile named, not lost without a word (ISSUES #346). Not only on the
@@ -644,6 +639,27 @@ fn main() -> eframe::Result<()> {
         tell_window_failed(&msg, !headless);
     }
     result
+}
+
+/// macOS: eframe on an event loop of AudioCraft's own, so the delegate that takes Finder's
+/// open-files event is set before the loop runs (a launch from Finder hands its files over then;
+/// ISSUES #624). eframe keeps an error that stopped the window to itself on this path: a window
+/// that never showed is reported as one that could not open.
+#[cfg(target_os = "macos")]
+fn run_on_macos(options: eframe::NativeOptions, creator: eframe::AppCreator<'_>, headless: bool) -> eframe::Result {
+    use winit::platform::macos::EventLoopBuilderExtMacOS;
+    let mut builder = winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event();
+    if headless {
+        builder.with_activate_ignoring_other_apps(false);
+    }
+    let event_loop = builder.build().map_err(eframe::Error::WinitEventLoop)?;
+    finder::install();
+    let mut app = eframe::create_native("AudioCraft", options, creator, &event_loop);
+    event_loop.run_app(&mut app).map_err(eframe::Error::WinitEventLoop)?;
+    if !window_shown() {
+        return Err(eframe::Error::AppCreation("the window never showed".into()));
+    }
+    Ok(())
 }
 
 /// One indented line per file, for a message naming files that were not opened.

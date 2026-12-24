@@ -640,8 +640,9 @@ pub fn sweep_old_test_folders() {
     }
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        let day = std::time::Duration::from_secs(24 * 3600);
-        sweep_test_folders_in(&std::env::temp_dir(), &std::process::id().to_string(), day);
+        let (base, me) = (std::env::temp_dir(), std::process::id().to_string());
+        sweep_test_folders_in(&base, &me, std::time::Duration::from_secs(24 * 3600));
+        forget_earlier_runs_config(&base, &me);
     });
 }
 
@@ -686,6 +687,18 @@ pub fn sweep_test_folders_in(base: &Path, me: &str, older: std::time::Duration) 
 
 #[cfg(not(test))]
 fn sweep_test_folders_in(_: &Path, _: &str, _: std::time::Duration) {}
+
+/// This run's own settings folder in `base` emptied (`me`: its process id), before the run
+/// writes there: one left by an earlier run whose process had the same id (Windows reuses them)
+/// was read as this run's preferences, workspace and recent files, and moved what the tests
+/// click (ISSUES #748, #763).
+#[cfg(test)]
+pub fn forget_earlier_runs_config(base: &Path, me: &str) {
+    let _ = std::fs::remove_dir_all(base.join(format!("audiocraft-test-config-{me}")));
+}
+
+#[cfg(not(test))]
+fn forget_earlier_runs_config(_: &Path, _: &str) {}
 
 /// AudioCraft's settings folder (preferences, workspaces, recent files): `%APPDATA%\AudioCraft`
 /// or `~/.config/AudioCraft`. Tests get a private temporary folder, so they never read or
