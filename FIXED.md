@@ -1,8 +1,8 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(20).md](ISSUES(20).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(19).md](ISSUES(19).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-24: 878 fixed**: 850 numbered issues (33 High, 320 Medium, 497 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-24: 880 fixed**: 852 numbered issues (33 High, 320 Medium, 499 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
@@ -11,14 +11,14 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(20).md](ISSUE
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 83 | 173 |
 | Effects and plug-ins | 6 | 40 | 53 | 99 |
-| Interface | 1 | 61 | 87 | 149 |
+| Interface | 1 | 61 | 89 | 151 |
 | Tests and startup | 1 | 12 | 87 | 100 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **33** | **320** | **497** | **850** |
+| **All numbered** | **33** | **320** | **499** | **852** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -3297,7 +3297,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(20).md](ISSUE
 - **Fixed:** 1.0.3: the caret check asks about this thread (`GetGUIThreadInfo(GetCurrentThreadId())`), and `focus_takes_text` is reached by a test with a real window and caret (src/plugdock.rs). Test: `issue870_a_window_with_a_text_caret_takes_space` (a popup that never becomes the foreground: without a caret no, with a blinking caret yes, the caret gone no).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: `GetGUIThreadInfo(0)` put back (plugdock.rs:1164) or `caret ||` taken out (:1632) each fails the caret test at tests_review.rs:12602
 
-## Interface (149: 1 High, 61 Medium, 87 Low)
+## Interface (151: 1 High, 61 Medium, 89 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4210,6 +4210,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(20).md](ISSUE
 - **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
 - **Fixed:** 1.0.3: Rescan MIDI Devices drops the output before `open_midi` (its drop closes the port first, so #345 stays), so the output is opened again (src/extras.rs). Test: `issue872_rescan_reopens_the_midi_output`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: commenting out extras.rs:523 fails "the open output was closed to be opened again"; the reopen follows from `open_midi` with `keep_out == false` (read). A port still held after a hung send: #879
+
+### 879. MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Fixed:** 1.0.5: the rest is #880 (the second Rescan, the reopen's test, the repaint while closing).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `c4e65a13`: removing `open_midi()` from the poll (extras.rs:1522) fails "the devices were opened again" (tests_review.rs:12482); removing the status update (:1523) fails at :12484; removing `poll_midi_closing(&ctx)` (layout.rs:581) makes issue879 wait 60 s and fail
+
+### 880. MIDI Out: a second Rescan while the output is closing loses the wait; the reopen is untested and may wait for input (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.4 (the review session) at `479dcba2`
+- **Fixed:** 1.0.5: (1) Rescan closes an output only when there is one (`if let Some(out) = midi_out.take()`), so a second Rescan while the first output is still closing keeps that wait (extras.rs, `midi.rescan`). (2) #879's test now checks that the devices were opened again (MIDI In, which the reopen closes first: tests open no device, so the output's own status reads the same either way, and the plan's status check alone would not catch a missing `open_midi()`) and that the status no longer says "still closing" but "MIDI Out: Hung". (3) `poll_midi_closing(ctx)` asks for the next frame in 100 ms while the output closes (src/extras.rs, src/layout.rs). Test: `issue880_a_second_rescan_keeps_waiting_and_the_frame_comes_back` (a stand-in that hangs until the test lets it go, so no timing; the repaint is read through a context of its own, as a test window asks for its next frame at once anyway).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `c4e65a13`: the old `midi_out.take().and_then(MidiOut::close)` back at extras.rs:529 fails issue880 at tests_review.rs:12502; removing `request_repaint_after` (extras.rs:1518) fails at :12511 "(in None)", a 5 s delay fails "(in Some(5s))"
 
 ## Tests and startup (100: 1 High, 12 Medium, 87 Low)
 
