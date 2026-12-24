@@ -480,6 +480,8 @@ pub fn parametric(
             ui.scope_id().with("eq_master"),
             Sense::click_and_drag(),
         );
+        // a slider to screen readers (and the tests, which find it by this name; ISSUES #864)
+        mid.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*master_db), "EQ Gain"));
         if mid.dragged()
             && let Some(q) = mid.interact_pointer_pos() {
                 *master_db =

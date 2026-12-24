@@ -11,6 +11,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
+/// The extension of `p` in lower case (ASCII only), or "" when it has none.
+pub fn ext_lower(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
 /// The file name of `p`, extension and all ("" when it has none).
 pub fn file_name_of(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -340,7 +345,7 @@ pub fn bare_name(name: &str) -> String {
 /// never count as one. The XML may be UTF-8 or UTF-16 and may start with a long header
 /// (comments, a document type): up to 256 KB is looked at.
 pub fn is_session_file(p: &Path) -> bool {
-    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = ext_lower(p);
     // a folder named "Mix.sesx" is a folder (what is inside it opens through the same checks).
     // (Open Recent opens its entries without this: an entry on an offline share would hold the
     // window, see `App::open_recent`.)

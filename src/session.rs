@@ -3493,6 +3493,9 @@ struct PoolInner {
     /// For tests: the audio thread claims tracks too (off: the workers render them all).
     #[cfg(test)]
     audio_claims: AtomicBool,
+    /// For tests: parks through `Rest::park` (this pool's own: ISSUES #858, #869).
+    #[cfg(test)]
+    parks: AtomicUsize,
     /// Workers of this pool that asked rtkit for real-time priority (at most
     /// `RTKIT_PER_POOL`; ISSUES #844).
     rt_asked: AtomicUsize,
@@ -3569,6 +3572,8 @@ impl LivePool {
             rendering: AtomicUsize::new(0),
             #[cfg(test)]
             audio_claims: AtomicBool::new(true),
+            #[cfg(test)]
+            parks: AtomicUsize::new(0),
             rt_asked: AtomicUsize::new(0),
         });
         quiet_worker_panics();
@@ -3638,7 +3643,11 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
-                    rest.park(|| std::thread::park_timeout(Duration::from_millis(50)));
+                    rest.park(|| {
+                        #[cfg(test)]
+                        inner.parks.fetch_add(1, SeqCst);
+                        std::thread::park_timeout(Duration::from_millis(50));
+                    });
                 }
                 continue;
             }
@@ -3803,6 +3812,12 @@ impl LivePool {
         self.inner.fail_track.store(ti.map_or(0, |t| t + 1), SeqCst);
     }
 
+    /// For tests: this pool's workers' parks through `Rest::park` so far.
+    #[cfg(test)]
+    pub fn parks(&self) -> usize {
+        self.inner.parks.load(SeqCst)
+    }
+
     /// For tests: whether the audio thread claims tracks too (off: the workers render them all).
     #[cfg(test)]
     pub fn audio_claims(&self, on: bool) {
@@ -3948,9 +3963,6 @@ pub static FORCE_LIMITED: AtomicBool = AtomicBool::new(false);
 pub static RESTS: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 pub static RESTED_US: AtomicU64 = AtomicU64::new(0);
-/// For tests: parks through `Rest::park` (ISSUES #858).
-#[cfg(test)]
-pub static PARKS: AtomicUsize = AtomicUsize::new(0);
 
 /// When a worker under rtkit's limit sleeps (ISSUES #837): after a track, once `EVERY` has
 /// passed since it last slept (parked between blocks or rested), it sleeps `FOR`, a real sleep,
@@ -3983,8 +3995,6 @@ impl Rest {
     /// The worker parks between blocks (`park`), timed: a rest only when it really slept (a
     /// park may return at once; ISSUES #844, #857).
     pub(crate) fn park(&mut self, park: impl FnOnce()) {
-        #[cfg(test)]
-        PARKS.fetch_add(1, SeqCst);
         let start = Instant::now();
         park();
         if start.elapsed() >= Rest::PARK_RESTS {

@@ -74,8 +74,8 @@ trait Steps {
     fn may_ask(&self) -> bool;
     /// `RLIMIT_RTTIME` within rtkit's limit (false: rtkit missing, or the limit can't be set).
     fn limit(&self) -> bool;
-    /// The request itself: None when it can't be made, else whether rtkit granted it.
-    fn ask(&self) -> Option<bool>;
+    /// The request itself: None when it can't be made, else rtkit's answer.
+    fn ask(&self) -> Option<Answer>;
     /// `RLIMIT_RTTIME` (soft, hard) now.
     fn rttime(&self) -> Option<(u64, u64)>;
     /// This thread back in the normal class (`DEMOTED_POLICY`); false when refused.
@@ -88,6 +88,15 @@ trait Steps {
     fn note_demotion_refused(&self);
 }
 
+/// rtkit's answer to a request.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Answer {
+    Granted,
+    Refused,
+    /// No answer in time: the call was given up, but rtkit may still grant it.
+    TimedOut,
+}
+
 /// How a request for real-time priority ended.
 #[derive(Debug, PartialEq)]
 enum Outcome {
@@ -96,6 +105,10 @@ enum Outcome {
     /// The grant didn't stand and putting the thread back was refused: it stays real-time, so
     /// it stays registered (the handler tries again) and rests.
     StillRealtime,
+    /// The request timed out with the thread not real-time (yet): rtkit may still grant it, so
+    /// it stays registered (the handler puts it back if it turns real-time and overruns) and
+    /// rests (ISSUES #871).
+    Pending,
 }
 
 /// One request for real-time priority, in its order (ISSUES #850, #855).
@@ -107,14 +120,14 @@ fn request(s: &impl Steps) -> Outcome {
         return Outcome::NotGranted;
     }
     let granted = match s.ask() {
-        Some(true) => true,
-        Some(false) => {
+        Some(Answer::Granted) => true,
+        Some(answer) => {
             s.note_refusal();
             // a call given up after its timeout may have been granted all the same: such a thread
             // is put back too (left real-time, untracked and never resting, it met SIGKILL;
-            // ISSUES #861)
+            // ISSUES #861); one not real-time yet may still be granted (ISSUES #871)
             if !s.is_realtime() {
-                return Outcome::NotGranted;
+                return if answer == Answer::TimedOut { Outcome::Pending } else { Outcome::NotGranted };
             }
             false
         }
@@ -184,14 +197,15 @@ mod desktop {
 
     /// This thread in the real-time class through rtkit (`request`); None when rtkit is missing
     /// or refused it, when `may_ask` says no, or when a SIGXCPU came while it was asked (the
-    /// thread is put back). Also Some when putting it back was refused: it is real-time all the
-    /// same, so it stays tracked and rests (`Outcome::StillRealtime`). Every other error is
-    /// ignored: the worker then runs as it was.
+    /// thread is put back). Also Some when putting it back was refused (it is real-time all the
+    /// same: `Outcome::StillRealtime`) and when the request timed out (rtkit may still grant it:
+    /// `Outcome::Pending`): it stays tracked and rests. Every other error is ignored: the worker
+    /// then runs as it was.
     pub(crate) fn make_realtime() -> Option<Granted> {
         let steps = Desktop { granted: std::cell::Cell::new(None) };
         match request(&steps) {
             Outcome::NotGranted => None,
-            Outcome::Granted | Outcome::StillRealtime => steps.granted.take(),
+            Outcome::Granted | Outcome::StillRealtime | Outcome::Pending => steps.granted.take(),
         }
     }
 
@@ -216,14 +230,19 @@ mod desktop {
         fn limit(&self) -> bool {
             rtkit().is_some_and(|r| limit_rttime(r.max_rttime))
         }
-        fn ask(&self) -> Option<bool> {
+        fn ask(&self) -> Option<Answer> {
             let rtkit = rtkit()?;
             // SAFETY: a plain system call returning this thread's id
             let tid = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
             // registered first, so a SIGXCPU during the call demotes it too
             let place = WORKERS.iter().position(|w| w.compare_exchange(0, tid, SeqCst, SeqCst).is_ok())?;
             self.granted.set(Some(Granted(place)));
-            Some(rtkit.proxy.call::<_, _, ()>("MakeThreadRealtime", &(tid as u64, rtkit.priority)).is_ok())
+            Some(match rtkit.proxy.call::<_, _, ()>("MakeThreadRealtime", &(tid as u64, rtkit.priority)) {
+                Ok(()) => Answer::Granted,
+                // the connection's timeout gave the call up (zbus: an I/O error that timed out)
+                Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => Answer::TimedOut,
+                Err(_) => Answer::Refused,
+            })
         }
         fn rttime(&self) -> Option<(u64, u64)> {
             rttime_now()
@@ -371,6 +390,8 @@ mod tests {
         /// limit after the grant; the put-back works.
         grants: bool,
         realtime_anyway: bool,
+        /// rtkit gives no answer in time.
+        times_out: bool,
         soft: u64,
         demotes: bool,
         limits: std::cell::Cell<u32>,
@@ -392,8 +413,14 @@ mod tests {
             self.limits.set(self.limits.get() + 1);
             true
         }
-        fn ask(&self) -> Option<bool> {
-            Some(self.grants)
+        fn ask(&self) -> Option<Answer> {
+            Some(if self.times_out {
+                Answer::TimedOut
+            } else if self.grants {
+                Answer::Granted
+            } else {
+                Answer::Refused
+            })
         }
         fn rttime(&self) -> Option<(u64, u64)> {
             Some((self.soft, 200_000))
@@ -443,6 +470,19 @@ mod tests {
         assert!(stuck.demotion_refused.get(), "no worker asks again");
         let plain = Fake::default();
         assert_eq!(request(&plain), Outcome::NotGranted, "a plain refusal");
+    }
+
+    /// ISSUES #871: a request that timed out with the thread not real-time (yet) keeps the thread
+    /// registered (and resting), so the handler can put it back if rtkit grants it late; a plain
+    /// refusal doesn't.
+    #[test]
+    fn issue871_a_timed_out_request_keeps_the_thread_registered() {
+        let late = Fake { times_out: true, ..Fake::default() };
+        assert_eq!(request(&late), Outcome::Pending, "kept registered");
+        assert!(late.refusal.get(), "(the pause starts all the same)");
+        assert_eq!(request(&Fake::default()), Outcome::NotGranted, "a refusal lets it go");
+        let granted_anyway = Fake { times_out: true, realtime_anyway: true, demotes: true, ..Fake::default() };
+        assert_eq!(request(&granted_anyway), Outcome::NotGranted, "(real-time already: put back, #861)");
     }
 
     /// ISSUES #855: a SIGXCPU while the checks before asking run voids the grant (`DEMOTED_AT`

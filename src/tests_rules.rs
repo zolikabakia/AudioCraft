@@ -735,9 +735,27 @@ fn relink_starts_in_the_first_media_folder_that_is_no_bare_root() {
     }
 }
 
+/// Where a Relink Media search's results come: the files found per file id, and whether it ended.
+type SearchResults = std::sync::mpsc::Receiver<(Vec<(u64, Vec<PathBuf>)>, bool)>;
+
+/// Relink Media with a search running (its results come on `rx`) over `rows`.
+fn searching_relink(rows: Vec<crate::relink::RelinkRow>, rx: SearchResults) -> crate::relink::RelinkState {
+    crate::relink::RelinkState {
+        folder: String::new(),
+        detect: Default::default(),
+        check_length: true,
+        all_files: false,
+        rows,
+        searching: Some(rx),
+        message: String::new(),
+        start_offline: 0,
+        session_uid: 0,
+    }
+}
+
 #[test]
 fn relink_results_go_to_the_file_they_were_searched_for() {
-    use crate::relink::{RelinkRow, RelinkState};
+    use crate::relink::RelinkRow;
     let row = |id: u64, name: &str| RelinkRow {
         file_id: id,
         name: name.into(),
@@ -749,18 +767,8 @@ fn relink_results_go_to_the_file_they_were_searched_for() {
     };
     let mut h = crate::tests_app::Harness::new(false, false);
     let (tx, rx) = std::sync::mpsc::channel();
-    h.app.relink = Some(RelinkState {
-        folder: String::new(),
-        detect: Default::default(),
-        check_length: true,
-        all_files: false,
-        // the rows were rebuilt after the search began: rain first now
-        rows: vec![row(2, "rain.wav"), row(1, "kick.wav")],
-        searching: Some(rx),
-        message: String::new(),
-        start_offline: 0,
-        session_uid: 0,
-    });
+    // the rows were rebuilt after the search began: rain first now
+    h.app.relink = Some(searching_relink(vec![row(2, "rain.wav"), row(1, "kick.wav")], rx));
     tx.send((vec![(1, vec![PathBuf::from("/x/kick.wav")]), (2, vec![PathBuf::from("/x/rain.wav")])], false)).unwrap();
     h.app.relink_poll();
     let st = h.app.relink.as_ref().unwrap();
@@ -770,21 +778,10 @@ fn relink_results_go_to_the_file_they_were_searched_for() {
 
 #[test]
 fn relink_a_search_whose_worker_died_ends() {
-    use crate::relink::RelinkState;
     let mut h = crate::tests_app::Harness::new(false, false);
     let (tx, rx) = std::sync::mpsc::channel::<(Vec<(u64, Vec<PathBuf>)>, bool)>();
     drop(tx);
-    h.app.relink = Some(RelinkState {
-        folder: String::new(),
-        detect: Default::default(),
-        check_length: true,
-        all_files: false,
-        rows: vec![],
-        searching: Some(rx),
-        message: String::new(),
-        start_offline: 0,
-        session_uid: 0,
-    });
+    h.app.relink = Some(searching_relink(vec![], rx));
     h.app.relink_poll();
     let st = h.app.relink.as_ref().unwrap();
     assert!(st.searching.is_none(), "no spinner forever");
@@ -839,13 +836,7 @@ fn relink_reads_on_a_worker_and_swaps_in_when_it_arrives() {
 /// decode only: no stamp of it is taken.
 #[test]
 fn a_relink_reads_no_stamp_when_overviews_are_not_saved() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None));
-        }
-    }
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None)));
     crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(false)));
     let (mut h, fid, d) = offline_session("relinkstamp");
     let moved = d.join("moved.wav");
@@ -920,16 +911,12 @@ fn relink_belongs_to_its_session() {
 
 #[test]
 fn a_second_search_leaves_relinked_rows_alone() {
-    use crate::relink::{RelinkRow, RelinkState};
+    use crate::relink::RelinkRow;
     let mut h = crate::tests_app::Harness::new(false, false);
     let (tx, rx) = std::sync::mpsc::channel();
     let picked = PathBuf::from("/picked/kick.wav");
-    h.app.relink = Some(RelinkState {
-        folder: String::new(),
-        detect: Default::default(),
-        check_length: true,
-        all_files: false,
-        rows: vec![RelinkRow {
+    h.app.relink = Some(searching_relink(
+        vec![RelinkRow {
             file_id: 1,
             name: "kick.wav".into(),
             expected: PathBuf::from("kick.wav"),
@@ -938,11 +925,8 @@ fn a_second_search_leaves_relinked_rows_alone() {
             note: "Relinked".into(),
             done: true,
         }],
-        searching: Some(rx),
-        message: String::new(),
-        start_offline: 0,
-        session_uid: 0,
-    });
+        rx,
+    ));
     tx.send((vec![(1, vec![PathBuf::from("/other/kick.wav")])], false)).unwrap();
     h.app.relink_poll();
     let r = &h.app.relink.as_ref().unwrap().rows[0];

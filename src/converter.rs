@@ -36,7 +36,7 @@ pub const UNREADABLE_EXTS: &[(&str, &str, bool)] = &[
 /// bytes (an ASF, FLV or AMR file under another name). `None` for anything else (its real check
 /// happens when it is opened).
 pub fn unreadable_quick(path: &Path) -> Option<String> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = crate::library::ext_lower(path);
     if let Some((_, name, _)) = UNREADABLE_EXTS.iter().find(|(e, _, _)| *e == ext) {
         return Some((*name).to_string());
     }
@@ -59,7 +59,7 @@ pub fn unreadable_quick(path: &Path) -> Option<String> {
 /// a picture). A video whose picture or sound CraftLibs can't decode counts (its readable part
 /// would open without the other).
 pub fn needs_converting(path: &Path) -> Option<(String, bool)> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = crate::library::ext_lower(path);
     if let Some((_, name, video)) = UNREADABLE_EXTS.iter().find(|(e, _, _)| *e == ext) {
         return Some(((*name).to_string(), *video));
     }

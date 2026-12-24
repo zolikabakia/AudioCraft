@@ -10,6 +10,43 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.3 (2026-12-24)
+
+### Fixed
+Fix run, cycle 3 after 1.0: the whole issues list (ISSUES(31).md) worked through; #380 and #667
+left as they are. Each fix has a test that fails without it.
+- **macOS starts again (#862, High).** 1.0.2's Finder handler replaced winit's application
+  delegate and every start aborted; winit's delegate now stays, and the open-files method is
+  added to it.
+- **A quick slider drag in a track's, the Master's or a clip's Rack Effect window is one Undo
+  step (#863)**, as it already was for a file's rack.
+- **The Track EQ's gain is a named slider to screen readers (#864)** (its test failed on Linux).
+- **Linux (#871):** a real-time request that timed out stays tracked, so a late grant can still
+  be put back.
+- **MIDI Out (#872, #873):** Rescan opens the output again; its thread sleeps until a message
+  comes, and closing it never freezes the window (half a second at most).
+- **A seek during a stall plays again while the window is hidden on native Wayland too (#874).**
+- **macOS (#875):** a start from Finder opens only the file, not the last session first.
+- **Space in a plug-in's text box (#870):** the caret check asks about AudioCraft's own thread.
+- **Tests and CI (#865-#869):** the Linux start step installs every library the app checks;
+  test folders start empty in every run; the sweep, the park count, the MIDI lights and the
+  Python check are tested where they act; the three rare failures (#747, #748, #763) were tried
+  again in full-suite order (no failure) and their messages now carry what a next failure needs.
+
+Full test suite (`cargo test`, one thread): 96.7-114.9 s before, 93.4-98.2 s on a quiet machine (130.4 s once while other programs held the CPU at 39%; 1150 tests) after.
+
+### Changed
+- Cleanup with no change in behaviour or sound (cleanup-c8 H1-H16; render hashes the same as
+  1.0.2's). Removed or merged: filler lines and a dead icon (`Icon::Menu`), leftover test
+  prints and locals, the lower-case extension (7 copies, `library::ext_lower`), the dialogs the
+  commands and the menus both opened (`commands::opening_dialog`, about 90 lines), the
+  one-track ripple cut (`ripple_cut_track`), the compressor graph (`compressor_graph`), the
+  keyframe insert on a clip's line (`insert_line_key`), and in the tests the hand-built key
+  events, the keyframe lookup (15 copies, `key_spot`), the one-off guards (`OnDrop`, 10), the
+  accessibility tree reads (`accesskit_nodes`, `ak_rect`), hand-walked shapes, the rack-window,
+  relink, WAV and playing-file setups. In the files the fixes touched: the pointer test the two
+  catch-ups wrote twice, and the process-wide park counter.
+
 ## 1.0.2 (2026-12-24)
 
 ### Fixed

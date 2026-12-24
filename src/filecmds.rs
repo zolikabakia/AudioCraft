@@ -557,18 +557,10 @@ fn shift_track_automation(t: &mut crate::session::Track, a: f64, b: f64) {
     }
 }
 
-/// Cut `a..b` seconds out of every track and pull what follows left (Ripple Delete > Time
-/// Selection in All Tracks). Markers and automation inside go; later ones move with the audio.
-pub fn ripple_delete_time(s: &mut crate::session::Session, a: f64, b: f64) -> usize {
-    if b.partial_cmp(&a) != Some(std::cmp::Ordering::Greater) {
-        return 0;
-    }
-    let gap = b - a;
-    let ids: Vec<u64> = s
-        .tracks
-        .iter()
-        .flat_map(|t| t.clips.iter().map(|c| c.id))
-        .collect();
+/// Cut `a..b` seconds out of track `ti`: its clips split at both edges, what lies inside dropped,
+/// what follows (clips and automation) pulled left. How many clips went.
+fn ripple_cut_track(s: &mut crate::session::Session, ti: usize, a: f64, b: f64) -> usize {
+    let ids: Vec<u64> = s.tracks[ti].clips.iter().map(|c| c.id).collect();
     for id in ids {
         if let Some(r) = s.split_clip(id, a) {
             s.split_clip(r, b);
@@ -576,20 +568,29 @@ pub fn ripple_delete_time(s: &mut crate::session::Session, a: f64, b: f64) -> us
             s.split_clip(id, b);
         }
     }
-    let eps = 1e-6;
-    let mut removed = 0;
-    for t in s.tracks.iter_mut() {
-        let before = t.clips.len();
-        t.clips
-            .retain(|c| !(c.start >= a - eps && c.end() <= b + eps));
-        removed += before - t.clips.len();
-        for c in t.clips.iter_mut() {
-            if c.start >= b - eps {
-                c.start = (c.start - gap).max(0.0);
-            }
+    let (eps, gap) = (1e-6, b - a);
+    let t = &mut s.tracks[ti];
+    let before = t.clips.len();
+    t.clips.retain(|c| !(c.start >= a - eps && c.end() <= b + eps));
+    let removed = before - t.clips.len();
+    for c in t.clips.iter_mut() {
+        if c.start >= b - eps {
+            c.start = (c.start - gap).max(0.0);
         }
-        shift_track_automation(t, a, b);
     }
+    shift_track_automation(t, a, b);
+    removed
+}
+
+/// Cut `a..b` seconds out of every track and pull what follows left (Ripple Delete > Time
+/// Selection in All Tracks). Markers and automation inside go; later ones move with the audio.
+pub fn ripple_delete_time(s: &mut crate::session::Session, a: f64, b: f64) -> usize {
+    if b.partial_cmp(&a) != Some(std::cmp::Ordering::Greater) {
+        return 0;
+    }
+    let gap = b - a;
+    let eps = 1e-6;
+    let removed = (0..s.tracks.len()).map(|ti| ripple_cut_track(s, ti, a, b)).sum();
     shift_keyframes(&mut s.master.vol_env, &mut s.master.vol_h, a, b);
     s.markers
         .retain(|m| !(m.time > a + eps && m.time < b - eps));
@@ -706,27 +707,7 @@ pub fn ripple_delete_gaps(
     for (ti, mut spans) in per {
         spans.sort_by(|x, y| y.0.total_cmp(&x.0));
         for (a, b) in spans {
-            // cut a..b out of this one track the way Ripple Delete > Time Selection cuts
-            // every track: split at both edges, drop what is inside, pull the rest left
-            let ids: Vec<u64> = s.tracks[ti].clips.iter().map(|c| c.id).collect();
-            for id in ids {
-                if let Some(r) = s.split_clip(id, a) {
-                    s.split_clip(r, b);
-                } else {
-                    s.split_clip(id, b);
-                }
-            }
-            let eps = 1e-6;
-            let gap = b - a;
-            let t = &mut s.tracks[ti];
-            t.clips
-                .retain(|c| !(c.start >= a - eps && c.end() <= b + eps));
-            for c in t.clips.iter_mut() {
-                if c.start >= b - eps {
-                    c.start = (c.start - gap).max(0.0);
-                }
-            }
-            shift_track_automation(t, a, b);
+            ripple_cut_track(s, ti, a, b);
             n += 1;
         }
     }
@@ -1686,15 +1667,7 @@ impl App {
             }
             "file.export_settings" => self.settings_transfer(true)?,
             "file.import_settings" => self.settings_transfer(false)?,
-            "process.doppler" => {
-                self.dialog = Some(crate::app::Dialog::Doppler(Default::default()))
-            }
-            "process.sound_remover" => {
-                self.dialog = Some(crate::app::Dialog::SoundRemover {
-                    reduce_db: 30.0,
-                    strength: 0.8,
-                })
-            }
+            "process.doppler" | "process.sound_remover" => self.dialog = crate::commands::opening_dialog(id),
             _ => return Ok(false),
         }
         Ok(true)

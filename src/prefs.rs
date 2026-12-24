@@ -639,11 +639,14 @@ pub fn sweep_old_test_folders() {
         return;
     }
     static DONE: std::sync::Once = std::sync::Once::new();
-    DONE.call_once(|| {
-        let (base, me) = (std::env::temp_dir(), std::process::id().to_string());
-        sweep_test_folders_in(&base, &me, std::time::Duration::from_secs(24 * 3600));
-        forget_earlier_runs_config(&base, &me);
-    });
+    DONE.call_once(|| sweep_old_test_folders_in(&std::env::temp_dir(), &std::process::id().to_string()));
+}
+
+/// What a run's sweep does in `base` (`me`: the run's process id): old test folders removed, and
+/// the run's own settings folder emptied before it writes there.
+pub fn sweep_old_test_folders_in(base: &Path, me: &str) {
+    sweep_test_folders_in(base, me, std::time::Duration::from_secs(24 * 3600));
+    forget_earlier_runs_config(base, me);
 }
 
 /// The names the tests give their folders in the temporary folder (each followed by a test name
@@ -693,7 +696,7 @@ fn sweep_test_folders_in(_: &Path, _: &str, _: std::time::Duration) {}
 /// was read as this run's preferences, workspace and recent files, and moved what the tests
 /// click (ISSUES #748, #763).
 #[cfg(test)]
-pub fn forget_earlier_runs_config(base: &Path, me: &str) {
+fn forget_earlier_runs_config(base: &Path, me: &str) {
     let _ = std::fs::remove_dir_all(base.join(format!("audiocraft-test-config-{me}")));
 }
 

@@ -1139,7 +1139,7 @@ pub mod native {
     }
 
     /// The keyboard focus is a text field (see `super::is_text_field`).
-    fn focus_takes_text() -> bool {
+    pub(crate) fn focus_takes_text() -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_GETDLGCODE};
         // SAFETY: no arguments; the focus window of this thread (or null).
         let f = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() };
@@ -1154,11 +1154,14 @@ pub mod native {
 
     /// A text caret blinks in window `f` or one of its children (this thread's caret).
     fn caret_blinks_in(f: HWND) -> bool {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
         use windows_sys::Win32::UI::WindowsAndMessaging::{GUI_CARETBLINKING, GUITHREADINFO, GetGUIThreadInfo, IsChild};
-        // SAFETY: a zeroed structure with its size set, as the call asks; 0 is this thread
+        // SAFETY: a zeroed structure with its size set, as the call asks
         let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
         info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-        if unsafe { GetGUIThreadInfo(0, &mut info) } == 0 || info.hwndCaret.is_null() || info.flags & GUI_CARETBLINKING == 0 {
+        // this thread's caret (0 asked about the foreground thread's; ISSUES #870)
+        // SAFETY: a plain call returning this thread's id, then a filled-in structure
+        if unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut info) } == 0 || info.hwndCaret.is_null() || info.flags & GUI_CARETBLINKING == 0 {
             return false;
         }
         // SAFETY: two window handles; any values are accepted

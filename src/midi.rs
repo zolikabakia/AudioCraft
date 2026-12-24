@@ -10,7 +10,7 @@
 //! `AUDIOCRAFT_NO_MIDI=1` never touch a device.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, OnceLock};
 
 /// The choice that opens every MIDI input.
@@ -52,6 +52,13 @@ pub fn note_out() {
 pub fn lights() -> (bool, bool) {
     let now = now_ms();
     (lit(IN_AT.load(Ordering::Relaxed), now), lit(OUT_AT.load(Ordering::Relaxed), now))
+}
+
+/// For tests: both lights out (they are the whole process's; ISSUES #869).
+#[cfg(test)]
+pub fn reset_lights() {
+    IN_AT.store(0, Ordering::Relaxed);
+    OUT_AT.store(0, Ordering::Relaxed);
 }
 
 /// MIDI devices are left alone in tests and with `AUDIOCRAFT_NO_MIDI=1`.
@@ -161,7 +168,8 @@ pub struct MidiOut {
     /// Set as it is dropped: the thread sends the closing messages and lets go of the port, also
     /// while a note's end (`send_later`) still holds a sender.
     closing: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    /// Says when the thread has let go of the port.
+    ended: Option<Receiver<()>>,
 }
 
 impl MidiOut {
@@ -185,24 +193,26 @@ impl MidiOut {
         let (tx, rx) = sync_channel::<[u8; 3]>(QUEUE);
         let closing = Arc::new(AtomicBool::new(false));
         let close = closing.clone();
-        let thread = std::thread::Builder::new()
+        let (done, ended) = sync_channel::<()>(1);
+        std::thread::Builder::new()
             .name("audiocraft-midi-out".into())
             .spawn(move || {
-                loop {
-                    match rx.recv_timeout(std::time::Duration::from_millis(20)) {
-                        Ok(_) | Err(RecvTimeoutError::Timeout) if close.load(Ordering::SeqCst) => break,
-                        Ok(m) => sink(&m[..msg_len(m[0])]),
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => break,
+                // asleep until a message comes (closing sends one too; ISSUES #873)
+                while let Ok(m) = rx.recv() {
+                    if close.load(Ordering::SeqCst) {
+                        break;
                     }
+                    sink(&m[..msg_len(m[0])]);
                 }
-                // closing: no note left hanging
+                // closing: no note left hanging, then the port let go
                 for m in panic_messages() {
                     sink(&m);
                 }
+                drop(sink);
+                let _ = done.send(());
             })
             .ok()?;
-        Some(MidiOut { tx, port: name.to_string(), closing, thread: Some(thread) })
+        Some(MidiOut { tx, port: name.to_string(), closing, ended: Some(ended) })
     }
 
     /// Send `m` after `wait` (a note's end), from a short thread of its own.
@@ -229,11 +239,14 @@ impl MidiOut {
 impl Drop for MidiOut {
     /// The port is closed before this returns (its closing messages sent): the same port opened
     /// again at once was still held, and on Windows a port opens for one program at a time
-    /// (ISSUES #345).
+    /// (ISSUES #345). Waited for half a second at most: a driver whose send hangs froze the
+    /// interface; its thread is then left to end on its own (ISSUES #873).
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        // wakes the thread (a full queue keeps it busy: it sees the flag at the next message)
+        let _ = self.tx.try_send([0, 0, 0]);
+        if let Some(ended) = self.ended.take() {
+            let _ = ended.recv_timeout(std::time::Duration::from_millis(500));
         }
     }
 }

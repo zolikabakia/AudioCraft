@@ -597,6 +597,18 @@ pub fn pan_at(body: Rect, y: f32) -> f32 {
     ((y - body.center().y) / (body.height() * 0.5 - 3.0).max(1.0)).clamp(-1.0, 1.0)
 }
 
+/// A keyframe on clip `c`'s pan line (`pan`) or volume line where it was clicked: at session
+/// time `t` (kept within the clip), `y` in its drawn body. The new keyframe's place.
+fn insert_line_key(c: &mut crate::session::Clip, pan: bool, t: f64, body: Rect, y: f32) -> usize {
+    let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
+    if pan {
+        curves::insert_key(&mut c.pan_env, &mut c.curves.pan_h, rel, pan_at(body, y))
+    } else {
+        let d = env_db_at(body, y) - c.gain_db;
+        curves::insert_key(&mut c.env, &mut c.curves.env_h, rel, d)
+    }
+}
+
 pub fn env_db_at(body: Rect, y: f32) -> f32 {
     let n = ((body.bottom() - 3.0 - y) / (body.height() - 6.0).max(1.0)).clamp(0.0, 1.0);
     ((crate::sesx::env_key_db(n as f64) * 10.0).round() / 10.0).clamp(-96.0, 6.1)
@@ -4307,13 +4319,7 @@ impl App {
                         let body_y = hit_body(&hits, id);
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
-                                let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
-                                let idx = curves::insert_key(
-                                    &mut c.pan_env,
-                                    &mut c.curves.pan_h,
-                                    rel,
-                                    pan_at(body, pp.y),
-                                );
+                                let idx = insert_line_key(c, true, t, body, pp.y);
                                 s.touch();
                                 self.multi_drag.changed = true;
                                 self.multi_drag.key_sel.only(EnvTarget::ClipPan(id), idx);
@@ -4326,10 +4332,7 @@ impl App {
                         let body_y = hit_body(&hits, id);
                         match (s.clip_mut(id), body_y) {
                             (Some(c), Some(body)) => {
-                                let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
-                                let d = env_db_at(body, pp.y) - c.gain_db;
-                                let idx =
-                                    curves::insert_key(&mut c.env, &mut c.curves.env_h, rel, d);
+                                let idx = insert_line_key(c, false, t, body, pp.y);
                                 s.touch();
                                 self.multi_drag.changed = true;
                                 self.multi_drag.key_sel.only(EnvTarget::ClipVol(id), idx);
@@ -4900,9 +4903,7 @@ impl App {
                     (Hit::EnvLine(id), _) => {
                         let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
-                            let d = env_db_at(body, pp.y) - c.gain_db;
-                            let idx = curves::insert_key(&mut c.env, &mut c.curves.env_h, rel, d);
+                            let idx = insert_line_key(c, false, t, body, pp.y);
                             self.multi_drag.key_sel.only(EnvTarget::ClipVol(id), idx);
                             hist = Some("Add Envelope Point");
                         }
@@ -4916,13 +4917,7 @@ impl App {
                     (Hit::PanLine(id), _) => {
                         let body = hit_body(&hits, id);
                         if let (Some(c), Some(body)) = (s.clip_mut(id), body) {
-                            let rel = (t - c.start).clamp(0.0, c.len.max(0.0));
-                            let idx = curves::insert_key(
-                                &mut c.pan_env,
-                                &mut c.curves.pan_h,
-                                rel,
-                                pan_at(body, pp.y),
-                            );
+                            let idx = insert_line_key(c, true, t, body, pp.y);
                             self.multi_drag.key_sel.only(EnvTarget::ClipPan(id), idx);
                             hist = Some("Add Pan Point");
                         }
@@ -5850,6 +5845,5 @@ fn strip(
     {
         *touched = true;
     }
-    let _ = Icon::Menu;
     fx_clicked
 }

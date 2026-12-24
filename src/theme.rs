@@ -1764,7 +1764,6 @@ pub enum Icon {
     Trash,
     Power,
     Insert,
-    Menu,
     /// Show/hide the rack's Input/Output/Mix controls.
     List,
     /// Rack before the fader (arrow into a bar) / after it.
@@ -2311,15 +2310,6 @@ pub fn paint_icon(p: &egui::Painter, r: Rect, icon: Icon, col: Color32) {
                 col,
                 Stroke::NONE,
             ));
-        }
-        Icon::Menu => {
-            for i in -1..=1 {
-                let y = c.y + i as f32 * s * 0.45;
-                p.line_segment(
-                    [pos2(c.x - s * 0.6, y), pos2(c.x + s * 0.6, y)],
-                    Stroke::new(1.2, col),
-                );
-            }
         }
     }
 }

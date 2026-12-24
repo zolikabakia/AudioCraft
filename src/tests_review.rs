@@ -1218,10 +1218,25 @@ fn item168_packages_carry_every_crates_licence() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("not listed: gamma"), "and says which");
 }
 
-/// Whether `py` runs: its `--version` answers (Windows' Store alias, which only prints a hint,
-/// doesn't).
+/// Whether `py` runs and is Python 3.6 or newer, as the generator needs (Windows' Store alias,
+/// which only prints a hint, isn't; nor a Python 2, which failed the generator; ISSUES #869).
 fn python_runs(py: &str) -> bool {
-    std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success())
+    python_at_least(py, (3, 6))
+}
+
+/// Whether `py` runs and is at least version `(major, minor)`.
+fn python_at_least(py: &str, (major, minor): (u32, u32)) -> bool {
+    let check = format!("import sys; sys.exit(sys.version_info < ({major}, {minor}))");
+    std::process::Command::new(py).args(["-c", check.as_str()]).output().is_ok_and(|o| o.status.success())
+}
+
+/// ISSUES #869 (3): a Python counts only when new enough (a Python 2 ran `--version` and then
+/// failed the generator): no Python is version 99.
+#[test]
+fn issue869_only_a_new_enough_python_counts() {
+    for py in ["python3", "python"] {
+        assert!(!python_at_least(py, (99, 0)), "{py} is no Python 99");
+    }
 }
 
 /// The first of `pythons` that passes `works`, or None after a line saying test `what` was
@@ -2123,13 +2138,15 @@ fn issue430_a_deleted_row_leaves_the_frames_layout() {
     let btn = |p: Pos2, b: egui::PointerButton, down: bool| egui::Event::PointerButton { pos: p, button: b, pressed: down, modifiers: Default::default() };
     h.frames_with(1, vec![egui::Event::PointerMoved(header), btn(header, egui::PointerButton::Secondary, true)]);
     h.frames_with(2, vec![btn(header, egui::PointerButton::Secondary, false)]);
-    let item = crate::tests_app::find_named(&mut h, "Delete Track").expect("the header's menu");
+    // (what the next rare failure shows: where the header was pressed, the rows, the menu; #868)
+    let seen = format!("header pressed at {header:?}, lanes {lanes:?}, rows {rows:?}");
+    let item = crate::tests_app::find_named(&mut h, "Delete Track").unwrap_or_else(|| panic!("the header's menu; {seen}"));
     h.frames_with(1, vec![egui::Event::PointerMoved(item.center()), btn(item.center(), egui::PointerButton::Primary, true)]);
     // the frame the item is let go in: the track is deleted halfway through the rows
     h.frames_with(1, vec![btn(item.center(), egui::PointerButton::Primary, false)]);
     let now: Vec<u64> = h.app.session.as_ref().unwrap().tracks.iter().map(|t| t.id).collect();
-    assert_eq!(now.len(), ids.len() - 1, "(the track was deleted)");
-    assert!(!now.contains(&ids[1]), "(the second one)");
+    assert_eq!(now.len(), ids.len() - 1, "(the track was deleted; the item at {:?}; {seen})", item.center());
+    assert!(!now.contains(&ids[1]), "(the second one; {seen})");
     let (_, after, _) = h.app.multi_drag.geom.clone().expect("layout");
     assert!(after.get(1) != Some(&rows[1]), "the deleted row's place is not the next track's this frame: {:?}", after);
     // nor its clip area or its open automation lane, which clicks on clips and lanes go by
@@ -2242,7 +2259,8 @@ fn issue748_an_earlier_runs_settings_folder_with_this_id_is_emptied() {
         std::fs::create_dir_all(base.join(d)).unwrap();
         std::fs::write(base.join(d).join("preferences.json"), b"{}").unwrap();
     }
-    crate::prefs::forget_earlier_runs_config(&base, "77");
+    // through the sweep itself (a sweep that stopped emptying it passed; ISSUES #866)
+    crate::prefs::sweep_old_test_folders_in(&base, "77");
     assert!(!base.join("audiocraft-test-config-77").exists(), "the earlier run's folder with this id is gone");
     assert!(base.join("audiocraft-test-config-78").join("preferences.json").exists(), "another run's is left");
     let _ = std::fs::remove_dir_all(&base);
@@ -3653,14 +3671,10 @@ fn item129_first_vst3_use_scans_nothing() {
     let _ = std::fs::create_dir_all(&*user);
     // the host's folders are the whole process's: put back (the tests' empty folder, no user
     // folders) however this test ends (ISSUES #468)
-    struct Host;
-    impl Drop for Host {
-        fn drop(&mut self) {
-            soundcraft_vst3_host::set_search_paths(crate::plugins::search_override());
-            crate::plugins::register_folders(&[]);
-        }
-    }
-    let _host = Host;
+    let _host = crate::tests::OnDrop(|| {
+        soundcraft_vst3_host::set_search_paths(crate::plugins::search_override());
+        crate::plugins::register_folders(&[]);
+    });
     // (a scan by a test before this one is no failure of this one: only this test's own
     // scans are counted, and "not scanned yet" is checked when nothing scanned before)
     let scanned_before = soundcraft_vst3_host::is_scanned();
@@ -5076,7 +5090,16 @@ fn issue730_the_drag_moves_the_open_window() {
     assert_eq!(h.app.rack_window, Some((t, 3)), "the window went with its effect");
     assert_eq!(h.app.rack_generic, Some((t, 1)), "and the generic window moved up with its effect (#760)");
     assert_eq!(h.app.rack_selected, Some(3), "the dragged effect is the selected slot (#760)");
-    assert_eq!(picked(&h), want, "the picks still name the same effects (#532)");
+    // (what the next rare failure shows: the pick, the rack it is for, and the editor's state; #868)
+    assert_eq!(
+        picked(&h),
+        want,
+        "the picks still name the same effects (#532); pick {:?}, rack {:?}, mode {:?}, current file {:?}, slots {now:?}",
+        h.app.extra.rack_picked,
+        h.app.rack_target(),
+        h.app.mode,
+        h.app.current,
+    );
     // Remove Effect from the first slot's arrow menu (that slot holds the second effect now; the
     // effect window, which can lie over the arrow, is closed first)
     h.app.rack_window = None;
@@ -5259,13 +5282,8 @@ fn issue372_a_zero_length_loop_is_no_loop() {
 #[test]
 fn issue343_reset_all_keeps_the_named_set() {
     // the shortcuts are the whole process's: put back however this test ends (ISSUES #623)
-    struct Keys(crate::shortcuts::KeyConfig);
-    impl Drop for Keys {
-        fn drop(&mut self) {
-            crate::shortcuts::configure(self.0.clone());
-        }
-    }
-    let _keys = Keys(crate::shortcuts::config());
+    let saved = crate::shortcuts::config();
+    let _keys = crate::tests::OnDrop(move || crate::shortcuts::configure(saved.clone()));
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.reset_all_shortcuts();
     h.app.set_shortcut("edit.undo", Some("Ctrl+Alt+U".into()));
@@ -5658,13 +5676,8 @@ fn issue618_clipboard_chords_keep_all_their_keys() {
     }
     // a shortcut on Ctrl+Shift+Delete runs its own command (it never fired: the rebuilt key was
     // Ctrl+X). Added to the command's own chords for this test and taken off after.
-    struct Keys(crate::shortcuts::KeyConfig);
-    impl Drop for Keys {
-        fn drop(&mut self) {
-            crate::shortcuts::configure(self.0.clone());
-        }
-    }
-    let _keys = Keys(crate::shortcuts::config());
+    let saved = crate::shortcuts::config();
+    let _keys = crate::tests::OnDrop(move || crate::shortcuts::configure(saved.clone()));
     let mut chords = crate::shortcuts::default_chords("view.spectral_pitch");
     chords.push(crate::shortcuts::canon("Ctrl+Shift+Delete").expect("a chord"));
     let mut cfg = crate::shortcuts::config();
@@ -6002,7 +6015,6 @@ fn issue782_converting_after_save_as_adds_no_second_sound() {
 #[test]
 fn issue461_panel_menu_items_are_commands() {
     use crate::workspace::PanelId;
-    use egui::Event;
     for id in ["panel.undock", "panel.undock_group", "panel.move_next", "panel.float", "panel.dock", "panel.close", "panel.close_others", "panel.maximize"] {
         assert!(crate::commands::find(id).is_some(), "{id} is a command");
     }
@@ -6024,7 +6036,7 @@ fn issue461_panel_menu_items_are_commands() {
     h.app.exec("panel.move_next", &ctx).expect("moved");
     assert!(group_of(&h).is_some() && group_of(&h) != before, "moved into another group: {before:?} -> {:?}", group_of(&h));
     // the ` key maximizes the current panel's group, and again puts everything back
-    let key = |k| Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let key = crate::tests_app::key_down;
     h.frames_with(1, vec![key(egui::Key::Backtick)]);
     h.frames(1);
     assert!(h.app.ws.maximized.is_some(), "` maximizes");
@@ -6852,16 +6864,7 @@ fn a_short_track_hides_its_lane_from_the_lane_header() {
 
 /// A slider named `name` in the window (by its accessibility role, not its number field).
 fn find_slider(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let update = out.platform_output.accesskit_update?;
-    update.nodes.iter().find_map(|(_, n)| {
-        if n.label() != Some(name) || n.role() != egui::accesskit::Role::Slider {
-            return None;
-        }
-        n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
-    })
+    h.accesskit_nodes().iter().find_map(|(_, n)| (n.label() == Some(name) && n.role() == egui::accesskit::Role::Slider).then(|| n.bounds().map(crate::tests_app::ak_rect)).flatten())
 }
 
 /// A slow drag across the slider `r` of the app: pressed at its first quarter, moved `steps`
@@ -7813,17 +7816,7 @@ fn issue616_esc_in_another_field_keeps_preferences_open() {
 
 /// The number box (SpinButton) named `name`, as accessibility sees it.
 fn spin_box(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let upd = out.platform_output.accesskit_update?;
-    upd.nodes.iter().find_map(|(_, n)| {
-        if n.role() != egui::accesskit::Role::SpinButton || n.label() != Some(name) {
-            return None;
-        }
-        let b = n.bounds()?;
-        Some(egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
-    })
+    h.accesskit_nodes().iter().find_map(|(_, n)| (n.role() == egui::accesskit::Role::SpinButton && n.label() == Some(name)).then(|| n.bounds().map(crate::tests_app::ak_rect)).flatten())
 }
 
 /// Whether the widget with the keys is inside `r` (a field still being edited).
@@ -9274,7 +9267,7 @@ fn issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value() {
         c.id
     };
     h.frames(2);
-    let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 0).map(|s| s.2).expect("the first keyframe is drawn");
+    let spot = crate::tests_app::key_spot(&h, EnvTarget::ClipVol(id), 0).expect("the first keyframe is drawn");
     let to = Pos2::new(spot.x + 20.0, spot.y - 600.0);
     h.drag_in_steps(spot, to, 6);
     let s = h.app.session.as_ref().unwrap();
@@ -9295,7 +9288,7 @@ fn issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value() {
     h.app.multi_drag.key_sel.only(EnvTarget::ClipVol(id), 0);
     h.app.multi_drag.key_sel.toggle(EnvTarget::ClipVol(id), 1);
     h.frames(2);
-    let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 1).map(|s| s.2).expect("the second keyframe is drawn");
+    let spot = crate::tests_app::key_spot(&h, EnvTarget::ClipVol(id), 1).expect("the second keyframe is drawn");
     let to = Pos2::new(spot.x, spot.y - 600.0);
     h.drag_in_steps(spot, to, 6);
     let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
@@ -9368,13 +9361,7 @@ fn issue458_the_title_bar_follows_brightness_and_saturation() {
     // what the window does every frame (`sync_title_bar`), which reads Appearance's setting
     // itself (set for this test's thread only); the handle is no window, so the re-colour does
     // nothing
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::theme::ADJUST_TEST.with(|c| c.set(None));
-        }
-    }
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::theme::ADJUST_TEST.with(|c| c.set(None)));
     let set = |b: f32, s: f32| crate::theme::ADJUST_TEST.with(|c| c.set(Some((b, s))));
     let fake = 1isize;
     set(0.0, 1.0);
@@ -10700,13 +10687,7 @@ fn issue818_no_stamp_is_read_when_overviews_are_not_saved() {
     let dir = temp("issue818");
     let wav = dir.join("take.wav");
     crate::audio::save_wav(&wav, &AudioData { rate: 48000, ch: vec![vec![0.25; 48000]] }, 16, false).unwrap();
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None));
-        }
-    }
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(None)));
     let open = |on: bool| {
         crate::prefs::SAVE_PEAKS_TEST.with(|c| c.set(Some(on)));
         let mut h = crate::tests_app::Harness::new(false, false);
@@ -10890,13 +10871,7 @@ fn issue821_a_late_worker_costs_silent_blocks_not_a_stalled_callback() {
 /// on the audio thread.
 #[test]
 fn issue822_making_the_pool_waits_for_no_worker() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::session::WORKER_START_DELAY_MS.store(0, SeqCst);
-        }
-    }
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::session::WORKER_START_DELAY_MS.store(0, SeqCst));
     crate::session::WORKER_START_DELAY_MS.store(300, SeqCst);
     let (mix, rate) = pool_session(2);
     let mut cache = crate::session::ChainCache::live();
@@ -11000,39 +10975,41 @@ fn issue829_apply_effects_rack_is_one_undo_step() {
     assert!(matches!(f.rack.first().map(|s| &s.effect), Some(Effect::Amplify { .. })), "with the effect back in the rack");
 }
 
-/// ISSUES #828: a number typed key by key into a Rack Effect window's field ("12" and Enter in
-/// Amplify's gain) is one Undo step, made when the field is left; one Undo gives 0 dB, not "1".
-#[test]
-fn issue828_a_number_typed_into_a_rack_window_is_one_step() {
-    use crate::dsp::{Effect, EffectSlot};
+/// A file in the Waveform Editor with effect `e` alone in its rack and the effect's Rack Effect
+/// window open: the harness, the file's id and the rack.
+fn rack_window_on_file(e: crate::dsp::Effect) -> (crate::tests_app::Harness, u64, crate::rack::RackTarget) {
     let mut h = crate::tests_app::Harness::new(true, false);
     h.app.mode = crate::app::Mode::Waveform;
     let id = h.app.cur().map(|f| f.id).expect("a file");
     let t = crate::rack::RackTarget::File(id);
-    h.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
+    h.app.rack_set(t, vec![crate::dsp::EffectSlot::new(e)], None);
     h.frames(2);
     h.app.rack_window = Some((t, 0));
     h.frames(2);
+    (h, id, t)
+}
+
+/// ISSUES #828: a number typed key by key into a Rack Effect window's field ("12" and Enter in
+/// Amplify's gain) is one Undo step, made when the field is left; one Undo gives 0 dB, not "1".
+#[test]
+fn issue828_a_number_typed_into_a_rack_window_is_one_step() {
+    use crate::dsp::Effect;
+    let (mut h, id, t) = rack_window_on_file(Effect::Amplify { gain_db: 0.0 });
     let gain = |h: &crate::tests_app::Harness| match h.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
         Some(Effect::Amplify { gain_db }) => gain_db,
         other => panic!("{other:?}"),
     };
     // the gain's number field: the window's text field holding "0"
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let field = out.platform_output.accesskit_update.and_then(|u| {
-        u.nodes.iter().find_map(|(_, n)| {
-            let b = n.bounds()?;
-            (n.role() == egui::accesskit::Role::TextInput && n.value() == Some("0")).then(|| egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
-        })
+    let field = h.accesskit_nodes().iter().find_map(|(_, n)| {
+        let b = n.bounds()?;
+        (n.role() == egui::accesskit::Role::TextInput && n.value() == Some("0")).then(|| crate::tests_app::ak_rect(b).center())
     });
     let field = field.expect("the gain field");
     h.click(field);
     h.frames(1);
     assert!(h.ctx.text_edit_focused(), "(the field has the focus)");
     let steps = h.app.file(id).unwrap().history.len();
-    let key = |k: egui::Key, modifiers: egui::Modifiers| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers };
+    let key = |k: egui::Key, modifiers: egui::Modifiers| crate::tests_app::logical_key(k, modifiers, true);
     h.frames_with(1, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
     for c in ["1", "2"] {
         h.frames_with(1, vec![egui::Event::Text(c.into())]);
@@ -11538,19 +11515,8 @@ fn retype(h: &mut crate::tests_app::Harness, text: &str) {
 /// A file with Amplify (0 dB) in its rack and the effect's Rack Effect window open, and the
 /// centres of the window's gain field, Mix (Dry/Wet) field and Mix slider (ISSUES #836).
 fn amplify_window() -> (crate::tests_app::Harness, u64, [egui::Pos2; 3]) {
-    use crate::dsp::{Effect, EffectSlot};
-    let mut h = crate::tests_app::Harness::new(true, false);
-    h.app.mode = crate::app::Mode::Waveform;
-    let id = h.app.cur().map(|f| f.id).expect("a file");
-    let t = crate::rack::RackTarget::File(id);
-    h.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
-    h.frames(2);
-    h.app.rack_window = Some((t, 0));
-    h.frames(2);
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+    let (mut h, id, _) = rack_window_on_file(crate::dsp::Effect::Amplify { gain_db: 0.0 });
+    let nodes = h.accesskit_nodes();
     // the window's own widgets (the editor's time fields lie below and to the right of it)
     let find = |role: egui::accesskit::Role, value: Option<&str>, label: Option<&str>| {
         nodes.iter().find_map(|(_, n)| {
@@ -11616,19 +11582,8 @@ fn issue859_a_track_eq_flick_is_one_undo_step() {
     let master = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].eq_master;
     h.app.track_eq_window = Some(tid);
     h.frames(3);
-    // the gain bar: the window's one tall, narrow control
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
-    let bar = nodes
-        .iter()
-        .find_map(|(_, n)| {
-            let b = n.bounds()?;
-            let (w, hgt) = (b.x1 - b.x0, b.y1 - b.y0);
-            ((16.0..40.0).contains(&w) && hgt > 150.0).then(|| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
-        })
-        .expect("(the Track EQ gain bar)");
+    // the gain bar, by its name (not by a guess at its shape: that missed on Linux; ISSUES #864)
+    let bar = find_slider(&mut h, "EQ Gain").expect("(the Track EQ gain bar)");
     let before = master(&h);
     let steps = h.app.session_hist_pos;
     flick(&mut h, bar.center(), bar.center() - egui::vec2(0.0, 60.0));
@@ -11639,6 +11594,43 @@ fn issue859_a_track_eq_flick_is_one_undo_step() {
     assert_eq!(master(&h), before, "one Undo gives the gain from before the drag");
     h.app.redo();
     assert_eq!(master(&h), after, "Redo gives the one it ended on");
+}
+
+/// ISSUES #863: a slider flicked in the Rack Effect window of a track's, the Master's and a
+/// clip's rack is one Undo step too (those racks' edits are the session's, caught up before the
+/// window writes the value it was let go at); one Undo gives the value from before, Redo the one
+/// it ended on.
+#[test]
+fn issue863_a_session_rack_slider_flick_is_one_undo_step() {
+    use crate::dsp::{Effect, EffectSlot};
+    use crate::rack::RackTarget;
+    for which in ["track", "master", "clip"] {
+        let mut h = crate::tests_app::Harness::new(true, true);
+        h.app.switch_mode(crate::app::Mode::Multitrack);
+        h.frames(2);
+        let s = h.app.session.as_ref().unwrap();
+        let t = match which {
+            "track" => RackTarget::Track(0),
+            "master" => RackTarget::Track(crate::session::MASTER_INDEX),
+            _ => RackTarget::Clip(s.tracks.iter().flat_map(|t| t.clips.iter()).next().expect("(a demo clip)").id),
+        };
+        h.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
+        h.frames(2);
+        h.app.session_push("Start");
+        h.app.rack_window = Some((t, 0));
+        h.frames(2);
+        let mix = |h: &crate::tests_app::Harness| h.app.rack_get(t).map(|r| r.1[0].mix).expect("(the slot)");
+        let slider = find_slider(&mut h, "Mix (Dry/Wet)").expect("(the Mix slider)");
+        let (before, steps) = (mix(&h), h.app.session_hist_pos);
+        flick(&mut h, slider.center(), slider.center() - egui::vec2(60.0, 0.0));
+        let after = mix(&h);
+        assert!(after != before, "{which}: (the drag moved the Mix: {before} -> {after})");
+        assert_eq!(h.app.session_hist_pos, steps + 1, "{which}: one step for the drag");
+        h.app.undo();
+        assert_eq!(mix(&h), before, "{which}: one Undo gives the value from before the drag");
+        h.app.redo();
+        assert_eq!(mix(&h), after, "{which}: Redo gives the one it ended on");
+    }
 }
 
 /// ISSUES #836 (1): a click inside the field being typed in doesn't end the typing: "1", a click
@@ -11895,15 +11887,9 @@ fn issue843_other_threads_panics_reach_the_hook_before() {
 /// status at "Ready") and keeps the rack.
 #[test]
 fn issue843_a_refused_apply_says_why() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::app::REFUSE_PUSH.with(|c| c.set(false));
-        }
-    }
     let (mut h, ctx, id) = amplify_rack_file();
     h.app.status.clear();
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::app::REFUSE_PUSH.with(|c| c.set(false)));
     crate::app::REFUSE_PUSH.with(|c| c.set(true));
     let _ = h.app.exec("rack.apply", &ctx);
     assert_eq!(h.app.file(id).unwrap().rack.len(), 1, "(the rack keeps its effect)");
@@ -11928,26 +11914,15 @@ fn issue843_the_exit_waits_for_late_workers() {
 /// A file with a Parametric Equalizer in its rack and its Rack Effect window open; a finder of the
 /// window's widgets by role and label (their centres, ISSUES #842).
 fn peq_window() -> (crate::tests_app::Harness, u64) {
-    use crate::dsp::{Effect, EffectSlot};
-    let mut h = crate::tests_app::Harness::new(true, false);
-    h.app.mode = crate::app::Mode::Waveform;
-    let id = h.app.cur().map(|f| f.id).expect("a file");
-    let t = crate::rack::RackTarget::File(id);
-    let peq = default_effect(|e| matches!(e, Effect::ParametricEq { .. }), "parametric eq");
-    h.app.rack_set(t, vec![EffectSlot::new(peq)], None);
-    h.frames(2);
-    h.app.rack_window = Some((t, 0));
-    h.frames(2);
+    let peq = default_effect(|e| matches!(e, crate::dsp::Effect::ParametricEq { .. }), "parametric eq");
+    let (h, id, _) = rack_window_on_file(peq);
     h.ctx.enable_accesskit();
     (h, id)
 }
 
 /// The centre of the open window's widget with `role` and `label` (accesskit).
 fn widget_at(h: &mut crate::tests_app::Harness, role: egui::accesskit::Role, label: &str) -> egui::Pos2 {
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
-    nodes
+    h.accesskit_nodes()
         .iter()
         .find_map(|(_, n)| {
             let b = n.bounds()?;
@@ -12151,13 +12126,7 @@ fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
 /// track, 8 ms each (about 128 ms), rests at least twice in the claim loop.
 #[test]
 fn issue844_a_worker_rests_inside_a_long_block() {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::session::FORCE_LIMITED.store(false, SeqCst);
-        }
-    }
-    let _restore = Restore;
+    let _restore = crate::tests::OnDrop(|| crate::session::FORCE_LIMITED.store(false, SeqCst));
     crate::session::FORCE_LIMITED.store(true, SeqCst);
     let (mix, rate) = pool_session(16);
     let mut cache = crate::session::ChainCache::live();
@@ -12198,12 +12167,12 @@ fn issue850_only_a_park_that_slept_counts_as_a_rest() {
 #[test]
 fn issue858_an_idle_worker_parks_through_rest_park() {
     let pool = crate::session::LivePool::new(1).expect("(a pool of one)");
-    let parks = crate::session::PARKS.load(SeqCst);
+    // (this pool's own count: another test's pool left alive parks too; ISSUES #869)
     let start = Instant::now();
-    while crate::session::PARKS.load(SeqCst) == parks && start.elapsed() < Duration::from_secs(2) {
+    while pool.parks() == 0 && start.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let parked = crate::session::PARKS.load(SeqCst) > parks;
+    let parked = pool.parks() > 0;
     drop(pool);
     assert!(parked, "the idle worker parked through Rest::park");
 }
@@ -12389,22 +12358,27 @@ fn issue857_the_wakers_flush_waits_for_the_workers() {
 /// frozen until the window showed again).
 #[test]
 fn issue860_a_hidden_window_still_catches_up_the_owed_flush() {
-    let mut h = crate::tests_app::Harness::new(false, false);
-    h.app.engine = stalled_engine();
-    h.app.engine.lock().sync_mix_chains();
-    h.app.engine.flush_effects_then(|s| s.pos = 1.0);
-    hold(h.app.engine.lock().cache_mut(), 0);
-    workers_finish(h.app.engine.lock().cache_mut());
-    let mut raw = h.raw();
-    raw.viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(true);
-    let mut frame = eframe::Frame::_new_kittest();
-    let ctx = h.ctx.clone();
-    let _ = ctx.run_logic(&raw, |ctx| eframe::App::logic(&mut h.app, ctx, &mut frame));
-    let mut s = h.app.engine.lock();
-    assert!(!s.mix_sync_owed() && !s.flush_owed(), "both caught up while hidden: sync owed {}, flush owed {}", s.mix_sync_owed(), s.flush_owed());
-    s.render(256);
-    let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
-    assert!(loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: peak {loud}, at {}", s.pos);
+    // minimized, and (native Wayland, ISSUES #874) hidden without saying so: neither minimized
+    // nor occluded known
+    let states: [fn(&mut egui::ViewportInfo); 2] = [|v| v.minimized = Some(true), |v| (v.minimized, v.occluded) = (None, None)];
+    for (k, hide) in states.into_iter().enumerate() {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.app.engine = stalled_engine();
+        h.app.engine.lock().sync_mix_chains();
+        h.app.engine.flush_effects_then(|s| s.pos = 1.0);
+        hold(h.app.engine.lock().cache_mut(), 0);
+        workers_finish(h.app.engine.lock().cache_mut());
+        let mut raw = h.raw();
+        hide(raw.viewports.entry(egui::ViewportId::ROOT).or_default());
+        let mut frame = eframe::Frame::_new_kittest();
+        let ctx = h.ctx.clone();
+        let _ = ctx.run_logic(&raw, |ctx| eframe::App::logic(&mut h.app, ctx, &mut frame));
+        let mut s = h.app.engine.lock();
+        assert!(!s.mix_sync_owed() && !s.flush_owed(), "case {k}: both caught up while hidden: sync owed {}, flush owed {}", s.mix_sync_owed(), s.flush_owed());
+        s.render(256);
+        let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loud > 0.0 && s.pos > 1.0, "case {k}: playback goes on from the new place: peak {loud}, at {}", s.pos);
+    }
 }
 
 /// ISSUES #848, #854: the exit waits for late workers at its real call site: the engine's exit
@@ -12447,15 +12421,10 @@ type Sent = std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>;
 /// A stand-in MIDI output `name`: whether its "port" was let go (the sink dropped, as a
 /// connection closes), and what it sent.
 fn stand_in_midi_out(name: &str) -> (crate::midi::MidiOut, std::sync::Arc<AtomicBool>, Sent) {
-    struct Closed(std::sync::Arc<AtomicBool>);
-    impl Drop for Closed {
-        fn drop(&mut self) {
-            self.0.store(true, SeqCst);
-        }
-    }
     let closed = std::sync::Arc::new(AtomicBool::new(false));
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (c, s) = (Closed(closed.clone()), sent.clone());
+    let closed2 = closed.clone();
+    let (c, s) = (crate::tests::OnDrop(move || closed2.store(true, SeqCst)), sent.clone());
     let out = crate::midi::MidiOut::with_sink(name, move |m| {
         let _ = &c;
         s.lock().unwrap().push(m.to_vec());
@@ -12476,7 +12445,31 @@ fn issue345_a_dropped_midi_output_closes_its_port_first() {
     assert!(sent.lock().unwrap().iter().any(|m| m == &[0xB0, 123, 0]), "the closing All Notes Off went out");
 }
 
-/// ISSUES #345: a new MIDI In choice (or a rescan) leaves the open MIDI Out as it is; a new MIDI
+/// ISSUES #873: a MIDI output whose driver hangs in a send is let go within a second: its drop
+/// waits half a second at most (it froze the interface for as long as the driver hung).
+#[test]
+fn issue873_a_hung_midi_output_lets_go_in_time() {
+    let out = crate::midi::MidiOut::with_sink("Hung", |_| std::thread::sleep(Duration::from_secs(3))).expect("(a thread)");
+    assert!(out.send([0x90, 60, 100]), "(queued)");
+    std::thread::sleep(Duration::from_millis(50));
+    let (_, took) = timed(|| drop(out));
+    assert!(took < Duration::from_secs(1), "the drop returned in {took:?}");
+}
+
+/// ISSUES #872: Rescan MIDI Devices closes and opens the output again even when its choice is
+/// the same (a device plugged out and back in stayed dead).
+#[test]
+fn issue872_rescan_reopens_the_midi_output() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let (out, closed, _) = stand_in_midi_out("Port A");
+    h.app.extra.midi_out = Some(out);
+    h.app.prefs.midi_output = "Port A".into();
+    h.app.exec("midi.rescan", &ctx).expect("rescanned");
+    assert!(closed.load(SeqCst), "the open output was closed to be opened again");
+}
+
+/// ISSUES #345: a new MIDI In choice leaves the open MIDI Out as it is; a new MIDI
 /// Out choice closes it (tests open no device, so none comes in its place).
 #[test]
 fn issue345_only_a_changed_midi_out_choice_reopens_the_output() {
@@ -12490,6 +12483,23 @@ fn issue345_only_a_changed_midi_out_choice_reopens_the_output() {
     h.app.prefs.midi_output = "Port B".into();
     h.app.open_midi();
     assert!(h.app.extra.midi_out.is_none() && closed.load(SeqCst), "the old one closed");
+}
+
+/// ISSUES #875: files the system handed over before the window existed are taken as the files
+/// AudioCraft was started with (by `App::new`, before it decides whether to open the last
+/// session), not left for the first frame.
+#[test]
+fn issue875_files_handed_over_before_the_window_count_as_given() {
+    let d = temp("issue875");
+    let wav = d.join("from finder.wav");
+    crate::audio::save_wav(&wav, &crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0), 16, false).unwrap();
+    crate::instance::system_opened(vec![wav.clone()]);
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx);
+    let shot = std::env::temp_dir().join(format!("audiocraft-875-shot-{}.png", std::process::id()));
+    let _app = crate::app::App::new(&cc, Some(shot), false, false, vec![]);
+    assert!(crate::instance::take_system_opened().is_empty(), "taken by App::new, with the start's own files");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// ISSUES #164, #624: files the system hands over (macOS: Finder's open-files event) are opened
@@ -12517,6 +12527,9 @@ fn issue339_send_test_note_plays_middle_c_on_midi_out() {
     assert!(err.contains("Choose a MIDI output"), "{err}");
     let (out, _, sent) = stand_in_midi_out("Synth");
     h.app.extra.midi_out = Some(out);
+    // (the lights are the whole process's: out before this test's own send; ISSUES #869)
+    crate::midi::reset_lights();
+    assert!(!crate::midi::lights().1, "(MIDI Out dark)");
     h.app.exec("midi.test_note", &ctx).expect("sent");
     assert!(h.app.status.contains("Middle C sent to Synth"), "{}", h.app.status);
     assert!(crate::midi::lights().1, "MIDI Out lights");
@@ -12527,4 +12540,65 @@ fn issue339_send_test_note_plays_middle_c_on_midi_out() {
     let sent = sent.lock().unwrap().clone();
     assert_eq!(sent.first().map(Vec::as_slice), Some(&[0x90, 60, 100][..]), "note on: middle C");
     assert_eq!(sent.get(1).map(Vec::as_slice), Some(&[0x80, 60, 0][..]), "and its end after it");
+}
+
+/// ISSUES #865: CI's Linux start step installs every Debian package the app's own check names
+/// for an X11 window (`main::linux_libs`: X11 and COMMON), so the start isn't stopped by one
+/// missing (libxkbcommon-x11-0 was).
+#[test]
+fn issue865_the_linux_start_step_installs_what_the_app_checks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+    let ci = std::fs::read_to_string(root.join(".github/workflows/build.yml")).unwrap();
+    let step = ci.lines().find(|l| l.contains("apt-get install") && l.contains("xvfb")).expect("(the start step's install line)");
+    let table = &main[main.find("const X11:").expect("(the X11 table)")..];
+    let table = &table[..table.find("/// Whether a library").expect("(the end of the tables)")];
+    let mut packages = vec![];
+    for line in table.lines().filter(|l| l.trim_start().starts_with("(&[")) {
+        if line.contains("libwayland") {
+            continue;
+        }
+        let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+        packages.push(*quoted.last().expect("(a Debian package)"));
+    }
+    assert!(packages.len() >= 7, "(the packages: {packages:?})");
+    for p in packages {
+        assert!(step.split_whitespace().any(|w| w == p), "the start step installs {p}");
+    }
+}
+
+/// ISSUES #363, #870: a plug-in window with this thread's blinking text caret in it takes Space
+/// (a framework's own text box); once the caret is gone it doesn't. A real window and caret.
+#[cfg(windows)]
+#[test]
+fn issue870_a_window_with_a_text_caret_takes_space() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateCaret, CreateWindowExW, DestroyCaret, DestroyWindow, ShowCaret, WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE};
+    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    // SAFETY: a plain popup of a system class, far off screen, made and destroyed on this thread;
+    // it never becomes the foreground window (the caret asked about is this thread's own)
+    let w = unsafe { CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), std::ptr::null(), WS_POPUP | WS_VISIBLE, -32000, -32000, 100, 40, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null()) };
+    assert!(!w.is_null(), "(a window)");
+    // SAFETY: the window is this thread's
+    unsafe {
+        SetFocus(w);
+    }
+    let without = crate::plugdock::native::focus_takes_text();
+    // SAFETY: a caret for this thread's own window, shown, then destroyed
+    let with = unsafe {
+        CreateCaret(w, std::ptr::null_mut(), 2, 16);
+        ShowCaret(w);
+        crate::plugdock::native::focus_takes_text()
+    };
+    let after = unsafe {
+        DestroyCaret();
+        crate::plugdock::native::focus_takes_text()
+    };
+    // SAFETY: as above
+    unsafe {
+        DestroyWindow(w);
+    }
+    assert!(!without, "(no caret, a static window: no text field)");
+    assert!(with, "a blinking caret in the focus window: Space goes to it");
+    assert!(!after, "the caret gone: no more");
 }

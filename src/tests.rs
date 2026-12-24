@@ -10,6 +10,16 @@ use std::sync::Arc;
 /// never share one, and nothing piles up in the temporary folder (REVIEW item 172).
 pub struct TestDir(std::path::PathBuf);
 
+/// Runs its closure when dropped: a test's switch put back at its end, also when it fails
+/// (bind it to a named variable: `let _ =` drops it at once).
+pub(crate) struct OnDrop<F: FnMut()>(pub F);
+
+impl<F: FnMut()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)()
+    }
+}
+
 impl TestDir {
     pub fn new(name: &str) -> TestDir {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -230,16 +240,21 @@ fn stats_and_spectrum() {
     assert!((hz - 1000.0).abs() < 20.0, "peak at {hz}");
 }
 
-#[test]
-fn engine_plays_and_stops() {
-    use crate::engine::{Shared, Source};
-    let mut s = Shared::new();
-    let d = Arc::new(dsp::gen_tone(48000, 1, 0.1, 440.0, Wave::Sine, -6.0));
+/// A `Shared` playing file `d` from its start to its end at 48 kHz.
+fn playing_file(d: &Arc<AudioData>) -> crate::engine::Shared {
+    let mut s = crate::engine::Shared::new();
     s.out_rate = 48000;
-    s.source = Source::File(d.clone());
+    s.source = crate::engine::Source::File(d.clone());
     s.pos = 0.0;
     s.end = d.duration();
     s.playing = true;
+    s
+}
+
+#[test]
+fn engine_plays_and_stops() {
+    let d = Arc::new(dsp::gen_tone(48000, 1, 0.1, 440.0, Wave::Sine, -6.0));
+    let mut s = playing_file(&d);
     let mut total = 0.0f32;
     for _ in 0..10 {
         s.render(512);
@@ -1096,14 +1111,8 @@ fn opening_the_mixer_makes_a_ready_session() {
 
 #[test]
 fn level_meter_matches_a_quiet_file_and_can_be_reset() {
-    use crate::engine::{Shared, Source};
     let d = Arc::new(dsp::gen_tone(48000, 2, 0.1, 440.0, Wave::Sine, -24.0));
-    let mut s = Shared::new();
-    s.out_rate = 48000;
-    s.source = Source::File(d.clone());
-    s.pos = 0.0;
-    s.end = d.duration();
-    s.playing = true;
+    let mut s = playing_file(&d);
     s.render(1024);
     let expected = d.peak();
     assert!(
@@ -1127,14 +1136,8 @@ fn level_meter_matches_a_quiet_file_and_can_be_reset() {
 
 #[test]
 fn levels_meter_matches_a_file_that_does_not_peak() {
-    use crate::engine::{Shared, Source};
     let d = Arc::new(dsp::gen_tone(48000, 2, 0.05, 440.0, Wave::Sine, -60.0));
-    let mut s = Shared::new();
-    s.out_rate = 48000;
-    s.source = Source::File(d.clone());
-    s.pos = 0.0;
-    s.end = d.duration();
-    s.playing = true;
+    let mut s = playing_file(&d);
     s.render(1024);
     let peak = d.peak();
     assert!(

@@ -2,7 +2,7 @@
 //! categories, then plug-in formats.
 
 use crate::app::{App, Dialog, Mode};
-use crate::dsp::{self, Effect, FadeCurve};
+use crate::dsp::{self, Effect};
 
 /// An effect by its menu name (the defaults from `Effect::all_defaults`).
 pub fn effect_named(name: &str) -> Option<Effect> {
@@ -174,36 +174,13 @@ impl App {
 
     fn run_proc(&mut self, name: &str) {
         match name {
-            "Fade Envelope (process)..." => {
-                self.dialog = Some(Dialog::Envelope {
-                    gain: false,
-                    points: vec![(0.0, 1.0), (1.0, 1.0)],
-                })
-            }
-            "Gain Envelope (process)..." => {
-                self.dialog = Some(Dialog::Envelope {
-                    gain: true,
-                    points: vec![(0.0, 0.0), (1.0, 0.0)],
-                })
-            }
-            "Normalize (process)..." => self.dialog = Some(Dialog::Normalize { db: -0.1 }),
+            "Fade Envelope (process)..." => self.dialog = crate::commands::opening_dialog("process.fade_envelope"),
+            "Gain Envelope (process)..." => self.dialog = crate::commands::opening_dialog("process.gain_envelope"),
+            "Normalize (process)..." => self.dialog = crate::commands::opening_dialog("process.normalize"),
             "DC Offset (process)" => self.process("DC Offset", dsp::remove_dc),
-            "Click/Pop Eliminator (process)..." => {
-                self.dialog = Some(Dialog::ClickPop { sensitivity: 0.5 })
-            }
-            "Delete Silence..." => {
-                self.dialog = Some(Dialog::DeleteSilence {
-                    thr_db: -50.0,
-                    min_s: 0.5,
-                    keep_s: 0.2,
-                })
-            }
-            "Mark Audio..." => {
-                self.dialog = Some(Dialog::MarkAudio {
-                    thr_db: -50.0,
-                    min_s: 0.5,
-                })
-            }
+            "Click/Pop Eliminator (process)..." => self.dialog = crate::commands::opening_dialog("process.click_pop"),
+            "Delete Silence..." => self.dialog = crate::commands::opening_dialog("process.delete_silence"),
+            "Mark Audio..." => self.dialog = crate::commands::opening_dialog("process.mark_audio"),
             "Amplitude Statistics" => self.panels.stats = true,
             "Frequency Analysis" => self.panels.freq = true,
             "Automatic Phase Correction (process)" => {
@@ -221,12 +198,7 @@ impl App {
                     self.status = "Noise print captured".into();
                 }
             }
-            "Noise Reduction (process)..." => {
-                self.dialog = Some(Dialog::NoiseReduction {
-                    amount: 0.8,
-                    reduce_db: 20.0,
-                })
-            }
+            "Noise Reduction (process)..." => self.dialog = crate::commands::opening_dialog("process.noise_reduction"),
             "Manual Pitch Correction (process)..." => {
                 self.dialog = Some(Dialog::Speed {
                     ratio: 1.0,
@@ -234,28 +206,10 @@ impl App {
                     mode: 2,
                 })
             }
-            "Pitch Bender (process)..." => {
-                self.dialog = Some(Dialog::PitchBender {
-                    start_st: 0.0,
-                    end_st: 2.0,
-                })
-            }
-            "Stretch and Pitch (process)..." => {
-                self.dialog = Some(Dialog::Speed {
-                    ratio: 1.0,
-                    semis: 0.0,
-                    mode: 1,
-                })
-            }
-            "Sound Remover (process)..." => {
-                self.dialog = Some(Dialog::SoundRemover {
-                    reduce_db: 30.0,
-                    strength: 0.8,
-                })
-            }
-            "Doppler Shifter (process)..." => {
-                self.dialog = Some(Dialog::Doppler(Default::default()))
-            }
+            "Pitch Bender (process)..." => self.dialog = crate::commands::opening_dialog("process.pitch_bender"),
+            "Stretch and Pitch (process)..." => self.dialog = crate::commands::opening_dialog("process.stretch_pitch"),
+            "Sound Remover (process)..." => self.dialog = crate::commands::opening_dialog("process.sound_remover"),
+            "Doppler Shifter (process)..." => self.dialog = crate::commands::opening_dialog("process.doppler"),
             _ => {}
         }
     }
@@ -350,40 +304,26 @@ impl App {
                 ui.close();
             }
             if crate::cmenu::item(ui, true, "Noise...", "", "").clicked() {
-                self.dialog = Some(Dialog::Noise {
-                    color: dsp::NoiseColor::Pink,
-                    db: -12.0,
-                    secs: 5.0,
-                });
+                self.dialog = crate::commands::opening_dialog("generate.noise");
                 ui.close();
             }
             if crate::cmenu::item(ui, true, "DTMF Tones...", "", "").clicked() {
-                self.dialog = Some(Dialog::Dtmf {
-                    digits: "0123456789".into(),
-                    tone_ms: 120.0,
-                    pause_ms: 80.0,
-                    db: -6.0,
-                });
+                self.dialog = crate::commands::opening_dialog("generate.dtmf");
                 ui.close();
             }
             if crate::cmenu::item(ui, true, "Tones...", "", "").clicked() {
-                self.dialog = Some(Dialog::Tone {
-                    freq: 440.0,
-                    wave: dsp::Wave::Sine,
-                    db: -6.0,
-                    secs: 5.0,
-                });
+                self.dialog = crate::commands::opening_dialog("generate.tones");
                 ui.close();
             }
             if crate::cmenu::item(ui, true, "Silence...", "", "").clicked() {
-                self.dialog = Some(Dialog::InsertSilence { secs: 1.0 });
+                self.dialog = crate::commands::opening_dialog("edit.insert_silence");
                 ui.close();
             }
         });
         crate::cmenu::sep(ui);
         ui.add_enabled_ui(wave, |ui| {
             if crate::cmenu::item(ui, true, "Match Loudness...", "", "").clicked() {
-                self.dialog = Some(Dialog::Loudness { target: -23.0 });
+                self.dialog = crate::commands::opening_dialog("process.match_loudness");
                 ui.close();
             }
             if crate::cmenu::item(ui, true, "Auto Heal Selection", &crate::shortcuts::for_command("process.auto_heal"), "")
@@ -463,7 +403,6 @@ impl App {
             self.dialog = Some(Dialog::PluginManager);
             ui.close();
         }
-        let _ = FadeCurve::Linear;
     }
 }
 

@@ -1278,6 +1278,29 @@ pub fn next_clip_index(clips: &[crate::session::Clip], ci: usize) -> Option<usiz
         .map(|(j, _)| j)
 }
 
+/// The dialog command `id` opens, at its starting values (the menus open the same).
+pub(crate) fn opening_dialog(id: &str) -> Option<Dialog> {
+    Some(match id {
+        "edit.insert_silence" => Dialog::InsertSilence { secs: 1.0 },
+        "process.normalize" => Dialog::Normalize { db: -0.1 },
+        "process.match_loudness" => Dialog::Loudness { target: -23.0 },
+        "process.stretch_pitch" => Dialog::Speed { ratio: 1.0, semis: 0.0, mode: 1 },
+        "process.noise_reduction" => Dialog::NoiseReduction { amount: 0.8, reduce_db: 20.0 },
+        "process.fade_envelope" => Dialog::Envelope { gain: false, points: vec![(0.0, 1.0), (1.0, 1.0)] },
+        "process.gain_envelope" => Dialog::Envelope { gain: true, points: vec![(0.0, 0.0), (1.0, 0.0)] },
+        "process.delete_silence" => Dialog::DeleteSilence { thr_db: -50.0, min_s: 0.5, keep_s: 0.2 },
+        "process.mark_audio" => Dialog::MarkAudio { thr_db: -50.0, min_s: 0.5 },
+        "process.click_pop" => Dialog::ClickPop { sensitivity: 0.5 },
+        "process.pitch_bender" => Dialog::PitchBender { start_st: 0.0, end_st: 2.0 },
+        "process.sound_remover" => Dialog::SoundRemover { reduce_db: 30.0, strength: 0.8 },
+        "process.doppler" => Dialog::Doppler(Default::default()),
+        "generate.tones" => Dialog::Tone { freq: 440.0, wave: Wave::Sine, db: -6.0, secs: 5.0 },
+        "generate.noise" => Dialog::Noise { color: NoiseColor::Pink, db: -12.0, secs: 5.0 },
+        "generate.dtmf" => Dialog::Dtmf { digits: "0123456789".into(), tone_ms: 120.0, pause_ms: 80.0, db: -6.0 },
+        _ => return None,
+    })
+}
+
 fn favorite_name(id: &str) -> Option<&'static str> {
     Some(match id {
         "favorite.fade_in" => "Fade In",
@@ -1496,7 +1519,9 @@ impl App {
             "file.export_mixdown" => {
                 self.open_export(crate::export::ExportSource::Mixdown { selection: false })?
             }
-            "edit.insert_silence" => self.dialog = Some(Dialog::InsertSilence { secs: 1.0 }),
+            "edit.insert_silence" | "process.normalize" | "process.match_loudness" | "process.stretch_pitch" | "process.noise_reduction" | "generate.tones"
+            | "generate.noise" | "generate.dtmf" | "process.fade_envelope" | "process.gain_envelope" | "process.delete_silence" | "process.mark_audio"
+            | "process.click_pop" | "process.pitch_bender" => self.dialog = opening_dialog(id),
             "edit.convert" => {
                 let f = self.cur().ok_or("No file open")?;
                 self.dialog = Some(Dialog::Convert {
@@ -1622,7 +1647,6 @@ impl App {
             "process.reverse" => self.process("Reverse", dsp::reverse),
             "process.silence" => self.process("Silence", dsp::silence),
             "process.remove_dc" => self.process("DC Offset", dsp::remove_dc),
-            "process.normalize" => self.dialog = Some(Dialog::Normalize { db: -0.1 }),
             "process.fade_in" => {
                 self.dialog = Some(Dialog::Fade {
                     fade_in: true,
@@ -1635,33 +1659,11 @@ impl App {
                     curve: FadeCurve::Linear,
                 })
             }
-            "process.match_loudness" => self.dialog = Some(Dialog::Loudness { target: -23.0 }),
-            "process.stretch_pitch" => {
-                self.dialog = Some(Dialog::Speed {
-                    ratio: 1.0,
-                    semis: 0.0,
-                    mode: 1,
-                })
-            }
             "process.capture_noise_print" => {
                 let f = self.cur().ok_or("No file open")?;
                 let (a, b) = f.range();
                 self.noise_profile = Some(dsp::capture_noise(&f.data, a, b));
                 self.status = "Noise print captured".into();
-            }
-            "process.noise_reduction" => {
-                self.dialog = Some(Dialog::NoiseReduction {
-                    amount: 0.8,
-                    reduce_db: 20.0,
-                })
-            }
-            "generate.tones" => {
-                self.dialog = Some(Dialog::Tone {
-                    freq: 440.0,
-                    wave: Wave::Sine,
-                    db: -6.0,
-                    secs: 5.0,
-                })
             }
             "generate.speech" => {
                 self.dialog = Some(Dialog::Speech {
@@ -1673,58 +1675,11 @@ impl App {
                     tract: Default::default(),
                 })
             }
-            "generate.noise" => {
-                self.dialog = Some(Dialog::Noise {
-                    color: NoiseColor::Pink,
-                    db: -12.0,
-                    secs: 5.0,
-                })
-            }
-            "generate.dtmf" => {
-                self.dialog = Some(Dialog::Dtmf {
-                    digits: "0123456789".into(),
-                    tone_ms: 120.0,
-                    pause_ms: 80.0,
-                    db: -6.0,
-                })
-            }
             "process.auto_heal" => self.auto_heal(),
-            "process.fade_envelope" => {
-                self.dialog = Some(Dialog::Envelope {
-                    gain: false,
-                    points: vec![(0.0, 1.0), (1.0, 1.0)],
-                })
-            }
-            "process.gain_envelope" => {
-                self.dialog = Some(Dialog::Envelope {
-                    gain: true,
-                    points: vec![(0.0, 0.0), (1.0, 0.0)],
-                })
-            }
-            "process.delete_silence" => {
-                self.dialog = Some(Dialog::DeleteSilence {
-                    thr_db: -50.0,
-                    min_s: 0.5,
-                    keep_s: 0.2,
-                })
-            }
-            "process.mark_audio" => {
-                self.dialog = Some(Dialog::MarkAudio {
-                    thr_db: -50.0,
-                    min_s: 0.5,
-                })
-            }
-            "process.click_pop" => self.dialog = Some(Dialog::ClickPop { sensitivity: 0.5 }),
             "process.phase_correction" => {
                 self.process("Automatic Phase Correction", |d, a, b| {
                     crate::procs::phase_correct(d, a, b, 5.0);
                 });
-            }
-            "process.pitch_bender" => {
-                self.dialog = Some(Dialog::PitchBender {
-                    start_st: 0.0,
-                    end_st: 2.0,
-                })
             }
             "window.plugin_manager" => self.dialog = Some(Dialog::PluginManager),
             "window.plugins" => {

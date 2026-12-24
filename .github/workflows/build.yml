@@ -99,7 +99,7 @@ jobs:
       - name: Start the app once on a virtual display (its window and first frame on X11 with
           Mesa's software OpenGL; ISSUES #332)
         run: |
-          sudo apt-get install -y xvfb libgl1-mesa-dri
+          sudo apt-get install -y xvfb libgl1-mesa-dri libx11-6 libxcursor1 libxrandr2 libxi6 libxkbcommon-x11-0 libxkbcommon0 libegl1
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/audiocraft --screenshot linux-start.png --demo
           test -s linux-start.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

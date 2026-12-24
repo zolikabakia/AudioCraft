@@ -1515,8 +1515,12 @@ impl App {
         }
         crate::video::set_preview_res(app.prefs.video_resolution);
         app.time_format = TimeFormat::from_index(app.prefs.time_format);
+        // the files AudioCraft was started with, all at once (a session first, its audio into it),
+        // with those the system handed over before the window existed (a start from Finder on
+        // macOS: they count as files given, so the last session isn't opened first; ISSUES #875)
+        let mut files = files;
+        files.extend(crate::instance::take_system_opened());
         let no_files = files.is_empty();
-        // the files AudioCraft was started with, all at once (a session first, its audio into it)
         app.open_paths_asking(files);
         // double-clicking a session opens it in this AudioCraft, wherever it now lives, and
         // files opened from outside while it runs come to this window
@@ -2259,11 +2263,7 @@ impl App {
                         walk(&p, depth + 1, out);
                     }
                 } else {
-                    let ext = p
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.to_ascii_lowercase())
-                        .unwrap_or_default();
+                    let ext = crate::library::ext_lower(&p);
                     if audio::is_audio_path(&p)
                         || crate::video::is_video_path(&p)
                         || matches!(ext.as_str(), "sesx" | "acsession" | "audiocraft")
@@ -2314,11 +2314,7 @@ impl App {
             );
             return;
         }
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .unwrap_or_default();
+        let ext = crate::library::ext_lower(p);
         if matches!(ext.as_str(), "acsession" | "sesx" | "audiocraft")
             || (ext == "xml" && crate::library::is_session_file(p))
         {
@@ -6162,9 +6158,7 @@ fn recent_path() -> Option<PathBuf> {
 /// loading, without reading any file (a drive unplugged or a slow network share never drops
 /// an entry or slows the start).
 pub fn has_session_ext(p: &std::path::Path) -> bool {
-    p.extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .is_some_and(|e| matches!(e.as_str(), "sesx" | "acsession" | "xml" | "audiocraft"))
+    matches!(crate::library::ext_lower(p).as_str(), "sesx" | "acsession" | "xml" | "audiocraft")
 }
 
 /// recent.json could not be read this run (a moment of locking): it is never written over

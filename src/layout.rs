@@ -227,7 +227,9 @@ impl eframe::App for App {
     /// finish, so a seek made during a stall doesn't leave playback silent and frozen until the
     /// window shows again (ISSUES #860). A shown window's frame does it in `sync_engine`.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if ctx.input(|i| i.viewport().visible() == Some(false)) {
+        // unless the window is known to be shown: on native Wayland a hidden one never says it is
+        // (its `visible` stays unknown; ISSUES #874)
+        if ctx.input(|i| i.viewport().visible() != Some(true)) {
             let playing = self.engine.lock().playing;
             self.engine_catch_up(playing);
         }
@@ -474,7 +476,11 @@ impl eframe::App for App {
         // a name being typed (a marker's, a clip's) becomes one undo step once the field is
         // left, not one per character, each clearing Redo (ISSUES #638)
         let typing = ctx.text_edit_focused();
-        let down = ctx.input(|i| i.pointer.any_down()) || typing;
+        // the pointer is down, the release frame counted too: a window drawn after this (a Rack
+        // Effect window, Track EQ) may write the value it was let go at, and a step cut here split
+        // the drag in two (ISSUES #859, #863)
+        let pointer = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        let down = pointer || typing;
         // the Waveform editor is not shown: its pitch analysis stops (ISSUES #621)
         if self.mode != Mode::Waveform {
             self.drag_state.pitch_job = None;
@@ -487,9 +493,6 @@ impl eframe::App for App {
         // holds the keyboard focus while open, and its slider edits waited for Undo; #811)
         let focused = ctx.memory(|m| m.focused());
         let keys = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
-        // (the release frame counts as down: the window may write the value it was let go at
-        // after this, and a step cut here split the drag in two; ISSUES #859)
-        let pointer = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
         let waiting = self.extra.rack_typed;
         // a press outside the field (a graph handle, which takes no focus) ends the wait too: a
         // key in a field made every later graph drag wait for the field to lose focus (#842)
@@ -1177,11 +1180,7 @@ impl App {
         let multi = !browser_drop && !over_float && self.mode == Mode::Multitrack && self.session.is_some();
         let (mut track, at) = self.multitrack_drop_target(drop_pos);
         for p in dropped {
-            let ext = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.to_ascii_lowercase())
-                .unwrap_or_default();
+            let ext = crate::library::ext_lower(&p);
             let is_session = matches!(ext.as_str(), "sesx" | "acsession" | "audiocraft")
                 || (ext == "xml" && crate::library::is_session_file(&p));
             if browser_drop {

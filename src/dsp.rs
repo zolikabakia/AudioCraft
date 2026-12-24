@@ -429,6 +429,26 @@ impl Effect {
     }
 }
 
+/// A compressor's transfer curve (-60..0 dB in and out) with its threshold marked: the
+/// Compressor's and the Tube Compressor's editors.
+fn compressor_graph(ui: &mut egui::Ui, threshold: f32, ratio: f32) {
+    let (th, rt) = (threshold, ratio.max(1.0));
+    let ticks = crate::fx_ui::db_ticks(-60.0, 0.0, 12.0);
+    crate::fx_ui::graph(
+        ui,
+        132.0,
+        -60.0,
+        0.0,
+        -60.0,
+        0.0,
+        |x| if x > th { th + (x - th) / rt } else { x },
+        &ticks,
+        &ticks,
+        &[(th, "Threshold".into(), egui::Color32::from_rgb(230, 180, 70))],
+        true,
+    );
+}
+
 // ---------------------------------------------------------------- effect definitions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1467,25 +1487,7 @@ impl Effect {
                 release_ms,
                 makeup,
             } => {
-                let (th, rt) = (*threshold, (*ratio).max(1.0));
-                let ticks = crate::fx_ui::db_ticks(-60.0, 0.0, 12.0);
-                crate::fx_ui::graph(
-                    ui,
-                    132.0,
-                    -60.0,
-                    0.0,
-                    -60.0,
-                    0.0,
-                    |x| if x > th { th + (x - th) / rt } else { x },
-                    &ticks,
-                    &ticks,
-                    &[(
-                        th,
-                        "Threshold".into(),
-                        egui::Color32::from_rgb(230, 180, 70),
-                    )],
-                    true,
-                );
+                compressor_graph(ui, *threshold, *ratio);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(
@@ -2468,25 +2470,7 @@ impl Effect {
                 drive,
                 makeup,
             } => {
-                let (th, rt) = (*threshold, (*ratio).max(1.0));
-                let ticks = crate::fx_ui::db_ticks(-60.0, 0.0, 12.0);
-                crate::fx_ui::graph(
-                    ui,
-                    132.0,
-                    -60.0,
-                    0.0,
-                    -60.0,
-                    0.0,
-                    |x| if x > th { th + (x - th) / rt } else { x },
-                    &ticks,
-                    &ticks,
-                    &[(
-                        th,
-                        "Threshold".into(),
-                        egui::Color32::from_rgb(230, 180, 70),
-                    )],
-                    true,
-                );
+                compressor_graph(ui, *threshold, *ratio);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(

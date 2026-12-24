@@ -58,9 +58,15 @@ pub(crate) fn named_slots(names: &[&str]) -> Vec<crate::dsp::EffectSlot> {
     names.iter().map(|n| crate::dsp::EffectSlot::new(effect_named(n))).collect()
 }
 
-/// A temporary folder `<tag>-<this process>`, made if missing (the tests' files go there).
+/// A temporary folder `<tag>-<this process>`, made if missing (the tests' files go there), and
+/// emptied the first time this run asks for it: one of that name left by an earlier run whose
+/// process had the same id (Windows reuses them) held that run's files (ISSUES #338, #867).
 pub(crate) fn test_dir(tag: &str) -> PathBuf {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let d = test_path(tag);
+    if crate::console::lock(&SEEN).insert(tag.to_string()) {
+        let _ = std::fs::remove_dir_all(&d);
+    }
     let _ = std::fs::create_dir_all(&d);
     d
 }
@@ -71,7 +77,7 @@ pub(crate) fn fresh_test_dir(tag: &str) -> PathBuf {
     test_dir(tag)
 }
 
-fn test_path(tag: &str) -> PathBuf {
+pub(crate) fn test_path(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{tag}-{}", std::process::id()))
 }
 
@@ -158,6 +164,13 @@ impl Harness {
             };
             self.pass(raw);
         }
+    }
+
+    /// The accessibility tree of the next frame (AccessKit switched on): its nodes.
+    pub fn accesskit_nodes(&mut self) -> Vec<(egui::accesskit::NodeId, egui::accesskit::Node)> {
+        self.ctx.enable_accesskit();
+        let raw = self.raw();
+        self.pass(raw).platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default()
     }
 
     /// A frame's input with nothing in it but the window's size.
@@ -420,18 +433,7 @@ fn every_command_in_a_multitrack_session() {
 fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
     let dir = test_dir("audiocraft-import-test");
     let path = dir.join("tone.wav");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 8000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    {
-        let mut wav = hound::WavWriter::create(&path, spec).expect("wav");
-        for i in 0..8000 {
-            wav.write_sample((i % 200) as i16 - 100).expect("sample");
-        }
-    }
+    write_wav16(&path, (0..8000).map(|i| (i % 200) as i16 - 100));
     let mut h = Harness::new(false, false);
     h.app.open_path(&path);
     assert_eq!(h.app.files.len(), 1, "the file appears immediately");
@@ -454,18 +456,7 @@ fn opening_audio_returns_before_decoding_and_peaks_arrive_off_thread() {
 fn multitrack_placement_waits_for_the_real_clip_length() {
     let dir = test_dir("audiocraft-multi-import-test");
     let path = dir.join("clip.wav");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 8000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    {
-        let mut wav = hound::WavWriter::create(&path, spec).expect("wav");
-        for _ in 0..4000 {
-            wav.write_sample(0i16).expect("sample");
-        }
-    }
+    write_wav16(&path, std::iter::repeat_n(0, 4000));
     let mut h = Harness::new(false, true);
     h.app.ensure_mixer_session();
     if let Some(s) = h.app.session.as_mut() {
@@ -499,6 +490,17 @@ fn multitrack_placement_waits_for_the_real_clip_length() {
     assert!((len - 0.5).abs() < 0.01, "clip length {len}");
     assert!(h.app.pending_placements.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A mono 8 kHz 16-bit WAV at `path` holding `samples` (written with hound, independently of
+/// AudioCraft's own writer).
+fn write_wav16(path: &std::path::Path, samples: impl IntoIterator<Item = i16>) {
+    let spec = hound::WavSpec { channels: 1, sample_rate: 8000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut wav = hound::WavWriter::create(path, spec).expect("wav");
+    for s in samples {
+        wav.write_sample(s).expect("sample");
+    }
+    wav.finalize().expect("finalize");
 }
 
 fn drop_test_wav(dir: &std::path::Path, name: &str) -> PathBuf {
@@ -1474,8 +1476,7 @@ fn video_playback_frame_times() {
         e.pos = start;
     }
     let t1 = Instant::now();
-    let (mut worst, mut total, mut n, mut restarts, mut last_start, mut shown) =
-        (0.0f64, 0.0f64, 0usize, 0usize, f64::NAN, 0usize);
+    let (mut worst, mut total, mut n, mut restarts, mut shown) = (0.0f64, 0.0f64, 0usize, 0usize, 0usize);
     let mut last_serial = 0;
     while t1.elapsed().as_secs_f64() < 6.0 {
         h.app.engine.lock().pos = start + t1.elapsed().as_secs_f64();
@@ -1486,7 +1487,6 @@ fn video_playback_frame_times() {
         total += ms;
         n += 1;
         if let Some(ps) = &h.app.extra.play_stream {
-            let b = ps.behind(start + t1.elapsed().as_secs_f64());
             if ps.serial < last_serial || (ps.serial == 0 && last_serial > 0) {
                 restarts += 1;
             }
@@ -1494,8 +1494,6 @@ fn video_playback_frame_times() {
                 shown += ps.serial - last_serial;
             }
             last_serial = ps.serial;
-            let _ = (b, &mut last_start);
-            last_start = ps.fps;
         }
         std::thread::sleep(Duration::from_millis(16));
     }
@@ -1515,18 +1513,8 @@ fn a_dropped_folder_opens_the_media_inside_it() {
     let dir = std::env::temp_dir().join(format!("audiocraft-folder-test-{}", std::process::id()));
     let sub = dir.join("takes");
     let _ = std::fs::create_dir_all(&sub);
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 8000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
     for p in [dir.join("a.wav"), sub.join("b.wav")] {
-        let mut wav = hound::WavWriter::create(&p, spec).expect("wav");
-        for _ in 0..800 {
-            wav.write_sample(0i16).expect("sample");
-        }
-        wav.finalize().expect("finalize");
+        write_wav16(&p, std::iter::repeat_n(0, 800));
     }
     let _ = std::fs::write(dir.join("notes.txt"), "not audio");
     let found = App::expand_folders(vec![dir.clone()]);
@@ -2094,13 +2082,7 @@ fn clicking_a_clip_after_a_keyframe_makes_delete_remove_the_clip() {
             let pa = body(&h, a);
             h.click(pa);
             assert_eq!(h.app.session.as_ref().unwrap().selected_clip, Some(a));
-            let spot = h
-                .app
-                .multi_drag
-                .key_spots
-                .iter()
-                .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 0)
-                .map(|s| s.2)
+            let spot = key_spot(&h, EnvTarget::ClipVol(b), 0)
                 .expect("clip B's keyframe is drawn");
             h.click(spot);
             assert!(
@@ -2168,13 +2150,7 @@ fn a_keyframe_added_on_a_line_is_the_only_selection() {
         s.selected_clip = Some(a);
     }
     h.frames(2);
-    let spot0 = h
-        .app
-        .multi_drag
-        .key_spots
-        .iter()
-        .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 0)
-        .map(|s| s.2)
+    let spot0 = key_spot(&h, EnvTarget::ClipVol(b), 0)
         .expect("clip B's first keyframe is drawn");
     // on the flat part of the line before the first keyframe
     let (x, y) = {
@@ -2591,29 +2567,11 @@ fn delete_key_removes_all_picked_and_shift_delete_ripples() {
         } else {
             egui::Modifiers::NONE
         };
-        h.frames_with(
-            2,
-            vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: mods,
-            }],
-        );
+        h.frames_with(2, vec![logical_key(key, mods, true)]);
     };
     let cmd_key = |h: &mut Harness, key: egui::Key| {
         // the real backend marks Ctrl as the command key; a bare `CTRL` would not match
-        h.frames_with(
-            2,
-            vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::COMMAND,
-            }],
-        );
+        h.frames_with(2, vec![logical_key(key, egui::Modifiers::COMMAND, true)]);
     };
     // pick both beats with one Shift+click, then Delete: every picked clip goes
     h.click_mods(body(&h, b1, 0.15), egui::Modifiers::SHIFT);
@@ -2799,13 +2757,7 @@ fn shift_dragging_a_keyframe_locks_it_to_the_axes() {
     h.frames(2);
     let b = h.app.session.as_ref().unwrap().tracks[0].clips[0].id;
     // the demo clip's own volume envelope has a keyframe at its left edge
-    let spot = h
-        .app
-        .multi_drag
-        .key_spots
-        .iter()
-        .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 0)
-        .map(|s| s.2)
+    let spot = key_spot(&h, EnvTarget::ClipVol(b), 0)
         .expect("clip B's first keyframe is drawn");
     h.drag_mods(
         spot,
@@ -2829,13 +2781,7 @@ fn shift_dragging_a_keyframe_locks_it_to_the_axes() {
     }
     // and the same drag without Shift is free: both the time and the value change
     h.frames(2);
-    let spot = h
-        .app
-        .multi_drag
-        .key_spots
-        .iter()
-        .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 0)
-        .map(|s| s.2)
+    let spot = key_spot(&h, EnvTarget::ClipVol(b), 0)
         .expect("the keyframe is drawn again");
     h.drag_mods(
         spot,
@@ -2910,7 +2856,6 @@ fn multitrack_tools_stay_clickable_when_tracks_grow_and_scroll() {
     h.frames(3);
     h.app.multi_drag.scroll_y = f32::MAX; // clamped to the bottom
     h.frames(3);
-    println!("scroll_y after clamp: {}", h.app.multi_drag.scroll_y);
     // now every button must still answer, and every button must sit in the corner panel,
     // which ends where the tracks begin, so track rows can never run under it
     let panel = h.app.multi_drag.tool_panel.expect("corner panel recorded");
@@ -3520,6 +3465,11 @@ fn alt_wheel(dy: f32) -> egui::Event {
     }
 }
 
+/// Where keyframe `idx` of `target` is drawn in the Multitrack editor (None: not drawn).
+pub(crate) fn key_spot(h: &Harness, target: crate::keys::EnvTarget, idx: usize) -> Option<Pos2> {
+    h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == target && *i == idx).map(|s| s.2)
+}
+
 /// Waits for the Relink Media search to end (up to the shared deadline, not a fixed count: a
 /// loaded machine took longer; ISSUES #464).
 fn wait_relink_search(h: &mut Harness) {
@@ -3584,13 +3534,7 @@ fn ctrl_z_undoes_a_keyframe_move() {
         h.frames(2);
         let b = h.app.session.as_ref().unwrap().tracks[0].clips[0].id;
         let before = h.app.session.as_ref().unwrap().tracks[0].clips[0].env.clone();
-        let spot = h
-            .app
-            .multi_drag
-            .key_spots
-            .iter()
-            .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-            .map(|s| s.2)
+        let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
             .expect("keyframe drawn");
         h.drag_mods(spot, Pos2::new(spot.x + 30.0, spot.y - 30.0), Default::default());
         h.frames(3);
@@ -3650,13 +3594,7 @@ fn ctrl_z_undoes_handle_and_group_moves() {
     h.app.multi_drag.key_sel.only(EnvTarget::ClipVol(b), 1);
     h.app.multi_drag.key_sel.toggle(EnvTarget::ClipVol(b), 2);
     h.frames(3);
-    let spot = h
-        .app
-        .multi_drag
-        .key_spots
-        .iter()
-        .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-        .map(|s| s.2)
+    let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
         .unwrap();
     h.drag_mods(spot, Pos2::new(spot.x + 20.0, spot.y + 20.0), Default::default());
     h.frames(3);
@@ -3684,13 +3622,7 @@ fn idle_frames_leave_the_session_alone() {
         h.app.tool = tool;
         h.frames(4);
         let b = c_id(h.app.session.as_mut().unwrap());
-        let spot = h
-            .app
-            .multi_drag
-            .key_spots
-            .iter()
-            .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-            .map(|s| s.2)
+        let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
             .unwrap();
         h.drag_mods(spot, Pos2::new(spot.x + 30.0, spot.y - 30.0), Default::default());
         h.frames(3);
@@ -3722,12 +3654,7 @@ fn ctrl_z_redraws_the_keyframe_where_it_was() {
         h.frames(3);
         let b = c_id(h.app.session.as_mut().unwrap());
         let spot_of = |h: &Harness| {
-            h.app
-                .multi_drag
-                .key_spots
-                .iter()
-                .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-                .map(|s| s.2)
+            key_spot(h, EnvTarget::ClipVol(b), 1)
                 .unwrap()
         };
         let spot = spot_of(&h);
@@ -3784,13 +3711,7 @@ fn ctrl_z_undoes_real_time_keyframe_and_handle_drags() {
         let start = h.app.session.as_ref().unwrap().tracks[0].clips[0].clone();
         let mut states = vec![(start.env.clone(), start.curves.env_h.clone())];
         for round in 0..3 {
-            let spot = h
-                .app
-                .multi_drag
-                .key_spots
-                .iter()
-                .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-                .map(|s| s.2)
+            let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
                 .unwrap();
             // click to select first, like a person, then drag
             slow_drag(&mut h, spot, spot);
@@ -3872,13 +3793,7 @@ fn ctrl_z_undoes_lane_and_pan_keyframe_moves() {
                 .unwrap()
         };
         let before = env(&h);
-        let Some(spot) = h
-            .app
-            .multi_drag
-            .key_spots
-            .iter()
-            .find(|(t, i, _)| *t == target && *i == 1)
-            .map(|s| s.2)
+        let Some(spot) = key_spot(&h, target, 1)
         else {
             panic!("{target:?}: keyframe not drawn")
         };
@@ -4537,6 +4452,7 @@ fn the_egui_warning_finder_sees_an_id_clash() {
     ctx.options_mut(|o| o.warn_on_id_clash = true);
     let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0));
     let mut found = false;
+    let mut last = vec![];
     for _ in 0..3 {
         let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
         let mut out = ctx.run_ui(raw, |ui| {
@@ -4547,8 +4463,10 @@ fn the_egui_warning_finder_sees_an_id_clash() {
         let all: Vec<String> = shape_texts(&out.shapes).into_iter().map(|t| t.0).collect();
         out.textures_delta.clear();
         found |= all.iter().any(|t| t.contains("use of") && t.contains(" ID "));
+        last = all;
     }
-    assert!(found, "a deliberate clash is seen");
+    // (what the next rare failure shows: every text painted in the last frame; #868)
+    assert!(found, "a deliberate clash is seen; texts painted: {last:?}");
 }
 
 /// What an allowed assistant edit brings on screen draws no egui warning either: new tracks
@@ -5420,13 +5338,7 @@ fn dragging_a_keyframe_shows_its_value_and_change() {
     h.app.tool = crate::app::Tool::Move;
     h.frames(3);
     let b = c_id(h.app.session.as_mut().unwrap());
-    let spot = h
-        .app
-        .multi_drag
-        .key_spots
-        .iter()
-        .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-        .map(|s| s.2)
+    let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
         .expect("keyframe drawn");
     assert!(h.app.multi_drag.readout.is_none(), "nothing before a drag");
     let press = |pos, pressed| primary(pos, pressed);
@@ -5477,24 +5389,12 @@ fn ctrl_slows_dragging_for_precision() {
         h.app.snapping = false;
         h.frames(3);
         let b = c_id(h.app.session.as_mut().unwrap());
-        let spot = h
-            .app
-            .multi_drag
-            .key_spots
-            .iter()
-            .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-            .map(|s| s.2)
+        let spot = key_spot(&h, EnvTarget::ClipVol(b), 1)
             .unwrap();
         drag_held(&mut h, spot, spot + vec2(0.0, -40.0), mods);
         h.frames(2);
         // how far it moved on screen (the dB scale is not linear, the screen is)
-        let after = h
-            .app
-            .multi_drag
-            .key_spots
-            .iter()
-            .find(|(t, i, _)| *t == EnvTarget::ClipVol(b) && *i == 1)
-            .map(|s| s.2)
+        let after = key_spot(&h, EnvTarget::ClipVol(b), 1)
             .unwrap();
         spot.y - after.y
     };
@@ -7397,24 +7297,12 @@ fn dialog_labels_are_not_covered_by_their_fields() {
     let raw = h.raw();
     let out = h.pass_no_hook(raw);
     let mut at = std::collections::HashMap::new();
-    for cs in &out.shapes {
-        let mut stack = vec![cs.shape.clone()];
-        while let Some(s) = stack.pop() {
-            match s {
-                egui::Shape::Vec(v) => stack.extend(v),
-                egui::Shape::Text(t) => {
-                    let txt = t.galley.text().to_string();
-                    // craft's form labels may draw the colon as its own glyph, so a label
-                    // matches by its text with or without the colon behind it
-                    let known = ["File Name", "Sample Rate", "Channels", "Bit Depth"];
-                    if ["Untitled 1", "Stereo"].contains(&txt.as_str())
-                        || known.iter().any(|k| txt == *k || txt.strip_suffix(':') == Some(*k))
-                    {
-                        at.entry(txt).or_insert(t.visual_bounding_rect());
-                    }
-                }
-                _ => {}
-            }
+    // craft's form labels may draw the colon as its own glyph, so a label matches by its text
+    // with or without the colon behind it
+    let known = ["File Name", "Sample Rate", "Channels", "Bit Depth"];
+    for (txt, r) in shape_texts(&out.shapes) {
+        if ["Untitled 1", "Stereo"].contains(&txt.as_str()) || known.iter().any(|k| txt == *k || txt.strip_suffix(':') == Some(*k)) {
+            at.entry(txt).or_insert(r);
         }
     }
     let (label, field) = (at.get("File Name").or(at.get("File Name:")), at.get("Untitled 1"));
@@ -7546,30 +7434,11 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
         h.frames(6);
         let raw = h.raw();
         let out = h.pass_no_hook(raw);
-        let mut found = false;
-        for cs in &out.shapes {
-            let mut stack = vec![cs.shape.clone()];
-            while let Some(s) = stack.pop() {
-                match s {
-                    egui::Shape::Vec(v) => stack.extend(v),
-                    egui::Shape::Text(t) => {
-                        let txt = t.galley.text();
-                        found |= txt == want || txt.strip_suffix(':') == Some(want) || txt.starts_with(want);
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let found = shape_texts(&out.shapes).iter().any(|(txt, _)| txt == want || txt.strip_suffix(':') == Some(want) || txt.starts_with(want));
         assert!(found, "the dialog painted {want:?}");
         // this frame's output is only looked at: its texture changes (new glyphs) are let go
         out.drop_without_applying_deltas();
-        let key = |pressed| egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Default::default(),
-        };
+        let key = |pressed| logical_key(egui::Key::Escape, egui::Modifiers::NONE, pressed);
         h.frames_with(2, vec![key(true)]);
         assert!(h.app.dialog.is_none(), "Esc cancels the dialog that painted {want:?}");
         h.frames_with(1, vec![key(false)]);
@@ -7619,13 +7488,7 @@ fn compat_popup_shows_choices_and_escape_cancels() {
     });
     h.frames(4);
     assert!(h.app.sesx_pending.is_some(), "the popup waits for an answer");
-    let key = |pressed| egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: Default::default(),
-    };
+    let key = |pressed| logical_key(egui::Key::Escape, egui::Modifiers::NONE, pressed);
     h.frames_with(2, vec![key(true)]);
     h.frames_with(1, vec![key(false)]);
     assert!(h.app.sesx_pending.is_none(), "Esc cancels the save");
@@ -7678,17 +7541,12 @@ fn every_effect_editor_draws_and_changes_nothing() {
 
 /// Every control AccessKit names `name`, with where it sits on screen.
 pub(crate) fn find_all_named(h: &mut Harness, name: &str) -> Vec<Rect> {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let Some(update) = out.platform_output.accesskit_update else { return vec![] };
-    update
-        .nodes
-        .iter()
-        .filter(|(_, n)| n.label() == Some(name))
-        .filter_map(|(_, n)| n.bounds())
-        .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
-        .collect()
+    h.accesskit_nodes().iter().filter(|(_, n)| n.label() == Some(name)).filter_map(|(_, n)| n.bounds()).map(ak_rect).collect()
+}
+
+/// An accessibility node's bounds as a rectangle on screen.
+pub(crate) fn ak_rect(b: egui::accesskit::Rect) -> Rect {
+    Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32))
 }
 
 /// The smallest control named `name` whose place passes `keep`: several controls can share a
@@ -7705,23 +7563,11 @@ fn smallest_named(h: &mut Harness, name: &str, keep: impl Fn(&Rect) -> bool) -> 
 /// so tests find them by their accessible name).
 /// Every widget named `name` in the next frame (a panel's button and a menu's item can share it).
 pub(crate) fn count_named(h: &mut Harness, name: &str) -> usize {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    out.platform_output.accesskit_update.map_or(0, |u| u.nodes.iter().filter(|(_, n)| n.label() == Some(name)).count())
+    h.accesskit_nodes().iter().filter(|(_, n)| n.label() == Some(name)).count()
 }
 
 pub(crate) fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let update = out.platform_output.accesskit_update?;
-    update.nodes.iter().find_map(|(_, n)| {
-        if n.label() != Some(name) {
-            return None;
-        }
-        n.bounds().map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
-    })
+    h.accesskit_nodes().iter().find_map(|(_, n)| (n.label() == Some(name)).then(|| n.bounds().map(ak_rect)).flatten())
 }
 
 /// The red-and-white warnings egui draws over the window in the next frame (`events` sent
@@ -7761,11 +7607,7 @@ fn egui_warnings(h: &mut Harness, events: Vec<egui::Event>) -> Vec<String> {
 /// Whether the next frame shows a text containing `part` (a label or value read out to screen
 /// readers).
 fn shows_text(h: &mut Harness, part: &str) -> bool {
-    h.ctx.enable_accesskit();
-    let raw = h.raw();
-    let out = h.pass(raw);
-    let Some(update) = out.platform_output.accesskit_update else { return false };
-    update.nodes.iter().any(|(_, n)| {
+    h.accesskit_nodes().iter().any(|(_, n)| {
         n.label().is_some_and(|l| l.contains(part)) || n.value().is_some_and(|v| v.contains(part))
     })
 }
@@ -8471,7 +8313,7 @@ fn dsp_slider_rows_drag() {
                         .iter()
                         .filter(|(_, n)| n.label() == Some("Amount"))
                         .filter_map(|(_, n)| n.bounds())
-                        .map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32)))
+                        .map(ak_rect)
                         .collect()
                 })
                 .unwrap_or_default()
@@ -9336,6 +9178,20 @@ fn a_file_that_appears_while_the_question_waits_is_kept() {
     assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(..))), "a message says why");
     assert!(h.app.session.as_ref().unwrap().unsaved(), "nothing counts as saved");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ISSUES #867: a test folder starts empty the first time a run asks for it: files an earlier
+/// run with the same process id left there are gone.
+#[test]
+fn issue867_a_test_folder_starts_empty_in_each_run() {
+    let d = test_path("ac-867-planted");
+    let _ = std::fs::create_dir_all(&d);
+    std::fs::write(d.join("s.acsession"), b"an earlier run's").unwrap();
+    let d = test_dir("ac-867-planted");
+    assert!(!d.join("s.acsession").exists(), "the earlier run's file is gone");
+    std::fs::write(d.join("mine.txt"), b"this run's").unwrap();
+    assert!(test_dir("ac-867-planted").join("mine.txt").exists(), "this run's files stay for the rest of it");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// ISSUES #338: a save test's folder starts empty: a session file left there by an earlier run

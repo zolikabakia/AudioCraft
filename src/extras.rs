@@ -518,6 +518,9 @@ impl App {
                 self.status = format!("Middle C sent to {}", out.port);
             }
             "midi.rescan" => {
+                // both closed and opened again: a device plugged out and back in is found again
+                // (the output's drop closes its port first; ISSUES #345, #872)
+                self.extra.midi_out = None;
                 self.open_midi();
                 self.status = self.midi_status();
             }
@@ -1476,9 +1479,9 @@ impl App {
     /// Open the MIDI devices the preferences choose (closing any open first: on Windows a port
     /// opens only once). ISSUES.md #324.
     pub fn open_midi(&mut self) {
-        // the output is opened again only when its choice changed: a new MIDI In choice or a
-        // rescan left it as it was, and reopening the same port could find it still held (ISSUES
-        // #345); a dropped output closes its port before the new one opens
+        // the output is opened again only when its choice changed: a new MIDI In choice leaves it
+        // as it was (reopening the same port could find it still held; ISSUES #345); Rescan
+        // closes it first (#872), and a dropped output closes its port before the new one opens
         let keep_out = self.extra.midi_out.as_ref().is_some_and(|o| o.port == self.prefs.midi_output);
         self.extra.midi_in = None;
         if !keep_out {
