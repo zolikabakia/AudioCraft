@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-24: 31 open issues** (1 High, 4 Medium, 26 Low; 7 open, 10 fixed in part, 14 fixed and not verified yet).
+**On 2026-12-24: 23 open issues** (0 High, 1 Medium, 22 Low; 11 open, 12 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,29 +11,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 871 | Audio engine | Low | Linux: an rtkit grant that lands after the `is_realtime` check is still never put back | Fixed | 2026-12-24 | 2026-12-24 |
-| 873 | Audio engine | Low | The MIDI Out thread wakes every 20 ms for its whole life, and its Drop can freeze the interface | Fixed | 2026-12-24 | 2026-12-24 |
-| 874 | Audio engine | Low | #860 is still open on native Wayland: a hidden window there never reports itself hidden | Fixed | 2026-12-24 | 2026-12-24 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 875 | Files: open, import, export | Low | macOS: a start from Finder also opens the last session first | Fixed | 2026-12-24 | 2026-12-24 |
+| 875 | Files: open, import, export | Low | macOS: a start from Finder also opens the last session first | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 859 | Effects and plug-ins | Medium | A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) | Fixed | 2026-12-24 | 2026-12-24 |
-| 863 | Effects and plug-ins | Medium | #859 is still open for Track, Master and Clip racks: a quick slider drag there is still two Undo steps | Fixed | 2026-12-24 | 2026-12-24 |
-| 870 | Effects and plug-ins | Low | #363: the caret check is untested and asks about the foreground thread | Fixed | 2026-12-24 | 2026-12-24 |
-| 872 | Interface | Low | Rescan MIDI Devices no longer reopens an output that is already open | Fixed | 2026-12-24 | 2026-12-24 |
+| 879 | Interface | Low | MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses | Open | 2026-12-24 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Fixed in part | 2026-12-21 | 2026-12-24 |
-| 862 | Tests and startup | High | macOS: every start aborts since 1.0.2 (the Finder open-files handler replaces winit's app delegate) | Fixed | 2026-12-24 | 2026-12-24 |
-| 864 | Tests and startup | Medium | `issue859_a_track_eq_flick_is_one_undo_step` fails on Linux CI: the drag does not move the gain | Fixed | 2026-12-24 | 2026-12-24 |
-| 866 | Tests and startup | Low | The #748 test does not notice if the sweep stops calling `forget_earlier_runs_config` | Fixed | 2026-12-24 | 2026-12-24 |
-| 867 | Tests and startup | Low | Two more save tests fail with a leftover folder from a reused process id (like #338) | Fixed | 2026-12-24 | 2026-12-24 |
 | 868 | Tests and startup | Low | The rare failures #747, #748 and #763 are still unexplained after 1.0.2 | Fixed in part | 2026-12-24 | 2026-12-24 |
-| 869 | Tests and startup | Low | Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 | Fixed | 2026-12-24 | 2026-12-24 |
-| 865 | CI | Low | The Linux CI start step needs libxkbcommon-x11-0 | Fixed | 2026-12-24 | 2026-12-24 |
+| 869 | Tests and startup | Low | Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 | Fixed in part | 2026-12-24 | 2026-12-24 |
+| 876 | Tests and startup | Low | Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics | Open | 2026-12-24 |  |
+| 877 | Tests and startup | Low | The #875 and #624 tests pass for the wrong reason | Open | 2026-12-24 |  |
+| 878 | Tests and startup | Low | macOS: Finder's open-files method may never be called; a terminal start may open a file twice | Open | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -42,7 +34,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Fixed in part | 2026-11-26 | 2026-12-24 |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Fixed in part | 2026-12-08 | 2026-12-24 |
 
-## Audio engine (4: 4 Low)
+## Audio engine (1: 1 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -53,42 +45,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:470`: craft's buckets carry a mean square (12 bytes per channel instead of 8). A 2-hour stereo file's overview is about 138 MB instead of 92 MB, and the two states the history's `peaks_cache` keeps double that. craft's builder uses `try_reserve`, so a shortage means no overview, not a crash.
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
-
-### - [x] 871. Linux: an rtkit grant that lands after the `is_realtime` check is still never put back (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: rtkit's answer tells a timeout from a refusal (`Answer::TimedOut`: zbus's I/O error that timed out); a timed-out request whose thread is not real-time (yet) ends `Outcome::Pending`: the thread stays registered (the handler puts it back if it turns real-time and overruns) and rests (src/rtkit.rs). Test: `issue871_a_timed_out_request_keeps_the_thread_registered`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the timeout treated as a refusal the test fails; Linux clippy clean.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/rtkit.rs:116: if rtkit acts after zbus gave up and after the new check, the thread turns real-time after `make_realtime` returned None; its WORKERS slot is already cleared, so the SIGXCPU handler never demotes it. Found by validator A.
-
-**Fix:** On a zbus timeout (not a refusal reply) keep the Granted registration in WORKERS; the soft RLIMIT_RTTIME is already set, so the handler will demote the thread if it ever turns real-time. **Check:** a Fake whose `ask` times out and whose `is_realtime` is false keeps the thread registered.
-
-### - [x] 873. The MIDI Out thread wakes every 20 ms for its whole life, and its Drop can freeze the interface (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the MIDI Out thread blocks on its channel (no wake-up every 20 ms); its drop sets the closing flag, wakes the thread with one message and waits for its "done" for half a second at most, then lets it end on its own (src/midi.rs). Test: `issue873_a_hung_midi_output_lets_go_in_time` (a stand-in whose send hangs 3 s: the drop returns within a second); #345's tests pass.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with an unbounded wait the test fails (3 s).
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/midi.rs:193: the thread polls every 20 ms even when idle; `Drop` (midi.rs:234-236) joins it on the UI thread with no time limit, so a driver `send` that hangs freezes the interface. Found by validator A.
-
-**Fix:** Block on the channel (`recv`, or `recv_timeout` only while a delayed note-off is pending); in Drop wait for the join through a channel for at most ~500 ms, then let the thread go. **Check:** a test with a stand-in output whose send blocks: dropping returns within 1 s; #345's tests still pass.
-
-### - [x] 874. #860 is still open on native Wayland: a hidden window there never reports itself hidden (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: `App::logic` catches up unless the window is known to be shown (`visible() != Some(true)`), so native Wayland, where a hidden window never says so, is covered (src/layout.rs). Test: `issue860_a_hidden_window_still_catches_up_the_owed_flush` (now also with minimized and occluded unknown).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the old `== Some(false)` check the test fails in its second case.
-- **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/layout.rs:229: `App::logic` catches up only when `visible() == Some(false)`. On native Wayland winit returns `None` for `is_minimized` and never sends `Occluded`, so egui's `visible()` stays `None`, while eframe still runs logic-only passes for the hidden window (native/run.rs:372-388). After a seek during a stall the owed sync and flush wait until the window shows again (the #860 symptom). Affects `AUDIOCRAFT_WAYLAND=1` and sessions with no `DISPLAY`. Found by the medium review.
-
-**Fix:** Call the catch-up unconditionally in `logic` (it runs right before `ui` on every full pass) and remove it from `sync_engine`, or check `visible() != Some(true)`. Extend issue860's test with `minimized`/`occluded` left as `None`. **Check:** the extended test fails with the old `Some(false)` check.
 
 ## Security and network (1: 1 Low)
 
@@ -118,17 +74,19 @@ src/layout.rs:229: `App::logic` catches up only when `visible() == Some(false)`.
 
 ### - [x] 875. macOS: a start from Finder also opens the last session first (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #877
 - **Fixed:** 1.0.3: `App::new` takes the files the system queued before the window existed into the files it was started with, before it decides whether to open the last session (src/app.rs). Test: `issue875_files_handed_over_before_the_window_count_as_given`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: without the change the test fails (the queue left for the first frame).
 - **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
+- **Note:** 2026-12-24, validation (the review session, not the fixer) at `653a1d1a`: removing app.rs:1522 fails the test at tests_review.rs:12501, but moving the extend after `no_files` brings the bug back and the test still passes (it builds the app with a screenshot, and the reopen branch needs none)
+- **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #877
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new`, so the files wait in `SYSTEM_OPENED` while argv is empty and `no_files` is true; with "Open the last session on start-up" on, the whole last session loads first (with its relink prompts), then the first frame opens the Finder file. On Windows and Linux the file comes as an argument, so only it opens. Depends on #862 being fixed. Found by the medium review.
 
 **Fix:** In `App::new` take the files already waiting in `SYSTEM_OPENED` into `files` (or count them as files given) before deciding to reopen the last session. Harness test: push a path into the queue, build the app with the reopen setting on, assert only that file is open. **Check:** fails without the change.
 
-## Effects and plug-ins (4: 2 Medium, 2 Low)
+## Effects and plug-ins (1: 1 Low)
 
 ### - [x] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -146,61 +104,19 @@ src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
 
-### - [x] 859. A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the rest is #863 (the session's racks) and #864 (the Track EQ test on Linux).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: see #863 and #864.
-- **Fixed:** 1.0.2: the rack's catch-up counts the release frame as the pointer still down (`any_down() || any_released()`, src/layout.rs), so a Rack Effect window that writes the value it was let go at after the catch-up makes no second step; Undo in that frame still steps (`App::undo` catches up first). Track EQ checked: its gain writes only while the drag is held, so a release frame writes nothing and the drag stays one step; `session_hist_catch_up` is left as it is (a test keeps it so). Tests: `issue859_a_rack_slider_flick_is_one_undo_step` (Mix dragged, the button let go in the same frame as the last move: one step, one Undo back, Redo forward) and `issue859_a_track_eq_flick_is_one_undo_step`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: the rack test failed before the fix (two steps) and fails with the line undone; with it, it and the 10 other rack-history tests pass. `--stress` C1 at 1.0.2: see the CHANGELOG entry (no Loudness Meter problem).
-- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
-- **Note:** 2026-12-24, validation (the review session, not the fixer) at `b2499dea`: proven for a file's rack: `any_down()` back at layout.rs:492 fails "one step for the drag" (3 vs 2); the Track EQ guard fails with `session_hist_catch_up(false)` (3 vs 1). Not fixed: the Rack Effect windows of Track, Master and Clip racks still split a drag (#863), and the Track EQ test fails on Linux CI (#864)
-- **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #863
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-Stress row C1 "Undo and Redo of effect panel changes (a file's rack)" (src/stress.rs:1514-1523) lists Loudness Meter under "Undo did not restore" in 1.0.0 and 1.0.1. Reproduced at 27140790: one drag of Target Loudness from -23 to -12.04 made two "Effects Rack" steps (hist_pos 2 to 4): -11.959 (the last move frame) and -12.041 (written in the release frame), so one Undo gives -11.959 instead of -23. Cause: src/layout.rs:479 sets `pointer = any_down()` and :500 calls `rack_catch_up(pointer || by_keys)` before `rack_windows` draws (:520); on the release frame `any_down()` is already false, so `App::rack_catch_up` (src/app.rs:600-621) cuts a step from the previous value, then the slider writes its release value (`rack_set`, src/rack.rs:1063-1065) and the next frame records a second step. With real input it happens on any quick flick-and-release of any rack slider or number box; only the meter trips the stress run because its window is still settling its width. `session_hist_catch_up(down)` at layout.rs:470 uses the same rule and the Track EQ windows draw after it (:521), so Track EQ drags may split the same way. Found by a helper of the review session.
-
-**Fix:** src/layout.rs:479 becomes `let pointer = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());` (Undo in that frame still works: `App::undo` calls `rack_catch_up(false)` first, app.rs:3138). Do the same for `session_hist_catch_up` at :470 if a Track EQ drag splits too (test it). Make `stress::Window::press` `pub(crate)` and add to tests_review.rs `rack_slider_drag_released_with_a_move_is_one_undo_step`: release with a final move in the same frame, assert one step, one Undo back to -23, and Redo (fails before: hist_pos 3, expected 2; the helper proved it), plus the Track EQ twin. `--stress` C1 must then show no Loudness Meter problem.
-
-### - [x] 863. #859 is still open for Track, Master and Clip racks: a quick slider drag there is still two Undo steps (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the session's catch-up counts the release frame as the pointer still down too (`any_down() || any_released()`, src/layout.rs; one `pointer` now serves the rack's and the session's catch-up). Test: `issue863_a_session_rack_slider_flick_is_one_undo_step` (a track's, the Master's and a clip's Rack Effect window: the Mix flicked and let go in the move's frame is one step, one Undo back, Redo forward).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: the test failed before the fix (track: 3 steps for 2) and fails with `any_down()` alone; with it, it and the 11 other history tests pass.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/rack.rs:1063 writes these racks with `rack_set(.., None)` and relies on `session_hist_catch_up(down)`, and `down` at src/layout.rs:477 is still `any_down()` only, so on the release frame a step is cut before the slider writes its release value. Proof: a probe test (track 0 Amplify, Mix slider flicked and released in the same frame) fails 3 vs 2. Found by validator A.
-
-**Fix:** src/layout.rs:477 becomes `let down = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) || typing;` (validator A tested it: the probe and both #859 tests pass). Add the probe as a regression test (track, master and clip rack, one Undo back to the start value, Redo). **Check:** the full suite stays green.
-
-### - [x] 870. #363: the caret check is untested and asks about the foreground thread (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the caret check asks about this thread (`GetGUIThreadInfo(GetCurrentThreadId())`), and `focus_takes_text` is reached by a test with a real window and caret (src/plugdock.rs). Test: `issue870_a_window_with_a_text_caret_takes_space` (a popup that never becomes the foreground: without a caret no, with a blinking caret yes, the caret gone no).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with `GetGUIThreadInfo(0)` back the test fails (the foreground thread is another program's).
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/plugdock.rs:1158 calls `GetGUIThreadInfo(0)`, which reads the foreground thread, not this thread as its comment says; `caret_blinks_in` (:1152) is reached by no test (item131 calls `is_text_field` directly). Found by validator C.
-
-**Fix:** Use `GetGUIThreadInfo(GetCurrentThreadId())`. Add a Windows test: create a child window, `CreateCaret`, `ShowCaret`, `SetFocus`, assert `focus_takes_text()` is true; after `DestroyCaret` it is false. **Check:** fails with `caret ||` removed or the caret check returning false.
-
 ## Interface (1: 1 Low)
 
-### - [x] 872. Rescan MIDI Devices no longer reopens an output that is already open (Low)
+### - [ ] 879. MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses (Low)
 
-- **Status:** Fixed
-- **Fixed:** 1.0.3: Rescan MIDI Devices drops the output before `open_midi` (its drop closes the port first, so #345 stays), so the output is opened again (src/extras.rs). Test: `issue872_rescan_reopens_the_midi_output`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: without the line the test fails (the output kept).
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
-src/extras.rs:520 calls `open_midi`, which since #345 keeps an unchanged output, so a MIDI Out device unplugged and plugged back stays dead, against the command's doc (extras.rs:47: closes and reopens both). Found by validator A.
+(1) midi.rs:243-251 / extras.rs:523: if a driver send hangs over 500 ms, Drop stops waiting while the old thread still holds the port; Rescan reopens at once, finds it held, and MIDI Out stays "could not be opened" with no retry. (2) `issue345_a_dropped_midi_output_closes_its_port_first` passes without the wake, because its 400 ms `send_later` wakes the thread inside the 500 ms window. (3) The #873 test leaves a detached thread sleeping about 99 s in the test process. Found by validator A.
 
-**Fix:** In "midi.rescan" set `self.extra.midi_out = None;` before `open_midi()` (the new Drop closes the port first, so #345 stays fixed). Test with the stand-in output: rescan reopens it (a new open counted). **Check:** fails without the line.
+**Fix:** (1) Turn the Drop body into `close(&mut self) -> bool`; in midi.rescan, when it returns false, keep the `ended` receiver and reopen on a later frame when it signals (or show "MIDI Out is still closing; Rescan again"). (2) Make that delay 2 s. (3) Let the stand-in hang only on its first call and for at most ~1 s. **Check:** (1) a test with a hanging stand-in: after Rescan the output is reopened once the old thread ends; (2) fails without the wake.
 
-## Tests and startup (11: 1 High, 2 Medium, 8 Low)
+## Tests and startup (10: 1 Medium, 9 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -225,11 +141,13 @@ into the open queue, plus a manual check on macOS.
 
 ### - [x] 624. macOS: no handler for Finder's open-files event (the rest of #164) (Low)
 
-- **Status:** Fixed in part, see #862
+- **Status:** Fixed in part, see #878
 - **Note:** 2026-12-24: the start abort is fixed (#862, winit's delegate kept); files handed over before the window count as given (#875). Left for a Mac: Open With and the Dock icon open files (AudioCraft running and not); then `scripts/build-macos.sh` declares `CFBundleDocumentTypes` again.
 - **Fixed:** 1.0.2: macOS: an application delegate of AudioCraft's own (`src/finder.rs`, objc2, the versions winit uses) takes `application:openURLs:` and hands the paths to `instance::system_opened`; the next frame opens them with the double-clicked ones. So the files a launch from Finder opens arrive too, AudioCraft makes its event loop itself on macOS (`eframe::create_native`) and sets the delegate before it runs; a window that never showed on that path is still reported as one that could not open (src/main.rs). CI's macOS jobs now start the built app once (`--screenshot --demo`) and keep the picture. Test: `issue624_files_the_system_hands_over_are_opened` (the queue, filled before the window exists, opened by the frame).
 - **Note:** 2026-12-24: the fixer's own check, not a validation: with the queue never drained the test fails; the macOS build type-checks here (`cargo clippy --target aarch64-apple-darwin`, clean). Left for a Mac: a file opened with Open With > AudioCraft, and one dropped on the Dock icon, open (AudioCraft running and not running); then `scripts/build-macos.sh` declares `CFBundleDocumentTypes` again.
 - **Found:** 2026-12-09, commit `44676c6f` (medium `/code-review` by parts of the 0.29.3-0.29.8 fixes)
+- **Note:** 2026-12-24, validation (the review session, not the fixer) at `653a1d1a`: macOS starts again (#862); left: proof that AppKit calls the added method, `CFBundleDocumentTypes` (build-macos.sh:73), and a real Mac's Open With and Dock drop with AudioCraft running and not running
+- **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #878
 - **Note:** 2026-12-24, validation (the review session, not the fixer) at `b2499dea`: the queue part is proven, but `finder::install()` replaces winit's app delegate and every macOS launch aborts (#862, High)
 - **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #862
 - **Re-checked:** 2026-12-14, still present (max review of 78cddadd..de21ae5e)
@@ -283,54 +201,6 @@ into the open queue, plus a manual check on macOS.
 
 **Fix:** Run the suite in a loop keeping the output, read the failing assertion, and make the test set what it depends on itself. **Test:** the test passes in 20 full runs.
 
-### - [x] 862. macOS: every start aborts since 1.0.2 (the Finder open-files handler replaces winit's app delegate) (High)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: winit's delegate stays the application's delegate. `finder::install` adds `application:openURLs:` to the class of the delegate winit set (`class_addMethod`, objc2's runtime; a class that already answers it keeps its own), after the event loop is made and before it runs, and sets that same delegate again so AppKit reads what it answers; the method hands the paths to the existing queue (`instance::system_opened`) and never panics (src/finder.rs). The event loop of AudioCraft's own on macOS stays: the method must be there before the launch hands its files over. `application:openFiles:` is not added: AppKit calls `openURLs` when the delegate answers it (macOS 10.13 and later).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: `cargo clippy --target aarch64-apple-darwin` clean (the same code builds for Intel). The proof is CI: the macOS arm64 and Intel start steps run the real startup path. The open-files event itself needs a Mac (#624). The queue's test (`issue624_files_the_system_hands_over_are_opened`) is kept.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-src/finder.rs:42 (called from src/main.rs:656) installs its own NSApplication delegate. The pinned winit fork (60d49bec) sets its own delegate in `EventLoop::new` (event_loop.rs:247), and `ApplicationDelegate::get` panics when the delegate is not winit's (app_state.rs:239). CI run 51509074025, macOS arm64 start step: "tried to get a delegate that was not the one Winit has registered", a panic in a function that cannot unwind, Abort trap 6 (exit 134). Every launch, normal ones too; the DMG built in that job is affected. 1.0.2 was not released because CI failed; v1.0.1 is still the latest release. Windows and Linux are unaffected. Found by validator C.
-
-**Fix:** Keep winit's delegate. After the event loop is built, add `application:openURLs:` (and `application:openFiles:`) to winit's delegate class with `class_addMethod` (objc2 runtime), pushing the paths into the existing `system_opened` queue, then set the same delegate again with `setDelegate:` so AppKit re-reads what it responds to. Alternative that avoids touching winit's class: register an `NSAppleEventManager` handler for `kAEOpenDocuments` ('aevt'/'odoc') from an `NSApplicationWillFinishLaunchingNotification` observer. Remove the separate event loop at launch if it is only there for the replaced delegate. **Check:** the CI start steps on macOS arm64 AND macOS Intel must pass (they run the real startup path); keep issue624's queue test. If neither approach can be shown working on CI, take `finder::install()` out so macOS starts again, and leave #624 open.
-
-### - [x] 864. `issue859_a_track_eq_flick_is_one_undo_step` fails on Linux CI: the drag does not move the gain (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the Track EQ's gain bar says what it is to accessibility (a slider named "EQ Gain", src/equi.rs), and the test finds it by that name (`find_slider`), not by a guess at a tall narrow shape (which found something else on Linux). Test: `issue859_a_track_eq_flick_is_one_undo_step`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the name taken away the test fails (no slider found); on Windows it passes. The Linux CI tests job is the proof.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-CI run 51509074025, Linux `tests` job: tests_review.rs:11636 panicked "(the drag moved the gain: 0 -> 0)"; 1134 passed, 1 failed. On Windows it passes. Probably the Track EQ window or its slider sits at a different place on Linux (fonts, screen size or window placement), so the test's pointer misses the slider. Found in CI by the review session.
-
-**Fix:** Find the slider's rect from the drawn frame (the widget's response rect, or an id lookup as other tests do) instead of fixed coordinates, and give the test a fixed screen size and font setup; assert first that the press lands on the slider. **Check:** green on the Linux CI tests job, and still failing on Windows when `session_hist_catch_up(false)` is put back.
-
-### - [x] 866. The #748 test does not notice if the sweep stops calling `forget_earlier_runs_config` (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the sweep's two steps are `prefs::sweep_old_test_folders_in(base, me)`, which the once-per-run sweep calls; #748's test runs it, not the helper alone. Test: `issue748_an_earlier_runs_settings_folder_with_this_id_is_emptied`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the call to `forget_earlier_runs_config` taken out of the sweep the test fails.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-tests_review.rs:2240 calls the helper directly, so removing the call from the sweep (prefs.rs:645) still passes. Found by validator B.
-
-**Fix:** Test through the sweep: plant a leftover config folder under a test pid, run `sweep_old_test_folders_in(base, me)` (or the function the sweep really uses), assert it is emptied. **Check:** fails with the call removed.
-
-### - [x] 867. Two more save tests fail with a leftover folder from a reused process id (like #338) (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: `test_dir` empties its folder the first time a run asks for it (later calls in the run keep what the run put there), so every test folder named by a reused process id starts empty, the two save tests among them (src/tests_app.rs). Test: `issue867_a_test_folder_starts_empty_in_each_run`.
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the emptying taken out the test fails.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
-- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-Proven with planted leftovers on the fixed binary: the test at tests_app.rs:9001 fails at :9013, the one at :9066 fails at :9084. Both still use `test_dir`, which keeps an earlier run's files when Windows reuses the pid. Found by validator B.
-
-**Fix:** Switch both to `fresh_test_dir` (or make `test_dir` empty its folder the first time each process uses it, which covers every test at once). **Check:** with a planted leftover both pass; with the old helper both fail.
-
 ### - [x] 868. The rare failures #747, #748 and #763 are still unexplained after 1.0.2 (Low)
 
 - **Status:** Fixed in part
@@ -345,31 +215,51 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 ### - [x] 869. Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #876
 - **Fixed:** 1.0.3: (1) parks are counted by the pool (`LivePool::parks`, in the closure the worker loop hands to `Rest::park`), not by a process-wide counter. (2) the #339 test puts the MIDI lights out first (`midi::reset_lights`) and checks the change its own send made. (3) `python_runs` asks for Python 3.6 or newer (`python_at_least`). Tests: `issue858_an_idle_worker_parks_through_rest_park`, `issue339_send_test_note_plays_middle_c_on_midi_out`, `issue869_only_a_new_enough_python_counts`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: (3) fails with the version check back to `--version`; (1) fails with the pool's count taken out of the park closure; (2) is a robustness change (with the reset undone the test still passes alone).
 - **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Note:** 2026-12-24, validation (the review session, not the fixer) at `653a1d1a`: (1) removing the pool's `fetch_add` fails the #858 test, but a worker that runs the counted closure without `Rest::park` now passes (in 1.0.2 the counter sat inside `Rest::park`); (2) removing `note_out()` (midi.rs:233) fails the #339 test, the reset by read; (3) `--version` back fails issue869 at :1238
+- **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #876
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 (1) tests_review.rs:12197: the `PARKS` counter is shared by the whole process, so a pool left alive by an earlier test can make the park test pass. (2) The #339 test checks `midi::lights()`, also process-wide. (3) item168: where `python` is Python 2, `--version` succeeds and the generator then fails, so the test fails instead of skipping. Found by validators B and C.
 
 **Fix:** (1) Count parks per pool (a counter in the pool's shared state, read by the test). (2) Reset the lights at the start of the test and check the change caused by this test's own send (or give the stand-in output its own counter). (3) `python_runs` checks for Python 3.6 or newer (`-c "import sys; sys.exit(sys.version_info < (3,6))"`). **Check:** each fails on its mutation.
 
-## Build and release (0)
+### - [ ] 876. Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics (Low)
 
-## CI (1: 1 Low)
-
-### - [x] 865. The Linux CI start step needs libxkbcommon-x11-0 (Low)
-
-- **Status:** Fixed
-- **Fixed:** 1.0.3: the Linux start step installs libxkbcommon-x11-0 and every other Debian package the app's own check names for an X11 window (libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libegl1). Test: `issue865_the_linux_start_step_installs_what_the_app_checks` (reads the check's table in src/main.rs and the step in build.yml).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with libxkbcommon-x11-0 taken out of the step the test fails. The CI start step itself is the proof.
-- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
-.github/workflows/build.yml:102: the new xvfb start step (#332) exited 1 with "system libraries are missing (the keyboard) ... libxkbcommon-x11-0". Found by validator C.
+(1) 1.0.3 moved the PARKS counter into the pool (session.rs:3646, :3997), so a worker that parks without `Rest::park` passes the #858 test (shown by mutation). (2) tests_review.rs:5114 (after Remove Effect) got no diagnostic message, unlike :5094. Found by validator B.
 
-**Fix:** Add `libxkbcommon-x11-0` to that step's `apt-get install` (and anything else the app's own check names). **Check:** the Linux start step passes on CI and uploads a screenshot.
+**Fix:** (1) Count inside `Rest::park` but per pool: give `Rest` a `#[cfg(test)]` `Arc<AtomicUsize>` cloned from the pool when the worker starts, increment it at the top of `Rest::park`. (2) Give :5114 the same message as :5094. **Check:** (1) fails with `fetch_add` removed and with a worker bypassing `Rest::park`.
+
+### - [ ] 877. The #875 and #624 tests pass for the wrong reason (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+(1) The #875 test builds the app with `Some(shot)`, and the reopen branch needs no screenshot (app.rs:1534): moving the queue's extend after `no_files` brings the bug back and the test passes. (2) issue624's test goes through `Harness::new` -> `App::new` (tests_app.rs:130), which now empties the queue first, so deleting the frame's drain at layout.rs:580 still passes. Found by validator C (both verified by mutation).
+
+**Fix:** (1) Pull out `start_files(files) -> (files, no_files)` and test that a queued path with empty argv gives `no_files == false`, plus a Harness check (no screenshot) that only that file opens with the reopen setting on. (2) Build the Harness, run a frame, then call `system_opened`, then `wait_for` the file. **Check:** each fails on its mutation.
+
+### - [ ] 878. macOS: Finder's open-files method may never be called; a terminal start may open a file twice (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+src/finder.rs: after `class_addMethod` the same delegate is set again; AppKit may cache what a delegate responds to when it is set, so re-setting the same object may change nothing and `application:openURLs:` is never called. CI never sends an open-documents event, so nothing proves it. Also AppKit may turn a command-line path into an open event, so `audiocraft song.wav` could open the file twice through app.rs:1522 (unverified). Found by validator C.
+
+**Fix:** `setDelegate(None)` then `setDelegate(Some(&delegate))` (winit's `EventLoop` keeps a strong reference). Add a CI step on both macOS runners: build the .app bundle, `open -a <bundle> file.wav` with a test-only env var that makes AudioCraft write the paths it received to a file and quit, then check that file. Dedupe `files` by path in `App::new`. **Check:** the CI step passes on macOS arm64 and Intel.
+
+## Build and release (0)
+
+## CI (0)
 
 ## Code quality (0)
 

@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUES(31).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUES(23).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-24: 861 fixed**: 833 numbered issues (32 High, 317 Medium, 484 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-24: 873 fixed**: 845 numbered issues (33 High, 320 Medium, 492 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 12 | 54 | 53 | 119 |
+| Audio engine | 12 | 54 | 56 | 122 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
-| Effects and plug-ins | 6 | 38 | 52 | 96 |
-| Interface | 1 | 61 | 86 | 148 |
-| Tests and startup | 0 | 11 | 81 | 92 |
+| Effects and plug-ins | 6 | 40 | 53 | 99 |
+| Interface | 1 | 61 | 87 | 149 |
+| Tests and startup | 1 | 12 | 83 | 96 |
 | Build and release | 0 | 12 | 20 | 32 |
-| CI | 1 | 3 | 6 | 10 |
+| CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **32** | **317** | **484** | **833** |
+| **All numbered** | **33** | **320** | **492** | **845** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (119: 12 High, 54 Medium, 53 Low)
+## Audio engine (122: 12 High, 54 Medium, 56 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -750,6 +750,24 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
 - **Fixed:** 1.0.2: a request rtkit refused (a call given up after its 500 ms timeout too) checks `Steps::is_realtime` (`sched_getscheduler(0)` in a real-time class, the reset-on-fork bit ignored); a thread that is real-time all the same takes the put-back path, with `StillRealtime` (tracked, resting) when that is refused. `make_realtime`'s doc says it returns the grant when the put-back is refused (src/rtkit.rs). Test: `issue861_a_timed_out_request_that_was_granted_is_put_back`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: without the `is_realtime` check (rtkit.rs:116) the test fails at :442 (NotGranted vs StillRealtime); without the `granted &&` guard (rtkit.rs:123) it fails at :439. Linux syscall wiring by read. A grant landing after the check is still missed: #871
+
+### 871. Linux: an rtkit grant that lands after the `is_realtime` check is still never put back (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: rtkit's answer tells a timeout from a refusal (`Answer::TimedOut`: zbus's I/O error that timed out); a timed-out request whose thread is not real-time (yet) ends `Outcome::Pending`: the thread stays registered (the handler puts it back if it turns real-time and overruns) and rests (src/rtkit.rs). Test: `issue871_a_timed_out_request_keeps_the_thread_registered`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: rtkit.rs:130 set to `return Outcome::NotGranted` fails "kept registered"; Linux wiring by read (zbus 5.19 reports a method timeout as `InputOutput` with kind `TimedOut`, mapped to Pending, kept registered and resting, session.rs:4042)
+
+### 873. The MIDI Out thread wakes every 20 ms for its whole life, and its Drop can freeze the interface (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the MIDI Out thread blocks on its channel (no wake-up every 20 ms); its drop sets the closing flag, wakes the thread with one message and waits for its "done" for half a second at most, then lets it end on its own (src/midi.rs). Test: `issue873_a_hung_midi_output_lets_go_in_time` (a stand-in whose send hangs 3 s: the drop returns within a second); #345's tests pass.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: `ended.recv()` without a limit (midi.rs:249) makes the drop take 99 s and the test fail; removing the wake `try_send` (:247) fails issue345's and issue872's tests; the thread blocks on `rx.recv()` (read)
+
+### 874. #860 is still open on native Wayland: a hidden window there never reports itself hidden (Low)
+
+- **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
+- **Fixed:** 1.0.3: `App::logic` catches up unless the window is known to be shown (`visible() != Some(true)`), so native Wayland, where a hidden window never says so, is covered (src/layout.rs). Test: `issue860_a_hidden_window_still_catches_up_the_owed_flush` (now also with minimized and occluded unknown).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: layout.rs:232 back to `== Some(false)` fails "case 1: ... sync owed true, flush owed true" with minimized and occluded unknown
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
@@ -2661,7 +2679,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Fixed:** 0.38.3: the rest is #826 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: after the move to `imports::prepare` the same mutation in `start_gated` (imports.rs:~132) fails `issue818_…` (2 stamps against 0) while the relink test passes: each site has its own test
 
-## Effects and plug-ins (96: 6 High, 38 Medium, 52 Low)
+## Effects and plug-ins (99: 6 High, 40 Medium, 53 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -3255,7 +3273,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Fixed:** 0.38.3: the rest is #827 (with #817) (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: proven through #817 and #827
 
-## Interface (148: 1 High, 61 Medium, 86 Low)
+### 859. A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) (Medium)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Fixed:** 1.0.3: the rest is #863 (the session's racks) and #864 (the Track EQ test on Linux).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: file rack: the shared `pointer` back to `any_down()` (layout.rs:482) fails "one step for the drag" (3 vs 2); Track EQ: `session_hist_catch_up(false)` (layout.rs:488) fails 3 vs 1
+
+### 863. #859 is still open for Track, Master and Clip racks: a quick slider drag there is still two Undo steps (Medium)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the session's catch-up counts the release frame as the pointer still down too (`any_down() || any_released()`, src/layout.rs; one `pointer` now serves the rack's and the session's catch-up). Test: `issue863_a_session_rack_slider_flick_is_one_undo_step` (a track's, the Master's and a clip's Rack Effect window: the Mix flicked and let go in the move's frame is one step, one Undo back, Redo forward).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: layout.rs:483 back to `any_down() || typing` fails "track: one step for the drag" (3 vs 2); the master-only and clip-only cases each fail the same way
+
+### 870. #363: the caret check is untested and asks about the foreground thread (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the caret check asks about this thread (`GetGUIThreadInfo(GetCurrentThreadId())`), and `focus_takes_text` is reached by a test with a real window and caret (src/plugdock.rs). Test: `issue870_a_window_with_a_text_caret_takes_space` (a popup that never becomes the foreground: without a caret no, with a blinking caret yes, the caret gone no).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: `GetGUIThreadInfo(0)` put back (plugdock.rs:1164) or `caret ||` taken out (:1632) each fails the caret test at tests_review.rs:12602
+
+## Interface (149: 1 High, 61 Medium, 87 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4163,7 +4199,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Fixed:** 1.0.2: a dropped `MidiOut` closes its port before it returns: its thread sees a closing flag (also while a note's end holds a sender), sends the closing All Notes Off and lets go of the port, and the drop joins it; `open_midi` opens the output again only when its choice changed (a new MIDI In choice or a rescan keeps it) (src/midi.rs, src/extras.rs). The port's connection is now a sink handed to the thread (`MidiOut::with_sink`), which the tests give a stand-in. Tests: `issue345_a_dropped_midi_output_closes_its_port_first` (a note's end pending: the port let go and the closing message sent when the drop returns), `issue345_only_a_changed_midi_out_choice_reopens_the_output`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: dropping the port without the join (midi.rs:236) fails both tests; never setting the closing flag (midi.rs:234) hangs the test (killed at 120 s); `keep_out` forced false (extras.rs:1482) fails "kept open". Side effects filed as #872 and #873
 
-## Tests and startup (92: 11 Medium, 81 Low)
+### 872. Rescan MIDI Devices no longer reopens an output that is already open (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: Rescan MIDI Devices drops the output before `open_midi` (its drop closes the port first, so #345 stays), so the output is opened again (src/extras.rs). Test: `issue872_rescan_reopens_the_midi_output`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: commenting out extras.rs:523 fails "the open output was closed to be opened again"; the reopen follows from `open_midi` with `keep_out == false` (read). A port still held after a hung send: #879
+
+## Tests and startup (96: 1 High, 12 Medium, 83 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4724,6 +4766,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Fixed:** 1.0.2: likely cause found by reading: `edited_take` used `test_dir`, which keeps what is in the folder, and the folder's name ends in the process id, which Windows reuses: a folder left by an earlier run (killed, or failed before cleaning up) with the same id could hold `s.acsession` already, and "the session was not written" then fails though the save wrote nothing. `edited_take` and the four sesx tests that check a file is absent now start from an emptied folder (`fresh_test_dir`) (src/tests_app.rs). Test: `issue338_a_save_tests_folder_starts_empty`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `b2499dea`: with `edited_take` back on `test_dir` (tests_app.rs:28) the test fails at :9348; with `s.acsession` planted under the reused pid the old test fails at :9372 with the issue's exact message and passes with the fix. Two more save tests have the same weakness: #867
 
+### 862. macOS: every start aborts since 1.0.2 (the Finder open-files handler replaces winit's app delegate) (High)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: winit's delegate stays the application's delegate. `finder::install` adds `application:openURLs:` to the class of the delegate winit set (`class_addMethod`, objc2's runtime; a class that already answers it keeps its own), after the event loop is made and before it runs, and sets that same delegate again so AppKit reads what it answers; the method hands the paths to the existing queue (`instance::system_opened`) and never panics (src/finder.rs). The event loop of AudioCraft's own on macOS stays: the method must be there before the launch hands its files over. `application:openFiles:` is not added: AppKit calls `openURLs` when the delegate answers it (macOS 10.13 and later).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: CI Build run 51534342546 passed in full: the start steps on macOS arm64 (screenshot 116,506 B) and macOS Intel (176,779 B) start the real app through the startup path. By read of winit 60d49bec: winit's delegate is set in `EventLoop::new` and kept; `install` only adds `application:openURLs:` with `class_addMethod`, so `ApplicationDelegate::get`'s kind check passes and nothing can panic at start. Whether AppKit calls the added method is left to #878
+
+### 864. `issue859_a_track_eq_flick_is_one_undo_step` fails on Linux CI: the drag does not move the gain (Medium)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the Track EQ's gain bar says what it is to accessibility (a slider named "EQ Gain", src/equi.rs), and the test finds it by that name (`find_slider`), not by a guess at a tall narrow shape (which found something else on Linux). Test: `issue859_a_track_eq_flick_is_one_undo_step`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: removing `widget_info` (equi.rs:484) panics "(the Track EQ gain bar)"; the Linux CI tests job of run 51534342546 ran the test ok (1143 passed, 0 failed)
+
+### 866. The #748 test does not notice if the sweep stops calling `forget_earlier_runs_config` (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the sweep's two steps are `prefs::sweep_old_test_folders_in(base, me)`, which the once-per-run sweep calls; #748's test runs it, not the helper alone. Test: `issue748_an_earlier_runs_settings_folder_with_this_id_is_emptied`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: commenting out `forget_earlier_runs_config` in `sweep_old_test_folders_in` (prefs.rs:649) fails the #748 test at tests_review.rs:2264
+
+### 867. Two more save tests fail with a leftover folder from a reused process id (like #338) (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: `test_dir` empties its folder the first time a run asks for it (later calls in the run keep what the run put there), so every test folder named by a reused process id starts empty, the two save tests among them (src/tests_app.rs). Test: `issue867_a_test_folder_starts_empty_in_each_run`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: leftovers planted under the suspended test exe's pid: both save tests pass on the fixed binary; with the emptying in `test_dir` taken out (tests_app.rs:68) both fail (:8855, :8926) and so does issue867 (:9191)
+
 ## Build and release (32: 12 Medium, 20 Low)
 
 ### 160. Uninstall probably leaves the AudioCraft folder (cmd quoting; to confirm) (Medium)
@@ -4921,7 +4987,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 7, tests, build and startup (pre-existing))
 - **Fixed:** 0.36.62: every packaging script writes its package under `target/dist/` (the only folder that may hold build output): build-windows-installer.py (`target/dist/windows`), build-linux-cross.py (`target/dist/linux`), build-linux.sh, build-appimage.sh and build-macos.sh; the CI uploads, README's tables and build-files.txt follow.
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: read check: every packaging script writes under `target/dist`; CI's upload paths and the README follow; no other `dist/` path is left (the scripts were not run)
-## CI (10: 1 High, 3 Medium, 6 Low)
+## CI (11: 1 High, 3 Medium, 7 Low)
 
 ### 159. Published release downloads are replaced by builds of later code (High)
 
@@ -4984,6 +5050,13 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(31).md](ISSUE
 - **Found:** 2026-12-09, commit `38fae3df` (medium `/code-review` of part 7's non-test code, second pass)
 - **Fixed:** 0.36.62: a `tests-windows` job (windows-latest) runs `cargo test --offline --locked -- --test-threads=1`, and the release now needs it besides the Linux tests (.github/workflows/build.yml).
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `1c9eeaaa`: CI: `build.yml` has a `tests-windows` job that the release needs; in run 50831819009 at `1c9eeaaa` it passed (1020 passed, 0 failed)
+
+### 865. The Linux CI start step needs libxkbcommon-x11-0 (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.3: the Linux start step installs libxkbcommon-x11-0 and every other Debian package the app's own check names for an X11 window (libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libegl1). Test: `issue865_the_linux_start_step_installs_what_the_app_checks` (reads the check's table in src/main.rs and the step in build.yml).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: removing `libxkbcommon-x11-0` (or `libxkbcommon0`) from build.yml:102 fails the test at tests_review.rs:12566; the Linux xvfb start step passed on CI (screenshot 165,071 B)
+
 ## Code quality (21: 21 Low)
 
 ### 12. Clippy findings (Low)
