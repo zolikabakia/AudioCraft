@@ -579,7 +579,7 @@ License 1.1); egui's Ubuntu-Light, Hack, Noto Emoji and emoji-icon-font follow t
 
 `vendor/craft-audio-dsp` is a modified copy of craft-audio-dsp (its FFT made public, see
 `vendor/craft-audio-dsp/VENDORED.md`); the built-in effects listed as craft-libs come from it.
-It stays a copy until craft-libs makes its FFT public (craft-libs task 5).
+It stays a copy while craft-libs keeps its FFT private; the plan for what moves next and what stays is the task list in `docs/CRAFT-LIBS.md`.
 `craft-audio-dsp` carries its own NOTICE:
 
 > craft-audio-dsp

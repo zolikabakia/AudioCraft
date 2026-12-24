@@ -334,7 +334,7 @@ commit's files, no `.git`); the old copy was first checked to be `d3625865` unch
   modified copy in `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels
   (`craft-ui`, `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
   `craft-window`).
-- **Left (2026-12-13, 0.35.0):** the overlap between the Effects menu and the craft effects
+- **Left:** the plan is tasks 7-14 below (2026-12-24); what can't move is under "Taken off this list". Earlier, **(2026-12-13, 0.35.0):** the overlap between the Effects menu and the craft effects
   ("Redundant code that remains"); `vendor/craft-audio-dsp` is a modified copy rather than the
   crate in `vendor/craft-libs` (its FFT is not public there); the egui windows listed under
   task 2. The peaks, the AIFF writer, the windows of task 2 and the 19 old effects are done.
@@ -409,12 +409,12 @@ and why); the look may become craft-libs'.
     80 ms for 20 min, against about 185 ms in one part); an opened file gets one whole overview,
     off the window's thread, which is the one the cache saves. craft's in-memory `peaks::Peaks`
     (exact min/max, f64 squares) is not used: it can't be saved, and holds 5 times the memory.
-  - **2026-12-22, not offered yet (#667):** at `2c4ea92c` craft-audio's `peak_file` still keeps
+  - **2026-12-24, taken off this list (#667):** craft-audio's `peak_file.rs` has had no commit since `2c4ea92c` (checked at `5e1c6624`), so a min/max-only overview can't come from craft-libs; the overview stays as it is. Earlier note, **2026-12-22, not offered yet:** at `2c4ea92c` craft-audio's `peak_file` still keeps
     min, max and mean square in every bucket, with no min/max-only option (`peak_file.rs` is
     unchanged since `d3625865`), so the overview's unused third still can't be dropped through it.
     Checked by screenshot (Waveform and Multitrack with `--demo`); the tests check exact ranges,
     ranges across parts, a damaged or foreign cache file refused, and the old files pruned.
-- [~] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
+- [x] **4. The 19 old effects in `vendor/soundcraft-dsp`** onto craft-libs' effects and
   `craft-audio-dsp`; remove the overlap in the Effects menu.
   - **2026-12-13, first half done (0.35.0).** The 19 SoundCraft effects that open as craft
     effects (`craftfx::migrate`, list `craftfx::OLD_IDS`) are gone from `vendor/soundcraft-dsp`:
@@ -429,12 +429,6 @@ and why); the look may become craft-libs'.
     `fx3.rs`) overlap the craft effects in the plug-in lists. Replacing them with the craft ones
     changes how every saved Effects-menu setting sounds, which this list says must not happen
     without a reason; it waits for the person's choice.
-- [ ] **5. Use `vendor/craft-libs/crates/audio-dsp` itself**, not the modified copy in
-  `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
-  - **2026-12-22: still blocked** at `2c4ea92c`: `crates/audio-dsp/src/fft.rs` and the crate's
-    `lib.rs` (`pub(crate) mod fft`) are unchanged since `d3625865`, and no other public FFT came.
-  - **2026-12-13: blocked.** At the pinned commit `d3625865` craft-audio-dsp's `fft` is still
-    `pub(crate)`, and the only public FFT in craft-libs is the Opus decoder's own; the copy stays.
 - [x] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a
   minimal wrapper, listed here.
   - **2026-12-13, done (0.35.0).** `audio::aiff_bytes` quantizes and dithers as the WAV writer
@@ -443,5 +437,61 @@ and why); the look may become craft-libs'.
     4 GB check (craft's header caps the sizes instead of refusing). The sound is the same (the
     codec tests compare every stored sample at 8, 16 and 24 bits, with and without dither); new is
     the pad byte an odd-length file needs, which AudioCraft's writer left out.
-- **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
-  `vendor/soundcraft-vst3-host`).
+- [ ] **7. Update the craft-libs pin to the newest main** (`5e1c6624`, 2026-12-24; first, the
+  moves below need its widgets). The egui and winit forks stay. Breaking changes named upstream
+  (`HeldDown.viewport`, a new `Shape` field) are not used here; theme roles are only added.
+  craft-i18n moves from chrono to jiff, so `vendor/crates` is vendored again once (online) and the
+  licence list grows. Check: menu labels with " & " (an `&` before a space now shows as written),
+  the six screenshots, every sound test and `--stress`.
+- [ ] **8. Refresh `vendor/craft-audio-dsp`** from the new pin, keeping only its `pub mod fft`
+  patch (the copy is still `1f5cb949` from 2026-11-25; that patch is its only change). The sound of
+  the effects already used changes only by an overflow guard for non-finite results (tests show
+  it). It also brings seven new craft effects (Noise Suppression, Voice Pitch, Voice Formant, Ring
+  Mod, Tremolo, Vibrato, Bitcrusher) for the plug-in lists. Why a copy and not the crate: the FFT
+  is still `pub(crate)` upstream (see "Taken off this list").
+- [ ] **9. Native file dialogs onto `craft-dialogs`** (about 35 blocking `rfd` calls made inside
+  the frame). A blocking dialog can abort the app on macOS when an event arrives, which is what
+  that crate prevents. AudioCraft's own `rfd` dependency goes (craft-dialogs brings its own).
+- [ ] **10. The rest of the egui windows onto craft-ui** (the end of task 2), smallest first:
+  the AI assistant's Allow window (`Prompt`); the export/mixdown progress (`Prompt` with a progress
+  bar, Cancel only where cancelling works, as `JobProgress` is built inside); the session
+  compatibility popup's carrier and the History panel (`Dialog`, `HistoryPanel`); About
+  (`AboutDialog`); Save Changes (`UnsavedChangesDialog`: Save All and Don't Save Any become one
+  "Apply to All" box, Ctrl+D is Don't Save, and Alt+click Save As has no place: say so in the
+  CHANGELOG); the Command Palette (`CommandPalette` with `HelpEntry`/`SearchIndex`, the picked
+  command run through `App::exec`); the dialogs' carrier in `dialogs.rs` (`Dialog`; prove the
+  Escape/Enter rules #451 and #616 again); the chrome of the floating panel windows in `dock.rs`
+  (`FloatingGroup`; AudioCraft's workspace model and files stay).
+- [ ] **11. Preferences storage onto `craft-settings`** (`config.toml` with a backup, owner-only;
+  `import_legacy` reads the old `preferences.json` once, so settings carry over and no MAJOR bump
+  is needed).
+- [ ] **12. Time display onto `craft-time`** (SMPTE, with correct drop-frame).
+- [ ] **13. Meters, then knobs, then the Mixer view onto craft-audio's `ui` widgets** (needs task
+  7). The sound stays; the look and the fader feel become craft's, so retake the README's Mixer
+  screenshots.
+- [ ] **14. Optional, later:** the Preferences layout onto craft-ui's `PreferencesWindow`, and MIDI
+  message parsing onto `craft-midi`'s decoder.
+- **Waits for the person:** the Effects menu's own effects (`dsp.rs`, `fx2.rs`, `fx3.rs`) onto
+  the craft effects, and the Ring Modulator and Bit Crusher onto craft's new `ring_mod` and
+  `bitcrusher` (after task 8). Each changes how saved settings sound; a comparison table comes
+  first, then the person decides.
+
+### Taken off this list (2026-12-24: no reasonable way onto craft-libs; checked at `5e1c6624`)
+
+- **Using `crates/audio-dsp` itself (old task 5):** its `fft` is still `pub(crate)` and no other
+  public FFT exists; the copy stays and is refreshed instead (task 8).
+- **A min/max-only peak overview (#667):** craft-audio's `peak_file` offers none and has not
+  changed since `2c4ea92c`.
+- **The rest of `vendor/soundcraft-dsp`:** Channel Strip, Auto Pan, Rectifier, Subharmonic, Time
+  Shift, DC Offset Removal and the three instruments have no craft equivalent (craft-sf2 only reads
+  `.sf2` files; there is no synth or sampler). They stay.
+- **MIDI device input and output:** craft-midi has no ports or device list.
+- **The MCP server:** craft-mcp goes only up to protocol 2025-06-18 and craft-mcp-server speaks
+  only stdio; AudioCraft serves HTTP with 2025-11-25.
+- **Automation lanes:** craft-automation is app remote control, not automation lanes.
+- **The Multitrack timeline:** craft-timeline would mean rewriting the Multitrack editor, and the
+  crate is still changing fast.
+- **Full craft docking and its workspace dialogs:** they would replace the saved workspace files
+  (only the floating windows' chrome moves, task 10).
+- **CLAP and VST3 hosting** (`vendor/soundcraft-clap-host`, `vendor/soundcraft-vst3-host`):
+  craft-libs has no plug-in host.
