@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-24: 21 open issues** (0 High, 1 Medium, 20 Low; 16 open, 2 fixed in part, 3 fixed and not verified yet).
+**On 2026-12-24: 23 open issues** (0 High, 2 Medium, 21 Low; 20 open, 3 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,11 +11,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 855 | Audio engine | Low | Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause | Fixed | 2026-12-23 | 2026-12-24 |
-| 856 | Audio engine | Low | The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change | Fixed | 2026-12-23 | 2026-12-24 |
+| 860 | Audio engine | Low | A seek during a stall after a session change stays silent and frozen for as long as the window is minimized or covered | Open | 2026-12-24 |  |
+| 861 | Audio engine | Low | Linux: an rtkit D-Bus timeout counts as a refusal, but the thread may have been made real-time anyway and then never rests | Open | 2026-12-24 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
+| 859 | Effects and plug-ins | Medium | A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) | Open | 2026-12-24 |  |
 | 345 | Interface | Low | Rescan MIDI Devices or a new MIDI In choice can leave MIDI Out "could not be opened" | Open | 2026-12-08 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 338 | Tests and startup | Low | `a_source_that_cannot_be_put_in_place_fails_the_save` failed once in a parallel run | Open | 2026-12-08 |  |
@@ -23,7 +24,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
-| 857 | Tests and startup | Low | Untested guards from 0.38.7, and item168 needs Python | Fixed | 2026-12-23 | 2026-12-24 |
+| 857 | Tests and startup | Low | Untested guards from 0.38.7, and item168 needs Python | Fixed in part | 2026-12-23 | 2026-12-24 |
+| 858 | Tests and startup | Low | #857's test holes: item168 mistakes a broken generator for no Python, and three guards pass when undone | Open | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -44,29 +46,25 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-### - [x] 855. Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause (Low)
+### - [ ] 860. A seek during a stall after a session change stays silent and frozen for as long as the window is minimized or covered (Low)
 
-- **Status:** Fixed
-- **Fixed:** 1.0.1: one request for real-time priority is `rtkit::request` over a `Steps` trait (rtkit and the scheduler on Linux, `Desktop`; a stand-in in the tests), built in the tests on every system. (2) `DEMOTED_AT` is read before `may_ask` and the limit, so a SIGXCPU from then on voids the grant. (1) When a grant doesn't stand and putting the thread back is refused, `DEMOTION_REFUSED` is set and the limit is set again (`limit_rttime`). Different from the plan: `make_realtime` still returns the grant in that case (`Outcome::StillRealtime`): the thread is real-time whatever is returned, and returning None would drop it from the handler's list and stop its rests, making the SIGKILL more likely (src/rtkit.rs). Tests: `issue855_a_refused_put_back_stops_the_asking_and_sets_the_limit_again` (a plain grant stands, a refusal starts the pause, a voided grant is put back, a refused put-back sets the flag and the limit again) and `issue855_a_sigxcpu_before_asking_voids_the_grant` (a SIGXCPU during the checks).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: with the flag and the second limit taken out, the first test fails; with `DEMOTED_AT` read after the checks, the second fails; with the fix both pass. Linux: `cargo clippy --all-targets --target x86_64-unknown-linux-gnu` clean (it builds the `Desktop` steps). rtkit on a real desktop still needs #332.
-- **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
-- **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
-(1) src/rtkit.rs:139-144: when `grant_stands` fails and `demote(0)` is then refused, `make_realtime` returns `Some(granted)` without setting `DEMOTION_REFUSED`; the soft limit stays where SIGXCPU raised it (1.1 s against 200 ms), so that worker gets SIGKILL at the hard limit and other workers keep asking. Only a fallback since #850's policy fix. (2) rtkit.rs:121-133: `DEMOTED_AT` is read after `may_ask` and `limit_rttime`; a SIGXCPU in between lets a grant stand inside the 30 s pause (not fatal: the limit is restored). Found by the final review and validator A.
+src/layout.rs:224 (`impl eframe::App for App` has no `logic`), :389 (`sync_engine` runs only in `ui`), src/engine.rs:1258 (the waker skips this case on purpose since #856). In the pinned eframe fork a minimized or occluded root window gets no `ui` pass; eframe calls only `App::logic` (at most every 100 ms after `request_repaint`), and AudioCraft keeps the default empty `logic`. So nothing calls `catch_up_owed` and `render` stays on the `flush_owed` idle branch (engine.rs:516) with `pos` frozen until the window shows again, possibly hours; while recording `rec_wait` keeps growing. Scenario: the session changes and a seek happens during a stall, then the window is minimized or fully covered before the workers finish. Found by validator B.
 
-**Fix:** (1) In that branch store `DEMOTION_REFUSED = true`, call `limit_rttime(rtkit.max_rttime)` again and return None. (2) Read `DEMOTED_AT` before `may_ask`, or check `recent()` again after the grant. Make the branch a pure function under `cfg(test)` and test both cases.
+**Fix:** Add `fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) { if ctx.input(|i| i.viewport().visible() == Some(false)) { self.catch_up_hidden(); } }` with `App::catch_up_hidden()` calling `self.engine.catch_up_owed()` (interface thread, the right one for building chains; the callback sets `wake` on every block and the waker calls `request_repaint`, so `logic` runs about every 100 ms while hidden). Test: owe a sync and a flush, let the workers finish, call `catch_up_hidden` with the window hidden, assert both are cleared and the next render is not gated; it must fail without the call.
 
-### - [x] 856. The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change (Low)
+### - [ ] 861. Linux: an rtkit D-Bus timeout counts as a refusal, but the thread may have been made real-time anyway and then never rests (Low)
 
-- **Status:** Fixed
-- **Fixed:** 1.0.1: `waker_step` makes the owed flush only when no sync of the chains is owed too (`!mix_sync_owed`); the interface's frame makes both, the sync first (src/engine.rs). Test: `issue856_the_waker_leaves_a_flush_with_an_owed_sync_to_the_frame` (a sync owed during a stall, then a seek; the workers finish; the waker's step leaves the flush owed and playback silent at the new place; `catch_up_owed` then makes both).
-- **Note:** 2026-12-24: the fixer's own check, not a validation: without the check the test fails (the waker flushed: not owed any more); with it it passes.
-- **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
-- **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
-src/engine.rs `waker_step` / `catch_up_flush` (0.38.7, #852): the waker makes only the owed flush, while `catch_up_owed` syncs the chains first. Scenario: during a stall the session changes (`mix_sync_owed`), a seek sets `flush_owed`, the window is minimized or the seek came through MCP: the waker's flush opens the #847 gate and playback goes on through the old chains until the window draws. Before 0.38.7 that state stayed silent. Wrong sound, not memory safety. Found by the final review.
+src/rtkit.rs:216: a 500 ms D-Bus timeout is treated as a refusal, but rtkit may still have made the thread real-time after zbus gave up. That thread is then real-time, missing from the handler's list (`WORKERS`) and never rests, so a long render can reach the hard limit (SIGKILL). Older than 1.0.1. Also rtkit.rs:177-179's doc says `make_realtime` returns None when a SIGXCPU came during the request; it now returns Some when the put-back is refused (`Outcome::StillRealtime`). Found by validator A.
 
-**Fix:** In `waker_step`, skip the flush while `mix_sync_owed` is set (the interface frame does both). Test: owe both, call `waker_step`, assert still silent and the flush still owed; it must fail without the check.
+**Fix:** In `request`'s `Some(false)` branch add a `Steps::is_realtime` check (`sched_getscheduler(0)` has the real-time class): if real-time, take the `demote()` path, with `StillRealtime` (tracked, resting) when that is refused. Test with a `Fake` whose `ask` returns `Some(false)` and whose `is_realtime` returns true: the outcome is a demotion (or StillRealtime), never NotGranted with the thread left real-time. Fix the doc comment at :177-179.
 
 ## Security and network (1: 1 Low)
 
@@ -92,7 +90,7 @@ src/engine.rs `waker_step` / `catch_up_flush` (0.38.7, #852): the waker makes on
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
-## Effects and plug-ins (1: 1 Low)
+## Effects and plug-ins (2: 1 Medium, 1 Low)
 
 ### - [ ] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -103,6 +101,16 @@ src/engine.rs `waker_step` / `catch_up_flush` (0.38.7, #852): the waker makes on
 `src/plugdock.rs:1608` (`is_text_field`, item 131's fix) knows only Win32 Edit/RichEdit/WinForms fields or `DLGC_HASSETSEL`; JUCE plug-ins (many VST3s) draw their text boxes inside one window of their own, so typing a preset name with a space starts or stops playback and the space never arrives.
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
+
+### - [ ] 859. A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+Stress row C1 "Undo and Redo of effect panel changes (a file's rack)" (src/stress.rs:1514-1523) lists Loudness Meter under "Undo did not restore" in 1.0.0 and 1.0.1. Reproduced at 27140790: one drag of Target Loudness from -23 to -12.04 made two "Effects Rack" steps (hist_pos 2 to 4): -11.959 (the last move frame) and -12.041 (written in the release frame), so one Undo gives -11.959 instead of -23. Cause: src/layout.rs:479 sets `pointer = any_down()` and :500 calls `rack_catch_up(pointer || by_keys)` before `rack_windows` draws (:520); on the release frame `any_down()` is already false, so `App::rack_catch_up` (src/app.rs:600-621) cuts a step from the previous value, then the slider writes its release value (`rack_set`, src/rack.rs:1063-1065) and the next frame records a second step. With real input it happens on any quick flick-and-release of any rack slider or number box; only the meter trips the stress run because its window is still settling its width. `session_hist_catch_up(down)` at layout.rs:470 uses the same rule and the Track EQ windows draw after it (:521), so Track EQ drags may split the same way. Found by a helper of the review session.
+
+**Fix:** src/layout.rs:479 becomes `let pointer = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());` (Undo in that frame still works: `App::undo` calls `rack_catch_up(false)` first, app.rs:3138). Do the same for `session_hist_catch_up` at :470 if a Track EQ drag splits too (test it). Make `stress::Window::press` `pub(crate)` and add to tests_review.rs `rack_slider_drag_released_with_a_move_is_one_undo_step`: release with a final move in the same frame, assert one step, one Undo back to -23, and Redo (fails before: hist_pos 3, expected 2; the helper proved it), plus the Track EQ twin. `--stress` C1 must then show no Loudness Meter problem.
 
 ## Interface (1: 1 Low)
 
@@ -115,7 +123,7 @@ src/engine.rs `waker_step` / `catch_up_flush` (0.38.7, #852): the waker makes on
 
 **Fix:** give `MidiOut` a `Drop` that ends its thread and joins it (after the closing messages) before returning, and reopen only the device whose choice changed. **Test:** dropping a `MidiOut` returns only once its thread has ended (a stand-in connection shows it closed).
 
-## Tests and startup (7: 1 Medium, 6 Low)
+## Tests and startup (8: 1 Medium, 7 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -198,15 +206,27 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 ### - [x] 857. Untested guards from 0.38.7, and item168 needs Python (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #858
 - **Fixed:** 1.0.1: (1) `issue857_the_wakers_flush_waits_for_the_workers`: a flush owed with the workers busy stays owed through the waker's step, and is made once they finish. (2) `issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take`: with the drop queue full and `retired` full, `top_up_reserves` makes room for 32 again; the live cache starts with room for 32. (3) the park and its timing are `Rest::park`, which the worker loop calls with its `park_timeout` and the test with a no-op and a 200 µs sleep (`Rest::parked` folded into it). (4) item168 is skipped with a message when no Python runs (`python_or_skip`), never failed; AGENTS.md says the full check needs Python. (5) `retired` keeps room for 32 (`RETIRED_ROOM`, in `live()` and each playing frame), and each growth on the audio thread is counted and said in the console by the interface (src/engine.rs, src/session.rs, src/tests_review.rs, AGENTS.md). Tests: the three above, `issue850_only_a_park_that_slept_counts_as_a_rest` (now through `Rest::park`), `issue857_a_growth_of_retired_is_counted`, `issue857_the_licence_check_is_skipped_without_python`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: each fails on its mutation: the `free` guard taken out of `catch_up_flush`, no `reserve` in `top_up_reserves`, `live()` reserving 8, every park counted as a rest, the growth not counted, `python_or_skip` expecting a Python; with the fix all pass.
 - **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
+- **Note:** 2026-12-24, validation (the review session, not the fixer) at `27140790`: (1) the `free()` guard (engine.rs:353) and (2) the reserves in `top_up_reserves` and `live()` each fail their test; (4) the test really skips with only the Windows Store aliases; (5) the growth count is proven. Holes: `reserve(8)` in `top_up_reserves` still passes; a worker loop that bypasses `Rest::park` passes; with Python present a broken generator is reported as "no Python" and passes; the console line and the count's reset are untested (#858)
+- **Note:** 2026-12-24: came back after a fix: in the next fix run with the plan in #858
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 (1) engine.rs:353: removing the `&& self.cache.free()` guard in `catch_up_flush` passes all 74 `issue8*` tests, yet would bring back #847 through the waker. (2) session.rs:2666: removing `retired.reserve(8)` in `top_up_reserves` is caught by no test. (3) session.rs:3607: a worker-loop call site that counts every park as a rest passes (the test calls `Rest::parked` directly). (4) item168 now runs the real generator and `expect`s a Python: `cargo test` fails on a machine without Python (or with only the Windows Store aliases, exit 9009). (5) The last-resort push in `hold_mix` (session.rs:2628) can still allocate on the audio thread when the drop queue is full and about 8 late blocks pass with no interface frame. Found by validators A and B and the final review.
 
 **Fix:** (1) Owe a flush with the workers held, call `waker_step`, assert still owed; release, call again, assert gone. (2) With the drop queue full and `retired` at capacity, call `top_up_reserves` and assert room for 8 more. (3) Move park-and-measure into a small function the test drives with a no-op and a 200 µs park. (4) Skip item168 with a message when no Python runs, and say in AGENTS.md that the full check needs Python. (5) Reserve 32 instead of 8 in `live()` and `top_up_reserves`, and count each growth for the interface to log. **Check:** each test fails on its mutation.
+
+### - [ ] 858. #857's test holes: item168 mistakes a broken generator for no Python, and three guards pass when undone (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24, validation of the fix run 1.0.1 (the review session) at `27140790`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+(1) tests_review.rs:1209: the "Python runs" check is the generator's own check, so a generator that fails on a correct list (an empty-set parser, a crash) is reported as "skipped: no Python runs here" and the test passes. (2) tests_review.rs:12117: `fill_retired` fills to capacity, so Vec's doubling gives 32 free slots anyway and `reserve(8)` in `top_up_reserves` (session.rs:2697) passes. (3) session.rs:2698-2701: removing the console line, or the count's reset, is caught by no test. (4) session.rs:3640: a worker loop that parks with `park_timeout` and calls `rest.slept(now)` itself, bypassing `Rest::park`, passes every rest test. Found by validator C.
+
+**Fix:** (1) Decide "Python runs" with `py --version`/`python --version` (as the #857 test does); then `assert!(check(py, "listed.lock").status.success(), stderr)` before the `more.lock` check. (2) Fill `retired` to capacity minus 10 before `top_up_reserves`, then assert room >= 32. (3) In `issue857_a_growth_of_retired_is_counted` call `top_up_reserves`, then assert the console lines after `console::added()` contain "made room 1 time(s)" and `retired_grew() == 0`. (4) A `#[cfg(test)] PARKS` counter in `Rest::park` and a test with a one-worker `LivePool` that waits about 50 ms and asserts it grew. **Check:** each fails on its mutation.
 
 ## Build and release (0)
 

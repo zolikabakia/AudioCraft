@@ -1,12 +1,12 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(21).md](ISSUES(21).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUES(23).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-23: 853 fixed**: 825 numbered issues (32 High, 317 Medium, 476 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-24: 855 fixed**: 827 numbered issues (32 High, 317 Medium, 478 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 12 | 54 | 49 | 115 |
+| Audio engine | 12 | 54 | 51 | 117 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
 | Files: open, import, export | 9 | 81 | 82 | 172 |
@@ -18,11 +18,11 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(21).md](ISSUE
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **32** | **317** | **476** | **825** |
+| **All numbered** | **32** | **317** | **478** | **827** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (115: 12 High, 54 Medium, 49 Low)
+## Audio engine (117: 12 High, 54 Medium, 51 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -726,6 +726,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(21).md](ISSUE
 - **Found:** 2026-12-23, validation and review of the fix run 0.38.6 (the review session) at `98fc8ba1`
 - **Fixed:** 0.38.7: `free` never grows `retired`: a mix the dropper's queue can't take goes to `retired` only while it has room, else it stays in `held_mix`, marked spent (`held_spent`), until a later `free`; the interface keeps room for 8 more in `retired` each playing frame (`top_up_reserves`). Different from the plan: a spent mix left in `held_mix` would have stopped the next late block's mix from being held (`hold_mix` adds only when none is held), bringing back #845's use-after-free if the source changed during that stall; so `hold_mix` lets a spent hold give way (into `retired`, the one place left that can grow, only when the queue stayed full and the interface made no room over many late blocks) (src/session.rs). Test: `issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread` (a full queue, 12 late blocks one after another: no allocation on the audio thread; then a new mix's late block is held while its workers are busy; both mixes go once there is room).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `b85ec92e`: removing the room check in `free` (session.rs:2609) fails `issue853` (one allocation, expected 0); disabling the spent hold giving way (:2625) segfaults the test (#845's use-after-free); by read a held mix is freed only when the workers are idle. The last-resort push in `hold_mix` (:2628) can still grow `retired`: memory-safe, judged acceptable (#857)
+
+### 855. Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause (Low)
+
+- **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
+- **Fixed:** 1.0.1: one request for real-time priority is `rtkit::request` over a `Steps` trait (rtkit and the scheduler on Linux, `Desktop`; a stand-in in the tests), built in the tests on every system. (2) `DEMOTED_AT` is read before `may_ask` and the limit, so a SIGXCPU from then on voids the grant. (1) When a grant doesn't stand and putting the thread back is refused, `DEMOTION_REFUSED` is set and the limit is set again (`limit_rttime`). Different from the plan: `make_realtime` still returns the grant in that case (`Outcome::StillRealtime`): the thread is real-time whatever is returned, and returning None would drop it from the handler's list and stop its rests, making the SIGKILL more likely (src/rtkit.rs). Tests: `issue855_a_refused_put_back_stops_the_asking_and_sets_the_limit_again` (a plain grant stands, a refusal starts the pause, a voided grant is put back, a refused put-back sets the flag and the limit again) and `issue855_a_sigxcpu_before_asking_voids_the_grant` (a SIGXCPU during the checks).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `27140790`: five mutations in rtkit.rs `request` each fail a test: no `note_demotion_refused` (l.123), no second `limit()` (l.124), `StillRealtime` turned into `NotGranted` (l.125), and the `DEMOTED_AT` read moved after the checks or between `may_ask` and `limit` (l.103). The builder's change (a refused put-back stays tracked and keeps resting) checked against the kernel: the rests keep the stuck thread's counter far below the soft limit, and setting the limit back protects the other workers. Linux wiring by read
+
+### 856. The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change (Low)
+
+- **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
+- **Fixed:** 1.0.1: `waker_step` makes the owed flush only when no sync of the chains is owed too (`!mix_sync_owed`); the interface's frame makes both, the sync first (src/engine.rs). Test: `issue856_the_waker_leaves_a_flush_with_an_owed_sync_to_the_frame` (a sync owed during a stall, then a seek; the workers finish; the waker's step leaves the flush owed and playback silent at the new place; `catch_up_owed` then makes both).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `27140790`: commenting out `&& !s.mix_sync_owed` in `waker_step` (engine.rs:1261) fails `issue856` (the seek played through the old chains); the fix only reads a bool under the waker's `try_lock`. A window hidden for long stays frozen: #860
 
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
