@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUES(23).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(20).md](ISSUES(20).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2026-12-24: 873 fixed**: 845 numbered issues (33 High, 320 Medium, 492 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2026-12-24: 878 fixed**: 850 numbered issues (33 High, 320 Medium, 497 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 12 | 54 | 56 | 122 |
 | Security and network | 2 | 24 | 43 | 69 |
 | MCP | 1 | 32 | 34 | 67 |
-| Files: open, import, export | 9 | 81 | 82 | 172 |
+| Files: open, import, export | 9 | 81 | 83 | 173 |
 | Effects and plug-ins | 6 | 40 | 53 | 99 |
 | Interface | 1 | 61 | 87 | 149 |
-| Tests and startup | 1 | 12 | 83 | 96 |
+| Tests and startup | 1 | 12 | 87 | 100 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **33** | **320** | **492** | **845** |
+| **All numbered** | **33** | **320** | **497** | **850** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1606,7 +1606,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
-## Files: open, import, export (172: 9 High, 81 Medium, 82 Low)
+## Files: open, import, export (173: 9 High, 81 Medium, 83 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
 
@@ -2678,6 +2678,12 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Found:** 2026-12-22, validation and review of cycle 1 (fix run 0.38.1) (the review session) at `45aea0d7`; the rest of #783
 - **Fixed:** 0.38.3: the rest is #826 (fixed in the same version).
 - **Verified:** 2026-12-23, separate check (the review session, not the fixer) in a copy of main at `37b959c8`: after the move to `imports::prepare` the same mutation in `start_gated` (imports.rs:~132) fails `issue818_…` (2 stamps against 0) while the relink test passes: each site has its own test
+
+### 875. macOS: a start from Finder also opens the last session first (Low)
+
+- **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
+- **Fixed:** 1.0.4: the rest is #877 (`start_files`, tested directly).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: in `start_files` (app.rs:6160-6168) taking `none` before the system queue is added fails issue875's test at tests_review.rs:12521; app.rs:1519/1530 use that value (read)
 
 ## Effects and plug-ins (99: 6 High, 40 Medium, 53 Low)
 
@@ -4205,7 +4211,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Fixed:** 1.0.3: Rescan MIDI Devices drops the output before `open_midi` (its drop closes the port first, so #345 stays), so the output is opened again (src/extras.rs). Test: `issue872_rescan_reopens_the_midi_output`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: commenting out extras.rs:523 fails "the open output was closed to be opened again"; the reopen follows from `open_midi` with `keep_out == false` (read). A port still held after a hung send: #879
 
-## Tests and startup (96: 1 High, 12 Medium, 83 Low)
+## Tests and startup (100: 1 High, 12 Medium, 87 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -4789,6 +4795,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(23).md](ISSUE
 - **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
 - **Fixed:** 1.0.3: `test_dir` empties its folder the first time a run asks for it (later calls in the run keep what the run put there), so every test folder named by a reused process id starts empty, the two save tests among them (src/tests_app.rs). Test: `issue867_a_test_folder_starts_empty_in_each_run`.
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: leftovers planted under the suspended test exe's pid: both save tests pass on the fixed binary; with the emptying in `test_dir` taken out (tests_app.rs:68) both fail (:8855, :8926) and so does issue867 (:9191)
+
+### 876. Test holes after 1.0.3: the park test misses a worker that bypasses `Rest::park`; #748's second assertion has no diagnostics (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Fixed:** 1.0.4: (1) parks are counted inside `Rest::park` again, but per pool: in tests the worker's `Rest` carries the pool's counter (`Rest::parks`, an `Arc` cloned from the pool when the worker starts); the closure the loop hands to `park` counts nothing (src/session.rs). (2) the #748 test's second pick assertion carries the same state as the first (one `state` closure for both). Test: `issue858_an_idle_worker_parks_through_rest_park`.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: issue858 fails at tests_review.rs:12170 with any of: the `fetch_add` in `Rest::park` removed, the worker parking itself instead of through `Rest::park`, or `rest.parks = Some(...)` removed; the diagnostic at :5107 by read
+
+### 869. Test holes: process-wide counters can make three tests pass on their own; item168 fails on Python 2 (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.2 (the review session) at `b2499dea`
+- **Fixed:** 1.0.4: the rest is #876 (the park counted inside `Rest::park`, per pool).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: the rest (per-pool park counter) is proven with #876; issue339 (lights) and issue869 (Python 3.6+) pass
+
+### 877. The #875 and #624 tests pass for the wrong reason (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Fixed:** 1.0.4: (1) the start's files are `app::start_files(given)`: the given ones, then those the system queued before the window existed, each once, and whether there are none, worked out after the queue (src/app.rs); `issue875_files_handed_over_before_the_window_count_as_given` tests it directly (empty argv and a queued path: files, so the last session stays closed). Not done from the plan: the Harness check without a screenshot: under `cfg(test)` an `App::new` without one would register file associations on the machine running the tests (`assoc::register_current`). (2) issue624's test builds the window, runs a frame, then hands the file over, so only the frame's drain can open it.
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: (1) as #875 (the test calls `start_files` directly, no screenshot loophole); (2) deleting the drain at layout.rs:580 fails issue624's test at tests_app.rs:8476
+
+### 878. macOS: Finder's open-files method may never be called; a terminal start may open a file twice (Low)
+
+- **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
+- **Fixed:** 1.0.4: `finder::install` sets the delegate to none, then winit's again, after adding `application:openURLs:` (AppKit reads what a delegate answers when it is set); `start_files` opens each path once (a path given on the command line that AppKit hands over too); the method writes the paths to the file `AUDIOCRAFT_OPENED_TO` names (`instance::write_opened`). CI's macOS jobs get a step that builds a minimal bundle, sends `open -a` with a WAV and reports whether the paths arrived; it runs with `continue-on-error`, so it can never fail the build until the event is proven (src/finder.rs, src/instance.rs, src/app.rs, .github/workflows/build.yml). Tests: `issue878_the_opened_paths_are_written_where_ci_asks`, `issue875_files_handed_over_before_the_window_count_as_given` (the same path once).
+- **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: removing `if !files.contains(&f)` (app.rs:6163) fails issue875's test at :12526 (song.wav twice); CI Build run for 479dcba2: the open-files step on macOS arm64 and Intel reported "received: .../tests/fixtures/s16.wav", so AppKit calls the added method; `setDelegate(None)` then `Some` by read
 
 ## Build and release (32: 12 Medium, 20 Low)
 

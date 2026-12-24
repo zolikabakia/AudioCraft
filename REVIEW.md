@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(23).md](ISSUES(23).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(20).md](ISSUES(20).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -188,6 +188,8 @@ Then the person asked for one more cycle, or to finish up and finalize 1.0 at 23
 The person then set the rule: each cycle is one or more fix runs over the WHOLE issues list, then a validation of the fixes only; new issues and partial fixes go on the next cycle's list; cycles run until 13:00 on 2026-12-24 or until a cycle finds no new issues. Cycle 2 after 1.0, 2026-12-24: fix run 1.0.2 (`b2499dea`) went through the whole list. Validated at `b2499dea` by three helpers: #338, #345, #857, #858, #860 and #861 moved to FIXED.md. CI failed and 1.0.2 was not released: the new macOS Finder handler replaces winit's app delegate and every macOS start aborts (#862, High); the Linux start step lacks libxkbcommon-x11-0 (#865); a Track EQ test fails on Linux (#864). #859 holds only for a file's rack; Track, Master and Clip racks still split a drag (#863). The 1.0.2 change for #748/#763 was not their cause (back to Open, #868). Also new: #866, #867, #869-#873. 29 open (1 High, 4 Medium); the next cycle's fix run takes the whole list, #862 first. The medium review of 1.0.2 (review-c9) added #874 (#860 on native Wayland) and #875 (a Finder start also opens the last session): 31 open. Duplicate scan cleanup-c8 (H1-H16).
 
 Cycle 3 after 1.0, 2026-12-24: fix run 1.0.3 (`653a1d1a`) went through the whole list and did H1-H16. CI green on all four (the new start steps passed on macOS arm64, macOS Intel and Linux), v1.0.3 released: macOS starts again. Validated at `653a1d1a` by three helpers: #859, #862-#867, #870-#874 moved to FIXED.md (12). #869, #875 and #624 fixed in part; new #876-#879 (all Low: test holes, Finder's open-files method unproven on a real Mac, MIDI Out after a hung send). 23 open, none High or Medium. Medium review of 1.0.3 (review-c10): no new findings. Duplicate scan cleanup-c9 (I1-I7). The next fix run (1.0.4) takes the whole list.
+
+Finishing run, 2026-12-24 (the person: finish up the issues left): fix run 1.0.4 (`479dcba2`) worked through the rest and did I2-I7 (I1 skipped). CI green on all jobs, v1.0.4 released with all four builds; the new macOS step showed AppKit handing a file to AudioCraft on both Macs. Validated at `479dcba2` by two helpers: #869, #875-#878 moved to FIXED.md; #879 fixed in part (#880); new #881. 20 open, none High.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
